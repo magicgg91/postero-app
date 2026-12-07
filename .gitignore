@@ -5,3 +5,8 @@ __pycache__/
 *.pyc
 .venv/
 .env
+
+# Partie privée, conservée dans Forgejo (jamais dans le dépôt public)
+CLAUDE.md
+TODO.md
+.claude/
