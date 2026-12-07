@@ -1,0 +1,98 @@
+"""Réglages persistés dans DATA_DIR/settings.json (les variables d'environnement servent de valeurs par défaut)."""
+import json
+import os
+import re
+import threading
+from pathlib import Path
+
+DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
+SECRET_KEYS = ("emby_key", "tmdb_key", "tpdb_cookie")
+_lock = threading.Lock()
+
+
+def defaults() -> dict:
+    return {
+        "emby_url": os.environ.get("EMBY_URL", ""),
+        "emby_key": os.environ.get("EMBY_API_KEY", ""),
+        "tmdb_key": os.environ.get("TMDB_API_KEY", ""),
+        "path_map": [],  # [{"emby": "/mnt/films", "local": "/media/films"}]
+        "import_dir": os.environ.get("IMPORT_DIR", "/import"),
+        "write_mode": "file",  # file | api | both
+        "refresh_after": True,
+        "dry_run": True,  # simulation par défaut au premier lancement
+        "tmdb_languages": "fr,en,null",
+        "movie_naming": "auto",  # auto | poster | name
+        # Connecteur ThePosterDB : désactivé par défaut (voir tpdb.py et le README)
+        "tpdb_enabled": False,
+        "tpdb_user": "RedHeadJedi",
+        "tpdb_cookie": "",  # en-tête Cookie de votre session (facultatif)
+        "tpdb_delay": 3.0,  # secondes entre deux requêtes
+    }
+
+
+def load() -> dict:
+    d = defaults()
+    p = DATA_DIR / "settings.json"
+    if p.exists():
+        try:
+            d.update(json.loads(p.read_text("utf-8")))
+        except (OSError, ValueError):
+            pass
+    return d
+
+
+def _clean(key, value):
+    if key == "write_mode":
+        return value if value in ("file", "api", "both") else "file"
+    if key == "movie_naming":
+        return value if value in ("auto", "poster", "name") else "auto"
+    if key in ("refresh_after", "dry_run", "tpdb_enabled"):
+        return bool(value)
+    if key == "tpdb_delay":
+        try:
+            return max(1.0, min(30.0, float(value)))
+        except (TypeError, ValueError):
+            return 3.0
+    if key == "tpdb_user":
+        v = str(value).strip()
+        return v if re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", v) else "RedHeadJedi"
+    if key == "tpdb_cookie":
+        return str(value).replace("\n", " ").replace("\r", " ").strip()
+    if key == "path_map":
+        out = []
+        for row in value or []:
+            e = str(row.get("emby", "")).strip()
+            l = str(row.get("local", "")).strip()
+            if e and l:
+                out.append({"emby": e, "local": l})
+        return out
+    return str(value).strip()
+
+
+def save(patch: dict) -> dict:
+    with _lock:
+        cur = load()
+        known = defaults()
+        for k, v in patch.items():
+            if k not in known:
+                continue
+            if k in SECRET_KEYS and (v is None or v == ""):
+                continue  # une clé vide ne remplace pas la clé enregistrée
+            cur[k] = _clean(k, v)
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = DATA_DIR / "settings.json.tmp"
+        tmp.write_text(json.dumps(cur, ensure_ascii=False, indent=2), "utf-8")
+        os.replace(tmp, DATA_DIR / "settings.json")
+        try:
+            os.chmod(DATA_DIR / "settings.json", 0o600)
+        except OSError:
+            pass
+        return cur
+
+
+def public(cfg: dict | None = None) -> dict:
+    """Réglages sans les clés (le navigateur ne les revoit jamais)."""
+    cfg = dict(cfg or load())
+    for k in SECRET_KEYS:
+        cfg[k + "_set"] = bool(cfg.pop(k, ""))
+    return cfg

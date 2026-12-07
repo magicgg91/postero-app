@@ -1,0 +1,59 @@
+"""Client TMDB : recherche et liste des affiches (clé v3 ou jeton v4 détecté automatiquement)."""
+import re
+
+import httpx
+
+API = "https://api.themoviedb.org/3"
+IMG = "https://image.tmdb.org/t/p/"
+PATH_RE = re.compile(r"^/[A-Za-z0-9_.-]+$")
+
+
+class Tmdb:
+    def __init__(self, key: str, transport=None):
+        if not key:
+            raise ValueError("Clé API TMDB non renseignée")
+        headers, self.params = {}, {}
+        if key.startswith("eyJ"):  # jeton v4 (JWT)
+            headers["Authorization"] = f"Bearer {key}"
+        else:
+            self.params["api_key"] = key
+        self.c = httpx.Client(headers=headers, timeout=20, transport=transport)
+
+    def _get(self, path: str, **params):
+        r = self.c.get(API + path, params={**self.params, **params})
+        r.raise_for_status()
+        return r.json()
+
+    def ping(self) -> bool:
+        self._get("/configuration")
+        return True
+
+    def search(self, kind: str, query: str, year: int | None = None) -> list[dict]:
+        params = {"query": query, "language": "fr-FR"}
+        if year:
+            params["year" if kind == "movie" else "first_air_date_year"] = year
+        return self._get(f"/search/{kind}", **params).get("results", [])
+
+    def posters(self, kind: str, tmdb_id: int, season: int | None = None, languages: str = "fr,en,null") -> list[dict]:
+        path = f"/{kind}/{tmdb_id}/images"
+        if kind == "tv" and season is not None:
+            path = f"/tv/{tmdb_id}/season/{season}/images"
+        data = self._get(path, include_image_language=languages)
+        out = []
+        for p in data.get("posters", []):
+            fp = p.get("file_path", "")
+            if not PATH_RE.match(fp):
+                continue
+            out.append(
+                {
+                    "file_path": fp,
+                    "lang": p.get("iso_639_1") or "sans texte",
+                    "width": p.get("width"),
+                    "height": p.get("height"),
+                    "votes": p.get("vote_average", 0),
+                    "thumb": f"{IMG}w342{fp}",
+                    "url": f"{IMG}original{fp}",
+                }
+            )
+        out.sort(key=lambda x: (-(x["votes"] or 0), -(x["width"] or 0)))
+        return out

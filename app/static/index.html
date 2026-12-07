@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Postero</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>Postero</h1>
+  <nav id="nav">
+    <button data-tab="items" class="on">Titres</button>
+    <button data-tab="import">Import</button>
+    <button data-tab="history">Journal</button>
+    <button data-tab="settings">Réglages</button>
+  </nav>
+</header>
+<div id="toast" hidden></div>
+
+<main>
+  <section id="tab-items">
+    <div class="bar">
+      <select id="f-type">
+        <option value="">Tous types</option>
+        <option value="Movie">Films</option>
+        <option value="Series">Séries</option>
+        <option value="Season">Saisons</option>
+      </select>
+      <select id="f-lib"><option value="">Toutes bibliothèques</option></select>
+      <select id="f-status">
+        <option value="todo">À traiter</option>
+        <option value="redhead">Affiche importée disponible</option>
+        <option value="done">Remplacés</option>
+        <option value="ignored">Ignorés</option>
+        <option value="all">Tous</option>
+      </select>
+      <input id="f-q" type="search" placeholder="Rechercher un titre">
+      <button id="scan" class="primary">Scanner Emby</button>
+    </div>
+    <p id="count" class="muted"></p>
+    <div id="grid" class="grid"></div>
+    <div class="bar"><button id="prev">Précédent</button><button id="next">Suivant</button></div>
+  </section>
+
+  <section id="tab-import" hidden>
+    <h2>Affiches importées</h2>
+    <p>Déposez ici les affiches que vous avez téléchargées vous-même (par exemple depuis votre compte ThePosterDB). L'outil lit le nom du fichier pour retrouver le titre.</p>
+    <p class="muted">Noms reconnus : <code>Titre (2019).jpg</code>, <code>Titre (2019) - Season 1.jpg</code>, <code>Titre (2019) {tmdb-12345}.jpg</code>. Un sous-dossier portant le titre fonctionne aussi.</p>
+    <div id="drop" class="drop">Glissez les images ici ou <label class="link">choisissez des fichiers<input id="files" type="file" multiple accept="image/*" hidden></label></div>
+    <p id="import-info" class="muted"></p>
+    <button id="rescan">Réindexer le dossier</button>
+
+    <h2 style="margin-top:28px">ThePosterDB</h2>
+    <p>Quand le connecteur est activé (Réglages), l'ouverture d'un titre lance une recherche dans le profil configuré. Rien n'est synchronisé en continu : une requête par titre ouvert, résultats gardés 30 jours, images téléchargées seulement quand elles s'affichent.</p>
+    <p class="muted">Les conditions de ThePosterDB interdisent l'accès automatisé : c'est un choix personnel, pour un usage privé. Si le site refuse une requête (403, 429), le connecteur se met en pause une heure.</p>
+  </section>
+
+  <section id="tab-history" hidden>
+    <h2>Journal</h2>
+    <table id="hist"><thead><tr><th>Date</th><th>Titre</th><th>Source</th><th>Mode</th><th></th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section id="tab-settings" hidden>
+    <h2>Réglages</h2>
+    <form id="settings" autocomplete="off">
+      <label>URL d'Emby<input name="emby_url" placeholder="http://emby:8096"></label>
+      <label>Clé API Emby<input name="emby_key" type="password" placeholder=""></label>
+      <label>Clé API TMDB (v3 ou jeton v4)<input name="tmdb_key" type="password"></label>
+      <label>Dossier d'import (vu par l'outil)<input name="import_dir"></label>
+      <label>Correspondance de chemins (une règle par ligne : <code>chemin Emby=chemin de l'outil</code>)
+        <textarea name="path_map" rows="3" placeholder="/mnt/nas/films=/media/films"></textarea></label>
+      <label>Mode d'écriture
+        <select name="write_mode">
+          <option value="file">Fichier dans le dossier du média</option>
+          <option value="api">Envoi direct à Emby (API)</option>
+          <option value="both">Les deux</option>
+        </select></label>
+      <label>Nom du fichier des films
+        <select name="movie_naming">
+          <option value="auto">Automatique (dossier dédié ou partagé)</option>
+          <option value="poster">Toujours poster.jpg</option>
+          <option value="name">Toujours nom-du-film-poster.jpg</option>
+        </select></label>
+      <label>Langues des affiches TMDB<input name="tmdb_languages" placeholder="fr,en,null"></label>
+      <fieldset>
+        <legend>Connecteur ThePosterDB (optionnel)</legend>
+        <label class="check"><input type="checkbox" name="tpdb_enabled"> Rechercher sur ThePosterDB à l'ouverture d'un titre (voir l'avertissement dans l'onglet Import)</label>
+        <label>Profil à synchroniser<input name="tpdb_user" placeholder="RedHeadJedi"></label>
+        <label>Cookie de session (facultatif, à copier depuis votre navigateur connecté)<input name="tpdb_cookie" type="password"></label>
+        <label>Délai entre deux requêtes (secondes, minimum 1)<input name="tpdb_delay" type="number" min="1" max="30" step="0.5"></label>
+      </fieldset>
+      <label class="check"><input type="checkbox" name="refresh_after"> Demander un rafraîchissement des images à Emby après écriture</label>
+      <label class="check"><input type="checkbox" name="dry_run"> Mode simulation (n'écrit rien)</label>
+      <div class="bar"><button class="primary" type="submit">Enregistrer</button><button type="button" id="test">Tester les connexions</button></div>
+      <pre id="test-out" class="muted"></pre>
+    </form>
+  </section>
+</main>
+
+<aside id="drawer" hidden>
+  <div class="drawer-head">
+    <h2 id="d-title"></h2>
+    <button id="d-close" aria-label="Fermer">✕</button>
+  </div>
+  <p id="d-target" class="muted"></p>
+  <div class="cols">
+    <div class="col">
+      <h3>Affiches disponibles</h3>
+      <div id="c-current"></div>
+      <h4 id="c-tpdb-h">ThePosterDB <button id="c-tpdb-reload" type="button">Relancer la recherche</button></h4>
+      <p id="c-tpdb-msg" class="muted"></p><div id="c-tpdb" class="thumbs"></div>
+      <h4>Importées</h4><div id="c-redhead" class="thumbs"></div>
+      <h4>TMDB <select id="c-lang"><option value="">langues par défaut</option><option value="fr,null">fr + sans texte</option><option value="en,null">en + sans texte</option><option value="null">sans texte</option><option value="fr">fr</option><option value="en">en</option></select></h4>
+      <p id="c-tmdb-err" class="muted"></p><div id="c-tmdb" class="thumbs"></div>
+    </div>
+    <div class="col">
+      <h3>Aperçu</h3>
+      <img id="preview" alt="Aperçu" hidden>
+      <p id="p-hint" class="muted">Choisissez une affiche à gauche.</p>
+      <label class="check"><input type="checkbox" id="raw"> Appliquer l'affiche telle quelle, sans retouche</label>
+      <div id="style"></div>
+      <div class="bar">
+        <select id="preset"><option value="">Modèle de style…</option></select>
+        <button id="preset-save">Enregistrer le modèle</button>
+        <button id="preset-del">Supprimer</button>
+      </div>
+      <div class="bar">
+        <select id="a-mode"><option value="">Mode des réglages</option><option value="file">Fichier</option><option value="api">API</option><option value="both">Les deux</option></select>
+        <button id="a-sim">Simuler</button>
+        <button id="a-go" class="primary">Enregistrer</button>
+        <button id="a-ignore">Ignorer ce titre</button>
+      </div>
+      <pre id="a-out" class="muted"></pre>
+    </div>
+  </div>
+</aside>
+<script src="/static/app.js"></script>
+</body>
+</html>

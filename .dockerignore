@@ -1,0 +1,7 @@
+data
+import
+tests
+.pytest_cache
+__pycache__
+*.pyc
+*.zip

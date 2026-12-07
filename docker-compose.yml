@@ -1,0 +1,25 @@
+services:
+  postero:
+    build: .
+    container_name: postero
+    restart: unless-stopped
+    # Même utilisateur que celui qui possède vos dossiers de médias (voir `id` sur l'hôte),
+    # sinon l'outil ne pourra pas écrire les affiches à côté des films.
+    user: "1000:1000"
+    ports:
+      - "8099:8000"
+    environment:
+      TZ: Europe/Paris
+      # Optionnel : protège l'interface par un mot de passe (identifiant libre).
+      # APP_PASSWORD: "changez-moi"
+      # Optionnel : valeurs initiales, modifiables ensuite dans l'interface.
+      # EMBY_URL: "http://emby:8096"
+      # EMBY_API_KEY: ""
+      # TMDB_API_KEY: ""
+    volumes:
+      - ./data:/data        # réglages, base SQLite, sauvegardes des anciennes affiches, polices (./data/fonts)
+      - ./import:/import    # affiches téléchargées à la main (ThePosterDB, etc.)
+      # Médiathèque, en lecture et écriture. Le plus simple : monter aux mêmes chemins que dans Emby,
+      # ainsi aucune correspondance de chemins n'est nécessaire.
+      - /mnt/nas/films:/mnt/nas/films
+      - /mnt/nas/series:/mnt/nas/series

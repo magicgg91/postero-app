@@ -1,0 +1,191 @@
+import io
+
+from PIL import Image
+
+from app import importer, paths, render
+
+
+# --- chemins ---------------------------------------------------------------
+def test_map_path_longest_prefix_and_windows():
+    pm = [{"emby": "/mnt/nas", "local": "/a"}, {"emby": "/mnt/nas/films", "local": "/media/films"}]
+    assert paths.map_path("/mnt/nas/films/X/x.mkv", pm) == "/media/films/X/x.mkv"
+    assert paths.map_path("/mnt/nas/series/S", pm) == "/a/series/S"
+    assert paths.map_path("/other/x", pm) == "/other/x"
+    assert paths.map_path("D:\\Films\\X\\x.mkv", [{"emby": "D:/Films", "local": "/m"}]) == "/m/X/x.mkv"
+    assert paths.map_path("/mnt/nasty/x", [{"emby": "/mnt/nas", "local": "/a"}]) == "/mnt/nasty/x"
+
+
+def _movie(tmp_path, folder, files):
+    d = tmp_path / folder
+    d.mkdir(parents=True)
+    for f in files:
+        (d / f).write_bytes(b"x")
+    return {"type": "Movie", "path": str(d / files[0]), "idx": None, "parent_id": ""}
+
+
+def test_movie_dedicated_folder(tmp_path):
+    it = _movie(tmp_path, "Dune (2021)", ["Dune (2021).mkv", "folder.jpg"])
+    t = paths.target_for(it, {}, [])
+    assert t["base"] == "poster"
+    assert [p.name for p in paths.existing_conflicts(t)] == ["folder.jpg"]
+
+
+def test_movie_dedicated_folder_multi_versions(tmp_path):
+    it = _movie(tmp_path, "Dune (2021)", ["Dune (2021) - 1080p.mkv", "Dune (2021) - 4K.mkv"])
+    assert paths.target_for(it, {}, [])["base"] == "poster"
+
+
+def test_movie_shared_folder(tmp_path):
+    it = _movie(tmp_path, "Films", ["Alien (1979).mkv", "Aliens (1986).mkv"])
+    t = paths.target_for(it, {}, [])
+    assert t["base"] == "Alien (1979)-poster"
+    assert "poster" not in t["names"]
+
+
+def test_movie_naming_override(tmp_path):
+    it = _movie(tmp_path, "Films", ["Alien (1979).mkv", "Aliens (1986).mkv"])
+    assert paths.target_for(it, {}, [], "poster")["base"] == "poster"
+
+
+def test_series_and_seasons(tmp_path):
+    s = tmp_path / "Severance"
+    (s / "Season 1").mkdir(parents=True)
+    series = {"id": "1", "type": "Series", "path": str(s), "idx": None, "parent_id": ""}
+    s1 = {"id": "2", "type": "Season", "path": str(s / "Season 1"), "idx": 1, "parent_id": "1"}
+    sp = {"id": "3", "type": "Season", "path": str(s / "Specials"), "idx": 0, "parent_id": "1"}
+    by_id = {"1": series, "2": s1, "3": sp}
+    assert paths.target_for(series, by_id, [])["base"] == "poster"
+    t = paths.target_for(s1, by_id, [])
+    assert (t["dir"], t["base"]) == (s, "season01-poster")
+    assert paths.target_for(sp, by_id, [])["base"] == "season-specials-poster"
+
+
+def test_write_backup_and_undo(tmp_path):
+    it = _movie(tmp_path, "Dune (2021)", ["Dune (2021).mkv", "folder.jpg", "poster.jpg"])
+    (tmp_path / "Dune (2021)" / "folder.jpg").write_bytes(b"OLD-FOLDER")
+    (tmp_path / "Dune (2021)" / "poster.jpg").write_bytes(b"OLD-POSTER")
+    t = paths.target_for(it, {}, [])
+    info = paths.write_poster(t, b"NEW", ".jpg", tmp_path / "bk")
+    d = tmp_path / "Dune (2021)"
+    assert (d / "poster.jpg").read_bytes() == b"NEW"
+    assert not (d / "folder.jpg").exists()
+    paths.undo_write(info)
+    assert (d / "poster.jpg").read_bytes() == b"OLD-POSTER"
+    assert (d / "folder.jpg").read_bytes() == b"OLD-FOLDER"
+
+
+def test_write_missing_dir_raises(tmp_path):
+    t = {"dir": tmp_path / "nope", "base": "poster", "names": ["poster"], "reason": ""}
+    try:
+        paths.write_poster(t, b"x", ".jpg", tmp_path / "bk")
+    except ValueError as e:
+        assert "introuvable" in str(e)
+    else:
+        raise AssertionError("ValueError attendue")
+
+
+# --- import ----------------------------------------------------------------
+def test_parse_name():
+    p = importer.parse_name("Dune (2021)")
+    assert (p["title"], p["year"], p["season"], p["tmdb"]) == ("Dune", 2021, None, None)
+    p = importer.parse_name("Severance (2022) - Season 1")
+    assert (p["title"], p["year"], p["season"]) == ("Severance", 2022, 1)
+    assert importer.parse_name("Severance (2022) - S02")["season"] == 2
+    assert importer.parse_name("Severance (2022) - Specials")["season"] == 0
+    p = importer.parse_name("Dune (2021) {tmdb-438631}")
+    assert (p["title"], p["tmdb"]) == ("Dune", 438631)
+    p = importer.parse_name("poster", "Dune (2021)")
+    assert (p["title"], p["year"]) == ("Dune", 2021)
+    assert importer.parse_name("Saison 3 de rien")["season"] == 3
+
+
+def test_parse_name_titles_with_dash_and_apostrophe():
+    p = importer.parse_name("Star Wars: Episode IV - A New Hope (1977)")
+    assert (p["title"], p["year"], p["season"]) == ("Star Wars: Episode IV - A New Hope", 1977, None)
+    p = importer.parse_name("Ocean's 11 (2001)")
+    assert (p["title"], p["year"], p["season"]) == ("Ocean's 11", 2001, None)
+    assert importer.parse_name("Dune - Poster")["title"] == "Dune"
+    assert importer.parse_name("Ted Lasso (2020) - Season 4")["season"] == 4
+    assert importer.parse_name("S1m0ne (2002)")["season"] is None
+
+
+def test_index_match(tmp_path):
+    root = tmp_path / "imp"
+    (root / "Dune (2021)").mkdir(parents=True)
+    for rel in ["Dune (2021)/poster.jpg", "Severance (2022).jpg", "Severance (2022) - Season 1.jpg",
+                "Amélie (2001).png", "Autre {tmdb-77}.jpg", "Dune (1984).jpg"]:
+        Image.new("RGB", (20, 30)).save(root / rel)
+    idx = importer.Index()
+    assert idx.build(str(root)) == 6
+    movie = {"type": "Movie", "name": "Dune", "original": "", "year": 2021, "tmdb": None}
+    m = idx.match(movie)
+    assert [x["rel"] for x in m] == ["Dune (2021)/poster.jpg"]
+    fr = {"type": "Movie", "name": "Le fabuleux destin d'Amélie Poulain", "original": "Amélie", "year": 2001, "tmdb": None}
+    assert idx.match(fr)[0]["rel"] == "Amélie (2001).png"
+    assert idx.match({"type": "Movie", "name": "X", "original": "", "year": 1, "tmdb": 77})[0]["score"] == 100
+    series = {"type": "Series", "name": "Severance", "original": "", "year": 2022, "tmdb": None}
+    assert [x["rel"] for x in idx.match(series)] == ["Severance (2022).jpg"]
+    season = {"type": "Season", "idx": 1}
+    assert [x["rel"] for x in idx.match(season, series)] == ["Severance (2022) - Season 1.jpg"]
+    assert idx.match({"type": "Season", "idx": 2}, series) == []
+
+
+# --- rendu -----------------------------------------------------------------
+def _src(color=(200, 50, 50), size=(400, 600)):
+    b = io.BytesIO()
+    Image.new("RGB", size, color).save(b, "PNG")
+    return b.getvalue()
+
+
+def _open(jpeg):
+    return Image.open(io.BytesIO(jpeg)).convert("RGB")
+
+
+def test_render_size_and_format():
+    out = render.render(_src(size=(300, 300)), {})
+    im = Image.open(io.BytesIO(out))
+    assert im.format == "JPEG" and im.size == (1000, 1500)
+
+
+def test_render_frame_color_and_thickness():
+    out = _open(render.render(_src(), {"frame": {"enabled": True, "thickness": 30, "color": "#00ff00"}}))
+    assert out.getpixel((0, 0))[1] > 200 and out.getpixel((29, 700))[1] > 200
+    assert out.getpixel((60, 700))[1] < 100  # au-delà du cadre : couleur de la source
+
+
+def test_render_gradient_darkens_bottom_only():
+    base = _open(render.render(_src(), {}))
+    g = _open(render.render(_src(), {"gradient": {"enabled": True, "opacity": 100, "height": 40}}))
+    assert sum(g.getpixel((500, 1490))) < sum(base.getpixel((500, 1490))) * 0.2
+    assert g.getpixel((500, 100)) == base.getpixel((500, 100))
+
+
+def test_render_text_changes_pixels_and_color():
+    base = render.render(_src(), {})
+    txt = render.render(_src(), {"texts": [{"text": "Hello", "size": 120, "color": "#ffffff", "position": "middle", "shadow": False}]})
+    assert txt != base
+    im = _open(txt)
+    assert any(im.getpixel((x, 750))[1] > 240 for x in range(300, 700))  # pixels blancs sur fond rouge
+
+
+def test_render_tolerates_bad_values():
+    render.render(_src(), {"frame": {"enabled": True, "thickness": "abc", "color": "zz"},
+                           "texts": [{"text": "x", "size": "huge", "font": "inconnue"}]})
+
+
+def test_remote_entries_match_with_kind():
+    idx = importer.Index()
+    idx.build("/nonexistent")
+    idx.set_remote([
+        {"id": 1, "kind": "Movie", "title": "Dune", "year": 2021, "season": None},
+        {"id": 2, "kind": "Show", "title": "Dune", "year": 2021, "season": None},
+        {"id": 3, "kind": "Collection", "title": "Dune", "year": 2021, "season": None},
+        {"id": 4, "kind": "Show", "title": "Ted Lasso", "year": 2020, "season": 0},
+    ])
+    movie = {"type": "Movie", "name": "Dune", "original": "", "year": 2021, "tmdb": None}
+    assert [m["rel"] for m in idx.match(movie)] == ["tpdb:1"]
+    assert idx.match(movie)[0]["remote"] is True
+    series = {"type": "Series", "name": "Dune", "original": "", "year": 2021, "tmdb": None}
+    assert [m["rel"] for m in idx.match(series)] == ["tpdb:2"]
+    lasso = {"type": "Series", "name": "Ted Lasso", "original": "", "year": 2020, "tmdb": None}
+    assert idx.match({"type": "Season", "idx": 0}, lasso)[0]["rel"] == "tpdb:4"

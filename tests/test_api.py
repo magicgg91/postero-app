@@ -1,0 +1,166 @@
+"""Test de bout en bout contre un faux serveur Emby (httpx.MockTransport)."""
+import base64
+import io
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+
+import httpx  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from PIL import Image  # noqa: E402
+
+from app import config, main, tpdb  # noqa: E402
+from app.emby import Emby  # noqa: E402
+
+
+def _jpeg():
+    b = io.BytesIO()
+    Image.new("RGB", (200, 300), (10, 120, 200)).save(b, "JPEG")
+    return b.getvalue()
+
+
+@pytest.fixture()
+def env(tmp_path, monkeypatch):
+    films = tmp_path / "films" / "Dune (2021)"
+    series = tmp_path / "series" / "Severance"
+    (series / "Season 1").mkdir(parents=True)
+    films.mkdir(parents=True)
+    (films / "Dune (2021).mkv").write_bytes(b"v")
+
+    items = {
+        "L1": [{"Id": "10", "Type": "Movie", "Name": "Dune", "ProductionYear": 2021, "Path": str(films / "Dune (2021).mkv"),
+                "ProviderIds": {"Tmdb": "438631"}, "ImageTags": {"Primary": "t"}}],
+        "L2": [
+            {"Id": "20", "Type": "Series", "Name": "Severance", "ProductionYear": 2022, "Path": str(series)},
+            {"Id": "21", "Type": "Season", "Name": "Season 1", "IndexNumber": 1, "SeriesId": "20", "ParentId": "20",
+             "SeriesName": "Severance", "Path": str(series / "Season 1")},
+        ],
+    }
+    calls = {"posts": [], "refresh": []}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        path = req.url.path
+        if path == "/emby/Library/VirtualFolders":
+            return httpx.Response(200, json=[{"Name": "Films", "CollectionType": "movies", "ItemId": "L1"},
+                                             {"Name": "Séries", "CollectionType": "tvshows", "ItemId": "L2"}])
+        if path == "/emby/Items":
+            rows = items[req.url.params["ParentId"]]
+            return httpx.Response(200, json={"Items": rows, "TotalRecordCount": len(rows)})
+        if path.startswith("/emby/Items/") and path.endswith("/Images/Primary"):
+            if req.method == "POST":
+                calls["posts"].append((path, req.headers.get("content-type"), req.content))
+                return httpx.Response(204)
+            return httpx.Response(200, content=_jpeg(), headers={"content-type": "image/jpeg"})
+        if path.endswith("/Refresh"):
+            calls["refresh"].append(path)
+            return httpx.Response(204)
+        return httpx.Response(404)
+
+    monkeypatch.setattr(main, "make_emby", lambda cfg=None: Emby("http://emby:8096", "key", transport=httpx.MockTransport(handler)))
+    imp = tmp_path / "import"
+    imp.mkdir()
+    with TestClient(main.app) as client:
+        client.put("/api/settings", json={"dry_run": False, "write_mode": "both", "import_dir": str(imp), "emby_url": "http://emby:8096", "emby_key": "key"})
+        yield client, tmp_path, imp, calls
+
+
+def test_full_flow(env):
+    client, tmp, imp, calls = env
+    assert client.post("/api/scan").json()["total"] == 3
+    assert client.get("/api/items?status=all").json()["total"] == 3
+
+    d = client.get("/api/items/10").json()
+    assert d["target"]["file"] == "poster.jpg" and d["target"]["dir_exists"]
+    assert "emby_key" not in client.get("/api/settings").json()
+    assert client.get("/api/settings").json()["emby_key_set"] is True
+
+    poster = _jpeg()
+    (imp / "Dune (2021).jpg").write_bytes(poster)
+    client.post("/api/import/rescan")
+    assert [i["id"] for i in client.get("/api/items?status=redhead").json()["items"]] == ["10"]
+
+    body = {"item_id": "10", "source": {"kind": "import", "ref": "Dune (2021).jpg"}, "style": None}
+    target = tmp / "films" / "Dune (2021)" / "poster.jpg"
+
+    sim = client.post("/api/apply", json={**body, "dry_run": True}).json()
+    assert sim["dry_run"] and sim["plan"]["file"] == str(target) and not target.exists()
+
+    done = client.post("/api/apply", json={**body, "dry_run": False}).json()
+    assert target.read_bytes() == poster
+    path, ctype, content = calls["posts"][0]
+    assert path == "/emby/Items/10/Images/Primary" and ctype == "image/jpeg"
+    assert base64.b64decode(content) == poster  # corps encodé en base64
+    assert calls["refresh"] == ["/emby/Items/10/Refresh"]
+    assert client.get("/api/items?status=done").json()["total"] == 1
+
+    client.post(f"/api/history/{done['history_id']}/restore")
+    assert not target.exists()
+    assert client.get("/api/history").json()[0]["restored"] == 1
+
+
+def test_season_target_and_render_apply(env):
+    client, tmp, imp, calls = env
+    client.post("/api/scan")
+    t = client.get("/api/items/21").json()["target"]
+    assert t["file"] == "season01-poster.jpg" and t["dir"].endswith("Severance")
+
+    (imp / "Severance (2022) - Season 1.jpg").write_bytes(_jpeg())
+    client.post("/api/import/rescan")
+    style = {"frame": {"enabled": True, "thickness": 20, "color": "#ff0000"}, "texts": [{"text": "Hello", "size": 90}]}
+    r = client.post("/api/apply", json={"item_id": "21", "mode": "file", "dry_run": False, "style": style,
+                                        "source": {"kind": "import", "ref": "Severance (2022) - Season 1.jpg"}})
+    assert r.status_code == 200
+    out = Image.open(tmp / "series" / "Severance" / "season01-poster.jpg")
+    assert out.size == (1000, 1500)
+
+
+def test_import_path_traversal_blocked(env):
+    client, *_ = env
+    assert client.get("/api/import/image?rel=../../etc/passwd").status_code == 400
+
+
+def test_tpdb_disabled_by_default(env):
+    client, *_ = env
+    assert client.get("/api/items/10/tpdb").json() == {"enabled": False, "results": []}
+    assert client.get("/api/tpdb/image/1").status_code == 400
+
+
+PROFILE = """<div>Dune (2021)
+<a href="https://theposterdb.com/set/1" title="Posters in Set">3</a>
+<a href="https://theposterdb.com/posters/555" title="Movie">x</a></div>
+<div>Dune (1984)
+<a href="https://theposterdb.com/posters/556" title="Movie">x</a></div>"""
+
+
+def test_tpdb_on_demand_search_cache_and_pause(env, monkeypatch):
+    client, tmp, imp, calls = env
+    client.post("/api/scan")
+    seen = []
+
+    def handler(req):
+        seen.append(str(req.url))
+        if req.url.path == "/user/RedHeadJedi":
+            return httpx.Response(200, text=PROFILE)
+        if req.url.path == "/api/assets/555":
+            return httpx.Response(200, content=_jpeg(), headers={"content-type": "image/jpeg"})
+        return httpx.Response(429)
+
+    monkeypatch.setattr(tpdb, "_client", lambda cfg, transport=None: httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True))
+    monkeypatch.setattr(tpdb.LIMITER, "wait", lambda delay: None)
+    tpdb.PAUSE["until"] = 0
+    client.put("/api/settings", json={"tpdb_enabled": True})
+
+    r = client.get("/api/items/10/tpdb").json()
+    assert [x["rel"] for x in r["results"]] == ["tpdb:555"]  # Dune (1984) écarté : mauvaise année
+    assert not r["cached"] and len(seen) == 1 and "term=" in seen[0]
+    assert client.get("/api/items/10/tpdb").json()["cached"] and len(seen) == 1  # pas de nouvelle requête
+    assert client.get("/api/tpdb/image/555?w=100").headers["content-type"] == "image/jpeg"
+
+    r = client.get("/api/tpdb/image/999")  # 429 -> pause d'une heure
+    assert r.status_code == 400
+    n = len(seen)
+    assert "pause" in client.get("/api/items/10/tpdb?refresh=true").json()["error"] and len(seen) == n
+    tpdb.PAUSE["until"] = 0

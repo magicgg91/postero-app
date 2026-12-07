@@ -1,0 +1,529 @@
+"""API et interface web de l'outil de remplacement d'affiches Emby."""
+import base64
+import io
+import os
+import re
+import secrets
+import time
+from collections import OrderedDict
+from pathlib import Path
+from typing import Literal
+
+import httpx
+from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from PIL import Image
+from pydantic import BaseModel
+
+from . import config, db, fonts, paths, render, tpdb
+from .emby import Emby
+from .importer import EXT as IMPORT_EXT
+from .importer import INDEX
+from .tmdb import IMG, PATH_RE, Tmdb
+
+STATIC = Path(__file__).parent / "static"
+app = FastAPI(title="Postero")
+
+
+def make_emby(cfg: dict | None = None) -> Emby:
+    cfg = cfg or config.load()
+    return Emby(cfg["emby_url"], cfg["emby_key"])
+
+
+def make_tmdb(cfg: dict | None = None) -> Tmdb:
+    cfg = cfg or config.load()
+    return Tmdb(cfg["tmdb_key"])
+
+
+# --- sécurité / erreurs -------------------------------------------------------
+@app.middleware("http")
+async def basic_auth(request: Request, call_next):
+    pw = os.environ.get("APP_PASSWORD")
+    if pw and request.url.path != "/api/health":
+        ok = False
+        h = request.headers.get("authorization", "")
+        if h.lower().startswith("basic "):
+            try:
+                _, _, given = base64.b64decode(h[6:]).decode().partition(":")
+                ok = secrets.compare_digest(given, pw)
+            except Exception:
+                ok = False
+        if not ok:
+            return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="Postero"'})
+    return await call_next(request)
+
+
+@app.exception_handler(ValueError)
+async def value_error(_, exc: ValueError):
+    return JSONResponse({"detail": str(exc)}, status_code=400)
+
+
+@app.exception_handler(httpx.HTTPStatusError)
+async def http_status_error(_, exc: httpx.HTTPStatusError):
+    host = exc.request.url.host
+    return JSONResponse({"detail": f"{host} a répondu {exc.response.status_code}"}, status_code=502)
+
+
+@app.exception_handler(httpx.HTTPError)
+async def http_error(_, exc: httpx.HTTPError):
+    return JSONResponse({"detail": f"Connexion impossible ({type(exc).__name__})"}, status_code=502)
+
+
+@app.on_event("startup")
+def startup():
+    db.init()
+    INDEX.build(config.load()["import_dir"])
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True}
+
+
+# --- réglages -----------------------------------------------------------------
+@app.get("/api/settings")
+def get_settings():
+    return config.public()
+
+
+@app.put("/api/settings")
+def put_settings(patch: dict):
+    cfg = config.save(patch)
+    if "import_dir" in patch:
+        INDEX.build(cfg["import_dir"])
+    return config.public(cfg)
+
+
+@app.post("/api/settings/test")
+def test_settings():
+    cfg = config.load()
+    out = {}
+    try:
+        info = make_emby(cfg).ping()
+        out["emby"] = {"ok": True, "detail": f"{info.get('ServerName', 'Emby')} {info.get('Version', '')}".strip()}
+    except (ValueError, httpx.HTTPError) as e:
+        out["emby"] = {"ok": False, "detail": str(e) or type(e).__name__}
+    try:
+        make_tmdb(cfg).ping()
+        out["tmdb"] = {"ok": True, "detail": "clé valide"}
+    except (ValueError, httpx.HTTPError) as e:
+        out["tmdb"] = {"ok": False, "detail": str(e) or type(e).__name__}
+    root = Path(cfg["import_dir"])
+    out["import"] = {"ok": root.is_dir(), "detail": f"{len(INDEX.entries)} affiche(s) indexée(s)" if root.is_dir() else "dossier introuvable"}
+    return out
+
+
+# --- scan Emby ----------------------------------------------------------------
+def _row(it: dict, library: str) -> dict:
+    pi = it.get("ProviderIds") or {}
+    tmdb = next((v for k, v in pi.items() if k.lower() == "tmdb"), None)
+    is_season = it["Type"] == "Season"
+    parent = (it.get("SeriesId") if is_season else None) or it.get("ParentId") or ""
+    return {
+        "id": str(it["Id"]),
+        "type": it["Type"],
+        "name": it.get("Name") or "",
+        "original": it.get("OriginalTitle") or "",
+        "year": it.get("ProductionYear"),
+        "path": it.get("Path") or "",
+        "tmdb": int(tmdb) if str(tmdb or "").isdigit() else None,
+        "parent_id": str(parent),
+        "idx": it.get("IndexNumber"),
+        "library": library,
+        "series_name": it.get("SeriesName") or it.get("Name") or "",
+        "has_primary": 1 if (it.get("ImageTags") or {}).get("Primary") else 0,
+    }
+
+
+@app.post("/api/scan")
+def scan():
+    emby = make_emby()
+    rows: dict[str, dict] = {}
+    for lib in emby.libraries():
+        ct = (lib.get("CollectionType") or "").lower()
+        types = {"movies": "Movie", "tvshows": "Series,Season", "": "Movie,Series,Season", "mixed": "Movie,Series,Season"}.get(ct)
+        if not types:
+            continue  # musique, livres, etc.
+        parent = lib.get("ItemId") or lib.get("Id")
+        for it in emby.items(types, parent_id=parent):
+            rows[str(it["Id"])] = _row(it, lib.get("Name", ""))
+    db.replace_items(list(rows.values()))
+    counts = {}
+    for r in rows.values():
+        counts[r["type"]] = counts.get(r["type"], 0) + 1
+    return {"total": len(rows), "counts": counts}
+
+
+# --- liste des titres ---------------------------------------------------------
+def _by_id():
+    return {i["id"]: i for i in db.all_items()}
+
+
+def _display(it: dict) -> str:
+    if it["type"] == "Season":
+        return f"{it['series_name']} — {it['name']}"
+    return it["name"]
+
+
+def _status(it, by_id, applied, decided):
+    series = by_id.get(it.get("parent_id") or "") if it["type"] == "Season" else None
+    matches = INDEX.match(it, series)
+    if decided.get(it["id"]) == "ignored":
+        s = "ignored"
+    elif it["id"] in applied:
+        s = "done"
+    elif matches:
+        s = "redhead"
+    else:
+        s = "todo"
+    return s, matches
+
+
+@app.get("/api/items")
+def list_items(type: str = "", library: str = "", q: str = "", status: str = "all", limit: int = 60, offset: int = 0):
+    by_id = _by_id()
+    applied, decided = db.applied_item_ids(), db.decisions()
+    qn = q.lower().strip()
+    out = []
+    for it in by_id.values():
+        if type and it["type"] != type:
+            continue
+        if library and it["library"] != library:
+            continue
+        if qn and qn not in _display(it).lower() and qn not in (it["original"] or "").lower():
+            continue
+        s, matches = _status(it, by_id, applied, decided)
+        if status == "todo" and s not in ("todo", "redhead"):
+            continue
+        if status not in ("all", "todo") and s != status:
+            continue
+        out.append({**it, "display": _display(it), "status": s, "redhead": len(matches)})
+    return {"total": len(out), "items": out[offset: offset + limit], "libraries": db.libraries()}
+
+
+@app.get("/api/items/{item_id}")
+def item_detail(item_id: str):
+    by_id = _by_id()
+    it = by_id.get(item_id)
+    if not it:
+        raise HTTPException(404, "Titre inconnu : lancer un scan")
+    cfg = config.load()
+    applied, decided = db.applied_item_ids(), db.decisions()
+    s, matches = _status(it, by_id, applied, decided)
+    target = None
+    try:
+        t = paths.target_for(it, by_id, cfg["path_map"], cfg["movie_naming"])
+        target = {"dir": str(t["dir"]), "file": t["base"] + ".jpg", "reason": t["reason"], "dir_exists": t["dir"].is_dir()}
+    except ValueError as e:
+        target = {"error": str(e)}
+    return {**it, "display": _display(it), "status": s, "redhead": matches, "target": target}
+
+
+class DecisionIn(BaseModel):
+    status: Literal["ignored", "todo"]
+
+
+@app.post("/api/items/{item_id}/decision")
+def decision(item_id: str, body: DecisionIn):
+    db.set_decision(item_id, "ignored" if body.status == "ignored" else None)
+    return {"ok": True}
+
+
+@app.get("/api/items/{item_id}/candidates")
+def candidates(item_id: str, languages: str = ""):
+    by_id = _by_id()
+    it = by_id.get(item_id)
+    if not it:
+        raise HTTPException(404, "Titre inconnu")
+    cfg = config.load()
+    series = by_id.get(it.get("parent_id") or "") if it["type"] == "Season" else None
+    res = {"redhead": INDEX.match(it, series), "tmdb": [], "tmdb_error": None, "tmdb_id": None}
+    base = series or it
+    kind = "movie" if it["type"] == "Movie" else "tv"
+    try:
+        tm = make_tmdb(cfg)
+        tid = base.get("tmdb")
+        if not tid:
+            found = tm.search(kind, base["name"], base.get("year"))
+            tid = found[0]["id"] if found else None
+            res["tmdb_guess"] = bool(tid)
+        res["tmdb_id"] = tid
+        if tid:
+            res["tmdb"] = tm.posters(kind, tid, it.get("idx") if it["type"] == "Season" else None,
+                                     languages or cfg["tmdb_languages"])
+        else:
+            res["tmdb_error"] = "Aucune correspondance TMDB"
+    except (ValueError, httpx.HTTPError) as e:
+        res["tmdb_error"] = str(e) or type(e).__name__
+    return res
+
+
+@app.get("/api/emby-image/{item_id}")
+def emby_image(item_id: str, w: int = 200):
+    try:
+        data, ctype = make_emby().get_image(item_id, "Primary", max(50, min(w, 1000)))
+    except (ValueError, httpx.HTTPError):
+        raise HTTPException(404, "Pas d'image")
+    return Response(data, media_type=ctype, headers={"Cache-Control": "max-age=60"})
+
+
+# --- import (affiches téléchargées à la main) --------------------------------------
+def _import_path(rel: str) -> Path:
+    root = Path(config.load()["import_dir"]).resolve()
+    p = (root / rel).resolve()
+    try:
+        p.relative_to(root)
+    except ValueError:
+        raise ValueError("Chemin d'import invalide")
+    if not p.is_file():
+        raise ValueError("Fichier d'import introuvable")
+    return p
+
+
+@app.get("/api/import/image")
+def import_image(rel: str, w: int = 300):
+    p = _import_path(rel)
+    im = Image.open(p).convert("RGB")
+    im.thumbnail((max(50, min(w, 1000)), 3000))
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=82)
+    return Response(buf.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "max-age=300"})
+
+
+@app.post("/api/import/rescan")
+def import_rescan():
+    return {"count": INDEX.build(config.load()["import_dir"])}
+
+
+@app.post("/api/import/upload")
+async def import_upload(files: list[UploadFile] = File(...)):
+    root = Path(config.load()["import_dir"])
+    root.mkdir(parents=True, exist_ok=True)
+    saved = 0
+    for f in files:
+        name = Path(f.filename or "").name
+        if not name or Path(name).suffix.lower() not in IMPORT_EXT or name.startswith("."):
+            continue
+        (root / name).write_bytes(await f.read())
+        saved += 1
+    return {"saved": saved, "count": INDEX.build(str(root))}
+
+
+@app.get("/api/import/stats")
+def import_stats():
+    return {"count": len(INDEX.local), "dir": str(INDEX.root or "")}
+
+
+# --- connecteur ThePosterDB (optionnel) -------------------------------------------
+@app.get("/api/items/{item_id}/tpdb")
+def item_tpdb(item_id: str, refresh: bool = False):
+    """Recherche ThePosterDB pour un titre, à l'ouverture de sa fiche (jamais en continu)."""
+    cfg = config.load()
+    if not cfg["tpdb_enabled"]:
+        return {"enabled": False, "results": []}
+    by_id = _by_id()
+    it = by_id.get(item_id)
+    if not it:
+        raise HTTPException(404, "Titre inconnu")
+    series = by_id.get(it.get("parent_id") or "") if it["type"] == "Season" else None
+    try:
+        return {"enabled": True, "user": cfg["tpdb_user"], **tpdb.find_for_item(it, series, cfg, refresh)}
+    except (ValueError, httpx.HTTPError) as e:
+        return {"enabled": True, "user": cfg["tpdb_user"], "results": [], "error": str(e) or type(e).__name__}
+
+
+@app.get("/api/tpdb/image/{pid}")
+def tpdb_image(pid: int, w: int = 300):
+    data = tpdb.fetch_image(pid, config.load())
+    im = Image.open(io.BytesIO(data)).convert("RGB")
+    im.thumbnail((max(50, min(w, 1000)), 3000))
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=82)
+    return Response(buf.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "max-age=3600"})
+
+
+# --- polices / modèles --------------------------------------------------------
+@app.get("/api/fonts")
+def list_fonts():
+    return sorted(fonts.available())
+
+
+@app.get("/api/presets")
+def list_presets():
+    return db.presets()
+
+
+@app.put("/api/presets/{name}")
+def put_preset(name: str, style: dict):
+    db.save_preset(name.strip()[:60], style)
+    return {"ok": True}
+
+
+@app.delete("/api/presets/{name}")
+def del_preset(name: str):
+    db.delete_preset(name)
+    return {"ok": True}
+
+
+# --- sources, aperçu, application ------------------------------------------------
+class Source(BaseModel):
+    kind: Literal["tmdb", "import", "emby", "tpdb"]
+    ref: str = ""
+
+
+_cache: OrderedDict[str, bytes] = OrderedDict()
+
+
+def fetch_source(src: Source, cfg: dict) -> bytes:
+    key = f"{src.kind}:{src.ref}"
+    if src.kind != "emby" and key in _cache:
+        _cache.move_to_end(key)
+        return _cache[key]
+    if src.kind == "tmdb":
+        if not PATH_RE.match(src.ref):
+            raise ValueError("Référence TMDB invalide")
+        r = httpx.get(f"{IMG}original{src.ref}", timeout=60)
+        r.raise_for_status()
+        data = r.content
+    elif src.kind == "import":
+        data = _import_path(src.ref).read_bytes()
+    elif src.kind == "tpdb":
+        if not src.ref.isdigit():
+            raise ValueError("Référence ThePosterDB invalide")
+        data = tpdb.fetch_image(int(src.ref), cfg)
+    else:
+        data, _ = make_emby(cfg).get_image(src.ref, "Primary")
+    if src.kind != "emby":
+        _cache[key] = data
+        while len(_cache) > 16:
+            _cache.popitem(last=False)
+    return data
+
+
+class PreviewIn(BaseModel):
+    source: Source
+    style: dict = {}
+
+
+@app.post("/api/preview")
+def preview(body: PreviewIn):
+    data = fetch_source(body.source, config.load())
+    return Response(render.thumbnail(render.render(data, body.style)), media_type="image/jpeg")
+
+
+class ApplyIn(BaseModel):
+    item_id: str
+    source: Source
+    style: dict | None = None  # None = affiche telle quelle
+    mode: Literal["file", "api", "both"] | None = None
+    dry_run: bool | None = None
+
+
+def _prepare(data: bytes, style: dict | None):
+    """Retourne (octets, extension, type MIME) à écrire."""
+    if style is not None:
+        return render.render(data, style), ".jpg", "image/jpeg"
+    fmt = Image.open(io.BytesIO(data)).format
+    if fmt == "JPEG":
+        return data, ".jpg", "image/jpeg"
+    if fmt == "PNG":
+        return data, ".png", "image/png"
+    return render.render(data, {}), ".jpg", "image/jpeg"
+
+
+@app.post("/api/apply")
+def apply(body: ApplyIn):
+    cfg = config.load()
+    by_id = _by_id()
+    it = by_id.get(body.item_id)
+    if not it:
+        raise HTTPException(404, "Titre inconnu")
+    mode = body.mode or cfg["write_mode"]
+    dry = cfg["dry_run"] if body.dry_run is None else body.dry_run
+    data = fetch_source(body.source, cfg)
+    out, ext, ctype = _prepare(data, body.style)
+    do_file, do_api = mode in ("file", "both"), mode in ("api", "both")
+
+    target = None
+    if do_file:
+        target = paths.target_for(it, by_id, cfg["path_map"], cfg["movie_naming"])
+    if dry:
+        plan = {"mode": mode, "bytes": len(out)}
+        if target:
+            plan.update(
+                file=str(target["dir"] / (target["base"] + ext)),
+                reason=target["reason"],
+                dir_exists=target["dir"].is_dir(),
+                conflicts=[str(p) for p in paths.existing_conflicts(target)],
+            )
+        if do_api:
+            plan["api"] = f"POST /Items/{it['id']}/Images/Primary ({ctype})"
+        return {"dry_run": True, "plan": plan}
+
+    backup_dir = config.DATA_DIR / "backups" / it["id"]
+    detail: dict = {"file": None, "emby_backup": None, "api": False}
+    emby = make_emby(cfg) if (do_api or cfg["refresh_after"]) else None
+    if do_file:
+        detail["file"] = paths.write_poster(target, out, ext, backup_dir)
+    if do_api:
+        try:
+            old, old_type = emby.get_image(it["id"], "Primary")
+            backup_dir.mkdir(parents=True, exist_ok=True)
+            bp = backup_dir / f"{time.strftime('%Y%m%d-%H%M%S')}-emby-primary{'.png' if 'png' in old_type else '.jpg'}"
+            bp.write_bytes(old)
+            detail["emby_backup"] = str(bp)
+        except httpx.HTTPError:
+            pass  # pas d'image actuelle à sauvegarder
+        emby.put_image(it["id"], out, ctype)
+        detail["api"] = True
+    refreshed = False
+    if cfg["refresh_after"] and emby:
+        try:
+            emby.refresh(it["id"])
+            refreshed = True
+        except httpx.HTTPError:
+            pass
+    detail["refreshed"] = refreshed
+    hid = db.add_history(it["id"], _display(it), f"{body.source.kind}:{body.source.ref}", mode, detail)
+    return {"dry_run": False, "history_id": hid, "detail": detail}
+
+
+# --- journal / restauration ---------------------------------------------------
+@app.get("/api/history")
+def get_history():
+    return db.history()
+
+
+@app.post("/api/history/{hid}/restore")
+def restore(hid: int):
+    h = db.get_history(hid)
+    if not h:
+        raise HTTPException(404, "Entrée inconnue")
+    if h["restored"]:
+        raise ValueError("Déjà restaurée")
+    d, cfg = h["detail"], config.load()
+    if d.get("file"):
+        paths.undo_write(d["file"])
+    emby = None
+    if d.get("emby_backup") or cfg["refresh_after"]:
+        emby = make_emby(cfg)
+    if d.get("emby_backup") and Path(d["emby_backup"]).exists():
+        p = Path(d["emby_backup"])
+        emby.put_image(h["item_id"], p.read_bytes(), "image/png" if p.suffix == ".png" else "image/jpeg")
+    if cfg["refresh_after"] and emby:
+        try:
+            emby.refresh(h["item_id"])
+        except httpx.HTTPError:
+            pass
+    db.mark_restored(hid)
+    return {"ok": True}
+
+
+# --- interface ----------------------------------------------------------------
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC / "index.html")
