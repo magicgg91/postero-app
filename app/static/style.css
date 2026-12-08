@@ -531,14 +531,14 @@ label.inline { display:flex; gap:6px; align-items:center; }
   #filters-open .count { position:absolute; top:-6px; right:-6px; min-width:19px; height:19px; padding:0 5px; border-radius:10px;
     background:var(--accent); color:var(--accent-ink); font-size:11px; font-weight:700; display:grid; place-items:center; }
   #filters-open .count[hidden] { display:none; }
-  /* Raccourcis : les filtres en cours, touchés pour ouvrir la feuille au bon endroit */
-  #quick { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; margin:10px -14px 12px; padding:2px 14px; } #quick::-webkit-scrollbar { display:none; }
-  #quick button { flex:none; display:flex; align-items:center; gap:4px; white-space:nowrap; height:34px; padding:0 12px; border-radius:999px; font-size:14px; }
-  #quick button.set { border-color:var(--accent); color:var(--text); font-weight:600; }
-  #quick button svg { width:14px; height:14px; color:var(--muted); }
-  #quick button.box { gap:8px; } #quick .tick { width:15px; height:15px; border-radius:4px; border:1.5px solid var(--muted); flex:none; display:grid; place-items:center; }
-  #quick button.box.set .tick { background:var(--accent); border-color:var(--accent); }
-  #quick button.box.set .tick::after { content:""; width:7px; height:4px; border:2px solid var(--accent-ink); border-top:0; border-right:0; transform:translateY(-1px) rotate(-45deg); }
+  /* Rappel des filtres actifs (choix B) : une ligne de texte, seulement s'il y en a ; sinon la grille suit les onglets. */
+  #quick { display:flex; align-items:center; gap:8px; margin:6px 0 4px; font-size:14px; }
+  #quick[hidden] { display:none; }
+  #quick button { background:none; border:0; padding:8px 0; font-size:14px; }
+  #quick .q-open { flex:1; min-width:0; text-align:left; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #quick .q-open b { color:var(--text); font-weight:600; }
+  #quick .q-clear { flex:none; color:var(--accent); }
+  #grid { margin-top:12px; } #quick:not([hidden]) + .list-head + #grid { margin-top:4px; }
   .list-head { display:none; } /* le statut est le titre de la barre du haut ; tri et scan sont dans la feuille */
   /* Feuille de filtres */
   #filters { position:fixed; left:0; right:0; bottom:0; z-index:40; display:block; max-height:86vh; max-height:86dvh; overflow-y:auto; overscroll-behavior:contain;
