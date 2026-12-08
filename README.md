@@ -36,7 +36,7 @@ Outil auto-hébergé (Docker) pour remplacer les affiches de vos films, séries,
    - URL d'Emby et clé API d'administrateur (Emby > Avancé > Clés API) ;
    - clé API TMDB (gratuite) ;
    - si Emby et Postero voient les médias à des chemins différents : une règle par ligne, `chemin Emby=chemin Postero` ;
-   - **Tester les connexions**, puis **Scanner Emby** dans l'onglet Titres.
+   - **Tester la connexion** (Emby) et **Tester les clés** (sources) : une pastille verte ou rouge donne le résultat ; puis **Scanner Emby** dans l'onglet Titres.
 
 5. Le mode simulation est actif au départ : il montre le fichier qui serait écrit sans rien modifier. Essayez un titre, puis décochez-le quand le chemin affiché est le bon.
 
@@ -49,7 +49,7 @@ Mise à jour : `git pull && docker compose up -d --build`.
 - **Journal** : trois onglets. **Affiches posées** (avant / après, source et retouches, restauration, recherche et filtres), **Couverture** (un tableau par bibliothèque, chaque chiffre ouvre la liste) et **Scans d'Emby**.
 - **Réglages** : Emby, sources d'affiches (langues, ordre, taille minimale), chemins et dossiers exclus, mode d'écriture, scan automatique, notifications, apparence, nettoyage des sauvegardes et des titres disparus.
 
-Sur ordinateur, un rail d'icônes à gauche et le panneau des filtres toujours affiché à côté de la grille ; les Réglages s'ouvrent partie par partie depuis leur sommaire, **Enregistrer** en haut. Sur téléphone, deux onglets en bas (Titres, Réglages), filtres dans une feuille ; Import et Journal sont en tête des Réglages. Sur iPhone, **Partager > Sur l'écran d'accueil** installe Postero comme une app.
+Sur ordinateur, un rail d'icônes à gauche (Import et Journal en bas, près des Réglages) et le panneau des filtres toujours affiché à côté de la grille ; les Réglages s'ouvrent partie par partie depuis leur sommaire, **Enregistrer** en haut. Sur téléphone, deux onglets en bas (Titres, Réglages) ; en haut, une barre fixe avec le statut en titre, la loupe (recherche), le thème et Filtres, les types dessous ; filtres dans une feuille courte ; la page en cours reste en bas de l'écran ; Import et Journal sont en tête des Réglages. Sur iPhone, **Partager > Sur l'écran d'accueil** installe Postero comme une app.
 
 ## Sources d'affiches
 

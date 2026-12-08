@@ -112,7 +112,13 @@ function gridCols() {
   return cols > 0 && cols < 50 ? cols : 0;
 }
 function limitLabels() {
-  for (const o of $("#f-limit").options) o.textContent = `${o.value} lignes (${Number(o.value) * F.cols})`;
+  // Sur téléphone, la feuille met tri, nombre et taille sur une ligne : le nombre de titres seul.
+  const phone = matchMedia("(max-width:999px)").matches;
+  for (const o of $("#f-limit").options) o.textContent = phone ? `${Number(o.value) * F.cols} titres` : `${o.value} lignes (${Number(o.value) * F.cols})`;
+  for (const o of $("#f-sort").options) {
+    o.dataset.long ??= o.textContent;
+    o.textContent = phone ? o.dataset.long.replace(" (A → Z)", " A→Z") : o.dataset.long;
+  }
   if (!$("#view-pop").hidden) renderViewPop();
 }
 // Largeur de la fenêtre, du menu ou taille des vignettes changée : nouveau nombre par ligne,
@@ -233,9 +239,16 @@ function renderFilters(d) {
     el("button", { type: "button", class: "fbtn", "aria-pressed": String(F.lib === v), onclick: () => setFilter("lib", v) },
       el("span", { class: "ini", "aria-hidden": "true" }, v ? initials(label) : stackIcon()),
       el("span", { class: "lbl" }, label), el("span", { class: "n" }, fmt(n)))));
+  // Téléphone : la bibliothèque choisie sur une ligne, avec son nombre de titres.
+  $("#f-lib-sel").replaceChildren(...libs.map(([v, label, n]) => el("option", { value: v }, `${label} (${fmt(n)})`)));
+  $("#f-lib-sel").value = F.lib;
+  const cur = libs.find(([v]) => v === F.lib) || libs[0];
+  $(".lib-pick .lbl").textContent = cur[1];
+  $(".lib-pick .n").textContent = fmt(cur[2]);
   // Cases à cocher : elles s'ajoutent aux autres filtres (cliquer de nouveau les retire).
-  const more = [["missing", "Sans affiche dans Emby", "Titres sans image principale dans Emby"],
-    ["new", `Nouveaux (${d.new_days} jours)`, `Titres apparus au scan depuis moins de ${d.new_days} jours`]];
+  const phone = matchMedia("(max-width:999px)").matches;  // libellés courts : les deux cases sur une ligne
+  const more = [["missing", phone ? "Sans affiche" : "Sans affiche dans Emby", "Titres sans image principale dans Emby"],
+    ["new", phone ? `Nouveaux ${d.new_days} j` : `Nouveaux (${d.new_days} jours)`, `Titres apparus au scan depuis moins de ${d.new_days} jours`]];
   $("#f-more").replaceChildren(...more.map(([k, label, title]) =>
     el("button", { type: "button", class: "fbtn check", title, "aria-pressed": String(F[k]), onclick: () => setFilter(k, !F[k]) },
       el("span", { class: "box", "aria-hidden": "true" }), el("span", { class: "lbl" }, label),
@@ -281,6 +294,7 @@ async function loadItems() {
   $("#list-title").replaceChildren(title, " ", el("span", { class: "n" }, fmt(d.total)));
   lastScan = d.last_scan || 0;
   showScanAgo();
+  syncSearch(document.activeElement === $("#f-q"));
   $("#grid").replaceChildren(...d.items.map(tile));
   if (!d.total) {
     $("#grid").replaceChildren(el("p", { class: "muted empty" }, F.q || F.type || F.lib || F.missing || F.new
@@ -333,6 +347,23 @@ $("#f-q").addEventListener("input", (e) => {
   clearTimeout(qTimer);
   qTimer = setTimeout(() => setFilter("q", e.target.value.trim(), false), 300);
 });
+$("#f-lib-sel").addEventListener("change", (e) => setFilter("lib", e.target.value));
+// Téléphone : la loupe remplace la ligne du haut par le champ ; « Annuler » vide la recherche et remet la ligne.
+// Le champ reste ouvert tant qu'une recherche est en cours, pour qu'on la voie.
+function syncSearch(open) {
+  $(".tools").classList.toggle("searching", !!open || !!F.q || !!$("#f-q").value);
+}
+$("#search-open").addEventListener("click", () => { syncSearch(true); $("#f-q").focus(); });
+$("#search-cancel").addEventListener("click", () => {
+  clearTimeout(qTimer);
+  $("#f-q").value = "";
+  $("#f-q-clear").hidden = true;
+  if (F.q) setFilter("q", "", false);
+  syncSearch(false);
+  $("#search-open").focus({ preventScroll: true });
+});
+$("#f-q").addEventListener("keydown", (e) => { if (e.key === "Escape" && small.matches) $("#search-cancel").click(); });
+$("#f-q").addEventListener("blur", () => setTimeout(() => syncSearch(false), 150));  // champ vide quitté : la ligne revient
 // Croix de la recherche : vide le champ tout de suite et garde le curseur dedans pour une nouvelle saisie.
 $("#f-q-clear").addEventListener("click", () => {
   clearTimeout(qTimer);
@@ -403,6 +434,7 @@ function ago(t) {
 function showScanAgo() {
   $("#scan-ago").textContent = lastScan ? ago(lastScan) : "jamais scanné";
   $("#scan-ago").title = lastScan ? "Dernier scan : " + new Date(lastScan * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }) : "";
+  $("#scan-when").textContent = lastScan ? "Dernier scan " + ago(lastScan) : "Jamais scanné";
 }
 setInterval(() => { if (!$("#tab-items").hidden) showScanAgo(); }, 60000);
 
@@ -1717,17 +1749,34 @@ form.addEventListener("submit", guard(async (e) => {
   toast("Réglages enregistrés", true);
   await loadSettings();
 }));
+// Résultat d'un test (choix A du 8 décembre 2026) : une pastille verte « ✓ … » ou rouge « ✕ … · cause »
+// à côté du bouton, une par service testé. Elle reste jusqu'au changement de partie.
+const TEST_NAMES = { emby: "Emby", tmdb: "TMDB", fanart: "Fanart.tv", import: "Dossier d'import" };
+const pill = (ok, label, detail) => el("span", { class: "test-pill " + (ok ? "ok" : "ko") }, `${ok ? "✓" : "✕"} ${label}`,
+  ...(detail ? [el("small", {}, ` · ${detail}`)] : []));
+function showTest(nodes, where = ".test-res") {
+  for (const box of document.querySelectorAll(where)) box.replaceChildren(...nodes.map((n) => n.cloneNode(true)));
+}
+const testing = () => [el("span", { class: "test-pill busy" }, "Test en cours…")];
 // Notification de test : avec les adresses tapées, ou celles enregistrées si le champ est vide.
 $("#notify-test").addEventListener("click", guard(async () => {
-  const out = $("#notify-out");
-  out.textContent = "Envoi…"; out.className = "muted";
+  const where = "#notify-out, .set-head .test-res";
+  showTest(testing(), where);
   const r = await api("/api/notify/test", { json: { urls: form.elements.notify_url.value } }).catch((e) => ({ ok: false, detail: e.message }));
-  out.textContent = r.ok ? "Notification envoyée." : r.detail;
-  out.className = r.ok ? "ok" : "err";
+  showTest([pill(r.ok, r.ok ? "Notification envoyée" : "Échec", r.ok ? "" : r.detail)], where);
 }));
+// Connexions : Emby dans la partie Emby, TMDB (et Fanart.tv) dans les Sources.
 $("#test").addEventListener("click", guard(async () => {
-  const r = await api("/api/settings/test", { method: "POST" });
-  $("#test-out").textContent = Object.entries(r).map(([k, v]) => `${v.ok ? "OK " : "ÉCHEC"}  ${k} : ${v.detail}`).join("\n");
+  const part = { "set-emby": "emby", "set-sources": "sources" }[$("#tab-settings").dataset.sub] || "";
+  const btns = [$("#test"), $("#set-head-test")];
+  btns.forEach((b) => (b.disabled = true));
+  showTest(testing());
+  try {
+    const r = await api("/api/settings/test?part=" + part, { method: "POST" });
+    const one = part === "emby";
+    showTest(Object.entries(r).map(([k, v]) => pill(v.ok, one ? (v.ok ? "Connexion OK" : "Échec") : TEST_NAMES[k] || k, v.detail)));
+  } catch (e) { showTest([pill(false, "Échec", e.message)]); }
+  finally { btns.forEach((b) => (b.disabled = false)); }
 }));
 
 // --- démarrage ----------------------------------------------------------------
@@ -1890,7 +1939,10 @@ function openSub(id, push = true) {
   if (SET_TEST[id]) $("#set-head-test").textContent = SET_TEST[id][0];
   $("#set-head-hint").hidden = id !== "set-look";
   $("#set-head-hint").textContent = id === "set-look" ? "Appliquée tout de suite, sur cet appareil" : "";
-  $("#test-out").textContent = "";
+  showTest([]);
+  showTest([], "#notify-out");
+  $("#test").hidden = !(id === "set-emby" || id === "set-sources");  // téléphone : Tester dans la barre du bas
+  if (SET_TEST[id]) $("#test").textContent = SET_TEST[id][0];
   tocBtns.forEach((b) => b.classList.toggle("on", b.dataset.go === id));
   if (wide.matches) { pcPart = id; try { localStorage.setItem("postero.setPart", id); } catch { /* stockage indisponible */ } }
   if (push) history.pushState({ sub: id }, "");
@@ -1960,13 +2012,18 @@ const small = matchMedia("(max-width:999px)");
 const sortLabel = $("#f-sort").closest("label");
 function placeListControls() {
   if (small.matches) {
-    $(".tools").after($("#f-type"));
+    $(".tools").prepend($("#list-title"));  // le statut en titre de la barre du haut
+    $(".tools").append($("#f-type"));
     $(".list-opts").prepend(sortLabel);
     $("#slot-opts").append($(".list-opts"));
     $("#slot-scan").append($("#scan"));
     closeViewPop(false);
+    limitLabels();
   } else {
     $("#slot-type").append($("#f-type"));
+    $(".lh-title").prepend($("#list-title"));
+    $(".tools").classList.remove("searching");
+    limitLabels();
     $("#scan-ago").before($("#scan"));
     // Une ligne : Scanner, « il y a 2 h », tri, Affichage (nombre par page et taille des vignettes), pages.
     $(".view-wrap").before(sortLabel);

@@ -160,22 +160,56 @@ def put_settings(patch: dict):
     return _public(cfg)
 
 
+def _why(e: Exception) -> str:
+    """Cause d'un échec de connexion, en quelques mots."""
+    if isinstance(e, httpx.HTTPStatusError):
+        code = e.response.status_code
+        if code in (401, 403):
+            return f"clé refusée ({code})"
+        if code == 404:
+            return "adresse introuvable (404)"
+        return f"erreur {code} du serveur"
+    if isinstance(e, httpx.TimeoutException):
+        return "pas de réponse"
+    if isinstance(e, httpx.ConnectError):
+        return "serveur injoignable"
+    if isinstance(e, httpx.InvalidURL | httpx.UnsupportedProtocol):
+        return "adresse invalide"
+    msg = str(e) or type(e).__name__
+    if "non renseignée" in msg:  # le service est déjà nommé à côté
+        return "URL non renseignée" if msg.startswith("URL") else "clé non renseignée"
+    if "refusée" in msg:
+        return "clé refusée"
+    return msg
+
+
 @app.post("/api/settings/test")
-def test_settings():
+def test_settings(part: str = ""):
+    """Teste les connexions de la partie ouverte des Réglages : « emby », « sources » (TMDB, et Fanart.tv si
+    sa clé est renseignée) ; sans partie, tout, avec le dossier d'import."""
     cfg = config.load()
     out = {}
-    try:
-        info = make_emby(cfg).ping()
-        out["emby"] = {"ok": True, "detail": f"{info.get('ServerName', 'Emby')} {info.get('Version', '')}".strip()}
-    except (ValueError, httpx.HTTPError) as e:
-        out["emby"] = {"ok": False, "detail": str(e) or type(e).__name__}
-    try:
-        make_tmdb(cfg).ping()
-        out["tmdb"] = {"ok": True, "detail": "clé valide"}
-    except (ValueError, httpx.HTTPError) as e:
-        out["tmdb"] = {"ok": False, "detail": str(e) or type(e).__name__}
-    root = Path(cfg["import_dir"])
-    out["import"] = {"ok": root.is_dir(), "detail": f"{len(INDEX.local)} affiche(s) indexée(s)" if root.is_dir() else "dossier introuvable"}
+    if part in ("", "emby"):
+        try:
+            info = make_emby(cfg).ping()
+            out["emby"] = {"ok": True, "detail": f"{info.get('ServerName', 'Emby')} {info.get('Version', '')}".strip()}
+        except (ValueError, httpx.HTTPError) as e:
+            out["emby"] = {"ok": False, "detail": _why(e)}
+    if part in ("", "sources"):
+        try:
+            make_tmdb(cfg).ping()
+            out["tmdb"] = {"ok": True, "detail": "clé valide"}
+        except (ValueError, httpx.HTTPError) as e:
+            out["tmdb"] = {"ok": False, "detail": _why(e)}
+        if cfg["fanart_key"]:
+            try:
+                make_fanart(cfg).ping()
+                out["fanart"] = {"ok": True, "detail": "clé valide"}
+            except (ValueError, httpx.HTTPError) as e:
+                out["fanart"] = {"ok": False, "detail": _why(e)}
+    if part == "":
+        root = Path(cfg["import_dir"])
+        out["import"] = {"ok": root.is_dir(), "detail": f"{len(INDEX.local)} affiche(s) indexée(s)" if root.is_dir() else "dossier introuvable"}
     return out
 
 

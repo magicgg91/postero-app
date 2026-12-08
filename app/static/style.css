@@ -290,7 +290,13 @@ button.linkish { background:none; border:0; padding:0; color:var(--accent); text
   .cmp { --cmp-w:min(100%, 380px, calc((100vh - 300px) * 2 / 3)); padding:20px; }
 }
 fieldset { border:1px solid var(--line); border-radius:8px; margin:0; padding:8px 12px 12px; display:grid; gap:10px; } fieldset legend { padding:0 6px; color:var(--muted); }
-#test-out:empty { display:none; }
+/* Résultat d'un test : pastilles vertes ou rouges à côté du bouton (choix A). */
+.test-res { display:inline-flex; flex-wrap:wrap; gap:6px; align-items:center; } .test-res:empty { display:none; }
+.test-pill { display:inline-flex; align-items:center; gap:2px; white-space:nowrap; padding:6px 11px; border-radius:999px; font-size:13px; font-weight:600; line-height:1.2; }
+.test-pill small { font-size:12px; font-weight:500; opacity:.85; }
+.test-pill.ok { color:var(--ok); background:color-mix(in srgb, var(--ok) 14%, transparent); }
+.test-pill.ko { color:var(--err); background:color-mix(in srgb, var(--err) 14%, transparent); }
+.test-pill.busy { color:var(--muted); background:var(--card); }
 /* Page de connexion */
 .login-box [hidden], #account[hidden], #me[hidden] { display:none; }
 /* Page de connexion : une carte centrée sur un léger halo de la couleur de l'application. */
@@ -449,9 +455,10 @@ label.inline { display:flex; gap:6px; align-items:center; }
   .tile .new-badge { top:6px; left:6px; padding:1px 6px; font-size:9px; }
 }
 
-/* Téléphone et tablette (maquette A) : onglets en bas ; en haut, une ligne collante (recherche, Filtres, thème) ;
-   les filtres dans une feuille qui monte du bas ; la page en cours toujours sous le pouce. */
-#quick, #filters-open, .theme-t, .page-pill, #sheet-bg, .sheet-head, .sheet-more, .sheet-foot, #scan-ago, .view-wrap { display:none; }
+/* Téléphone et tablette (maquette A, haut et feuille du choix 1 du 8 décembre 2026) : onglets en bas ;
+   en haut, une barre fixe (statut en titre, loupe, thème, Filtres, puis les types) ;
+   les filtres dans une feuille courte qui monte du bas ; la page en cours toujours sous le pouce. */
+#quick, #filters-open, .theme-t, #search-open, #search-cancel, .lib-pick, .page-pill, #sheet-bg, .sheet-head, .sheet-more, .sheet-foot, #scan-ago, .view-wrap { display:none; }
 @media (max-width:999px) {
   :root { --tabbar:calc(58px + env(safe-area-inset-bottom)); }
   /* Onglets en bas (le menu #nav, déplacé par la mise en page) */
@@ -467,7 +474,6 @@ label.inline { display:flex; gap:6px; align-items:center; }
   .set-save { bottom:var(--tabbar); }
   /* Réglages (maquette R1) : Import et Journal quittent la barre du bas pour la liste des Réglages ;
      la liste façon Réglages d'iPhone, chaque partie s'ouvre seule avec « ‹ Réglages » en haut. */
-  #nav button[data-tab="import"], #nav button[data-tab="history"] { display:none; }
   .set-toc { display:none; }
   #tab-settings > h2 { font-size:28px; margin:6px 2px 4px; }
   .set-menu { display:block; }
@@ -486,7 +492,7 @@ label.inline { display:flex; gap:6px; align-items:center; }
   .sm-badge { background:var(--accent); color:var(--accent-ink); font-size:12px; font-weight:700; border-radius:10px; padding:1px 8px; }
   #tab-settings:not([data-sub]) .set-layout { display:none; }
   #tab-settings[data-sub] > h2, #tab-settings[data-sub] .set-menu, #tab-settings[data-sub] .set-card:not(.cur) { display:none; }
-  #tab-settings[data-sub]:not([data-form]) :is(.set-save, #test-out) { display:none; }
+  #tab-settings[data-sub]:not([data-form]) .set-save { display:none; }
   .sub-head { position:sticky; top:0; z-index:5; display:none; grid-template-columns:1fr auto 1fr; align-items:center; min-height:48px; margin:-6px -14px 10px;
     padding:calc(4px + env(safe-area-inset-top)) 10px 4px; background:color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); }
   #tab-settings[data-sub] .sub-head { display:grid; }
@@ -503,14 +509,21 @@ label.inline { display:flex; gap:6px; align-items:center; }
   body[data-tab="items"]:not(.modal-open) header { display:contents; }
   body[data-tab="items"]:not(.modal-open) header > :not(#nav) { display:none; }
   body[data-tab="items"] main { padding-top:0; }
-  .tools { position:sticky; top:0; z-index:6; flex-wrap:nowrap; gap:8px; margin:0 -14px; padding:calc(8px + env(safe-area-inset-top)) 14px 8px;
+  /* Barre du haut, fixe : statut en titre, loupe, thème, Filtres ; les types dessous. La loupe met le champ à la place de la ligne. */
+  .tools { position:sticky; top:0; z-index:6; flex-wrap:wrap; gap:2px; margin:0 -14px; padding:calc(6px + env(safe-area-inset-top)) 14px 0;
     background:color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); }
-  .tools .search { flex:1 1 auto; min-width:0; height:42px; }
+  .tools #list-title { flex:1 1 auto; min-width:0; font-size:26px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tools #list-title .n { font-size:16px; }
+  .tools .search { display:none; flex:1 1 0; min-width:0; height:42px; }
   .tools .search input { font-size:16px; } /* sous 16 px, l'iPhone zoome sur le champ */
   .icon-btn { position:relative; flex:none; width:42px; height:42px; padding:0; display:grid; place-items:center; border-radius:12px; color:var(--text); }
-  #filters-open { display:grid; } .tools .theme-t { display:none; }
-  /* Type : onglets sous la recherche, toujours visibles (le thème est dans le menu Réglages). */
-  #f-type { display:flex; gap:20px; overflow-x:auto; scrollbar-width:none; margin:2px -14px 0; padding:0 16px; background:none; border:0; border-radius:0;
+  .icon-btn svg { width:21px; height:21px; }
+  #search-open, .tools .theme-t { display:grid; border-color:transparent; background:none; }
+  #filters-open { display:grid; margin-left:4px; }
+  #search-cancel { flex:none; background:none; border:0; padding:10px 2px 10px 10px; color:var(--accent); font-size:16px; text-decoration:none; }
+  .tools.searching > :is(#list-title, #search-open, .theme-t, #filters-open) { display:none; }
+  .tools.searching .search { display:flex; } .tools.searching #search-cancel { display:block; }
+  #f-type { display:flex; flex:none; width:calc(100% + 28px); gap:20px; overflow-x:auto; scrollbar-width:none; margin:4px -14px 0; padding:0 16px; background:none; border:0; border-radius:0;
     border-bottom:1px solid var(--line); } #f-type::-webkit-scrollbar { display:none; }
   #f-type button { flex:none; padding:10px 0; border-radius:0; background:none; color:var(--muted); font-size:15px; border-bottom:2px solid transparent; margin-bottom:-1px; }
   #f-type button[aria-pressed="true"] { background:none; color:var(--text); font-weight:600; border-color:var(--accent); }
@@ -519,15 +532,14 @@ label.inline { display:flex; gap:6px; align-items:center; }
     background:var(--accent); color:var(--accent-ink); font-size:11px; font-weight:700; display:grid; place-items:center; }
   #filters-open .count[hidden] { display:none; }
   /* Raccourcis : les filtres en cours, touchés pour ouvrir la feuille au bon endroit */
-  #quick { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; margin:4px -14px 0; padding:2px 14px; } #quick::-webkit-scrollbar { display:none; }
+  #quick { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; margin:10px -14px 12px; padding:2px 14px; } #quick::-webkit-scrollbar { display:none; }
   #quick button { flex:none; display:flex; align-items:center; gap:4px; white-space:nowrap; height:34px; padding:0 12px; border-radius:999px; font-size:14px; }
   #quick button.set { border-color:var(--accent); color:var(--text); font-weight:600; }
   #quick button svg { width:14px; height:14px; color:var(--muted); }
   #quick button.box { gap:8px; } #quick .tick { width:15px; height:15px; border-radius:4px; border:1.5px solid var(--muted); flex:none; display:grid; place-items:center; }
   #quick button.box.set .tick { background:var(--accent); border-color:var(--accent); }
   #quick button.box.set .tick::after { content:""; width:7px; height:4px; border:2px solid var(--accent-ink); border-top:0; border-right:0; transform:translateY(-1px) rotate(-45deg); }
-  .list-head { margin:12px 0 8px; } #list-title { font-size:18px; letter-spacing:0; }
-  #pager-top { display:none; }
+  .list-head { display:none; } /* le statut est le titre de la barre du haut ; tri et scan sont dans la feuille */
   /* Feuille de filtres */
   #filters { position:fixed; left:0; right:0; bottom:0; z-index:40; display:block; max-height:86vh; max-height:86dvh; overflow-y:auto; overscroll-behavior:contain;
     padding:0 calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left)); background:var(--card); border-radius:22px 22px 0 0;
@@ -547,17 +559,24 @@ label.inline { display:flex; gap:6px; align-items:center; }
   #filters .fbtn { background:var(--bg); }
   #filters .fbtn[aria-pressed="true"] { background:var(--text); color:var(--bg); }
   .sheet-more { display:block; }
-  /* Bibliothèques : une liste, la choisie cochée. */
-  #filters #f-lib { flex-direction:column; flex-wrap:nowrap; gap:0; padding:4px; border-radius:14px; background:var(--bg); }
-  #filters #f-lib .fbtn { width:100%; height:44px; border:0; border-radius:10px; background:none; font-size:15px; padding:0 12px; }
-  #filters #f-lib .fbtn .lbl { flex:1; overflow:hidden; text-overflow:ellipsis; }
-  #filters #f-lib .fbtn[aria-pressed="true"] { background:var(--card2); color:var(--text); }
-  #filters #f-lib .fbtn[aria-pressed="true"] .n { color:var(--muted); opacity:1; }
-  #filters #f-lib .fbtn[aria-pressed="true"]::after { content:"✓"; color:var(--accent); font-weight:700; margin-left:4px; }
-  #slot-opts .list-opts { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
-  #slot-opts label { display:grid; gap:4px; font-size:13px; } #slot-opts label:first-child { grid-column:1 / -1; }
-  #slot-opts select { width:100%; height:42px; font-size:16px; background:var(--bg); }
-  #slot-scan #scan { width:100%; height:44px; background:var(--bg); color:var(--text); border-color:var(--line); font-weight:600; } #slot-scan #scan .opt { display:inline; }
+  /* Bibliothèque : une ligne (la choisie et son nombre) ; la liste s'ouvre dans le sélecteur du système. */
+  #filters #f-lib { display:none; }
+  .lib-pick { position:relative; display:flex; align-items:center; gap:8px; height:48px; padding:0 12px 0 14px; border-radius:12px; background:var(--bg); border:1px solid var(--line); font-size:16px; }
+  .lib-pick:focus-within { border-color:var(--accent); }
+  .lib-pick .lbl { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .lib-pick .n { color:var(--muted); font-size:15px; font-variant-numeric:tabular-nums; }
+  .lib-pick svg { color:var(--muted); }
+  .lib-pick select { position:absolute; inset:0; width:100%; height:100%; opacity:0; font-size:16px; cursor:pointer; }
+  /* Tri, nombre par page et taille des vignettes : une ligne de trois menus. */
+  #slot-opts .list-opts { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
+  #slot-opts label { display:block; min-width:0; font-size:0; }
+  #slot-opts select { width:100%; height:44px; padding:0 4px 0 10px; font-size:16px; background:var(--bg); text-overflow:ellipsis; }
+  /* Emby : une ligne, le dernier scan et le bouton. */
+  #filters .g-scan h2 { display:none; }
+  #slot-scan { display:flex; align-items:center; gap:12px; padding:10px 10px 10px 14px; border:1px solid var(--line); border-radius:12px; background:var(--bg); }
+  .sr-tx { flex:1; min-width:0; display:grid; gap:2px; } .sr-tx b { font-size:15px; font-weight:600; } .sr-tx small { color:var(--muted); font-size:13px; }
+  #slot-scan #scan { flex:none; height:38px; padding:0 14px; background:var(--card2); color:var(--text); border-color:var(--line); font-weight:600; font-size:15px; }
+  #slot-scan #scan .opt { display:none; }
   .sheet-foot { display:block; position:sticky; bottom:0; padding:14px 0 calc(14px + env(safe-area-inset-bottom)); background:linear-gradient(#0000, var(--card) 30%); margin-top:8px; }
   .sheet-foot button { width:100%; height:48px; border-radius:12px; font-size:16px; }
   /* Page en cours, au-dessus des onglets */
@@ -592,6 +611,7 @@ label.inline { display:flex; gap:6px; align-items:center; }
   .sbtn { display:flex; align-items:center; background:none; border:0; color:var(--muted); white-space:nowrap; }
   .sbtn:hover, #nav button:hover { color:var(--text); background:var(--card); } .sbtn.on { color:var(--text); background:var(--card2); } .sbtn.on svg { color:var(--accent); }
   .foot-row { display:flex; flex-direction:column-reverse; align-items:center; gap:6px; }
+  .foot-more { display:flex; flex-direction:column; align-items:center; gap:4px; padding:0 0 10px; margin:0 0 4px; border-bottom:1px solid var(--line); width:62px; }
   .foot-row .theme-toggle { padding:9px; border-radius:10px; }
   .me { display:flex; flex-direction:column; align-items:center; gap:6px; padding-top:4px; }
   .me .txt { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
@@ -670,14 +690,14 @@ label.inline { display:flex; gap:6px; align-items:center; }
   /* Une partie à la fois (choix P1) : titre, Tester et Enregistrer en haut de la partie ouverte. */
   .set-head { display:flex; align-items:center; gap:10px; position:sticky; top:0; z-index:5; min-height:46px; margin:-4px 0 0; padding:4px 0 6px; background:var(--bg); }
   .set-head h3 { margin:0 auto 0 0; font-family:var(--title); font-size:22px; letter-spacing:-.3px; }
-  .set-head button { height:38px; padding:0 16px; border-radius:10px; font-weight:600; }
+  .set-head button { height:38px; padding:0 16px; border-radius:10px; font-weight:600; white-space:nowrap; flex:none; }
+  .set-head h3 { white-space:nowrap; } .set-head .test-res { justify-content:flex-end; min-width:0; }
   .set-head #set-head-hint { font-size:13px; }
   .set-head [hidden] { display:none; }
   #tab-settings .set-card:not(.cur), #tab-settings .set-card.cur > h3, .set-save, #notify-test { display:none; }
   #tab-settings .set-card.cur > .set-desc:first-of-type { margin-top:0; }
   #tab-settings:not([data-form]) #settings { display:none; } /* partie hors du formulaire : pas de ligne vide au-dessus */
-  #tab-settings:not([data-sub="set-emby"], [data-sub="set-sources"]) #test-out { display:none; }
-  #test-out { margin:14px 0 0; }
+  #set-notify .bar { display:none; }  /* Envoyer un test et son résultat : en haut de la partie */
 }
 
 /* Réglages > Sauvegardes : titres disparus d'Emby */
@@ -716,6 +736,6 @@ label.inline { display:flex; gap:6px; align-items:center; }
 .g-foot { justify-content:flex-end; position:sticky; bottom:-16px; background:var(--card); padding:8px 0; margin-bottom:0; }
 @media (max-width:759px) { .g-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); } #group { padding:12px; } }
 /* Notifications : résultat du bouton « Tester » */
-#notify-out { font-size:13px; align-self:center; } #notify-out.ok { color:var(--ok); } #notify-out.err { color:var(--err); }
+#notify-out { align-self:center; }
 
 @keyframes spin { to { transform:rotate(360deg); } }
