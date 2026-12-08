@@ -1262,7 +1262,7 @@ def restore_all(body: LibraryJobIn):
         return {"dry_run": True, "titles": len(todo), "entries": sum(t["entries"] for t in todo),
                 "names": sorted(t["name"] for t in todo)[:50]}
     if not todo:
-        raise ValueError("Aucune affiche posée par Postero à annuler dans cette bibliothèque")
+        raise ValueError("Aucune affiche posée par Postero à annuler dans cette médiathèque")
     emby = make_emby(cfg) if cfg["refresh_after"] else None
     RESTORE_JOB.start(body.library, todo, lambda t: _restore_item(t["id"], cfg, emby))
     return {"dry_run": False, "started": True, "titles": len(todo)}
@@ -1314,7 +1314,7 @@ def import_batch(body: LibraryJobIn):
             plan.append(row)
         return {"dry_run": True, "mode": mode, "titles": len(todo), "plan": plan, "skipped": skipped}
     if not todo:
-        raise ValueError("Aucune affiche importée à poser dans cette bibliothèque")
+        raise ValueError("Aucune affiche importée à poser dans cette médiathèque")
 
     def work(t):
         _apply_item(by_id[t["id"]], by_id, Source(kind="import", ref=t["rel"]), None, mode, False, cfg)

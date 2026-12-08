@@ -1518,7 +1518,7 @@ async function loadCoverage() {
   J.sums.cov = d.last_scan ? `D'après le scan du ${whenFull(d.last_scan)} · un chiffre ouvre la liste` : "Aucun scan d'Emby pour l'instant";
   const th = (t, title) => el("th", { scope: "col", title }, t);
   $("#cov").replaceChildren(
-    el("thead", {}, el("tr", {}, th("Bibliothèque"), th("Titres"), el("th", { scope: "col", colspan: "2" }, "Remplacés"),
+    el("thead", {}, el("tr", {}, th("Médiathèque"), th("Titres"), el("th", { scope: "col", colspan: "2" }, "Remplacés"),
       th("À traiter", "Dont les titres qui ont une affiche importée"), th("Importées", "À traiter, une affiche importée correspond"),
       th("Ignorés"), th("Sans affiche", "Emby n'a aucune affiche pour ces titres"))),
     el("tbody", {}, ...(d.libraries.length ? d.libraries.map((r) => covRow(r, r.library))
@@ -1697,7 +1697,7 @@ RA.refresh = async () => {
   const d = await RA.load();
   $("#ra-info").textContent = (d.titles
     ? `${plural(d.titles, "titre")} concerné${d.titles > 1 ? "s" : ""} (${plural(d.entries, "affiche")} posée${d.entries > 1 ? "s" : ""} à annuler).`
-    : "Aucune affiche posée par Postero dans cette bibliothèque.")
+    : "Aucune affiche posée par Postero dans cette médiathèque.")
     + (d.dry_run ? " Mode simulation activé : rien ne sera écrit." : "");
   $("#ra-go").disabled = !d.titles || d.state.running;
 };
@@ -1706,7 +1706,7 @@ $("#ra-lib").addEventListener("change", guard(loadRestoreAll));
 $("#ra-go").addEventListener("click", guard(async () => {
   const d = RA.info;
   if (!d?.titles) return;
-  const where = $("#ra-lib").value ? `de « ${$("#ra-lib").value} »` : "de toutes les bibliothèques";
+  const where = $("#ra-lib").value ? `de « ${$("#ra-lib").value} »` : "de toutes les médiathèques";
   if (!d.dry_run && !confirm(`Revenir aux affiches d'avant Postero pour ${plural(d.titles, "titre")} ${where} ?\n\nLes affiches posées par Postero seront retirées (les sauvegardes d'origine sont remises).`)) return;
   $("#ra-go").disabled = true;
   const r = await RA.run({});
