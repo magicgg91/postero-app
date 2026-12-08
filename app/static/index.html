@@ -28,6 +28,10 @@
     <h2 id="f-lib-h">Bibliothèques</h2>
     <div id="f-lib" class="flist" role="group" aria-labelledby="f-lib-h"></div>
   </div>
+  <div class="fgroup">
+    <h2 id="f-more-h">Affiner</h2>
+    <div id="f-more" class="flist" role="group" aria-labelledby="f-more-h"></div>
+  </div>
 </div>
 </div>
 <div id="toast" hidden></div>
@@ -52,6 +56,15 @@
     </div>
     <div class="list-head">
       <h2 id="list-title">À traiter</h2>
+      <div class="list-opts">
+      <label class="inline muted">Tri
+        <select id="f-sort">
+          <option value="alpha">Titre (A → Z)</option>
+          <option value="added">Ajout récent</option>
+          <option value="year">Année récente</option>
+          <option value="year_asc">Année ancienne</option>
+        </select>
+      </label>
       <label class="inline muted">Par page
         <select id="f-limit">
           <option value="30">30</option>
@@ -60,6 +73,7 @@
           <option value="240">240</option>
         </select>
       </label>
+      </div>
     </div>
     <nav class="pager" id="pager-top" aria-label="Pages"></nav>
     <div id="grid" class="grid"></div>

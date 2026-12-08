@@ -27,19 +27,49 @@ def init() -> None:
             CREATE TABLE IF NOT EXISTS decisions(item_id TEXT PRIMARY KEY, status TEXT);
             CREATE TABLE IF NOT EXISTS presets(name TEXT PRIMARY KEY, style TEXT);
             CREATE TABLE IF NOT EXISTS tpdb_cache(key TEXT PRIMARY KEY, ts REAL, rows TEXT);
+            CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
             """
         )
+        # Colonnes ajoutées après coup : date d'ajout dans Emby, première apparition dans Postero.
+        cols = {r[1] for r in c.execute("PRAGMA table_info(items)")}
+        for col, kind in (("added", "TEXT"), ("first_seen", "REAL")):
+            if col not in cols:
+                c.execute(f"ALTER TABLE items ADD COLUMN {col} {kind}")
+
+
+def meta_get(key: str, default=None):
+    with conn() as c:
+        r = c.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+    return json.loads(r[0]) if r else default
+
+
+def meta_set(key: str, value) -> None:
+    with conn() as c:
+        c.execute("INSERT OR REPLACE INTO meta VALUES(?,?)", (key, json.dumps(value)))
 
 
 # --- titres ---------------------------------------------------------------
+COLS = ("id", "type", "name", "original", "year", "path", "tmdb", "parent_id", "idx", "library",
+        "series_name", "has_primary", "added", "first_seen")
+
+
 def replace_items(rows: list[dict]) -> None:
+    """Remplace la liste des titres par celle du scan. Un titre déjà connu garde sa date de première apparition ;
+    un titre nouveau prend la date du jour, sauf au tout premier scan (tout est alors « ancien »)."""
+    now = time.time()
     with conn() as c:
+        old = {r[0]: r[1] or 0 for r in c.execute("SELECT id, first_seen FROM items")}
+        first_scan = not old and meta_get("last_scan") is None
+        rows = [{"added": "", **r, "first_seen": old[r["id"]] if r["id"] in old else (0 if first_scan else now)}
+                for r in rows]
         c.execute("DELETE FROM items")
         c.executemany(
-            "INSERT OR REPLACE INTO items VALUES(:id,:type,:name,:original,:year,:path,:tmdb,"
-            ":parent_id,:idx,:library,:series_name,:has_primary)",
-            rows,
-        )
+            f"INSERT OR REPLACE INTO items({','.join(COLS)}) VALUES({','.join(':' + k for k in COLS)})", rows)
+
+
+def set_has_primary(item_id: str, value: int) -> None:
+    with conn() as c:
+        c.execute("UPDATE items SET has_primary=? WHERE id=?", (int(bool(value)), item_id))
 
 
 def all_items() -> list[dict]:

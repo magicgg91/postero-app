@@ -151,6 +151,7 @@ def _row(it: dict, library: str) -> dict:
         "library": library,
         "series_name": it.get("SeriesName") or it.get("Name") or "",
         "has_primary": 1 if (it.get("ImageTags") or {}).get("Primary") else 0,
+        "added": it.get("DateCreated") or "",
     }
 
 
@@ -167,6 +168,7 @@ def scan():
         for it in emby.items(types, parent_id=parent):
             rows[str(it["Id"])] = _row(it, lib.get("Name", ""))
     db.replace_items(list(rows.values()))
+    db.meta_set("last_scan", time.time())
     counts = {}
     for r in rows.values():
         counts[r["type"]] = counts.get(r["type"], 0) + 1
@@ -206,33 +208,86 @@ def _keep(s: str, want: str) -> bool:
     return want == "all" or s == want or (want == "todo" and s == "redhead")
 
 
-@app.get("/api/items")
-def list_items(type: str = "", library: str = "", q: str = "", status: str = "all", limit: int = 60, offset: int = 0):
-    by_id = _by_id()
-    applied, decided = db.applied_item_ids(), db.decisions()
-    qn = q.lower().strip()
-    out = []
-    # Compteurs de la barre latérale : par statut (avec les autres filtres) et par bibliothèque (avec les autres filtres).
-    counts = {"todo": 0, "redhead": 0, "done": 0, "ignored": 0, "all": 0}
-    lib_counts: dict[str, int] = {}
+NEW_DAYS = 7  # un titre apparu au scan depuis moins de 7 jours est « nouveau »
+SORTS = ("alpha", "added", "year", "year_asc")
 
-    for it in by_id.values():
-        if type and it["type"] != type:
+
+def _is_new(it: dict) -> bool:
+    return (it.get("first_seen") or 0) > time.time() - NEW_DAYS * 86400
+
+
+def _year(it: dict, by_id: dict):
+    y = it.get("year")
+    if not y and it["type"] == "Season":  # une saison sans année prend celle de sa série
+        y = (by_id.get(it.get("parent_id") or "") or {}).get("year")
+    return y
+
+
+def _sorted(items: list[dict], sort: str, by_id: dict) -> list[dict]:
+    """Ordre de la grille. La base rend l'ordre alphabétique ; les autres tris sont stables (à égalité, alphabétique)."""
+    if sort == "added":  # ajout récent d'abord (date d'ajout dans Emby)
+        return sorted(items, key=lambda it: it.get("added") or "", reverse=True)
+    if sort == "year":  # année récente d'abord, titres sans année à la fin
+        return sorted(items, key=lambda it: (_year(it, by_id) is not None, _year(it, by_id) or 0), reverse=True)
+    if sort == "year_asc":
+        return sorted(items, key=lambda it: (_year(it, by_id) is None, _year(it, by_id) or 0))
+    return items
+
+
+class Filters(BaseModel):
+    type: str = ""
+    library: str = ""
+    q: str = ""
+    status: str = "all"
+    missing: bool = False  # sans affiche dans Emby
+    new: bool = False  # apparus depuis NEW_DAYS jours
+    sort: str = "alpha"
+
+
+def _walk(by_id: dict, f: Filters, keep_id: str | None = None):
+    """Parcourt les titres dans l'ordre de la grille et donne, pour chacun qui passe le type et la recherche :
+    (titre, statut, affiches importées, passe la bibliothèque, passe les cases, passe le statut).
+    keep_id : ce titre passe toujours (fiche ouverte dont le statut a changé)."""
+    applied, decided = db.applied_item_ids(), db.decisions()
+    qn = f.q.lower().strip()
+    for it in _sorted(list(by_id.values()), f.sort if f.sort in SORTS else "alpha", by_id):
+        keep = it["id"] == keep_id
+        if not keep and f.type and it["type"] != f.type:
             continue
-        if qn and qn not in _display(it).lower() and qn not in (it["original"] or "").lower():
+        if not keep and qn and qn not in _display(it).lower() and qn not in (it["original"] or "").lower():
             continue
         s, matches = _status(it, by_id, applied, decided)
-        if _keep(s, status):
+        lib_ok = keep or not f.library or it["library"] == f.library
+        flags_ok = keep or ((not f.missing or not it["has_primary"]) and (not f.new or _is_new(it)))
+        yield it, s, matches, lib_ok, flags_ok, keep or _keep(s, f.status)
+
+
+@app.get("/api/items")
+def list_items(type: str = "", library: str = "", q: str = "", status: str = "all", missing: bool = False,
+               new: bool = False, sort: str = "alpha", limit: int = 60, offset: int = 0):
+    by_id = _by_id()
+    f = Filters(type=type, library=library, q=q, status=status, missing=missing, new=new, sort=sort)
+    out = []
+    # Compteurs de la barre latérale, chacun avec les autres filtres : par statut, par bibliothèque,
+    # et pour les cases « sans affiche » et « nouveaux » (sans compter ces deux cases elles-mêmes).
+    counts = {"todo": 0, "redhead": 0, "done": 0, "ignored": 0, "all": 0, "missing": 0, "new": 0}
+    lib_counts: dict[str, int] = {}
+    for it, s, matches, lib_ok, flags_ok, status_ok in _walk(by_id, f):
+        if flags_ok and status_ok:
             lib_counts[it["library"]] = lib_counts.get(it["library"], 0) + 1
-        if library and it["library"] != library:
+        if not lib_ok:
             continue
-        for k in counts:
+        if status_ok:
+            counts["missing"] += not it["has_primary"]
+            counts["new"] += _is_new(it)
+        if not flags_ok:
+            continue
+        for k in ("todo", "redhead", "done", "ignored", "all"):
             counts[k] += _keep(s, k)
-        if not _keep(s, status):
-            continue
-        out.append({**it, "display": _display(it), "status": s, "redhead": len(matches)})
+        if status_ok:
+            out.append({**it, "display": _display(it), "status": s, "redhead": len(matches), "new": _is_new(it)})
     return {"total": len(out), "items": out[offset: offset + limit], "libraries": db.libraries(),
-            "counts": counts, "lib_counts": lib_counts}
+            "counts": counts, "lib_counts": lib_counts, "new_days": NEW_DAYS}
 
 
 @app.get("/api/items/{item_id}")
@@ -255,24 +310,16 @@ def item_detail(item_id: str):
 
 
 @app.get("/api/items/{item_id}/neighbors")
-def item_neighbors(item_id: str, type: str = "", library: str = "", q: str = "", status: str = "all"):
+def item_neighbors(item_id: str, type: str = "", library: str = "", q: str = "", status: str = "all",
+                   missing: bool = False, new: bool = False, sort: str = "alpha"):
     """Titres précédent et suivant dans la liste filtrée (même ordre que la grille, toutes pages confondues).
     Le titre ouvert reste dans la liste même s'il ne passe plus le filtre (statut changé après un enregistrement)."""
     by_id = _by_id()
     if item_id not in by_id:
         raise HTTPException(404, "Titre inconnu")
-    applied, decided = db.applied_item_ids(), db.decisions()
-    qn = q.lower().strip()
-    seq = []
-    for it in by_id.values():
-        if it["id"] != item_id:
-            if (type and it["type"] != type) or (library and it["library"] != library):
-                continue
-            if qn and qn not in _display(it).lower() and qn not in (it["original"] or "").lower():
-                continue
-            if not _keep(_status(it, by_id, applied, decided)[0], status):
-                continue
-        seq.append(it)
+    f = Filters(type=type, library=library, q=q, status=status, missing=missing, new=new, sort=sort)
+    seq = [it for it, _s, _m, lib_ok, flags_ok, status_ok in _walk(by_id, f, keep_id=item_id)
+           if lib_ok and flags_ok and status_ok]
     i = next(n for n, it in enumerate(seq) if it["id"] == item_id)
 
     def pack(j: int):
@@ -525,7 +572,7 @@ def apply(body: ApplyIn):
         return {"dry_run": True, "plan": plan}
 
     backup_dir = config.DATA_DIR / "backups" / it["id"]
-    detail: dict = {"file": None, "emby_backup": None, "api": False}
+    detail: dict = {"file": None, "emby_backup": None, "api": False, "had_primary": it["has_primary"]}
     emby = make_emby(cfg) if (do_api or cfg["refresh_after"]) else None
     if do_file:
         detail["file"] = paths.write_poster(target, out, ext, backup_dir)
@@ -549,6 +596,7 @@ def apply(body: ApplyIn):
             pass
     detail["refreshed"] = refreshed
     hid = db.add_history(it["id"], _display(it), f"{body.source.kind}:{body.source.ref}", mode, detail)
+    db.set_has_primary(it["id"], 1)  # le titre a maintenant une affiche (filtre « sans affiche »)
     return {"dry_run": False, "history_id": hid, "detail": detail}
 
 
@@ -567,6 +615,8 @@ def _undo(h: dict, cfg: dict, emby: Emby | None) -> None:
         p = Path(d["emby_backup"])
         (emby or make_emby(cfg)).put_image(h["item_id"], p.read_bytes(), "image/png" if p.suffix == ".png" else "image/jpeg")
     db.mark_restored(h["id"])
+    if "had_primary" in d:  # annulé du plus récent au plus ancien : on finit sur l'état d'avant Postero
+        db.set_has_primary(h["item_id"], d["had_primary"])
 
 
 def _refresh(item_id: str, cfg: dict, emby: Emby | None) -> None:

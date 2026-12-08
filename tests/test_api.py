@@ -289,6 +289,39 @@ def test_exclude_dirs_from_settings_and_env(env, monkeypatch):
         client.put("/api/settings", json={"exclude_dirs": []})
 
 
+def test_filters_missing_new_and_sorts(env):
+    import time
+
+    from app import db
+    client, *_ = env
+    client.post("/api/scan")
+    ids = lambda qs: [i["id"] for i in client.get("/api/items?status=all&" + qs).json()["items"]]
+    # sans affiche dans Emby : Severance et sa saison (Dune a une image principale)
+    assert ids("missing=true") == ["20", "21"]
+    assert client.get("/api/items?status=all").json()["counts"]["missing"] == 2
+    # tris : année récente (la saison prend l'année de sa série), année ancienne, ajout récent
+    assert ids("sort=year") == ["20", "21", "10"]
+    assert ids("sort=year_asc") == ["10", "20", "21"]
+    with db.conn() as c:
+        c.execute("UPDATE items SET added = CASE id WHEN '10' THEN '2026-12-01T10:00:00Z' WHEN '21' THEN '2026-11-01T10:00:00Z' ELSE '2020-01-01T00:00:00Z' END")
+    assert ids("sort=added") == ["10", "21", "20"]
+    assert client.get("/api/items/21/neighbors?status=all&sort=added").json()["prev"]["id"] == "10"
+    # nouveaux : apparus depuis moins de 7 jours ; un titre déjà connu garde sa date au scan suivant
+    with db.conn() as c:
+        c.execute("UPDATE items SET first_seen = 0")
+        c.execute("UPDATE items SET first_seen = ? WHERE id = '20'", (time.time() - 3600,))
+    assert ids("new=true") == ["20"]
+    d = client.get("/api/items?status=all").json()
+    assert d["counts"]["new"] == 1 and [i["new"] for i in d["items"]] == [False, True, False]
+    client.post("/api/scan")
+    assert ids("new=true") == ["20"]
+    rows = [dict(r) for r in db.all_items()] + [{**dict(db.get_item("10")), "id": "99", "first_seen": None}]
+    db.replace_items(rows)  # un titre inconnu jusqu'ici : « nouveau » (ce n'est pas le premier scan)
+    assert db.get_item("99")["first_seen"] > time.time() - 60 and db.get_item("10")["first_seen"] == 0
+    client.post("/api/scan")
+    assert db.get_item("99") is None
+
+
 def test_unignore(env):
     client, *_ = env
     client.post("/api/scan")

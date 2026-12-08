@@ -55,7 +55,7 @@ class Emby:
             params = {
                 "Recursive": "true",
                 "IncludeItemTypes": types,
-                "Fields": "Path,ProviderIds,ProductionYear,OriginalTitle,SeriesId,ParentId,IndexNumber,SeriesName,ImageTags",
+                "Fields": "Path,ProviderIds,ProductionYear,OriginalTitle,SeriesId,ParentId,IndexNumber,SeriesName,ImageTags,DateCreated",
                 "StartIndex": start,
                 "Limit": 500,
             }

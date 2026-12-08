@@ -63,7 +63,8 @@ const STATUS = { todo: "à traiter", redhead: "affiche importée", done: "rempla
 // Statuts de la barre latérale : libellé du filtre et titre de la liste.
 const STATUS_LIST = [["todo", "À traiter"], ["redhead", "Affiche importée"], ["done", "Remplacés"], ["ignored", "Ignorés"], ["all", "Tous"]];
 const KIND = { Movie: "film", Series: "série", Season: "saison" };
-const F = { type: "", lib: "", status: "todo", q: "", page: 1, n: 60 };
+const F = { type: "", lib: "", status: "todo", q: "", page: 1, n: 60, sort: "alpha", missing: false, new: false };
+const SORTS = ["alpha", "added", "year", "year_asc"];
 let lastTotal = 0;
 
 function readUrl() {
@@ -73,6 +74,11 @@ function readUrl() {
   F.lib = u.get("lib") || "";
   F.status = u.get("status") || "todo";
   F.q = u.get("q") || "";
+  const sort = u.get("sort") || localStorage.getItem("postero.sort");
+  F.sort = SORTS.includes(sort) ? sort : "alpha";
+  F.missing = u.get("missing") === "1";
+  F.new = u.get("new") === "1";
+  $("#f-sort").value = F.sort;
   F.page = Math.max(1, parseInt(u.get("page"), 10) || 1);
   const n = Number(u.get("n")) || stored;
   F.n = LIMITS.includes(n) ? n : 60;
@@ -88,6 +94,9 @@ function writeUrl(push) {
   if (F.lib) u.set("lib", F.lib);
   if (F.status !== "todo") u.set("status", F.status);
   if (F.q) u.set("q", F.q);
+  if (F.missing) u.set("missing", "1");
+  if (F.new) u.set("new", "1");
+  if (F.sort !== "alpha") u.set("sort", F.sort);
   if (F.page > 1) u.set("page", F.page);
   if (F.n !== 60) u.set("n", F.n);
   const url = location.pathname + (u.toString() ? "?" + u : "");
@@ -155,6 +164,13 @@ function renderFilters(d) {
   $("#f-lib").replaceChildren(...libs.map(([v, label, n]) =>
     el("button", { type: "button", class: "fbtn", "aria-pressed": String(F.lib === v), onclick: () => setFilter("lib", v) },
       el("span", { class: "lbl" }, label), el("span", { class: "n" }, fmt(n)))));
+  // Cases à cocher : elles s'ajoutent aux autres filtres (cliquer de nouveau les retire).
+  const more = [["missing", "Sans affiche dans Emby", "Titres sans image principale dans Emby"],
+    ["new", `Nouveaux (${d.new_days} jours)`, `Titres apparus au scan depuis moins de ${d.new_days} jours`]];
+  $("#f-more").replaceChildren(...more.map(([k, label, title]) =>
+    el("button", { type: "button", class: "fbtn check", title, "aria-pressed": String(F[k]), onclick: () => setFilter(k, !F[k]) },
+      el("span", { class: "box", "aria-hidden": "true" }), el("span", { class: "lbl" }, label),
+      el("span", { class: "n" }, fmt(d.counts[k] || 0)))));
 }
 
 // Cases animées le temps du chargement (seulement si la grille est vide : sinon on garde l'ancienne page en place).
@@ -167,12 +183,13 @@ function tile(it) {
   const kind = KIND[it.type] || "";
   const label = STATUS[it.status] + (it.status === "redhead" && it.redhead > 1 ? ` (${it.redhead})` : "");
   const t = el("button", { type: "button", class: "tile skel", onclick: () => openDrawer(it.id),
-    "aria-label": `${it.display}${it.year ? ` (${it.year})` : ""}, ${kind}, ${label}` },
+    "aria-label": `${it.display}${it.year ? ` (${it.year})` : ""}, ${kind}, ${label}${it.new ? ", nouveau" : ""}` },
     el("img", { loading: "lazy", alt: "", src: `/api/emby-image/${it.id}?w=300`,
       onload: () => t.classList.remove("skel"),
       onerror: (e) => { e.target.remove(); t.classList.remove("skel"); t.classList.add("noimg"); } }),
     el("span", { class: "fallback", "aria-hidden": "true" }, it.display),
     el("span", { class: "dot st-" + it.status, title: label, "aria-hidden": "true" }),
+    it.new ? el("span", { class: "new-badge", "aria-hidden": "true" }, "Nouveau") : "",
     el("span", { class: "over", "aria-hidden": "true" },
       el("span", { class: "t" }, it.display),
       el("span", { class: "m" }, [it.year, kind, label].filter(Boolean).join(" · ")),
@@ -183,6 +200,7 @@ function tile(it) {
 async function loadItems() {
   const p = new URLSearchParams({
     type: F.type, library: F.lib, q: F.q, status: F.status, limit: F.n, offset: (F.page - 1) * F.n,
+    missing: F.missing, new: F.new, sort: F.sort,
   });
   skeletons(F.n);
   const d = await api("/api/items?" + p);
@@ -194,7 +212,7 @@ async function loadItems() {
   $("#list-title").replaceChildren(title, " ", el("span", { class: "n" }, fmt(d.total)));
   $("#grid").replaceChildren(...d.items.map(tile));
   if (!d.total) {
-    $("#grid").replaceChildren(el("p", { class: "muted empty" }, F.q || F.type || F.lib
+    $("#grid").replaceChildren(el("p", { class: "muted empty" }, F.q || F.type || F.lib || F.missing || F.new
       ? "Aucun titre pour ces filtres."
       : "Aucun titre ici : lancez un scan d'Emby ou choisissez un autre statut."));
   }
@@ -222,6 +240,10 @@ $("#f-type").addEventListener("click", (e) => {
   if (!b || b.dataset.v === F.type) return;
   document.querySelectorAll("#f-type button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
   setFilter("type", b.dataset.v);
+});
+$("#f-sort").addEventListener("change", (e) => {
+  localStorage.setItem("postero.sort", e.target.value); // le tri choisi reste d'une visite à l'autre
+  setFilter("sort", e.target.value);
 });
 $("#f-limit").addEventListener("change", (e) => {
   // Garde en vue le premier titre affiché en changeant le nombre par page.
@@ -384,7 +406,7 @@ async function loadNeighbors(id) {
   for (const k of ["prev", "next"]) { $("#d-" + k).disabled = true; $("#d-" + k).title = ""; }
   $("#d-pos").textContent = "";
   $("#a-go-next").disabled = true;
-  const p = new URLSearchParams({ type: F.type, library: F.lib, q: F.q, status: F.status });
+  const p = new URLSearchParams({ type: F.type, library: F.lib, q: F.q, status: F.status, missing: F.missing, new: F.new, sort: F.sort });
   const d = await api(`/api/items/${id}/neighbors?` + p);
   if (req !== NB.req) return;
   Object.assign(NB, { prev: d.prev, next: d.next });
