@@ -2255,7 +2255,7 @@ function segmented(sel) {
   sel._segSync = sync;
   sel.addEventListener("change", sync);
   sel.classList.add("has-seg");
-  sel.after(el("div", { class: "seg", role: "radiogroup" }, ...btns), ...(note ? [note] : []));
+  sel.after(el("div", { class: "segset", role: "radiogroup" }, ...btns), ...(note ? [note] : []));
   sync();
 }
 function syncSegs() { document.querySelectorAll("select.has-seg").forEach((s) => s._segSync?.()); }

@@ -362,15 +362,16 @@ body.login { min-height:100vh; min-height:100dvh; display:grid; grid-template-co
 .langs-add { display:flex; gap:8px; } .langs-add select { flex:1; min-width:0; }
 .set-card :is(input:not([type="checkbox"]), select, textarea) { background:var(--bg); }
 /* Réglages (maquettes du 8 décembre 2026) : rangées de boutons pour les menus courts, interrupteurs, une source par bloc. */
+/* Classe à part : .seg sert déjà au type et au menu Affichage, qui ne doivent pas se resserrer. */
 select.has-seg { display:none; }
-.seg { display:flex; padding:3px; border-radius:11px; background:var(--card2); border:1px solid var(--line); }
-.seg button { flex:1 1 0; min-width:0; height:34px; padding:0 6px; border:0; border-radius:8px; background:none; color:var(--text);
+.segset { display:flex; gap:4px; padding:3px; border-radius:11px; background:var(--card2); border:1px solid var(--line); }
+.segset button { flex:1 1 0; min-width:0; height:34px; padding:0 6px; border:0; border-radius:8px; background:none; color:var(--text);
   font-size:14px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.seg button:hover { background:color-mix(in srgb, var(--text) 7%, transparent); }
-.seg button.on { background:var(--accent); color:var(--accent-ink); font-weight:700; }
+.segset button:hover { background:color-mix(in srgb, var(--text) 7%, transparent); }
+.segset button.on { background:var(--accent); color:var(--accent-ink); font-weight:700; }
 .seg-note, .seg-hint { color:var(--muted); font-size:13px; font-weight:400; }
 .set-card label.check { flex-direction:row-reverse; justify-content:space-between; gap:14px; }
-#backups label.inline:has(.seg) { display:grid; gap:6px; flex:1 1 100%; }
+#backups label.inline:has(.segset) { display:grid; gap:6px; flex:1 1 100%; }
 .src-blk { border:1px solid var(--line); border-radius:12px; background:var(--bg); overflow:hidden; }
 .src-blk[open] { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
 .src-blk summary { display:flex; align-items:center; gap:12px; padding:12px 14px; font-weight:700; cursor:pointer; list-style:none; }
