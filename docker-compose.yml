@@ -25,6 +25,8 @@ services:
       # EMBY_URL: "http://emby:8096"
       # EMBY_API_KEY: ""
       # TMDB_API_KEY: ""
+      # FANART_API_KEY: ""   # clé personnelle Fanart.tv (facultative)
+      # NOTIFY_URL: ""       # adresse Apprise (ntfy, Telegram, Discord…), facultative
       # Optionnel : dossiers à laisser de côté, séparés par « ; » (en plus de ceux des Réglages).
       # Un nom de dossier (cherché à n'importe quel niveau) ou un chemin Emby complet ; majuscules ignorées.
       # EXCLUDE_DIRS: "Specials;/mnt/nas/films/Enfants"

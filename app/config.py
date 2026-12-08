@@ -8,7 +8,7 @@ from pathlib import Path
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 TMDB_LANGUAGES = "null,fr,en"  # sans texte d'abord, puis français, puis anglais
 OLD_TMDB_LANGUAGES = "fr,en,null"  # ancienne valeur par défaut (l'ordre ne comptait pas alors)
-SECRET_KEYS = ("emby_key", "tmdb_key", "tpdb_cookie")
+SECRET_KEYS = ("emby_key", "tmdb_key", "tpdb_cookie", "fanart_key", "notify_url")
 _lock = threading.Lock()
 
 
@@ -17,6 +17,7 @@ def defaults() -> dict:
         "emby_url": os.environ.get("EMBY_URL", ""),
         "emby_key": os.environ.get("EMBY_API_KEY", ""),
         "tmdb_key": os.environ.get("TMDB_API_KEY", ""),
+        "fanart_key": os.environ.get("FANART_API_KEY", ""),  # clé personnelle Fanart.tv (facultative)
         "path_map": [],  # [{"emby": "/mnt/films", "local": "/media/films"}]
         "import_dir": os.environ.get("IMPORT_DIR", "/import"),
         "write_mode": "file",  # file | api | both
@@ -34,6 +35,10 @@ def defaults() -> dict:
         # Dossiers à laisser de côté, en plus de ceux de la variable EXCLUDE_DIRS (voir excluded())
         "exclude_dirs": [],
         "scan_every": 0,  # scan automatique d'Emby toutes les N heures (0 : jamais)
+        # Notifications Apprise : une adresse par ligne (secrète : elle contient souvent un jeton)
+        "notify_url": os.environ.get("NOTIFY_URL", ""),
+        "notify_new": True,  # nouveaux titres après un scan automatique
+        "notify_errors": True,  # scan automatique raté, ThePosterDB en pause
     }
 
 
@@ -110,7 +115,7 @@ def _clean(key, value):
         return value if value in ("file", "api", "both") else "file"
     if key == "movie_naming":
         return value if value in ("auto", "poster", "name") else "auto"
-    if key in ("refresh_after", "dry_run", "tpdb_enabled"):
+    if key in ("refresh_after", "dry_run", "tpdb_enabled", "notify_new", "notify_errors"):
         return bool(value)
     if key == "tpdb_delay":
         try:
@@ -120,6 +125,8 @@ def _clean(key, value):
     if key == "tpdb_user":
         v = str(value).strip()
         return v if re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", v) else "RedHeadJedi"
+    if key == "notify_url":
+        return "\n".join(u.strip() for u in str(value).splitlines() if u.strip())
     if key == "tpdb_cookie":
         return str(value).replace("\n", " ").replace("\r", " ").strip()
     if key == "scan_every":

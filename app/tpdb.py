@@ -52,6 +52,9 @@ LIMITER = _Limiter()
 PAUSE = {"until": 0.0}
 
 
+ON_PAUSE: list = []  # fonctions appelées quand le connecteur se met en pause (notification)
+
+
 def _client(cfg: dict, transport=None) -> httpx.Client:
     headers = {"User-Agent": UA, "Accept-Language": "fr,en;q=0.8"}
     if cfg.get("tpdb_cookie"):
@@ -67,6 +70,11 @@ def _get(c: httpx.Client, url: str, delay: float) -> httpx.Response:
     r = c.get(url)
     if r.status_code in (403, 429):
         PAUSE["until"] = time.time() + PAUSE_SECONDS
+        for fn in ON_PAUSE:  # prévenir (notification), sans rien changer à la pause
+            try:
+                fn(r.status_code)
+            except Exception:
+                pass
         raise Blocked(f"ThePosterDB a refusé la requête ({r.status_code}) : connecteur en pause une heure.")
     r.raise_for_status()
     return r

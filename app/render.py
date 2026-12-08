@@ -189,6 +189,38 @@ def _logo(img: Image.Image, logo: Image.Image, opts: dict, frame_px: int) -> Non
     img.paste(lg, (int(x), int(y)), lg)
 
 
+BADGES = {"4K": "4K", "HDR": "HDR", "DV": "DOLBY VISION", "ATMOS": "ATMOS"}
+
+
+def _badges(img: Image.Image, b: dict, frame_px: int) -> None:
+    """Badges de qualité (4K, HDR, Dolby Vision, Atmos) en pastilles, alignés depuis un coin."""
+    labels = [BADGES[k] for k in (b.get("items") or []) if k in BADGES]
+    if not labels:
+        return
+    size = _clamp(b.get("size"), 16, 120, 34)
+    font = fonts.get(b.get("font"), size)
+    margin = frame_px + 30
+    pad_x, pad_y, gap = round(size * 0.45), round(size * 0.28), round(size * 0.35)
+    draw = ImageDraw.Draw(img)
+    boxes = []
+    for text in labels:
+        left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
+        boxes.append((text, right - left + 2 * pad_x, bottom - top + 2 * pad_y, left, top))
+    h = max(bh for _, _, bh, _, _ in boxes)
+    total = sum(bw for _, bw, _, _, _ in boxes) + gap * (len(boxes) - 1)
+    corner = b.get("corner") if b.get("corner") in ("top-left", "top-right", "bottom-left", "bottom-right") else "top-right"
+    x = margin if corner.endswith("left") else W - margin - total
+    y = margin if corner.startswith("top") else H - margin - h
+    alpha = round(255 * _clamp(b.get("opacity"), 0, 100, 70) / 100)
+    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    ld = ImageDraw.Draw(layer)
+    for text, bw, _bh, left, top in boxes:
+        ld.rounded_rectangle([x, y, x + bw, y + h], radius=round(h * 0.3), fill=_rgb(b.get("bg"), (0, 0, 0)) + (alpha,))
+        ld.text((x + pad_x - left, y + (h - (_bh - 2 * pad_y)) / 2 - top), text, font=font, fill=_rgb(b.get("color")) + (255,))
+        x += bw + gap
+    img.paste(layer, (0, 0), layer)
+
+
 def render(data: bytes, style: dict | None, logo: bytes | None = None) -> bytes:
     """Retourne un JPEG 1000x1500 (qualité 95). `logo` : le logo choisi (PNG), posé à la place du texte 1."""
     style = style or {}
@@ -213,6 +245,9 @@ def render(data: bytes, style: dict | None, logo: bytes | None = None) -> bytes:
     se = style.get("season") or {}
     if se.get("enabled"):
         _text(img, {**se, "text": season_text(se)}, frame_px)
+    ba = style.get("badges") or {}
+    if ba.get("enabled"):
+        _badges(img, ba, frame_px)
     if frame_px:
         ImageDraw.Draw(img).rectangle([0, 0, W - 1, H - 1], outline=_rgb(f.get("color")), width=frame_px)
     out = io.BytesIO()

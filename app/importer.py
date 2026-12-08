@@ -106,7 +106,7 @@ class Index:
             if e["rel"] not in found or found[e["rel"]][0] < score:
                 found[e["rel"]] = (score, e)
 
-        if base.get("tmdb"):
+        if base.get("tmdb") and item["type"] != "BoxSet":  # numéro de saga TMDB : pas celui d'un film
             for e in self.by_tmdb.get(base["tmdb"], []):
                 add(e, 100)
         for n in names:

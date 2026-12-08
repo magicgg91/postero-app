@@ -35,7 +35,8 @@ class Tmdb:
         return self._get(f"/search/{kind}", **params).get("results", [])
 
     def images(self, kind: str, tmdb_id: int, season: int | None = None, languages: str = "null,fr,en") -> dict:
-        """Réponse brute de TMDB : affiches, et logos pour un film ou une série (pas pour une saison)."""
+        """Réponse brute de TMDB : affiches, et logos pour un film ou une série (pas pour une saison).
+        kind « collection » : affiches d'une saga TMDB (collection Emby)."""
         path = f"/{kind}/{tmdb_id}/images"
         if kind == "tv" and season is not None:
             path = f"/tv/{tmdb_id}/season/{season}/images"

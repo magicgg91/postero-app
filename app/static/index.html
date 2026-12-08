@@ -96,6 +96,7 @@
         <button type="button" data-v="Movie">Films</button>
         <button type="button" data-v="Series">Séries</button>
         <button type="button" data-v="Season">Saisons</button>
+        <button type="button" data-v="BoxSet">Collections</button>
       </div>
       <button id="scan" type="button" class="primary">Scanner<span class="opt"> Emby</span></button>
       <button id="filters-open" type="button" class="icon-btn" aria-label="Filtres" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"></path></svg><span class="count" hidden></span></button>
@@ -143,6 +144,18 @@
     <p id="import-info" class="muted"></p>
     <button id="rescan">Réindexer le dossier</button>
 
+    <h2 style="margin-top:28px">Appliquer en lot</h2>
+    <p>Pose d'un coup, telles quelles, les affiches importées des titres « Affiche importée ». Un titre qui a plusieurs affiches importées possibles est laissé de côté : il reste à choisir dans sa fiche. Comme pour une affiche seule, l'ancienne est sauvegardée et chaque pose va au journal.</p>
+    <div class="bar">
+      <label class="inline">Bibliothèque <select id="ib-lib"><option value="">Toutes</option></select></label>
+      <button type="button" id="ib-sim">Simuler</button>
+      <button type="button" id="ib-go" class="primary">Appliquer…</button>
+    </div>
+    <p id="ib-info" class="muted"></p>
+    <div id="ib-prog" class="ra-prog" hidden><progress id="ib-bar" max="1" value="0"></progress><span id="ib-txt" class="muted"></span></div>
+    <ul id="ib-err" class="ra-err"></ul>
+    <div id="ib-plan" class="ib-plan"></div>
+
     <h2 style="margin-top:28px">ThePosterDB</h2>
     <p>Quand le connecteur est activé (Réglages), l'ouverture d'un titre cherche ce titre sur ThePosterDB et affiche ses affiches, tous artistes confondus, celles du profil configuré en tête. Rien n'est synchronisé en continu : deux requêtes à la première ouverture d'un titre (la recherche, puis la page du titre), une de plus à chaque clic sur « Voir plus » (page suivante), résultats gardés 30 jours, image en pleine résolution téléchargée seulement pour l'affiche choisie.</p>
     <p class="muted">Les conditions de ThePosterDB interdisent l'accès automatisé : c'est un choix personnel, pour un usage privé. Si le site refuse une requête (403, 429), le connecteur se met en pause une heure.</p>
@@ -170,6 +183,7 @@
         <button type="button" data-go="set-sources">Sources d'affiches</button>
         <button type="button" data-go="set-files">Fichiers et chemins</button>
         <button type="button" data-go="set-write">Écriture</button>
+        <button type="button" data-go="set-notify">Notifications</button>
         <button type="button" data-go="set-look">Apparence</button>
         <button type="button" data-go="account" hidden>Compte</button>
         <button type="button" data-go="backups">Sauvegardes</button>
@@ -207,6 +221,8 @@
             <select name="tmdb_min_width"><option value="0">aucune</option><option value="500">500 px</option><option value="1000">1000 px (taille de l'affiche enregistrée)</option><option value="1500">1500 px</option><option value="2000">2000 px</option></select></label>
           <label>Dans chaque langue, ranger par
             <select name="tmdb_sort"><option value="rating">note</option><option value="votes">nombre de votes</option><option value="size">taille</option></select></label>
+          <h4>Fanart.tv (optionnel)</h4>
+          <label>Clé API personnelle Fanart.tv (affiches de films, de séries et de saisons, dans l'ordre des langues ci-dessus)<input name="fanart_key" type="password"></label>
           <h4>ThePosterDB (optionnel)</h4>
           <label class="check"><input type="checkbox" name="tpdb_enabled"> Rechercher sur ThePosterDB à l'ouverture d'un titre (voir l'avertissement dans l'onglet Import)</label>
           <label>Artiste préféré (ses affiches passent en tête)<input name="tpdb_user" placeholder="RedHeadJedi"></label>
@@ -240,6 +256,15 @@
         </select></label>
           <label class="check"><input type="checkbox" name="refresh_after"> Demander un rafraîchissement des images à Emby après écriture</label>
           <label class="check"><input type="checkbox" name="dry_run"> Mode simulation (n'écrit rien)</label>
+        </section>
+        <section class="set-card" id="set-notify">
+          <h3>Notifications</h3>
+          <p class="muted set-desc">Prévenir sur votre téléphone ou votre messagerie, par <a href="https://github.com/caronc/apprise/wiki" target="_blank" rel="noopener">Apprise</a> : une adresse couvre Telegram, ntfy, Discord, Gotify, le courriel…</p>
+          <label><span>Adresses Apprise (une par ligne, par exemple <code>ntfys://ntfy.sh/mon-sujet</code> ou <code>tgram://jeton/identifiant</code>)</span>
+        <textarea name="notify_url" rows="2" spellcheck="false"></textarea></label>
+          <label class="check"><input type="checkbox" name="notify_new"> Nouveaux titres après un scan automatique (seulement s'il y en a)</label>
+          <label class="check"><input type="checkbox" name="notify_errors"> Erreurs : scan automatique raté, ThePosterDB en pause</label>
+          <div class="bar"><button type="button" id="notify-test">Tester</button><span id="notify-out" class="muted" role="status"></span></div>
         </section>
         <div class="bar set-save"><button class="primary" type="submit">Enregistrer</button><button type="button" id="test">Tester les connexions</button></div>
         <pre id="test-out" class="muted"></pre>
@@ -300,6 +325,7 @@
       <p class="d-meta"><span id="d-meta" class="muted"></span><span id="d-status" class="chip"></span></p>
     </div>
     <div class="d-actions">
+      <button id="a-group" type="button" hidden title="La même affiche et le même style pour la série et toutes ses saisons, chacune avec son numéro">Série et saisons…</button>
       <button id="a-original" type="button" hidden title="Annule tout ce que Postero a écrit pour ce titre, de la plus récente à la plus ancienne opération">Revenir à l'origine</button>
       <button id="a-ignore" type="button">Ignorer</button>
     </div>
@@ -324,6 +350,7 @@
         <button type="button" role="tab" id="t-tpdb" data-src="tpdb" aria-controls="p-tpdb">ThePosterDB <span class="n"></span></button>
         <button type="button" role="tab" id="t-import" data-src="import" aria-controls="p-import">Importées <span class="n"></span></button>
         <button type="button" role="tab" id="t-tmdb" data-src="tmdb" aria-controls="p-tmdb">TMDB <span class="n"></span></button>
+        <button type="button" role="tab" id="t-fanart" data-src="fanart" aria-controls="p-fanart" hidden>Fanart <span class="n"></span></button>
         <button type="button" role="tab" id="t-emby" data-src="emby" aria-controls="p-emby">Actuelle</button>
       </div>
       <div id="p-tpdb" class="tabpanel" role="tabpanel" aria-labelledby="t-tpdb">
@@ -352,6 +379,10 @@
         <p id="c-tmdb-err" class="note"></p>
         <div id="c-tmdb" class="thumbs"></div>
         <p id="c-tmdb-small" class="note" hidden><button type="button" class="linkish"></button></p>
+      </div>
+      <div id="p-fanart" class="tabpanel" role="tabpanel" aria-labelledby="t-fanart" hidden>
+        <p id="c-fanart-msg" class="note"></p>
+        <div id="c-fanart" class="thumbs"></div>
       </div>
       <div id="p-emby" class="tabpanel" role="tabpanel" aria-labelledby="t-emby" hidden>
         <p class="note">L'affiche actuelle d'Emby, pour la retoucher (titre, cadre, dégradé).</p>
@@ -389,6 +420,20 @@
     </section>
   </div>
 </aside>
+<dialog id="group" aria-labelledby="g-title">
+  <form method="dialog" class="g-head">
+    <h2 id="g-title">Série et saisons</h2>
+    <button type="submit" aria-label="Fermer" title="Fermer">✕</button>
+  </form>
+  <p class="note">La même image et le même style pour la série et ses saisons. Chaque saison reçoit son numéro, avec les réglages « Numéro de saison » retenus pour les saisons.</p>
+  <label class="toggle"><input type="checkbox" id="g-num" checked> Numéro de saison sur les saisons</label>
+  <div id="g-grid" class="g-grid"></div>
+  <div id="g-out" class="msg" role="status" aria-live="polite"></div>
+  <div class="bar g-foot">
+    <button type="button" id="g-sim">Simuler</button>
+    <button type="button" id="g-go" class="primary">Enregistrer tout</button>
+  </div>
+</dialog>
 <script src="/static/app.js"></script>
 </body>
 </html>

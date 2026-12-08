@@ -38,8 +38,9 @@ def env(tmp_path, monkeypatch):
             {"Id": "21", "Type": "Season", "Name": "Season 1", "IndexNumber": 1, "SeriesId": "20", "ParentId": "20",
              "SeriesName": "Severance", "Path": str(series / "Season 1")},
         ],
+        "BoxSet": [],
     }
-    calls = {"posts": [], "refresh": []}
+    calls = {"posts": [], "refresh": [], "items": items}  # items : un test peut ajouter des titres avant de scanner
 
     def handler(req: httpx.Request) -> httpx.Response:
         path = req.url.path
@@ -47,7 +48,7 @@ def env(tmp_path, monkeypatch):
             return httpx.Response(200, json=[{"Name": "Films", "CollectionType": "movies", "ItemId": "L1"},
                                              {"Name": "Séries", "CollectionType": "tvshows", "ItemId": "L2"}])
         if path == "/emby/Items":
-            rows = items[req.url.params["ParentId"]]
+            rows = items[req.url.params.get("ParentId") or req.url.params["IncludeItemTypes"]]
             return httpx.Response(200, json={"Items": rows, "TotalRecordCount": len(rows)})
         if path.startswith("/emby/Items/") and path.endswith("/Images/Primary"):
             if req.method == "POST":
@@ -784,3 +785,230 @@ def test_restore_all_by_library(env, monkeypatch):
     assert season.exists()  # l'autre bibliothèque n'est pas touchée
     assert client.get("/api/restore-all").json()["titles"] == 1
     assert client.post("/api/restore-all", json={"library": "Films", "dry_run": False}).status_code == 400
+
+
+def _wait_job(client, url):
+    import time as _t
+    for _ in range(200):
+        st = client.get(url).json()["state"]
+        if not st["running"]:
+            return st
+        _t.sleep(0.02)
+    raise AssertionError("tâche jamais terminée")
+
+
+def test_import_batch(env, monkeypatch):
+    """Appliquer en lot : simulation qui liste et n'écrit rien ; titre à plusieurs affiches laissé de côté ;
+    puis pose en tâche de fond, telles quelles, avec journal."""
+    client, tmp, imp, calls = env
+    _fresh_data(client, tmp, imp, monkeypatch)
+    client.post("/api/scan")
+    poster = _jpeg()
+    (imp / "Dune (2021).jpg").write_bytes(poster)
+    (imp / "Severance (2022) - Season 1.jpg").write_bytes(_jpeg())
+    (imp / "Severance (2022) - S01.jpg").write_bytes(_jpeg())  # deux affiches possibles pour la saison 1
+    client.post("/api/import/rescan")
+    info = client.get("/api/import/batch").json()
+    assert (info["titles"], info["skipped"]) == (1, 1)
+    assert client.get("/api/import/batch?library=Séries").json()["titles"] == 0
+
+    r = client.post("/api/import/batch", json={"dry_run": True}).json()
+    assert r["dry_run"] is True and r["titles"] == 1
+    assert r["plan"][0]["name"] == "Dune" and r["plan"][0]["file"] == "Dune (2021).jpg"
+    assert r["plan"][0]["target"].endswith("Dune (2021)/poster.*")
+    assert r["skipped"][0]["name"] == "Severance — Season 1" and r["skipped"][0]["count"] == 2
+    dune = tmp / "films" / "Dune (2021)" / "poster.jpg"
+    assert not dune.exists() and client.get("/api/history").json() == []
+
+    r = client.post("/api/import/batch", json={"dry_run": False}).json()
+    assert r == {"dry_run": False, "started": True, "titles": 1, "skipped": 1}
+    st = _wait_job(client, "/api/import/batch")
+    assert (st["done"], st["entries"], st["errors"]) == (1, 1, [])
+    assert dune.read_bytes() == poster  # telle quelle
+    h = client.get("/api/history").json()
+    assert len(h) == 1 and h[0]["source"] == "import:Dune (2021).jpg"
+    assert client.get("/api/import/batch").json()["titles"] == 0  # Dune est maintenant « remplacé »
+    assert client.post("/api/import/batch", json={"dry_run": False}).status_code == 400
+
+
+def test_quality_read_from_emby_streams():
+    """Badges : qualité déduite des flux qu'Emby donne au scan (films seulement)."""
+    v4k = {"Type": "Video", "Width": 3840, "Height": 1600, "VideoRange": "HDR 10", "DisplayTitle": "4K HEVC HDR"}
+    dv = {"Type": "Video", "Width": 3840, "Height": 2160, "VideoRange": "HDR", "DisplayTitle": "4K Dolby Vision", "VideoRangeType": "DOVIWithHDR10"}
+    atmos = {"Type": "Audio", "DisplayTitle": "Anglais TrueHD 7.1 Atmos"}
+    hd = {"Type": "Video", "Width": 1920, "Height": 800, "VideoRange": "SDR", "DisplayTitle": "1080p H264"}
+    movie = lambda *s: {"Type": "Movie", "MediaStreams": list(s)}
+    assert main._quality(movie(v4k)) == ["4K", "HDR"]
+    assert main._quality(movie(dv, atmos)) == ["4K", "HDR", "DV", "ATMOS"]
+    assert main._quality(movie(hd, {"Type": "Audio", "DisplayTitle": "Français AC3 5.1"})) == []
+    assert main._quality({"Type": "Series", "MediaStreams": [v4k]}) == []
+    assert main._quality({"Type": "Movie"}) == []
+
+
+def test_series_seasons_for_the_group_dialog(env, monkeypatch):
+    client, tmp, imp, calls = env
+    _fresh_data(client, tmp, imp, monkeypatch)
+    client.post("/api/scan")
+    r = client.get("/api/items/20/seasons").json()
+    assert [(s["id"], s["idx"]) for s in r] == [("21", 1)]
+    assert client.get("/api/items/10/seasons").status_code == 404
+
+
+def test_collections_scanned_and_written_by_api_only(env, monkeypatch):
+    """Collections Emby : type BoxSet dans la grille, affiches de saga TMDB, écriture par l'API seulement
+    (même en mode fichier), avec sauvegarde de l'affiche actuelle ; ThePosterDB n'est pas interrogé."""
+    client, tmp, imp, calls = env
+    _fresh_data(client, tmp, imp, monkeypatch)
+    calls["items"]["BoxSet"] = [{"Id": "90", "Type": "BoxSet", "Name": "Dune - Saga", "Path": "/config/collections/Dune [boxset]",
+                                 "ImageTags": {"Primary": "t"}}]
+    assert client.post("/api/scan").json()["counts"]["BoxSet"] == 1
+    r = client.get("/api/items?type=BoxSet").json()
+    assert [i["id"] for i in r["items"]] == ["90"] and "Collections" in r["libraries"]
+    d = client.get("/api/items/90").json()
+    assert "API d'Emby" in d["target"]["api_only"]
+
+    from app.tmdb import Tmdb
+    seen = []
+
+    def tmdb(req):
+        seen.append((req.url.path, dict(req.url.params)))
+        if req.url.path == "/3/search/collection":
+            return httpx.Response(200, json={"results": [{"id": 726871}]})
+        if req.url.path == "/3/collection/726871/images":
+            return httpx.Response(200, json={"posters": [{"file_path": "/saga.jpg", "iso_639_1": "fr", "width": 1000,
+                                                          "height": 1500, "vote_average": 5}]})
+        return httpx.Response(404)
+    monkeypatch.setattr(main, "make_tmdb", lambda cfg=None: Tmdb("k", transport=httpx.MockTransport(tmdb)))
+    c = client.get("/api/items/90/candidates").json()
+    assert seen[0][1]["query"] == "Dune" and "year" not in seen[0][1]
+    assert [p["file_path"] for p in c["tmdb"]] == ["/saga.jpg"]
+
+    client.put("/api/settings", json={"tpdb_enabled": True})
+    assert client.get("/api/items/90/tpdb").json()["unsupported"] is True
+    client.put("/api/settings", json={"tpdb_enabled": False})
+
+    (imp / "Dune - Saga.jpg").write_bytes(_jpeg())
+    client.post("/api/import/rescan")
+    plan = client.post("/api/apply", json={"item_id": "90", "source": {"kind": "import", "ref": "Dune - Saga.jpg"},
+                                           "mode": "file", "dry_run": True}).json()["plan"]
+    assert plan["mode"] == "api" and "file" not in plan
+    r = client.post("/api/apply", json={"item_id": "90", "source": {"kind": "import", "ref": "Dune - Saga.jpg"},
+                                        "mode": "file", "dry_run": False}).json()
+    assert r["detail"]["api"] is True and r["detail"]["file"] is None and r["detail"]["emby_backup"]
+    assert calls["posts"][-1][0] == "/emby/Items/90/Images/Primary"
+    assert client.post(f"/api/history/{r['history_id']}/restore").status_code == 200
+    assert len(calls["posts"]) == 2  # l'affiche d'avant renvoyée à Emby
+
+
+def test_fanart_posters_by_language_cached_and_safe(env, monkeypatch):
+    """Fanart.tv : rien sans clé ; films par TMDB, saisons par TVDB de la série ; ordre des langues
+    (« 00 » = sans texte) puis « j'aime » ; réponse gardée ; seules les images d'assets.fanart.tv sont lues."""
+    from app import fanart
+    client, tmp, imp, calls = env
+    _fresh_data(client, tmp, imp, monkeypatch)
+    calls["items"]["L2"][0]["ProviderIds"] = {"Tvdb": "371980"}
+    client.post("/api/scan")
+    assert client.get("/api/items/10/fanart").json() == {"enabled": False, "results": []}
+    client.put("/api/settings", json={"fanart_key": "fk", "tmdb_languages": "null,fr,en"})
+    assert client.get("/api/settings").json()["fanart_key_set"] is True
+    assert "fanart_key" not in client.get("/api/settings").json()
+
+    A = "https://assets.fanart.tv/fanart"
+    seen = []
+
+    def server(req):
+        seen.append(req.url.path)
+        assert req.url.params["api_key"] == "fk"
+        if req.url.path == "/v3/movies/438631":
+            return httpx.Response(200, json={"movieposter": [
+                {"id": "1", "url": f"{A}/movies/438631/movieposter/en.jpg", "lang": "en", "likes": "9"},
+                {"id": "2", "url": f"{A}/movies/438631/movieposter/fr.jpg", "lang": "fr", "likes": "1"},
+                {"id": "3", "url": f"{A}/movies/438631/movieposter/no.jpg", "lang": "00", "likes": "0"},
+                {"id": "4", "url": "https://evil.example/x.jpg", "lang": "fr", "likes": "99"},
+                {"id": "5", "url": f"{A}/movies/438631/movieposter/fr2.jpg", "lang": "fr", "likes": "5"}]})
+        if req.url.path == "/v3/tv/371980":
+            return httpx.Response(200, json={"tvposter": [{"url": f"{A}/tv/371980/tvposter/a.jpg", "lang": "en", "likes": "3"}],
+                                             "seasonposter": [
+                {"url": f"{A}/tv/371980/seasonposter/s1.jpg", "lang": "en", "likes": "2", "season": "1"},
+                {"url": f"{A}/tv/371980/seasonposter/s2.jpg", "lang": "en", "likes": "8", "season": "2"}]})
+        return httpx.Response(404)
+    real = fanart.Fanart
+    monkeypatch.setattr(main, "make_fanart", lambda cfg=None: real("fk", transport=httpx.MockTransport(server)))
+
+    r = client.get("/api/items/10/fanart").json()
+    assert [p["url"].rsplit("/", 1)[1] for p in r["results"]] == ["no.jpg", "fr2.jpg", "fr.jpg", "en.jpg"]
+    assert r["results"][0]["thumb"].startswith("https://assets.fanart.tv/preview/") and r["cached"] is False
+    assert client.get("/api/items/10/fanart").json()["cached"] is True and seen == ["/v3/movies/438631"]
+    s = client.get("/api/items/21/fanart").json()["results"]
+    assert [p["url"].rsplit("/", 1)[1] for p in s] == ["s1.jpg"]
+    assert [p["url"].rsplit("/", 1)[1] for p in client.get("/api/items/20/fanart").json()["results"]] == ["a.jpg"]
+
+    bad = client.post("/api/preview", json={"source": {"kind": "fanart", "ref": "https://evil.example/x.jpg"}})
+    assert bad.status_code == 400
+    with pytest.raises(ValueError):
+        fanart.fetch_image("https://assets.fanart.tv.evil.example/fanart/movies/1/movieposter/a.jpg")
+
+
+def test_notifications_after_auto_scan_and_on_errors(env, monkeypatch):
+    """Apprise : nouveaux titres après un scan automatique (rien s'il n'y a rien de nouveau), une seule alerte
+    par série d'échecs du scan, alerte sur pause ThePosterDB ; adresse secrète ; bouton Tester."""
+    import time
+
+    from app import db, notify
+    client, tmp, imp, calls = env
+    _fresh_data(client, tmp, imp, monkeypatch)
+    sent = []
+    monkeypatch.setattr(notify, "_send", lambda urls, title, body: (sent.append((urls, title, body)), (True, "envoyée"))[1])
+    monkeypatch.setattr(notify, "_spawn", lambda fn: fn())
+    monkeypatch.setenv("PUBLIC_URL", "https://postero.example")
+    main.AUTO.stop.set()
+    try:
+        client.put("/api/settings", json={"notify_url": " ntfys://ntfy.sh/sujet \n\n tgram://a/b ", "scan_every": 6})
+        s = client.get("/api/settings").json()
+        assert s["notify_url_set"] is True and "notify_url" not in s and s["notify_new"] is True
+
+        def due():
+            db.meta_set("last_scan", time.time() - 7 * 3600)
+            db.meta_set("auto_scan_try", None)
+        due()
+        assert main.AUTO.run_once() is True and sent == []  # premier scan : tout est « nouveau », rien d'envoyé
+        calls["items"]["L1"].append({"Id": "11", "Type": "Movie", "Name": "Arrival", "ProductionYear": 2016, "Path": "/x/a.mkv"})
+        due()
+        assert main.AUTO.run_once() is True
+        assert len(sent) == 1 and sent[0][0] == ["ntfys://ntfy.sh/sujet", "tgram://a/b"]
+        assert "1 nouveau titre" in sent[0][1] and "• Arrival" in sent[0][2] and "1 sans affiche" in sent[0][2]
+        assert sent[0][2].endswith("https://postero.example/")
+        due()
+        main.AUTO.run_once()
+        assert len(sent) == 1  # rien de nouveau : rien d'envoyé
+
+        def down(cfg=None):
+            raise ValueError("Emby injoignable")
+        monkeypatch.setattr(main, "make_emby", down)
+        due()
+        main.AUTO.run_once()
+        due()
+        main.AUTO.run_once()
+        assert [t for _, t, _ in sent[1:]] == ["Postero : scan automatique d'Emby raté"]  # une seule fois
+
+        for fn in tpdb.ON_PAUSE:
+            fn(429)
+        assert sent[-1][1] == "Postero : ThePosterDB en pause" and "(429)" in sent[-1][2]
+        client.put("/api/settings", json={"notify_errors": False})
+        for fn in tpdb.ON_PAUSE:
+            fn(403)
+        assert len(sent) == 3
+
+        r = client.post("/api/notify/test", json={"urls": ""}).json()
+        assert r == {"ok": True, "detail": "envoyée"} and sent[-1][0] == ["ntfys://ntfy.sh/sujet", "tgram://a/b"]
+        client.post("/api/notify/test", json={"urls": "discord://x/y"})
+        assert sent[-1][0] == ["discord://x/y"]
+    finally:
+        client.put("/api/settings", json={"scan_every": 0})
+        db.meta_set("auto_scan_error", None)
+
+
+def test_apprise_rejects_unknown_address():
+    from app import notify
+    ok, detail = notify._send(["pas-une-adresse"], "t", "b")
+    assert ok is False and "non reconnue" in detail

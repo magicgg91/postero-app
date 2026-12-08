@@ -49,13 +49,16 @@ class Emby:
                 return self._get(f"/Users/{self._admin_user()}/Items", params).json()
             raise
 
-    def items(self, types: str, parent_id: str | None = None):
+    FIELDS = "Path,ProviderIds,ProductionYear,OriginalTitle,SeriesId,ParentId,IndexNumber,SeriesName,ImageTags,DateCreated"
+
+    def items(self, types: str, parent_id: str | None = None, streams: bool = False):
+        """Titres des types demandés. streams : avec les flux vidéo et audio (qualité des films : 4K, HDR…)."""
         start = 0
         while True:
             params = {
                 "Recursive": "true",
                 "IncludeItemTypes": types,
-                "Fields": "Path,ProviderIds,ProductionYear,OriginalTitle,SeriesId,ParentId,IndexNumber,SeriesName,ImageTags,DateCreated",
+                "Fields": self.FIELDS + (",MediaStreams" if streams else ""),
                 "StartIndex": start,
                 "Limit": 500,
             }
