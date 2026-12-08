@@ -197,7 +197,21 @@ button.linkish { background:none; border:0; padding:0; color:var(--accent); text
 .cmp-range input { flex:1; min-width:0; width:auto; accent-color:var(--accent); padding:0; border:0; background:none; }
 .cmp .msg { text-align:center; }
 
-.insp-preset { display:flex; gap:8px; padding:12px 14px; border-bottom:1px solid var(--line); }
+.insp-preset { position:relative; display:flex; gap:8px; padding:12px 14px; border-bottom:1px solid var(--line); }
+/* Enregistrer comme modèle : bulle sous le bouton */
+.preset-pop { position:absolute; z-index:30; top:calc(100% - 4px); right:14px; width:min(300px, calc(100% - 28px)); display:grid; gap:0;
+  background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; box-shadow:0 14px 40px #0006, 0 2px 6px #0003; font-size:14px; }
+.preset-pop[hidden] { display:none; }
+.preset-pop::before { content:""; position:absolute; top:-7px; right:var(--pp-arrow, 70px); width:12px; height:12px; background:var(--card);
+  border-left:1px solid var(--line); border-top:1px solid var(--line); transform:rotate(45deg); }
+.preset-pop > b { font-size:15px; margin-bottom:10px; }
+.preset-pop label { font-size:12.5px; color:var(--muted); font-weight:600; margin-bottom:5px; }
+.preset-pop input { height:40px; border-radius:10px; font-size:16px; width:100%; box-sizing:border-box; }
+.pp-chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+.pp-chips span { font-size:12px; padding:3px 8px; border-radius:999px; background:var(--bg); border:1px solid var(--line); color:var(--muted); }
+.pp-warn { margin:8px 0 0; font-size:12.5px; line-height:1.35; color:var(--warn); } .pp-warn[hidden] { display:none; }
+.pp-hint { margin:8px 0 0; font-size:12px; color:var(--muted); }
+.pp-bt { display:flex; justify-content:flex-end; gap:8px; margin-top:12px; } .pp-bt button { height:34px; padding:0 14px; font-weight:600; font-size:13.5px; }
 .insp-preset select { flex:1; min-width:0; height:38px; } .insp-preset button { flex:none; height:38px; padding:0 14px; white-space:nowrap; }
 /* Colonne étroite : la liste des modèles prend sa ligne, les deux boutons la suivante. */
 .insp { container-type:inline-size; }

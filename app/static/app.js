@@ -1044,11 +1044,59 @@ $("#style-reset").addEventListener("click", () => {
   buildStyle(); schedulePreview(0);
   toast("Réglages par défaut remis", true);
 });
-$("#preset-save").addEventListener("click", guard(async () => {
-  const name = prompt("Nom du modèle de style :");
+// Enregistrer comme modèle : bulle sous le bouton, nom prérempli avec le modèle choisi, résumé des réglages ;
+// un nom déjà pris avertit et le bouton devient « Mettre à jour ». Entrée enregistre, Échap ou un clic ailleurs ferme.
+function presetChips(st) {
+  const out = [];
+  const pos = { bottom: "bas", top: "haut", center: "milieu" };
+  if (st.frame?.enabled) out.push(`Cadre ${st.frame.thickness} px`);
+  if (st.gradient?.enabled) out.push(`Dégradé ${pos[st.gradient.position] || st.gradient.position} ${st.gradient.opacity} %`);
+  if (st.logo?.enabled) out.push("Logo");
+  st.texts.forEach((t, i) => {
+    if (!String(t.text || "").trim() || (i === 0 && st.logo?.enabled)) return;
+    out.push(`Texte ${i + 1} : ${(t.font || "police par défaut").replace(/\.(ttf|otf)$/i, "")}, ${t.size} px`);
+  });
+  if (st.season?.enabled) out.push("Numéro de saison");
+  if (st.badges?.enabled) out.push("Badges");
+  return out.length ? out : ["Aucune retouche"];
+}
+const pop = $("#preset-pop");
+function presetPopSync() {
+  const n = $("#pp-name").value.trim();
+  const taken = !!n && Object.hasOwn(S.presets, n);
+  $("#pp-warn").hidden = !taken;
+  $("#pp-ok").textContent = taken ? "Mettre à jour" : "Enregistrer";
+}
+function openPresetPop() {
+  $("#pp-name").value = $("#preset").value;
+  $("#pp-chips").replaceChildren(...presetChips(S.style).map((c) => el("span", {}, c)));
+  presetPopSync();
+  pop.hidden = false;
+  const pr = pop.getBoundingClientRect(), br = $("#preset-save").getBoundingClientRect();
+  pop.style.setProperty("--pp-arrow", `${Math.max(10, pr.right - (br.left + br.width / 2) - 6)}px`);
+  $("#preset-save").setAttribute("aria-expanded", "true");
+  $("#pp-name").focus(); $("#pp-name").select();
+}
+function closePresetPop(back = true) {
+  if (pop.hidden) return;
+  pop.hidden = true;
+  $("#preset-save").setAttribute("aria-expanded", "false");
+  if (back) $("#preset-save").focus({ preventScroll: true });
+}
+$("#preset-save").addEventListener("click", () => (pop.hidden ? openPresetPop() : closePresetPop()));
+$("#pp-name").addEventListener("input", presetPopSync);
+$("#pp-cancel").addEventListener("click", () => closePresetPop());
+pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePresetPop(); } });
+document.addEventListener("pointerdown", (e) => { if (!pop.hidden && !e.target.closest("#preset-pop, #preset-save")) closePresetPop(false); });
+pop.addEventListener("submit", guard(async (e) => {
+  e.preventDefault();
+  const name = $("#pp-name").value.trim().slice(0, 60);
   if (!name) return;
+  const update = Object.hasOwn(S.presets, name);
   await api("/api/presets/" + encodeURIComponent(name), { method: "PUT", json: presetOut(styleOut(S.style, S.item)) });
   await loadPresets(); $("#preset").value = name;
+  closePresetPop();
+  toast(update ? `Modèle « ${name} » mis à jour` : `Modèle « ${name} » enregistré`, true);
 }));
 $("#preset-del").addEventListener("click", guard(async () => {
   const n = $("#preset").value;

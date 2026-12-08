@@ -453,8 +453,18 @@
     <section class="panel insp" aria-label="Retouches">
       <div class="insp-preset">
         <select id="preset" aria-label="Modèle de style"><option value="">Modèle de style…</option></select>
-        <button id="preset-save" type="button" title="Enregistrer les réglages actuels comme modèle">Enregistrer</button>
+        <button id="preset-save" type="button" title="Enregistrer les réglages actuels comme modèle" aria-haspopup="dialog" aria-expanded="false" aria-controls="preset-pop">Enregistrer</button>
         <button id="preset-del" type="button" aria-label="Supprimer le modèle" title="Supprimer le modèle choisi">✕</button>
+        <!-- Enregistrer comme modèle : une bulle sous le bouton (Entrée enregistre, Échap ferme). -->
+        <form id="preset-pop" class="preset-pop" role="dialog" aria-labelledby="pp-h" hidden>
+          <b id="pp-h">Enregistrer comme modèle</b>
+          <label for="pp-name">Nom du modèle</label>
+          <input id="pp-name" type="text" maxlength="60" autocomplete="off" placeholder="Par exemple « Cadre noir et logo »" required>
+          <div id="pp-chips" class="pp-chips" aria-label="Réglages enregistrés"></div>
+          <p id="pp-warn" class="pp-warn" hidden>Un modèle porte déjà ce nom : il sera mis à jour avec les retouches actuelles.</p>
+          <p class="pp-hint">Entrée pour enregistrer · Échap pour fermer</p>
+          <div class="pp-bt"><button type="button" id="pp-cancel">Annuler</button><button type="submit" id="pp-ok" class="primary">Enregistrer</button></div>
+        </form>
       </div>
       <label class="raw"><input type="checkbox" id="raw"> Telle quelle, sans retouche</label>
       <div id="style"></div>
