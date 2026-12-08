@@ -322,6 +322,8 @@ body.login { min-height:100vh; min-height:100dvh; display:grid; grid-template-co
 .langs-add { display:flex; gap:8px; } .langs-add select { flex:1; min-width:0; }
 .set-card :is(input:not([type="checkbox"]), select, textarea) { background:var(--bg); }
 /* Enregistrer reste à portée en faisant défiler les parties du formulaire. */
+/* Liste des Réglages et sous-pages : téléphone seulement (voir le bloc « max-width:999px »). */
+.set-menu, .sub-head, .m-back { display:none; }
 .set-save { position:sticky; bottom:0; z-index:2; margin:0; padding:14px 0 calc(14px + env(safe-area-inset-bottom)); background:linear-gradient(#0000, var(--bg) 35%); }
 /* Bouton clair / sombre : la lune pour passer en sombre, le soleil pour passer en clair. */
 .theme-toggle[data-cur="dark"] .i-moon, .theme-toggle[data-cur="light"] .i-sun, .theme-toggle:not([data-cur]) .i-sun { display:none; }
@@ -402,6 +404,40 @@ label.inline { display:flex; gap:6px; align-items:center; }
   main { padding-bottom:calc(var(--tabbar) + 70px); }
   #toast { bottom:calc(var(--tabbar) + 12px); }
   .set-save { bottom:var(--tabbar); }
+  /* Réglages (maquette R1) : Import et Journal quittent la barre du bas pour la liste des Réglages ;
+     la liste façon Réglages d'iPhone, chaque partie s'ouvre seule avec « ‹ Réglages » en haut. */
+  #nav button[data-tab="import"], #nav button[data-tab="history"] { display:none; }
+  .set-toc { display:none; }
+  #tab-settings > h2 { font-size:28px; margin:6px 2px 4px; }
+  .set-menu { display:block; }
+  .sm-h { margin:18px 4px 7px; font-size:12px; text-transform:uppercase; letter-spacing:1px; color:var(--muted); font-weight:600; }
+  .sm-grp { background:var(--card); border:1px solid var(--line); border-radius:14px; overflow:hidden; }
+  .sm-grp button { display:flex; align-items:center; gap:12px; width:100%; min-height:58px; padding:8px 12px; border:0; border-radius:0; background:none; color:var(--text); text-align:left; }
+  .sm-grp button[hidden] { display:none; }
+  .sm-grp button + button { border-top:1px solid var(--line); }
+  .sm-grp button:active { background:var(--card2); }
+  .sm-ic { width:32px; height:32px; border-radius:8px; display:grid; place-items:center; color:#fff; flex:none; }
+  .sm-ic svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .sm-tx { flex:1; min-width:0; } .sm-tx b { display:block; font-size:15.5px; font-weight:600; }
+  .sm-tx i { display:block; font-style:normal; color:var(--muted); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sm-tx i:empty { display:none; }
+  .sm-chev { width:18px; height:18px; flex:none; color:var(--muted); fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .sm-badge { background:var(--accent); color:var(--accent-ink); font-size:12px; font-weight:700; border-radius:10px; padding:1px 8px; }
+  #tab-settings:not([data-sub]) .set-layout { display:none; }
+  #tab-settings[data-sub] > h2, #tab-settings[data-sub] .set-menu, #tab-settings[data-sub] .set-card:not(.cur) { display:none; }
+  #tab-settings[data-sub]:not([data-form]) :is(.set-save, #test-out) { display:none; }
+  .sub-head { position:sticky; top:0; z-index:5; display:none; grid-template-columns:1fr auto 1fr; align-items:center; min-height:48px; margin:-6px -14px 10px;
+    padding:calc(4px + env(safe-area-inset-top)) 10px 4px; background:color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); }
+  #tab-settings[data-sub] .sub-head { display:grid; }
+  .sub-head b { font-size:17px; text-align:center; }
+  .sub-back { display:inline-flex; align-items:center; gap:2px; justify-self:start; padding:8px 4px; background:none; border:0; color:var(--accent); font-size:16px; text-decoration:none; }
+  .sub-back svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+  #sub-save { justify-self:end; padding:8px 4px; background:none; border:0; color:var(--accent); font-weight:600; font-size:16px; text-decoration:none; }
+  #sub-save[hidden] { display:none; }
+  .m-back { display:inline-flex; margin:0 0 4px -4px; }
+  /* Dans une sous-page, la barre du site laisse la place au retour. */
+  body:is([data-tab="import"], [data-tab="history"], [data-tab="settings"]:has(#tab-settings[data-sub])):not(.modal-open) header { display:contents; }
+  body:is([data-tab="import"], [data-tab="history"], [data-tab="settings"]:has(#tab-settings[data-sub])):not(.modal-open) header > :not(#nav) { display:none; }
   /* Liste : la barre du site laisse la place à la ligne de recherche. */
   body[data-tab="items"]:not(.modal-open) header { display:contents; }
   body[data-tab="items"]:not(.modal-open) header > :not(#nav) { display:none; }

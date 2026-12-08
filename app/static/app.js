@@ -47,17 +47,22 @@ const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toas
 // --- onglets ------------------------------------------------------------------
 document.body.dataset.tab = "items";
 // Boutons d'onglet : le menu, et Réglages en bas du menu sur ordinateur.
-$(".side").addEventListener("click", (e) => {
-  const b = e.target.closest("button[data-tab]");
-  if (!b) return;
-  const tab = b.dataset.tab;
+// Sur téléphone, Import et Journal sont rangés dans les Réglages : l'onglet Réglages reste allumé.
+const UNDER_SETTINGS = ["import", "history"];
+function setTab(tab) {
   if (!$("#drawer").hidden) closeDrawer(false);
   document.body.dataset.tab = tab;
-  document.querySelectorAll(".side button[data-tab]").forEach((x) => x.classList.toggle("on", x.dataset.tab === tab));
+  const phone = matchMedia("(max-width:999px)").matches;
+  document.querySelectorAll(".side button[data-tab]").forEach((x) => x.classList.toggle("on",
+    x.dataset.tab === tab || (phone && x.dataset.tab === "settings" && UNDER_SETTINGS.includes(tab))));
   document.querySelectorAll("main > section").forEach((s) => (s.hidden = s.id !== "tab-" + tab));
   if (tab === "history") { guard(loadCoverage)(); guard(loadHistory)(); }
-  if (tab === "settings") guard(loadSettings)();
+  if (tab === "settings") { openSub(null, false); guard(loadSettings)(); }
   if (tab === "import") guard(loadImportInfo)();
+}
+$(".side").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-tab]");
+  if (b) setTab(b.dataset.tab);
 });
 
 // --- liste des titres ---------------------------------------------------------
@@ -1360,6 +1365,7 @@ const mo = (n) => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + " ko"
 async function loadBackups() {
   const s = await api("/api/backups");
   $("#bk-info").textContent = s.files ? `${s.files} fichier(s), ${mo(s.bytes)} dans data/backups.` : "Aucune sauvegarde pour l'instant.";
+  $("#sum-backups").textContent = s.files ? `${mo(s.bytes)} d'anciennes affiches` : "Aucune sauvegarde";
   loadOrphans().catch(() => {});
   loadRestoreAll().catch(() => {});
 }
@@ -1509,8 +1515,10 @@ async function loadAccount() {
   $("#account").hidden = !m.auth;
   $("#me").hidden = !m.auth;
   $('.set-toc [data-go="account"]').hidden = !m.auth;
+  $('.set-menu [data-go="account"]').hidden = !m.auth;
   const via = { oidc: "par OIDC", password: "par mot de passe", basic: "par en-tête Basic" }[m.via] || "";
   $("#account-who").textContent = m.user ? `Connecté : ${m.user} (${via}).` : "";
+  $("#sum-account").textContent = m.user ? `${m.user} · ${via.replace(/^par /, "")}` : "";
   if (!m.auth) return;
   $("#me .avatar").textContent = (m.user || "?").trim()[0] || "?";
   $("#me-name").textContent = m.user || "";
@@ -1531,6 +1539,8 @@ async function loadSettings() {
     else el_.value = s[el_.name] ?? "";
   }
   renderLangs();
+  settingsSummaries(s);
+  toolSummaries().catch(() => {});
   // État du scan : dernier passage, prochain passage automatique, dernière erreur du scan automatique.
   const when = (t) => new Date(t * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
   const sc = s.scan || {};
@@ -1678,6 +1688,67 @@ $("#f-tiles").addEventListener("change", (e) => {
   syncCols();
 });
 { let t; new ResizeObserver(() => { clearTimeout(t); t = setTimeout(syncCols, 150); }).observe($("#grid")); }
+
+// --- réglages sur téléphone : une liste, chaque partie en sous-page ----------------
+// La liste remplace le sommaire ; une ligne ouvre sa partie seule, avec « ‹ Réglages » et Enregistrer en haut.
+// Import et Journal s'ouvrent de la même façon. Le retour du téléphone (geste ou bouton) revient à la liste.
+const FORM_SECS = ["set-emby", "set-sources", "set-files", "set-write", "set-notify"];
+function openSub(id, push = true) {
+  const t = $("#tab-settings");
+  document.querySelectorAll(".set-card.cur").forEach((c) => c.classList.remove("cur"));
+  if (!id) { delete t.dataset.sub; delete t.dataset.form; return; }
+  t.dataset.sub = id;
+  if (FORM_SECS.includes(id)) t.dataset.form = ""; else delete t.dataset.form;
+  document.getElementById(id).classList.add("cur");
+  $("#sub-title").textContent = $(`.set-menu [data-go="${id}"] b`).textContent;
+  $("#sub-save").hidden = !FORM_SECS.includes(id);
+  if (push) history.pushState({ sub: id }, "");
+  scrollTo(0, 0);
+}
+$(".set-menu").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.go) return openSub(b.dataset.go);
+  setTab(b.dataset.open);
+  history.pushState({ sub: b.dataset.open }, "");
+  scrollTo(0, 0);
+});
+document.querySelectorAll(".sub-back").forEach((b) => b.addEventListener("click", () => {
+  if (history.state?.sub) return history.back();
+  if (UNDER_SETTINGS.includes(document.body.dataset.tab)) setTab("settings"); else openSub(null, false);
+}));
+$("#sub-save").addEventListener("click", () => form.requestSubmit());
+addEventListener("popstate", () => {
+  const sub = history.state?.sub, tab = document.body.dataset.tab;
+  if (UNDER_SETTINGS.includes(sub)) { if (tab !== sub) setTab(sub); return; }
+  if (sub) { if (tab !== "settings") setTab("settings"); openSub(sub, false); return; }
+  if (UNDER_SETTINGS.includes(tab)) setTab("settings");
+  else if (tab === "settings") openSub(null, false);
+});
+// Résumé de chaque partie, sous son nom dans la liste.
+const sum = (k, text) => { $("#sum-" + k).textContent = text; };
+const selText = (sel) => sel.selectedOptions[0]?.textContent.trim() || "";
+function lookSummary() {
+  sum("look", `${selText($("#theme"))} · ${$("#insp-layout").value === "tabs" ? "retouches en onglets" : "retouches en blocs"}`);
+}
+$("#theme").addEventListener("change", lookSummary);
+$("#insp-layout").addEventListener("change", lookSummary);
+function settingsSummaries(s) {
+  const every = { 0: "scan à la main", 1: "scan toutes les heures", 6: "scan toutes les 6 h", 12: "scan toutes les 12 h", 24: "scan chaque jour", 168: "scan chaque semaine" };
+  sum("emby", [s.emby_url || "adresse à renseigner", every[s.scan_every] || ""].filter(Boolean).join(" · "));
+  const src = [s.tmdb_key_set && "TMDB", s.fanart_key_set && "Fanart.tv", s.tpdb_enabled && "ThePosterDB"].filter(Boolean);
+  sum("sources", src.length ? src.join(", ") : "aucune source configurée");
+  const n = s.path_map.length, x = (s.exclude_dirs || []).length + (s.exclude_dirs_env || []).length;
+  sum("files", `${plural(n, "correspondance")} · ${plural(x, "dossier")} exclu${x > 1 ? "s" : ""}`);
+  sum("write", { file: "Fichier", api: "Envoi à Emby", both: "Fichier et envoi à Emby" }[s.write_mode] + (s.dry_run ? " · simulation" : ""));
+  sum("notify", s.notify_url_set ? [s.notify_new && "nouveaux titres", s.notify_errors && "erreurs"].filter(Boolean).join(" et ") || "adresse enregistrée" : "aucune adresse");
+  lookSummary();
+}
+async function toolSummaries() {
+  const st = await api("/api/import/stats");
+  sum("import", st.count ? `${plural(st.count, "fichier")} dans le dossier d'import` : "Déposer des affiches téléchargées");
+  sum("history", "Affiches posées, couverture et scans d'Emby");
+}
 
 // --- réglages : sommaire ------------------------------------------------------
 // Un clic mène à la partie ; la partie en haut de l'écran est mise en avant dans le sommaire.
