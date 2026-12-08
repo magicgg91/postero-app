@@ -240,6 +240,8 @@ def render(data: bytes, style: dict | None, logo: bytes | None = None) -> bytes:
     if logo_im is not None:
         _logo(img, logo_im, lo, frame_px)
     for i, t in enumerate(style.get("texts") or []):
+        if t.get("enabled") is False:  # texte coupé par son interrupteur : gardé, pas posé
+            continue
         if not (i == 0 and logo_im is not None):  # le logo remplace le texte 1
             _text(img, t, frame_px)
     se = style.get("season") or {}
