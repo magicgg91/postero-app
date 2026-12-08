@@ -24,6 +24,8 @@ Ouvrez `http://<serveur>:8099`, puis l'onglet **Réglages** :
 3. Si Emby et l'outil ne voient pas les médias au même chemin, une règle par ligne : `chemin vu par Emby=chemin vu par l'outil`, par exemple `/mnt/nas/films=/media/films`.
 4. Testez les connexions, puis cliquez sur **Scanner Emby** dans l'onglet Titres.
 
+Sur ordinateur, le menu de gauche s'élargit ou se rétrécit en tirant son bord droit (double-clic : largeur d'origine) et se replie en une mini-barre d'icônes (bouton en bas du menu, à côté des réglages, du compte connecté et de la déconnexion). La taille des vignettes (petites, moyennes, grandes) se choisit au-dessus de la grille. Ces choix restent sur l'appareil.
+
 L'interface suit le mode clair ou sombre de l'appareil ; **Réglages > Apparence** permet d'imposer l'un ou l'autre, appareil par appareil. Sur iPhone, **Partager > Sur l'écran d'accueil** installe Postero comme une app (plein écran, avec son icône).
 
 Pour garder la liste à jour sans y penser, choisissez une fréquence dans **Réglages > Scan automatique d'Emby** (toutes les heures, 6 h, 12 h, une fois par jour ou par semaine ; « Jamais » par défaut). Le scan automatique ne lit qu'Emby, jamais ThePosterDB, et n'écrit rien. Les titres apparus depuis moins de 7 jours portent un badge « Nouveau » et se retrouvent avec le filtre **Nouveaux (7 jours)**. Si un scan automatique échoue, l'erreur s'affiche dans les réglages et un nouvel essai a lieu à l'échéance suivante.
