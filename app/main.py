@@ -3,7 +3,9 @@ import base64
 import io
 import os
 import re
+import logging
 import secrets
+import threading
 import time
 from collections import OrderedDict
 from pathlib import Path
@@ -87,11 +89,20 @@ def check_data_dir() -> None:
         ) from None
 
 
+log = logging.getLogger("postero")
+
+
 @app.on_event("startup")
 def startup():
     check_data_dir()
     db.init()
     INDEX.build(config.load()["import_dir"])
+    AUTO.start()
+
+
+@app.on_event("shutdown")
+def shutdown():
+    AUTO.stop.set()
 
 
 @app.get("/api/health")
@@ -100,9 +111,18 @@ def health():
 
 
 # --- réglages -----------------------------------------------------------------
+def _public(cfg: dict | None = None) -> dict:
+    """Réglages pour le navigateur, avec l'état du scan (dernier passage, prochain passage automatique)."""
+    out = config.public(cfg)
+    last = db.meta_get("last_scan")
+    out["scan"] = {"last": last, "auto_error": db.meta_get("auto_scan_error"),
+                   "next": (last or time.time()) + out["scan_every"] * 3600 if out["scan_every"] else None}
+    return out
+
+
 @app.get("/api/settings")
 def get_settings():
-    return config.public()
+    return _public()
 
 
 @app.put("/api/settings")
@@ -110,7 +130,7 @@ def put_settings(patch: dict):
     cfg = config.save(patch)
     if "import_dir" in patch:
         INDEX.build(cfg["import_dir"])
-    return config.public(cfg)
+    return _public(cfg)
 
 
 @app.post("/api/settings/test")
@@ -151,11 +171,20 @@ def _row(it: dict, library: str) -> dict:
         "library": library,
         "series_name": it.get("SeriesName") or it.get("Name") or "",
         "has_primary": 1 if (it.get("ImageTags") or {}).get("Primary") else 0,
+        "added": it.get("DateCreated") or "",
     }
+
+
+SCAN_LOCK = threading.Lock()
 
 
 @app.post("/api/scan")
 def scan():
+    with SCAN_LOCK:  # un seul scan à la fois (bouton et scan automatique)
+        return _scan()
+
+
+def _scan():
     emby = make_emby()
     rows: dict[str, dict] = {}
     for lib in emby.libraries():
@@ -167,10 +196,60 @@ def scan():
         for it in emby.items(types, parent_id=parent):
             rows[str(it["Id"])] = _row(it, lib.get("Name", ""))
     db.replace_items(list(rows.values()))
+    db.meta_set("last_scan", time.time())
     counts = {}
     for r in rows.values():
         counts[r["type"]] = counts.get(r["type"], 0) + 1
     return {"total": len(rows), "counts": counts}
+
+
+class AutoScan:
+    """Scan automatique d'Emby toutes les N heures (Réglages, désactivé par défaut). Vérifie chaque minute
+    si le dernier scan, automatique ou manuel, est assez ancien ; une erreur est gardée pour les Réglages."""
+
+    def __init__(self):
+        self.stop = threading.Event()
+        self.thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        if self.thread and self.thread.is_alive():
+            return
+        self.stop.clear()
+        self.thread = threading.Thread(target=self._loop, name="postero-auto-scan", daemon=True)
+        self.thread.start()
+
+    def due(self, now: float | None = None) -> bool:
+        every = config.load()["scan_every"]
+        if not every:
+            return False
+        last = max(db.meta_get("last_scan") or 0, db.meta_get("auto_scan_try") or 0)
+        return (now or time.time()) - last >= every * 3600
+
+    def run_once(self) -> bool:
+        """Lance le scan s'il est dû ; True si un scan a eu lieu."""
+        if not self.due() or not SCAN_LOCK.acquire(blocking=False):
+            return False
+        try:
+            _scan()
+            db.meta_set("auto_scan_error", None)
+            return True
+        except Exception as e:  # Emby injoignable, clé refusée… : on réessaiera au prochain passage
+            db.meta_set("auto_scan_error", {"at": time.time(), "message": str(e) or type(e).__name__})
+            db.meta_set("auto_scan_try", time.time())  # pas de nouvel essai avant la prochaine échéance
+            log.warning("Scan automatique d'Emby impossible : %s", e)
+            return False
+        finally:
+            SCAN_LOCK.release()
+
+    def _loop(self) -> None:
+        while not self.stop.wait(60):
+            try:
+                self.run_once()
+            except Exception:  # la boucle ne doit jamais s'arrêter
+                log.exception("Scan automatique")
+
+
+AUTO = AutoScan()
 
 
 # --- liste des titres ---------------------------------------------------------
@@ -206,33 +285,86 @@ def _keep(s: str, want: str) -> bool:
     return want == "all" or s == want or (want == "todo" and s == "redhead")
 
 
-@app.get("/api/items")
-def list_items(type: str = "", library: str = "", q: str = "", status: str = "all", limit: int = 60, offset: int = 0):
-    by_id = _by_id()
-    applied, decided = db.applied_item_ids(), db.decisions()
-    qn = q.lower().strip()
-    out = []
-    # Compteurs de la barre latérale : par statut (avec les autres filtres) et par bibliothèque (avec les autres filtres).
-    counts = {"todo": 0, "redhead": 0, "done": 0, "ignored": 0, "all": 0}
-    lib_counts: dict[str, int] = {}
+NEW_DAYS = 7  # un titre apparu au scan depuis moins de 7 jours est « nouveau »
+SORTS = ("alpha", "added", "year", "year_asc")
 
-    for it in by_id.values():
-        if type and it["type"] != type:
+
+def _is_new(it: dict) -> bool:
+    return (it.get("first_seen") or 0) > time.time() - NEW_DAYS * 86400
+
+
+def _year(it: dict, by_id: dict):
+    y = it.get("year")
+    if not y and it["type"] == "Season":  # une saison sans année prend celle de sa série
+        y = (by_id.get(it.get("parent_id") or "") or {}).get("year")
+    return y
+
+
+def _sorted(items: list[dict], sort: str, by_id: dict) -> list[dict]:
+    """Ordre de la grille. La base rend l'ordre alphabétique ; les autres tris sont stables (à égalité, alphabétique)."""
+    if sort == "added":  # ajout récent d'abord (date d'ajout dans Emby)
+        return sorted(items, key=lambda it: it.get("added") or "", reverse=True)
+    if sort == "year":  # année récente d'abord, titres sans année à la fin
+        return sorted(items, key=lambda it: (_year(it, by_id) is not None, _year(it, by_id) or 0), reverse=True)
+    if sort == "year_asc":
+        return sorted(items, key=lambda it: (_year(it, by_id) is None, _year(it, by_id) or 0))
+    return items
+
+
+class Filters(BaseModel):
+    type: str = ""
+    library: str = ""
+    q: str = ""
+    status: str = "all"
+    missing: bool = False  # sans affiche dans Emby
+    new: bool = False  # apparus depuis NEW_DAYS jours
+    sort: str = "alpha"
+
+
+def _walk(by_id: dict, f: Filters, keep_id: str | None = None):
+    """Parcourt les titres dans l'ordre de la grille et donne, pour chacun qui passe le type et la recherche :
+    (titre, statut, affiches importées, passe la bibliothèque, passe les cases, passe le statut).
+    keep_id : ce titre passe toujours (fiche ouverte dont le statut a changé)."""
+    applied, decided = db.applied_item_ids(), db.decisions()
+    qn = f.q.lower().strip()
+    for it in _sorted(list(by_id.values()), f.sort if f.sort in SORTS else "alpha", by_id):
+        keep = it["id"] == keep_id
+        if not keep and f.type and it["type"] != f.type:
             continue
-        if qn and qn not in _display(it).lower() and qn not in (it["original"] or "").lower():
+        if not keep and qn and qn not in _display(it).lower() and qn not in (it["original"] or "").lower():
             continue
         s, matches = _status(it, by_id, applied, decided)
-        if _keep(s, status):
+        lib_ok = keep or not f.library or it["library"] == f.library
+        flags_ok = keep or ((not f.missing or not it["has_primary"]) and (not f.new or _is_new(it)))
+        yield it, s, matches, lib_ok, flags_ok, keep or _keep(s, f.status)
+
+
+@app.get("/api/items")
+def list_items(type: str = "", library: str = "", q: str = "", status: str = "all", missing: bool = False,
+               new: bool = False, sort: str = "alpha", limit: int = 60, offset: int = 0):
+    by_id = _by_id()
+    f = Filters(type=type, library=library, q=q, status=status, missing=missing, new=new, sort=sort)
+    out = []
+    # Compteurs de la barre latérale, chacun avec les autres filtres : par statut, par bibliothèque,
+    # et pour les cases « sans affiche » et « nouveaux » (sans compter ces deux cases elles-mêmes).
+    counts = {"todo": 0, "redhead": 0, "done": 0, "ignored": 0, "all": 0, "missing": 0, "new": 0}
+    lib_counts: dict[str, int] = {}
+    for it, s, matches, lib_ok, flags_ok, status_ok in _walk(by_id, f):
+        if flags_ok and status_ok:
             lib_counts[it["library"]] = lib_counts.get(it["library"], 0) + 1
-        if library and it["library"] != library:
+        if not lib_ok:
             continue
-        for k in counts:
+        if status_ok:
+            counts["missing"] += not it["has_primary"]
+            counts["new"] += _is_new(it)
+        if not flags_ok:
+            continue
+        for k in ("todo", "redhead", "done", "ignored", "all"):
             counts[k] += _keep(s, k)
-        if not _keep(s, status):
-            continue
-        out.append({**it, "display": _display(it), "status": s, "redhead": len(matches)})
+        if status_ok:
+            out.append({**it, "display": _display(it), "status": s, "redhead": len(matches), "new": _is_new(it)})
     return {"total": len(out), "items": out[offset: offset + limit], "libraries": db.libraries(),
-            "counts": counts, "lib_counts": lib_counts}
+            "counts": counts, "lib_counts": lib_counts, "new_days": NEW_DAYS}
 
 
 @app.get("/api/items/{item_id}")
@@ -255,24 +387,16 @@ def item_detail(item_id: str):
 
 
 @app.get("/api/items/{item_id}/neighbors")
-def item_neighbors(item_id: str, type: str = "", library: str = "", q: str = "", status: str = "all"):
+def item_neighbors(item_id: str, type: str = "", library: str = "", q: str = "", status: str = "all",
+                   missing: bool = False, new: bool = False, sort: str = "alpha"):
     """Titres précédent et suivant dans la liste filtrée (même ordre que la grille, toutes pages confondues).
     Le titre ouvert reste dans la liste même s'il ne passe plus le filtre (statut changé après un enregistrement)."""
     by_id = _by_id()
     if item_id not in by_id:
         raise HTTPException(404, "Titre inconnu")
-    applied, decided = db.applied_item_ids(), db.decisions()
-    qn = q.lower().strip()
-    seq = []
-    for it in by_id.values():
-        if it["id"] != item_id:
-            if (type and it["type"] != type) or (library and it["library"] != library):
-                continue
-            if qn and qn not in _display(it).lower() and qn not in (it["original"] or "").lower():
-                continue
-            if not _keep(_status(it, by_id, applied, decided)[0], status):
-                continue
-        seq.append(it)
+    f = Filters(type=type, library=library, q=q, status=status, missing=missing, new=new, sort=sort)
+    seq = [it for it, _s, _m, lib_ok, flags_ok, status_ok in _walk(by_id, f, keep_id=item_id)
+           if lib_ok and flags_ok and status_ok]
     i = next(n for n, it in enumerate(seq) if it["id"] == item_id)
 
     def pack(j: int):
@@ -354,7 +478,14 @@ def import_image(rel: str, w: int = 300):
 
 @app.post("/api/import/rescan")
 def import_rescan():
+    _forget_imports()
     return {"count": INDEX.build(config.load()["import_dir"])}
+
+
+def _forget_imports() -> None:
+    """Un fichier d'import remplacé sous le même nom ne doit pas resservir l'ancienne image gardée en mémoire."""
+    for k in [k for k in _cache if k.startswith("import:")]:
+        del _cache[k]
 
 
 @app.post("/api/import/upload")
@@ -368,6 +499,7 @@ async def import_upload(files: list[UploadFile] = File(...)):
             continue
         (root / name).write_bytes(await f.read())
         saved += 1
+    _forget_imports()
     return {"saved": saved, "count": INDEX.build(str(root))}
 
 
@@ -378,8 +510,9 @@ def import_stats():
 
 # --- connecteur ThePosterDB (optionnel) -------------------------------------------
 @app.get("/api/items/{item_id}/tpdb")
-def item_tpdb(item_id: str, refresh: bool = False):
-    """Recherche ThePosterDB pour un titre, à l'ouverture de sa fiche (jamais en continu)."""
+def item_tpdb(item_id: str, refresh: bool = False, page: int = 1):
+    """Recherche ThePosterDB pour un titre, à l'ouverture de sa fiche (jamais en continu).
+    page > 1 : « Voir plus », sur clic seulement."""
     cfg = config.load()
     if not cfg["tpdb_enabled"]:
         return {"enabled": False, "results": []}
@@ -389,7 +522,8 @@ def item_tpdb(item_id: str, refresh: bool = False):
         raise HTTPException(404, "Titre inconnu")
     series = by_id.get(it.get("parent_id") or "") if it["type"] == "Season" else None
     try:
-        return {"enabled": True, "user": cfg["tpdb_user"], **tpdb.find_for_item(it, series, cfg, refresh)}
+        return {"enabled": True, "user": cfg["tpdb_user"],
+                **tpdb.find_for_item(it, series, cfg, refresh, page=max(1, min(page, 50)))}
     except (ValueError, httpx.HTTPError) as e:
         return {"enabled": True, "user": cfg["tpdb_user"], "results": [], "error": str(e) or type(e).__name__}
 
@@ -523,15 +657,23 @@ def apply(body: ApplyIn):
         return {"dry_run": True, "plan": plan}
 
     backup_dir = config.DATA_DIR / "backups" / it["id"]
-    detail: dict = {"file": None, "emby_backup": None, "api": False}
+    detail: dict = {"file": None, "emby_backup": None, "api": False, "had_primary": it["has_primary"]}
     emby = make_emby(cfg) if (do_api or cfg["refresh_after"]) else None
+    before = None  # l'affiche d'avant, telle qu'Emby la montrait, pour la miniature du journal
+    if it["has_primary"] and not do_api:  # en mode API, l'image complète est lue plus bas pour la sauvegarde
+        try:
+            before = (emby or make_emby(cfg)).get_image(it["id"], "Primary", THUMB[0])[0]
+        except (ValueError, httpx.HTTPError):
+            pass
     if do_file:
         detail["file"] = paths.write_poster(target, out, ext, backup_dir)
+        if before is None and detail["file"]["backups"]:
+            before = Path(detail["file"]["backups"][0]["backup"]).read_bytes()
     if do_api:
         try:
             old, old_type = emby.get_image(it["id"], "Primary")
-            backup_dir.mkdir(parents=True, exist_ok=True)
-            bp = backup_dir / f"{time.strftime('%Y%m%d-%H%M%S')}-emby-primary{'.png' if 'png' in old_type else '.jpg'}"
+            before = old
+            bp = paths.backup_path(backup_dir, f"emby-primary{'.png' if 'png' in old_type else '.jpg'}")
             bp.write_bytes(old)
             detail["emby_backup"] = str(bp)
         except httpx.HTTPError:
@@ -547,13 +689,87 @@ def apply(body: ApplyIn):
             pass
     detail["refreshed"] = refreshed
     hid = db.add_history(it["id"], _display(it), f"{body.source.kind}:{body.source.ref}", mode, detail)
+    h = db.get_history(hid)
+    _save_thumb(h, "after", out)
+    if before is not None:
+        _save_thumb(h, "before", before)
+    db.set_has_primary(it["id"], 1)  # le titre a maintenant une affiche (filtre « sans affiche »)
     return {"dry_run": False, "history_id": hid, "detail": detail}
 
 
 # --- journal / restauration ---------------------------------------------------
+THUMB = (200, 300)  # miniatures avant / après du journal, dans data/thumbs
+
+
+def _thumb_path(h: dict, which: str) -> Path:
+    # L'heure de l'entrée dans le nom : un numéro réutilisé (base remise à zéro) ne montre pas une ancienne image.
+    return config.DATA_DIR / "thumbs" / f"{h['id']}-{int(h['ts'] * 1000)}-{which}.jpg"
+
+
+def _save_thumb(h: dict, which: str, data: bytes) -> bool:
+    try:
+        im = Image.open(io.BytesIO(data))
+        im.thumbnail(THUMB)
+        if im.mode != "RGB":
+            im = im.convert("RGB")
+        p = _thumb_path(h, which)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        im.save(p, "JPEG", quality=82)
+        return True
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return False
+
+
+def _in_place(h: dict) -> bool:
+    """L'affiche de cette entrée est encore celle du titre : entrée non annulée et la plus récente du titre."""
+    latest = db.active_history(h["item_id"])
+    return not h["restored"] and bool(latest) and latest[0]["id"] == h["id"]
+
+
+def _thumb_source(h: dict, which: str) -> Path | None:
+    """Entrées d'avant les miniatures : l'image d'avant vient des sauvegardes, celle d'après du fichier écrit,
+    tant qu'il est encore en place."""
+    d = h["detail"]
+    if which == "before":
+        cands = [d.get("emby_backup")] + [b["backup"] for b in (d.get("file") or {}).get("backups", [])]
+    else:
+        cands = [(d.get("file") or {}).get("written")] if _in_place(h) else []
+    return next((Path(c) for c in cands if c and Path(c).is_file()), None)
+
+
+def _thumb_from_emby(h: dict) -> bytes | None:
+    """Entrée d'avant les miniatures, envoyée à Emby et toujours en place : l'image d'après est celle d'Emby."""
+    if not (h["detail"].get("api") and _in_place(h)):
+        return None
+    try:
+        return make_emby().get_image(h["item_id"], "Primary", THUMB[0])[0]
+    except (ValueError, httpx.HTTPError):
+        return None
+
+
 @app.get("/api/history")
 def get_history():
-    return db.history()
+    rows = db.history()
+    for r in rows:
+        r["thumbs"] = {w: _thumb_path(r, w).is_file() or _thumb_source(r, w) is not None
+                       for w in ("before", "after")}
+        if not r["thumbs"]["after"] and r["detail"].get("api"):
+            r["thumbs"]["after"] = _in_place(r)  # lue chez Emby à la première demande
+    return rows
+
+
+@app.get("/api/history/{hid}/thumb/{which}")
+def history_thumb(hid: int, which: Literal["before", "after"]):
+    h = db.get_history(hid)
+    if not h:
+        raise HTTPException(404, "Entrée inconnue")
+    p = _thumb_path(h, which)
+    if not p.is_file():
+        src = _thumb_source(h, which)
+        data = src.read_bytes() if src else (_thumb_from_emby(h) if which == "after" else None)
+        if not data or not _save_thumb(h, which, data):
+            raise HTTPException(404, "Pas de miniature")
+    return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
 
 
 def _undo(h: dict, cfg: dict, emby: Emby | None) -> None:
@@ -565,6 +781,8 @@ def _undo(h: dict, cfg: dict, emby: Emby | None) -> None:
         p = Path(d["emby_backup"])
         (emby or make_emby(cfg)).put_image(h["item_id"], p.read_bytes(), "image/png" if p.suffix == ".png" else "image/jpeg")
     db.mark_restored(h["id"])
+    if "had_primary" in d:  # annulé du plus récent au plus ancien : on finit sur l'état d'avant Postero
+        db.set_has_primary(h["item_id"], d["had_primary"])
 
 
 def _refresh(item_id: str, cfg: dict, emby: Emby | None) -> None:
@@ -583,6 +801,9 @@ def restore(hid: int):
         raise HTTPException(404, "Entrée inconnue")
     if h["restored"]:
         raise ValueError("Déjà restaurée")
+    if h["detail"].get("pruned"):
+        raise ValueError("Les sauvegardes de cette entrée ont été supprimées par un nettoyage : "
+                         "« Revenir à l'origine », sur la page du titre, remet toujours l'affiche d'avant Postero")
     cfg = config.load()
     emby = make_emby(cfg) if (h["detail"].get("emby_backup") or cfg["refresh_after"]) else None
     _undo(h, cfg, emby)
@@ -604,6 +825,72 @@ def restore_original(item_id: str):
     return {"ok": True, "restored": len(entries)}
 
 
+# --- nettoyage des sauvegardes --------------------------------------------------------
+# Chaque écriture garde l'affiche d'avant dans data/backups. Le nettoyage retire celles des entrées anciennes,
+# sauf, pour chaque titre, celles de sa première entrée et de sa plus ancienne entrée non annulée :
+# « Revenir à l'origine » remet toujours l'affiche d'avant Postero.
+def _backup_paths(h: dict) -> list[Path]:
+    d = h["detail"]
+    out = [d.get("emby_backup")] + [b["backup"] for b in (d.get("file") or {}).get("backups", [])]
+    return [Path(p) for p in out if p]
+
+
+def _prunable(days: int) -> list[dict]:
+    rows = db.all_history()
+    keep: set[int] = set()
+    for item in {r["item_id"] for r in rows}:
+        mine = [r for r in rows if r["item_id"] == item]
+        keep.add(mine[0]["id"])
+        active = [r for r in mine if not r["restored"]]
+        if active:
+            keep.add(active[0]["id"])
+    limit = time.time() - days * 86400
+    return [r for r in rows if r["id"] not in keep and r["ts"] < limit and not r["detail"].get("pruned")
+            and any(p.is_file() for p in _backup_paths(r))]
+
+
+def _files_size(paths: list[Path]) -> tuple[int, int]:
+    files = [p for p in paths if p.is_file()]
+    return len(files), sum(p.stat().st_size for p in files)
+
+
+@app.get("/api/backups")
+def backups_stats(older_than_days: int = 0):
+    root = config.DATA_DIR / "backups"
+    n, size = _files_size(list(root.rglob("*")) if root.is_dir() else [])
+    res = {"files": n, "bytes": size}
+    if older_than_days > 0:
+        entries = _prunable(older_than_days)
+        pn, psize = _files_size([p for r in entries for p in _backup_paths(r)])
+        res["prunable"] = {"entries": len(entries), "files": pn, "bytes": psize}
+    return res
+
+
+class PruneIn(BaseModel):
+    older_than_days: int
+
+
+@app.post("/api/backups/prune")
+def backups_prune(body: PruneIn):
+    if body.older_than_days < 30:
+        raise ValueError("Seules les sauvegardes de plus de 30 jours peuvent être supprimées")
+    files = size = 0
+    for r in _prunable(body.older_than_days):
+        src = _thumb_source(r, "before")
+        if src and not _thumb_path(r, "before").is_file():
+            _save_thumb(r, "before", src.read_bytes())  # le journal garde la miniature d'avant
+        for p in _backup_paths(r):
+            if p.is_file():
+                size += p.stat().st_size
+                p.unlink()
+                files += 1
+                if p.parent.is_dir() and not any(p.parent.iterdir()):
+                    p.parent.rmdir()
+        r["detail"]["pruned"] = time.time()  # « Restaurer » de cette entrée n'est plus possible
+        db.set_detail(r["id"], r["detail"])
+    return {"files": files, "bytes": size}
+
+
 # --- interface ----------------------------------------------------------------
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
@@ -611,3 +898,9 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")
+
+
+@app.get("/manifest.webmanifest")
+def manifest():
+    # À la racine pour que l'application installée couvre tout le site.
+    return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")

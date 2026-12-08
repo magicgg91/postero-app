@@ -178,6 +178,33 @@ def test_tpdb_on_demand_search_cache_and_pause(env, monkeypatch):
     tpdb.PAUSE["until"] = 0
 
 
+def test_tpdb_more_fetches_next_page_on_click_only(env, monkeypatch):
+    client, *_ = env
+    client.post("/api/scan")
+    seen = []
+    nxt = '<ul class="pagination"><li><a class="page-link" href="https://theposterdb.com/posters/42710?page=2" rel="next">Next</a></li></ul>'
+    page2 = TITLE_PAGE.replace("555", "557").replace("554", "556")
+
+    def handler(req):
+        seen.append(str(req.url))
+        if req.url.path == "/search":
+            return httpx.Response(200, text=SEARCH_PAGE)
+        if req.url.params.get("page") == "2":
+            return httpx.Response(200, text=page2)
+        return httpx.Response(200, text=TITLE_PAGE + nxt)
+
+    monkeypatch.setattr(tpdb, "_client", lambda cfg, transport=None: httpx.Client(transport=httpx.MockTransport(handler)))
+    monkeypatch.setattr(tpdb.LIMITER, "wait", lambda delay: None)
+    tpdb.PAUSE["until"] = 0
+    client.put("/api/settings", json={"tpdb_enabled": True})
+    r = client.get("/api/items/10/tpdb?refresh=true").json()  # page 1 : recherche + page du titre
+    assert r["more"] is True and r["page"] == 1 and len(seen) == 2
+    r = client.get("/api/items/10/tpdb?page=2").json()  # « Voir plus » : une seule requête, la page 2
+    assert len(seen) == 3 and seen[2].endswith("/posters/42710?page=2")
+    assert [x["id"] for x in r["results"]] == [557, 556] and r["more"] is False and r["page"] == 2
+    assert client.get("/api/items/10/tpdb?page=2").json()["cached"] and len(seen) == 3  # gardée 30 jours
+
+
 def test_tpdb_season_uses_season_filter(env, monkeypatch):
     client, *_ = env
     client.post("/api/scan")
@@ -262,6 +289,67 @@ def test_exclude_dirs_from_settings_and_env(env, monkeypatch):
         client.put("/api/settings", json={"exclude_dirs": []})
 
 
+def test_filters_missing_new_and_sorts(env):
+    import time
+
+    from app import db
+    client, *_ = env
+    client.post("/api/scan")
+    ids = lambda qs: [i["id"] for i in client.get("/api/items?status=all&" + qs).json()["items"]]
+    # sans affiche dans Emby : Severance et sa saison (Dune a une image principale)
+    assert ids("missing=true") == ["20", "21"]
+    assert client.get("/api/items?status=all").json()["counts"]["missing"] == 2
+    # tris : année récente (la saison prend l'année de sa série), année ancienne, ajout récent
+    assert ids("sort=year") == ["20", "21", "10"]
+    assert ids("sort=year_asc") == ["10", "20", "21"]
+    with db.conn() as c:
+        c.execute("UPDATE items SET added = CASE id WHEN '10' THEN '2026-12-01T10:00:00Z' WHEN '21' THEN '2026-11-01T10:00:00Z' ELSE '2020-01-01T00:00:00Z' END")
+    assert ids("sort=added") == ["10", "21", "20"]
+    assert client.get("/api/items/21/neighbors?status=all&sort=added").json()["prev"]["id"] == "10"
+    # nouveaux : apparus depuis moins de 7 jours ; un titre déjà connu garde sa date au scan suivant
+    with db.conn() as c:
+        c.execute("UPDATE items SET first_seen = 0")
+        c.execute("UPDATE items SET first_seen = ? WHERE id = '20'", (time.time() - 3600,))
+    assert ids("new=true") == ["20"]
+    d = client.get("/api/items?status=all").json()
+    assert d["counts"]["new"] == 1 and [i["new"] for i in d["items"]] == [False, True, False]
+    client.post("/api/scan")
+    assert ids("new=true") == ["20"]
+    rows = [dict(r) for r in db.all_items()] + [{**dict(db.get_item("10")), "id": "99", "first_seen": None}]
+    db.replace_items(rows)  # un titre inconnu jusqu'ici : « nouveau » (ce n'est pas le premier scan)
+    assert db.get_item("99")["first_seen"] > time.time() - 60 and db.get_item("10")["first_seen"] == 0
+    client.post("/api/scan")
+    assert db.get_item("99") is None
+
+
+def test_auto_scan_runs_when_due_and_keeps_error(env, monkeypatch):
+    import time
+
+    from app import db
+    client, *_ = env
+    try:
+        assert client.put("/api/settings", json={"scan_every": 5}).json()["scan_every"] == 0  # valeur hors liste
+        main.AUTO.stop.set()  # la boucle de fond ne doit pas interférer avec le test
+        client.put("/api/settings", json={"scan_every": 6})
+        db.meta_set("last_scan", time.time() - 7 * 3600)
+        db.meta_set("auto_scan_try", None)
+        assert main.AUTO.run_once() is True  # dû : scan lancé
+        s = client.get("/api/settings").json()["scan"]
+        assert s["last"] > time.time() - 60 and s["auto_error"] is None and s["next"] > time.time() + 5 * 3600
+        assert main.AUTO.run_once() is False  # pas encore dû
+        db.meta_set("last_scan", time.time() - 7 * 3600)
+
+        def down(cfg=None):
+            raise ValueError("Emby injoignable")
+        monkeypatch.setattr(main, "make_emby", down)
+        assert main.AUTO.run_once() is False
+        assert client.get("/api/settings").json()["scan"]["auto_error"]["message"] == "Emby injoignable"
+        assert main.AUTO.run_once() is False  # pas de nouvel essai avant la prochaine échéance
+    finally:
+        client.put("/api/settings", json={"scan_every": 0})
+        db.meta_set("auto_scan_error", None)
+
+
 def test_unignore(env):
     client, *_ = env
     client.post("/api/scan")
@@ -296,3 +384,91 @@ def test_restore_original_undoes_every_write(env):
     assert d["applied_count"] == 0 and d["status"] != "done"
     assert all(h["restored"] for h in client.get("/api/history").json() if h["item_id"] == "10")
     assert client.post("/api/items/10/restore-original").status_code == 400
+
+
+def test_manifest_and_icons_for_home_screen(env):
+    client, *_ = env
+    r = client.get("/manifest.webmanifest")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/manifest+json")
+    m = r.json()
+    assert m["display"] == "standalone" and m["start_url"] == "/"
+    for icon in m["icons"]:
+        img = client.get(icon["src"])
+        assert img.status_code == 200
+        w, h = Image.open(io.BytesIO(img.content)).size
+        assert f"{w}x{h}" == icon["sizes"]
+    assert client.get("/static/icons/apple-touch-icon.png").status_code == 200
+    page = client.get("/").text
+    assert 'rel="manifest"' in page and 'rel="apple-touch-icon"' in page
+
+
+def test_history_thumbs_before_and_after(env):
+    client, tmp, imp, calls = env
+    client.post("/api/scan")
+    b = io.BytesIO()
+    Image.new("RGB", (400, 600), (220, 30, 30)).save(b, "JPEG")
+    (imp / "Dune (2021).jpg").write_bytes(b.getvalue())
+    client.post("/api/import/rescan")
+    body = {"item_id": "10", "source": {"kind": "import", "ref": "Dune (2021).jpg"}, "style": None, "dry_run": False}
+
+    def color(hid, which):
+        r = client.get(f"/api/history/{hid}/thumb/{which}")
+        assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+        im = Image.open(io.BytesIO(r.content))
+        assert max(im.size) <= 300
+        return im.getpixel((im.width // 2, im.height // 2))
+
+    # Fichier seul : l'image d'avant est lue chez Emby (bleue), avant l'écriture ; l'image d'après est la rouge.
+    hid = client.post("/api/apply", json={**body, "mode": "file"}).json()["history_id"]
+    assert color(hid, "before")[2] > 150 and color(hid, "after")[0] > 150
+    assert client.get("/api/history").json()[0]["thumbs"] == {"before": True, "after": True}
+
+    # Entrée sans miniature enregistrée (journal d'avant) : repli sur la sauvegarde de l'image Emby.
+    hid = client.post("/api/apply", json={**body, "mode": "api"}).json()["history_id"]
+    saved = lambda: sorted(p.name for p in (config.DATA_DIR / "thumbs").glob(f"{hid}-*"))  # noqa: E731
+    for name in saved():
+        (config.DATA_DIR / "thumbs" / name).unlink()
+    assert color(hid, "before")[2] > 150
+    assert [n.rsplit("-", 1)[1] for n in saved()] == ["before.jpg"]  # gardée pour la fois suivante
+    assert color(hid, "after")[2] > 150  # mode API, toujours en place : l'image d'après est lue chez Emby
+    assert client.get("/api/history/999/thumb/before").status_code == 404
+
+
+def test_backups_prune_keeps_what_restores_the_original(env):
+    client, tmp, imp, calls = env
+    client.post("/api/scan")
+    target = tmp / "films" / "Dune (2021)" / "poster.jpg"
+
+    def jpeg(rgb):
+        b = io.BytesIO()
+        Image.new("RGB", (40, 60), rgb).save(b, "JPEG")
+        return b.getvalue()
+
+    with main.db.conn() as c:  # la base est partagée entre les tests : journal vide pour ce titre
+        c.execute("DELETE FROM history")
+    original = jpeg((0, 200, 0))
+    target.write_bytes(original)  # l'affiche d'avant Postero, à côté du film
+    hids = []
+    for n, rgb in enumerate([(200, 0, 0), (0, 0, 200), (200, 200, 0)]):
+        (imp / f"v{n}.jpg").write_bytes(jpeg(rgb))
+        client.post("/api/import/rescan")
+        hids.append(client.post("/api/apply", json={"item_id": "10", "mode": "both", "dry_run": False, "style": None,
+                                                   "source": {"kind": "import", "ref": f"v{n}.jpg"}}).json()["history_id"])
+    with main.db.conn() as c:  # les trois écritures datent de 100 jours
+        c.executemany("UPDATE history SET ts=ts-? WHERE id=?", [(100 * 86400, h) for h in hids])
+
+    assert client.get("/api/backups?older_than_days=200").json()["prunable"]["entries"] == 0
+    stats = client.get("/api/backups?older_than_days=90").json()
+    assert stats["prunable"]["entries"] == 2 and stats["prunable"]["files"] == 4  # la première entrée est gardée
+    assert client.post("/api/backups/prune", json={"older_than_days": 10}).status_code == 400
+    for p in (config.DATA_DIR / "thumbs").glob(f"{hids[1]}-*"):
+        p.unlink()  # entrée d'avant les miniatures
+    assert client.post("/api/backups/prune", json={"older_than_days": 90}).json()["files"] == 4
+    assert client.get(f"/api/history/{hids[1]}/thumb/before").status_code == 200  # tirée avant la suppression
+    assert client.get("/api/backups?older_than_days=90").json()["prunable"]["entries"] == 0
+
+    r = client.post(f"/api/history/{hids[2]}/restore")
+    assert r.status_code == 400 and "nettoyage" in r.json()["detail"]
+    assert client.post("/api/items/10/restore-original").json()["restored"] == 3
+    assert target.read_bytes() == original  # l'affiche d'avant Postero est revenue
+    assert base64.b64decode(calls["posts"][-1][2]) == _jpeg()  # et l'image Emby d'origine renvoyée

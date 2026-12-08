@@ -5,7 +5,7 @@ Outil auto-hébergé (conteneur Docker) pour remplacer les affiches de vos films
 - affiche importée d'un artiste (par exemple RedHeadJedi sur ThePosterDB) si elle existe pour le titre,
 - sinon affiche TMDB, personnalisable (texte, police, couleur, cadre et son épaisseur, dégradé),
 - enregistrement au bon endroit du disque (nom de fichier attendu par Emby) et/ou envoi direct à Emby par l'API,
-- sauvegarde de l'ancienne affiche et restauration en un clic, mode simulation, journal.
+- sauvegarde de l'ancienne affiche et restauration en un clic, mode simulation, journal avec miniatures avant / après.
 
 ## Démarrage
 
@@ -24,6 +24,10 @@ Ouvrez `http://<serveur>:8099`, puis l'onglet **Réglages** :
 3. Si Emby et l'outil ne voient pas les médias au même chemin, une règle par ligne : `chemin vu par Emby=chemin vu par l'outil`, par exemple `/mnt/nas/films=/media/films`.
 4. Testez les connexions, puis cliquez sur **Scanner Emby** dans l'onglet Titres.
 
+L'interface suit le mode clair ou sombre de l'appareil ; **Réglages > Apparence** permet d'imposer l'un ou l'autre, appareil par appareil. Sur iPhone, **Partager > Sur l'écran d'accueil** installe Postero comme une app (plein écran, avec son icône).
+
+Pour garder la liste à jour sans y penser, choisissez une fréquence dans **Réglages > Scan automatique d'Emby** (toutes les heures, 6 h, 12 h, une fois par jour ou par semaine ; « Jamais » par défaut). Le scan automatique ne lit qu'Emby, jamais ThePosterDB, et n'écrit rien. Les titres apparus depuis moins de 7 jours portent un badge « Nouveau » et se retrouvent avec le filtre **Nouveaux (7 jours)**. Si un scan automatique échoue, l'erreur s'affiche dans les réglages et un nouvel essai a lieu à l'échéance suivante.
+
 Aucun dossier n'est écarté d'office. Pour laisser de côté des dossiers (bonus, « Specials », une bibliothèque d'enfants…), indiquez-les dans **Réglages > Dossiers exclus**, une règle par ligne, ou dans la variable `EXCLUDE_DIRS` du compose, séparés par `;`. Ceux du compose s'appliquent toujours, en plus de ceux des réglages. Une règle est soit un nom de dossier, cherché à n'importe quel niveau du chemin (`Specials`), soit un chemin Emby complet, qui exclut le dossier et tout ce qu'il contient (`/mnt/nas/films/Enfants`). Les majuscules sont ignorées. Le changement prend effet tout de suite, sans nouveau scan.
 
 Le mode simulation est actif au premier lancement : il montre le fichier qui serait écrit sans rien modifier. Décochez-le quand le chemin affiché est le bon.
@@ -32,7 +36,7 @@ Le mode simulation est actif au premier lancement : il montre le fichier qui ser
 
 Deux façons d'alimenter l'outil, qui se combinent :
 
-**1. Recherche à la demande sur ThePosterDB (désactivée par défaut).** Dans Réglages, cochez la recherche ThePosterDB et vérifiez le profil préféré (`RedHeadJedi`). Aucune synchronisation en continu : quand vous ouvrez un titre d'Emby, l'affiche actuelle s'affiche d'abord, puis l'outil cherche le titre sur ThePosterDB (titre original d'abord, titre affiché ensuite seulement si le premier ne donne rien) et lit la page de ce titre (ou de la saison). Cela fait deux requêtes à la première ouverture ; les deux réponses sont gardées 30 jours, donc aucune requête aux ouvertures suivantes. « Relancer la recherche » force de nouvelles requêtes. La fiche montre les 24 affiches les plus téléchargées, tous artistes confondus, celles du profil préféré en tête, avec un lien vers la page du titre sur ThePosterDB. Les vignettes viennent du serveur d'images du site et sont chargées par le navigateur ; l'image en pleine résolution n'est téléchargée que pour l'affiche choisie, puis gardée dans `data/tpdb-cache`. Le cookie de session (copié depuis votre navigateur connecté) est facultatif ; il ne sert que si le site refuse le téléchargement sans connexion.
+**1. Recherche à la demande sur ThePosterDB (désactivée par défaut).** Dans Réglages, cochez la recherche ThePosterDB et vérifiez le profil préféré (`RedHeadJedi`). Aucune synchronisation en continu : quand vous ouvrez un titre d'Emby, l'affiche actuelle s'affiche d'abord, puis l'outil cherche le titre sur ThePosterDB (titre original d'abord, titre affiché ensuite seulement si le premier ne donne rien) et lit la page de ce titre (ou de la saison). Cela fait deux requêtes à la première ouverture ; les deux réponses sont gardées 30 jours, donc aucune requête aux ouvertures suivantes. « Relancer la recherche » force de nouvelles requêtes. La fiche montre les 24 affiches les plus téléchargées, tous artistes confondus, celles du profil préféré en tête, avec un lien vers la page du titre sur ThePosterDB. « Voir plus » charge les 24 suivantes : une requête par clic, jamais automatiquement, chaque page gardée 30 jours elle aussi. Les vignettes viennent du serveur d'images du site et sont chargées par le navigateur ; l'image en pleine résolution n'est téléchargée que pour l'affiche choisie, puis gardée dans `data/tpdb-cache`. Le cookie de session (copié depuis votre navigateur connecté) est facultatif ; il ne sert que si le site refuse le téléchargement sans connexion.
 
 **2. Import de fichiers.** Déposez dans l'onglet Import (ou dans `./import`) des affiches téléchargées à la main, sans activer la recherche.
 
@@ -40,7 +44,7 @@ Les conditions d'utilisation de ThePosterDB interdisent le scraping et l'accès 
 
 Limites actuelles :
 
-- Seule la première page d'affiches d'un titre est lue (24 affiches, triées par nombre de téléchargements) : une affiche peu téléchargée du profil préféré peut ne pas apparaître ; le lien vers la page du titre permet de la retrouver.
+- À l'ouverture, seule la première page d'affiches d'un titre est lue (24 affiches, triées par nombre de téléchargements) : une affiche peu téléchargée du profil préféré peut n'apparaître qu'après « Voir plus ».
 - L'analyse repose sur la structure des pages relevée en décembre 2026. Si le site change, la dernière page lue est enregistrée dans `data/tpdb-last-page.html` pour adapter `app/tpdb_parse.py`.
 
 Noms de fichiers reconnus pour l'import manuel :
@@ -64,7 +68,7 @@ La correspondance se fait par identifiant TMDB s'il figure dans le nom, sinon pa
 | Série | `poster.jpg` dans le dossier de la série |
 | Saison | `season01-poster.jpg` (ou `season-specials-poster.jpg`) dans le dossier de la série |
 
-Avant d'écrire, l'outil copie dans `data/backups/` les images existantes qu'Emby pourrait lire à la place (`folder.jpg`, `cover.jpg`…), puis les retire du dossier. Le bouton **Restaurer** du journal remet tout en place.
+Avant d'écrire, l'outil copie dans `data/backups/` les images existantes qu'Emby pourrait lire à la place (`folder.jpg`, `cover.jpg`…), puis les retire du dossier. Le bouton **Restaurer** du journal remet tout en place. Les sauvegardes s'accumulent au fil des changements : **Réglages > Sauvegardes des anciennes affiches** affiche leur taille et supprime celles de plus de 3 mois, 6 mois, 1 an ou 2 ans, après confirmation. Pour chaque titre, celles qui permettent de revenir à l'affiche d'avant Postero sont toujours gardées ; les entrées nettoyées ne se restaurent plus une par une depuis le journal. Le journal montre pour chaque affiche posée une miniature de l'affiche d'avant et de celle d'après (gardées dans `data/thumbs/`, quelques ko chacune).
 
 Trois modes dans les réglages : **fichier** (écriture sur disque puis demande de rafraîchissement à Emby), **API** (envoi direct à Emby, à utiliser pour les collections ou si l'outil n'a pas accès aux dossiers), **les deux**.
 

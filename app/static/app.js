@@ -63,7 +63,8 @@ const STATUS = { todo: "à traiter", redhead: "affiche importée", done: "rempla
 // Statuts de la barre latérale : libellé du filtre et titre de la liste.
 const STATUS_LIST = [["todo", "À traiter"], ["redhead", "Affiche importée"], ["done", "Remplacés"], ["ignored", "Ignorés"], ["all", "Tous"]];
 const KIND = { Movie: "film", Series: "série", Season: "saison" };
-const F = { type: "", lib: "", status: "todo", q: "", page: 1, n: 60 };
+const F = { type: "", lib: "", status: "todo", q: "", page: 1, n: 60, sort: "alpha", missing: false, new: false };
+const SORTS = ["alpha", "added", "year", "year_asc"];
 let lastTotal = 0;
 
 function readUrl() {
@@ -73,6 +74,11 @@ function readUrl() {
   F.lib = u.get("lib") || "";
   F.status = u.get("status") || "todo";
   F.q = u.get("q") || "";
+  const sort = u.get("sort") || localStorage.getItem("postero.sort");
+  F.sort = SORTS.includes(sort) ? sort : "alpha";
+  F.missing = u.get("missing") === "1";
+  F.new = u.get("new") === "1";
+  $("#f-sort").value = F.sort;
   F.page = Math.max(1, parseInt(u.get("page"), 10) || 1);
   const n = Number(u.get("n")) || stored;
   F.n = LIMITS.includes(n) ? n : 60;
@@ -88,6 +94,9 @@ function writeUrl(push) {
   if (F.lib) u.set("lib", F.lib);
   if (F.status !== "todo") u.set("status", F.status);
   if (F.q) u.set("q", F.q);
+  if (F.missing) u.set("missing", "1");
+  if (F.new) u.set("new", "1");
+  if (F.sort !== "alpha") u.set("sort", F.sort);
   if (F.page > 1) u.set("page", F.page);
   if (F.n !== 60) u.set("n", F.n);
   const url = location.pathname + (u.toString() ? "?" + u : "");
@@ -118,17 +127,28 @@ function renderPager(box, total, pages) {
   const nums = pageWindow(F.page, pages, size).map((x) => x === "…"
     ? el("span", { class: "gap muted" }, "…")
     : btn(String(x), x, { class: x === F.page ? "num on" : "num", "aria-current": x === F.page ? "page" : false, title: `Page ${x}` }));
-  const jump = el("input", { type: "number", min: 1, max: pages, placeholder: "Page", class: "jump", title: "Aller à la page (Entrée)",
-    onkeydown: (e) => { if (e.key === "Enter") { const v = parseInt(e.target.value, 10); if (v) goPage(Math.min(pages, Math.max(1, v))); } } });
+  // « Aller à la page » : champ texte numérique (pas de flèches, clavier numérique sur iPhone), Entrée ou « OK ».
+  const input = el("input", { type: "text", inputmode: "numeric", pattern: "[0-9]*", autocomplete: "off", enterkeyhint: "go",
+    placeholder: String(F.page), "aria-label": `Numéro de page, de 1 à ${pages}` });
+  input.addEventListener("input", () => { input.value = input.value.replace(/\D/g, "").slice(0, 5); input.classList.remove("bad"); });
+  const jump = el("form", { class: "jump", title: `Aller à une page (1 à ${pages})`,
+    onsubmit: (e) => {
+      e.preventDefault();
+      const v = parseInt(input.value, 10);
+      if (!v) { input.classList.add("bad"); input.focus(); return; }
+      goPage(Math.min(pages, Math.max(1, v)));
+    } },
+  el("label", {}, el("span", { class: "muted" }, "Page"), input, el("span", { class: "muted" }, `/ ${fmt(pages)}`)),
+  el("button", { type: "submit" }, "OK"));
   box.replaceChildren(
+    pages > size ? jump : "",
     el("span", { class: "info muted" }, `${first}–${last} sur ${total} titre(s) · page ${F.page} sur ${pages}`),
     el("span", { class: "pages" },
       small ? "" : btn("«", 1, { title: "Première page", "aria-label": "Première page" }),
       btn(small ? "‹" : "‹ Précédent", F.page - 1, { "aria-label": "Page précédente" }),
       ...nums,
       btn(small ? "›" : "Suivant ›", F.page + 1, { "aria-label": "Page suivante" }),
-      small ? "" : btn("»", pages, { title: `Dernière page (${pages})`, "aria-label": "Dernière page" }),
-      !small && pages > size ? jump : ""));
+      small ? "" : btn("»", pages, { title: `Dernière page (${pages})`, "aria-label": "Dernière page" })));
 }
 
 const fmt = (n) => n.toLocaleString("fr-FR");
@@ -144,6 +164,13 @@ function renderFilters(d) {
   $("#f-lib").replaceChildren(...libs.map(([v, label, n]) =>
     el("button", { type: "button", class: "fbtn", "aria-pressed": String(F.lib === v), onclick: () => setFilter("lib", v) },
       el("span", { class: "lbl" }, label), el("span", { class: "n" }, fmt(n)))));
+  // Cases à cocher : elles s'ajoutent aux autres filtres (cliquer de nouveau les retire).
+  const more = [["missing", "Sans affiche dans Emby", "Titres sans image principale dans Emby"],
+    ["new", `Nouveaux (${d.new_days} jours)`, `Titres apparus au scan depuis moins de ${d.new_days} jours`]];
+  $("#f-more").replaceChildren(...more.map(([k, label, title]) =>
+    el("button", { type: "button", class: "fbtn check", title, "aria-pressed": String(F[k]), onclick: () => setFilter(k, !F[k]) },
+      el("span", { class: "box", "aria-hidden": "true" }), el("span", { class: "lbl" }, label),
+      el("span", { class: "n" }, fmt(d.counts[k] || 0)))));
 }
 
 // Cases animées le temps du chargement (seulement si la grille est vide : sinon on garde l'ancienne page en place).
@@ -156,12 +183,13 @@ function tile(it) {
   const kind = KIND[it.type] || "";
   const label = STATUS[it.status] + (it.status === "redhead" && it.redhead > 1 ? ` (${it.redhead})` : "");
   const t = el("button", { type: "button", class: "tile skel", onclick: () => openDrawer(it.id),
-    "aria-label": `${it.display}${it.year ? ` (${it.year})` : ""}, ${kind}, ${label}` },
+    "aria-label": `${it.display}${it.year ? ` (${it.year})` : ""}, ${kind}, ${label}${it.new ? ", nouveau" : ""}` },
     el("img", { loading: "lazy", alt: "", src: `/api/emby-image/${it.id}?w=300`,
       onload: () => t.classList.remove("skel"),
       onerror: (e) => { e.target.remove(); t.classList.remove("skel"); t.classList.add("noimg"); } }),
     el("span", { class: "fallback", "aria-hidden": "true" }, it.display),
     el("span", { class: "dot st-" + it.status, title: label, "aria-hidden": "true" }),
+    it.new ? el("span", { class: "new-badge", "aria-hidden": "true" }, "Nouveau") : "",
     el("span", { class: "over", "aria-hidden": "true" },
       el("span", { class: "t" }, it.display),
       el("span", { class: "m" }, [it.year, kind, label].filter(Boolean).join(" · ")),
@@ -172,6 +200,7 @@ function tile(it) {
 async function loadItems() {
   const p = new URLSearchParams({
     type: F.type, library: F.lib, q: F.q, status: F.status, limit: F.n, offset: (F.page - 1) * F.n,
+    missing: F.missing, new: F.new, sort: F.sort,
   });
   skeletons(F.n);
   const d = await api("/api/items?" + p);
@@ -183,7 +212,7 @@ async function loadItems() {
   $("#list-title").replaceChildren(title, " ", el("span", { class: "n" }, fmt(d.total)));
   $("#grid").replaceChildren(...d.items.map(tile));
   if (!d.total) {
-    $("#grid").replaceChildren(el("p", { class: "muted empty" }, F.q || F.type || F.lib
+    $("#grid").replaceChildren(el("p", { class: "muted empty" }, F.q || F.type || F.lib || F.missing || F.new
       ? "Aucun titre pour ces filtres."
       : "Aucun titre ici : lancez un scan d'Emby ou choisissez un autre statut."));
   }
@@ -211,6 +240,10 @@ $("#f-type").addEventListener("click", (e) => {
   if (!b || b.dataset.v === F.type) return;
   document.querySelectorAll("#f-type button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
   setFilter("type", b.dataset.v);
+});
+$("#f-sort").addEventListener("change", (e) => {
+  localStorage.setItem("postero.sort", e.target.value); // le tri choisi reste d'une visite à l'autre
+  setFilter("sort", e.target.value);
 });
 $("#f-limit").addEventListener("change", (e) => {
   // Garde en vue le premier titre affiché en changeant le nombre par page.
@@ -251,6 +284,11 @@ window.matchMedia("(max-width: 600px)").addEventListener("change", () => guard(l
 // Flèches gauche et droite : page précédente ou suivante (hors saisie, tiroir fermé).
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !$("#drawer").hidden) { closeDrawer(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !$("#drawer").hidden) {
+    e.preventDefault();
+    if (!$("#a-go-next").disabled) $("#a-go-next").click();
+    return;
+  }
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   if (!$("#drawer").hidden && !e.target.closest("input, select, textarea, [contenteditable]")) {
     if (e.key === "ArrowLeft") goNeighbor("prev");
@@ -367,7 +405,8 @@ async function loadNeighbors(id) {
   NB.prev = NB.next = null;
   for (const k of ["prev", "next"]) { $("#d-" + k).disabled = true; $("#d-" + k).title = ""; }
   $("#d-pos").textContent = "";
-  const p = new URLSearchParams({ type: F.type, library: F.lib, q: F.q, status: F.status });
+  $("#a-go-next").disabled = true;
+  const p = new URLSearchParams({ type: F.type, library: F.lib, q: F.q, status: F.status, missing: F.missing, new: F.new, sort: F.sort });
   const d = await api(`/api/items/${id}/neighbors?` + p);
   if (req !== NB.req) return;
   Object.assign(NB, { prev: d.prev, next: d.next });
@@ -377,6 +416,8 @@ async function loadNeighbors(id) {
     b.title = n ? `${k === "prev" ? "Précédent" : "Suivant"} : ${n.display}${n.year ? ` (${n.year})` : ""} (${k === "prev" ? "←" : "→"})` : "";
   }
   $("#d-pos").textContent = `${d.position} / ${d.total}`;
+  $("#a-go-next").disabled = !d.next;
+  $("#a-go-next").title = d.next ? `Enregistrer, puis ouvrir ${d.next.display} (Ctrl + Entrée)` : "Dernier titre de la liste";
 }
 function goNeighbor(k) {
   if (!NB[k]) return;
@@ -426,36 +467,59 @@ $("#before").addEventListener("error", () => $("#cmp").classList.add("no-before"
 }
 $("#d-next").addEventListener("click", () => goNeighbor("next"));
 
-async function loadTpdb(refresh) {
-  const id = S.item.id, box = $("#c-tpdb"), msg = $("#c-tpdb-msg");
-  box.replaceChildren();
-  msg.textContent = "Recherche sur ThePosterDB…";
-  const d = await api(`/api/items/${id}/tpdb?refresh=${refresh ? "true" : "false"}`);
+// ThePosterDB : page 1 à l'ouverture ; « Voir plus » charge la page suivante, sur clic seulement.
+const TP = { page: 1, results: [], user: "", title: null, cached: true };
+function tpdbThumb(r) {
+  const f = thumb("tpdb", String(r.id), r.thumb || "", r.user || "artiste inconnu");
+  f.querySelector("img").referrerPolicy = "no-referrer";
+  if (r.mine) f.classList.add("mine");
+  return f;
+}
+function tpdbMessage() {
+  const n = TP.results.length, mine = TP.results.filter((r) => r.mine).length, t = TP.title;
+  const name = `${t.name}${t.year ? ` (${t.year})` : ""}`;
+  $("#c-tpdb-msg").replaceChildren(
+    n ? `${n} affiche(s) les plus téléchargées` + (mine ? `, dont ${mine} de ${TP.user}` : `, aucune de ${TP.user}`) + " · " : "Aucune affiche · ",
+    el("a", { href: t.url, target: "_blank", rel: "noopener noreferrer" }, `${name} sur ThePosterDB`),
+    TP.cached ? " (résultat gardé en mémoire)" : "");
+}
+async function loadTpdb(refresh, page = 1) {
+  const id = S.item.id, box = $("#c-tpdb"), msg = $("#c-tpdb-msg"), more = $("#c-tpdb-more");
+  more.hidden = true;
+  if (page === 1) { box.replaceChildren(); msg.textContent = "Recherche sur ThePosterDB…"; }
+  else { more.hidden = false; more.disabled = true; more.textContent = "Chargement…"; }
+  let d;
+  try {
+    d = await api(`/api/items/${id}/tpdb?refresh=${refresh ? "true" : "false"}&page=${page}`);
+  } finally {
+    more.disabled = false; more.textContent = "Voir plus";
+  }
   if (S.item.id !== id) return;
   if (!d.enabled) {
     S.tpdbOn = false; $("#t-tpdb").hidden = true; msg.textContent = "";
     setCount("tpdb", null); return;
   }
-  if (d.error) { msg.textContent = d.error; setCount("tpdb", 0); return; }
+  if (d.error) {
+    if (page > 1) { toast(d.error); more.hidden = false; return; }
+    msg.textContent = d.error; setCount("tpdb", 0); return;
+  }
   if (!d.title) {
     msg.textContent = `Aucun titre trouvé sur ThePosterDB pour « ${d.searched.join(" » / « ")} ».`;
     setCount("tpdb", 0); return;
   }
-  const mine = d.results.filter((r) => r.mine).length;
-  const name = `${d.title.name}${d.title.year ? ` (${d.title.year})` : ""}`;
-  msg.replaceChildren(
-    d.results.length ? `${d.results.length} affiche(s) les plus téléchargées` + (mine ? `, dont ${mine} de ${d.user}` : `, aucune de ${d.user}`) + " · "
-      : "Aucune affiche · ",
-    el("a", { href: d.title.url, target: "_blank", rel: "noopener noreferrer" }, `${name} sur ThePosterDB`),
-    d.cached ? " (résultat gardé en mémoire)" : "");
-  box.replaceChildren(...d.results.map((r) => {
-    const f = thumb("tpdb", String(r.id), r.thumb || "", r.user || "artiste inconnu");
-    f.querySelector("img").referrerPolicy = "no-referrer";
-    if (r.mine) f.classList.add("mine");
-    return f;
-  }));
-  setCount("tpdb", d.results.length);
+  if (page === 1) Object.assign(TP, { results: [], user: d.user, title: d.title, cached: d.cached });
+  else TP.cached = TP.cached && d.cached;
+  const seen = new Set(TP.results.map((r) => r.id));
+  const fresh = d.results.filter((r) => !seen.has(r.id));
+  TP.page = page;
+  TP.results.push(...fresh);
+  box.append(...fresh.map(tpdbThumb));
+  tpdbMessage();
+  more.hidden = !d.more;
+  more.title = `Page ${page + 1} sur ThePosterDB (une requête)`;
+  setCount("tpdb", TP.results.length);
 }
+$("#c-tpdb-more").addEventListener("click", guard(() => loadTpdb(false, TP.page + 1)));
 $("#c-tpdb-reload").addEventListener("click", guard(() => loadTpdb(true)));
 
 async function loadCandidates() {
@@ -635,20 +699,31 @@ async function doApply(dry) {
     r = await api("/api/apply", { json: body });
   } catch (e) {
     showResult("err", `Erreur : ${e.message}`);
-    return;
+    return false;
   }
   if (r.dry_run) {
     showResult("sim", "Simulation : rien n'a été écrit.", ...planLines(r.plan));
-    return;
+    return false;
   }
   showResult("ok", "Enregistré.");
   loadItems().catch(() => {}); refreshItem().catch(() => {});
+  return true;
+}
+async function confirmWrite() {
+  const cfg = await api("/api/settings");
+  return !cfg.dry_run || confirm("Le mode simulation est activé dans les réglages. Écrire quand même ?");
 }
 $("#a-sim").addEventListener("click", guard(() => doApply(true)));
 $("#a-go").addEventListener("click", guard(async () => {
-  const cfg = await api("/api/settings");
-  if (cfg.dry_run && !confirm("Le mode simulation est activé dans les réglages. Écrire quand même ?")) return;
-  await doApply(false);
+  if (await confirmWrite()) await doApply(false);
+}));
+// Enregistrer et passer au suivant : enchaîner les titres sans revenir à la grille.
+$("#a-go-next").addEventListener("click", guard(async () => {
+  const next = NB.next, name = S.item.display;
+  if (!next || !(await confirmWrite())) return;
+  if (!(await doApply(false))) return; // erreur : on reste sur le titre pour la voir
+  toast(`${name} : enregistré`, true);
+  goNeighbor("next");
 }));
 $("#a-ignore").addEventListener("click", guard(async () => {
   if (S.item.status === "ignored") {
@@ -678,17 +753,91 @@ async function loadImportInfo() {
 }
 
 // --- journal ------------------------------------------------------------------
+// Une ligne par affiche posée : miniature d'avant → miniature d'après, titre (ouvre sa page), date, source, mode.
+const SRC_LABEL = { tpdb: "ThePosterDB", tmdb: "TMDB", import: "Import", emby: "Image d'Emby retouchée" };
+const MODE_LABEL = { file: "fichier à côté du média", api: "envoyée à Emby", both: "fichier et envoi à Emby" };
+function histThumb(h, which) {
+  const label = which === "before" ? "Avant" : "Après";
+  if (!h.thumbs?.[which]) {
+    const none = which === "before" && h.detail?.had_primary === 0 ? "Aucune affiche" : "Pas d'aperçu";
+    return el("figure", { class: "h-img none" }, el("span", {}, none), el("figcaption", {}, label));
+  }
+  const fig = el("figure", { class: "h-img" },
+    el("img", { src: `/api/history/${h.id}/thumb/${which}`, alt: `${label} : ${h.name}`, loading: "lazy",
+      onerror: () => fig.replaceWith(histThumb({ ...h, thumbs: { ...h.thumbs, [which]: false } }, which)) }),
+    el("figcaption", {}, label));
+  return fig;
+}
 async function loadHistory() {
   const rows = await api("/api/history");
-  $("#hist tbody").replaceChildren(...rows.map((h) => el("tr", {},
-    el("td", {}, new Date(h.ts * 1000).toLocaleString("fr-FR")), el("td", {}, h.name), el("td", {}, h.source), el("td", {}, h.mode),
-    el("td", {}, h.restored ? el("span", { class: "muted" }, "restaurée")
-      : el("button", { onclick: guard(async () => { await api(`/api/history/${h.id}/restore`, { method: "POST" }); toast("Affiche restaurée", true); await loadHistory(); }) }, "Restaurer")))));
+  if (!rows.length) {
+    $("#hist").replaceChildren(el("li", { class: "empty muted" }, "Aucune affiche posée pour l'instant."));
+    return;
+  }
+  $("#hist").replaceChildren(...rows.map((h) => {
+    const [kind, ...ref] = h.source.split(":");
+    const src = SRC_LABEL[kind] || kind;
+    const when = new Date(h.ts * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+    const action = h.restored ? el("span", { class: "chip" }, "Restaurée")
+      : h.detail?.pruned ? el("span", { class: "chip", title: "Sauvegarde supprimée par un nettoyage. « Revenir à l'origine », sur la page du titre, reste possible." }, "Sauvegarde supprimée")
+      : el("button", { type: "button", onclick: guard(async () => {
+        await api(`/api/history/${h.id}/restore`, { method: "POST" });
+        toast("Affiche d'avant remise", true);
+        await loadHistory();
+      }) }, "Restaurer");
+    return el("li", { class: "hrow" + (h.restored ? " restored" : "") },
+      el("div", { class: "h-pair" }, histThumb(h, "before"), el("span", { class: "h-arrow", "aria-hidden": "true" }, "→"), histThumb(h, "after")),
+      el("div", { class: "h-text" },
+        el("button", { type: "button", class: "h-name", onclick: () => openDrawer(h.item_id) }, h.name),
+        el("div", { class: "muted" }, when),
+        el("div", { class: "muted" }, kind === "import" && ref.length ? `${src} · ${ref.join(":")}` : src, ` · ${MODE_LABEL[h.mode] || h.mode}`)),
+      el("div", { class: "h-act" }, action));
+  }));
 }
+
+// --- apparence : sombre, clair ou comme le système, retenu sur cet appareil ------
+function applyTheme(t) {
+  if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+  else delete document.documentElement.dataset.theme;
+  // Barre d'état de l'iPhone et onglets d'Android : un choix explicite l'emporte sur celui du système.
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+    if (!m.dataset.media) m.dataset.media = m.media;
+    m.media = t === "light" || t === "dark" ? (m.dataset.media.includes(t) ? "all" : "not all") : m.dataset.media;
+  });
+}
+{
+  let t = "system";
+  try { t = localStorage.getItem("postero.theme") || "system"; } catch { /* stockage indisponible */ }
+  $("#theme").value = t;
+  applyTheme(t);
+  $("#theme").addEventListener("change", (e) => {
+    try { localStorage.setItem("postero.theme", e.target.value); } catch { /* stockage indisponible */ }
+    applyTheme(e.target.value);
+  });
+}
+
+// --- sauvegardes : taille, nettoyage des anciennes ----------------------------
+const mo = (n) => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + " ko"
+  : (n / 1048576).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " Mo";
+async function loadBackups() {
+  const s = await api("/api/backups");
+  $("#bk-info").textContent = s.files ? `${s.files} fichier(s), ${mo(s.bytes)} dans data/backups.` : "Aucune sauvegarde pour l'instant.";
+}
+$("#bk-prune").addEventListener("click", guard(async () => {
+  const days = Number($("#bk-age").value);
+  const p = (await api(`/api/backups?older_than_days=${days}`)).prunable;
+  const age = $("#bk-age").selectedOptions[0].textContent;
+  if (!p.files) { toast(`Aucune sauvegarde de plus de ${age} à supprimer`, true); return; }
+  if (!confirm(`Supprimer ${p.files} sauvegarde(s) (${mo(p.bytes)}) liées à ${p.entries} entrée(s) du journal de plus de ${age} ?\n\nCes entrées ne pourront plus être restaurées une par une. « Revenir à l'origine » reste possible pour chaque titre.`)) return;
+  const r = await api("/api/backups/prune", { json: { older_than_days: days } });
+  toast(`${r.files} sauvegarde(s) supprimée(s), ${mo(r.bytes)} libérés`, true);
+  await loadBackups();
+}));
 
 // --- réglages -----------------------------------------------------------------
 const form = $("#settings");
 async function loadSettings() {
+  loadBackups().catch(() => {});
   const s = await api("/api/settings");
   for (const el_ of form.elements) {
     if (!el_.name) continue;
@@ -698,6 +847,14 @@ async function loadSettings() {
     else if (el_.name.endsWith("_key") || el_.name.endsWith("_cookie")) { el_.value = ""; el_.placeholder = s[el_.name + "_set"] ? "déjà enregistrée (laisser vide pour la conserver)" : "non renseignée"; }
     else el_.value = s[el_.name] ?? "";
   }
+  // État du scan : dernier passage, prochain passage automatique, dernière erreur du scan automatique.
+  const when = (t) => new Date(t * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+  const sc = s.scan || {};
+  $("#scan-info").replaceChildren(
+    sc.last ? `Dernier scan : ${when(sc.last)}` : "Aucun scan pour l'instant.",
+    sc.next ? ` · prochain vers ${when(Math.max(sc.next, Date.now() / 1000))}` : "",
+    ". Les titres apparus depuis moins de 7 jours sont marqués « Nouveau ».",
+    sc.auto_error ? el("span", { class: "err" }, ` Dernier scan automatique en échec (${when(sc.auto_error.at)}) : ${sc.auto_error.message}`) : "");
   const env = s.exclude_dirs_env || [];
   $("#exclude-env").hidden = !env.length;
   $("#exclude-env").textContent = env.length ? `Toujours exclus par la variable EXCLUDE_DIRS du compose : ${env.join(" ; ")}` : "";

@@ -92,3 +92,9 @@ def test_tpdb_client_headers_are_ascii():
     with tpdb._client({}, transport=httpx.MockTransport(handler)) as c:
         c.get(tpdb.BASE + "/user/RedHeadJedi?term=" + "À bout de souffle")
     assert seen["user-agent"] == tpdb.UA
+
+
+def test_has_next_reads_pagination_link():
+    from app.tpdb_parse import has_next
+    assert has_next('<a class="page-link" href="https://theposterdb.com/posters/42710?page=3" rel="next">›</a>')
+    assert not has_next('<a class="page-link" href="https://theposterdb.com/posters/42710?page=1" rel="prev">‹</a>')

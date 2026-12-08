@@ -108,3 +108,11 @@ def parse_posters(html: str) -> list[dict]:
     p = _Posters()
     p.feed(html)
     return p.rows
+
+
+NEXT_RE = re.compile(r"""<a\b[^>]*\brel=["']next["'][^>]*>""", re.I)
+
+
+def has_next(html: str) -> bool:
+    """La page a-t-elle une page suivante (lien « rel=next » de la pagination) ?"""
+    return bool(NEXT_RE.search(html))

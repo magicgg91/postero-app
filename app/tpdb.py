@@ -5,6 +5,8 @@ Aucune synchronisation en continu : l'outil ne contacte ThePosterDB que lorsque 
   téléchargées, tous artistes, celles du profil réglé en tête) : deux requêtes à la première ouverture, chacune
   gardée 30 jours, donc aucune aux ouvertures suivantes. Une recherche avec le second titre (titre affiché après
   le titre original) n'a lieu que si la première ne trouve pas le film ;
+- « Voir plus » (clic de la personne seulement) : la page suivante du titre (`?page=N`), une requête par clic,
+  gardée 30 jours elle aussi (accord de Guillaume du 8 décembre 2026) ;
 - les vignettes viennent du serveur d'images du site (fichiers réduits) et sont chargées par le navigateur ;
 - l'image en pleine résolution n'est téléchargée que lorsqu'une affiche est choisie, puis cache disque.
 Une seule requête à la fois, avec un délai. Sur 403/429 le connecteur se met en pause une heure.
@@ -21,7 +23,7 @@ import httpx
 
 from . import config, db
 from .importer import norm
-from .tpdb_parse import parse_posters, parse_search
+from .tpdb_parse import has_next, parse_posters, parse_search
 
 BASE = "https://theposterdb.com"
 UA = "Postero/1.0 (usage personnel, a la demande)"  # en-tête HTTP : ASCII uniquement
@@ -97,11 +99,31 @@ def search(term: str, section: str, cfg: dict, refresh: bool = False, transport=
     return _cached_get(f"search|{section}|{term.lower()}", url, parse_search, cfg, refresh, transport)
 
 
-def posters(title_id: int, season: int | None, cfg: dict, refresh: bool = False, transport=None) -> tuple[list[dict], bool]:
-    """Affiches de la première page d'un titre (ou d'une de ses saisons) : [{id, kind, raw, user, thumb}]."""
+PAGE_SIZE = 24  # affiches par page sur le site
+
+
+def _title_url(title_id: int, season: int | None, page: int = 1) -> str:
+    q = [f"season={int(season)}"] if season is not None else []
+    if page > 1:
+        q.append(f"page={int(page)}")
+    return f"{BASE}/posters/{int(title_id)}" + ("?" + "&".join(q) if q else "")
+
+
+def _parse_page(html: str) -> dict:
+    return {"rows": parse_posters(html), "next": has_next(html)}
+
+
+def posters(title_id: int, season: int | None, cfg: dict, refresh: bool = False, transport=None,
+            page: int = 1) -> tuple[dict, bool]:
+    """Une page d'affiches d'un titre (ou d'une saison) : {rows: [{id, kind, raw, user, thumb}], next: bool}.
+    La page 1 est lue à l'ouverture ; les suivantes seulement sur « Voir plus »."""
     _ensure_enabled(cfg)
-    url = f"{BASE}/posters/{int(title_id)}" + (f"?season={int(season)}" if season is not None else "")
-    return _cached_get(f"posters|{int(title_id)}|{season}", url, parse_posters, cfg, refresh, transport)
+    page = max(1, int(page))
+    key = f"posters|{int(title_id)}|{season}" + (f"|p{page}" if page > 1 else "")
+    got, cached = _cached_get(key, _title_url(title_id, season, page), _parse_page, cfg, refresh, transport)
+    if isinstance(got, list):  # cache d'avant « Voir plus » : une liste seule
+        got = {"rows": got, "next": len(got) >= PAGE_SIZE}
+    return got, cached
 
 
 def _pick(rows: list[dict], names: set[str], year: int | None) -> dict | None:
@@ -116,8 +138,10 @@ def _pick(rows: list[dict], names: set[str], year: int | None) -> dict | None:
     return same[0] if same else None
 
 
-def find_for_item(item: dict, series: dict | None, cfg: dict, refresh: bool = False, transport=None) -> dict:
-    """Affiches ThePosterDB d'un titre Emby : titre original d'abord, puis titre affiché."""
+def find_for_item(item: dict, series: dict | None, cfg: dict, refresh: bool = False, transport=None,
+                  page: int = 1) -> dict:
+    """Affiches ThePosterDB d'un titre Emby : titre original d'abord, puis titre affiché.
+    page > 1 : page suivante (« Voir plus ») ; la recherche vient alors du cache."""
     base = series or item
     section = "movies" if item["type"] == "Movie" else "shows"
     season = item.get("idx") if item["type"] == "Season" else None
@@ -135,8 +159,9 @@ def find_for_item(item: dict, series: dict | None, cfg: dict, refresh: bool = Fa
         if found:
             break
     if not found:
-        return {"results": [], "searched": searched, "cached": cached, "title": None}
-    rows, was_cached = posters(found["id"], season, cfg, refresh, transport)
+        return {"results": [], "searched": searched, "cached": cached, "title": None, "page": page, "more": False}
+    got, was_cached = posters(found["id"], season, cfg, refresh, transport, page)
+    rows = got["rows"]
     mine = cfg["tpdb_user"].lower()
     results = [
         {"rel": f"tpdb:{r['id']}", "id": r["id"], "user": r["user"], "mine": r["user"].lower() == mine,
@@ -144,9 +169,9 @@ def find_for_item(item: dict, series: dict | None, cfg: dict, refresh: bool = Fa
         for r in rows
     ]
     results.sort(key=lambda r: not r["mine"])  # tri stable : l'ordre du site est gardé dans chaque groupe
-    page = f"{BASE}/posters/{found['id']}" + (f"?season={int(season)}" if season is not None else "")
-    return {"results": results, "searched": searched, "cached": cached and was_cached,
-            "title": {"name": found["title"], "year": found["year"], "url": page}}
+    return {"results": results, "searched": searched, "cached": cached and was_cached, "page": page,
+            "more": bool(got["next"]) and bool(rows),
+            "title": {"name": found["title"], "year": found["year"], "url": _title_url(found["id"], season)}}
 
 
 def fetch_image(pid: int, cfg: dict, transport=None) -> bytes:

@@ -29,7 +29,11 @@ def defaults() -> dict:
         "tpdb_delay": 3.0,  # secondes entre deux requêtes
         # Dossiers à laisser de côté, en plus de ceux de la variable EXCLUDE_DIRS (voir excluded())
         "exclude_dirs": [],
+        "scan_every": 0,  # scan automatique d'Emby toutes les N heures (0 : jamais)
     }
+
+
+SCAN_EVERY = (0, 1, 6, 12, 24, 168)
 
 
 def _rules(values) -> list[str]:
@@ -100,6 +104,12 @@ def _clean(key, value):
         return v if re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", v) else "RedHeadJedi"
     if key == "tpdb_cookie":
         return str(value).replace("\n", " ").replace("\r", " ").strip()
+    if key == "scan_every":
+        try:
+            v = int(value)
+        except (TypeError, ValueError):
+            return 0
+        return v if v in SCAN_EVERY else 0
     if key == "exclude_dirs":
         if isinstance(value, str):
             value = value.splitlines()
