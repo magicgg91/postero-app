@@ -325,13 +325,39 @@ const S = { item: null, source: null, thumb: "", style: null, fonts: [], presets
   tab: "tpdb", tabTouched: false, n: {}, tpdbOn: true };
 
 const defaultStyle = (item) => ({
-  frame: { enabled: false, thickness: 40, color: "#ffffff" },
+  frame: { enabled: true, thickness: 20, color: "#ffffff" },
   gradient: { enabled: true, color: "#000000", opacity: 85, height: 40, position: "bottom" },
   texts: [
     { text: item.display, font: "", size: 90, color: "#ffffff", position: "bottom", offset: 0, align: "center", upper: false, shadow: true },
     { text: "", font: "", size: 50, color: "#ffffff", position: "top", offset: 0, align: "center", upper: false, shadow: true },
   ],
 });
+
+// Réglages de style retenus sur l'appareil d'une affiche à l'autre (et dans les modèles de style). Le texte 1,
+// le nom du titre, est gardé sous la forme « {titre} » : il prend le nom du titre suivant, même retouché ici,
+// sauf s'il a été vidé. Le texte 2 est gardé tel quel.
+const TITLE = "{titre}";
+const clone = (o) => JSON.parse(JSON.stringify(o));
+function styleOut(style, item) {
+  const s = clone(style);
+  s.texts.forEach((t, i) => { if (item && (t.text === item.display || (i === 0 && t.text.trim()))) t.text = TITLE; });
+  return s;
+}
+function styleIn(saved, item) {
+  const d = defaultStyle(item);
+  if (!saved || typeof saved !== "object") return d;
+  const s = { frame: { ...d.frame, ...saved.frame }, gradient: { ...d.gradient, ...saved.gradient },
+    texts: d.texts.map((t, i) => ({ ...t, ...(saved.texts || [])[i] })) };
+  s.texts.forEach((t) => { t.text = String(t.text ?? "").split(TITLE).join(item.display); });
+  return s;
+}
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* plein ou bloqué */ } },
+};
+const rememberStyle = () => { if (S.item && S.style) store.set("postero.style", styleOut(S.style, S.item)); };
+// « Telle quelle » retenu par type de source (TMDB est retouchée par défaut, les autres non).
+const rawPref = (kind) => store.get("postero.raw")?.[kind] ?? (kind !== "tmdb");
 
 function thumb(kind, ref, src, caption) {
   const f = el("figure", { onclick: () => selectSource(kind, ref, src, f) },
@@ -375,7 +401,7 @@ async function openDrawer(id, push = true) {
   loadNeighbors(id).catch(() => {});
   if ($("#tab-items").hidden) $('#nav button[data-tab="items"]').click();
   const d = await api("/api/items/" + id);
-  S.item = d; S.source = null; S.style = defaultStyle(d);
+  S.item = d; S.source = null; S.style = styleIn(store.get("postero.style"), d);
   $("#d-title").textContent = d.display;
   $("#d-meta").textContent = [d.year, KIND[d.type]].filter(Boolean).join(" · ");
   const t = d.target;
@@ -552,14 +578,17 @@ function selectSource(kind, ref, src, fig) {
   S.thumb = kind === "import" ? `/api/import/image?rel=${encodeURIComponent(ref)}&w=600`
     : kind === "tpdb" ? `/api/tpdb/image/${ref}?w=600`
     : kind === "emby" ? `/api/emby-image/${ref}?w=600` : src.replace("/w342/", "/w500/");
-  $("#raw").checked = kind !== "tmdb"; // actuelle, import, ThePosterDB : telles quelles par défaut (retouche = à décocher)
+  $("#raw").checked = rawPref(kind); // actuelle, import, ThePosterDB : telles quelles par défaut, puis le dernier choix
   $("#p-hint").hidden = true;
   rawState();
   schedulePreview(0);
 }
 // « Telle quelle » : les retouches restent visibles mais grisées.
 function rawState() { $("#style").classList.toggle("off", $("#raw").checked); }
-$("#raw").addEventListener("change", () => { rawState(); schedulePreview(0); });
+$("#raw").addEventListener("change", () => {
+  if (S.source) store.set("postero.raw", { ...store.get("postero.raw"), [S.source.kind]: $("#raw").checked });
+  rawState(); schedulePreview(0);
+});
 
 let pvTimer;
 function schedulePreview(delay = 300) {
@@ -579,6 +608,7 @@ function field(label, input, cls = "") { return el("label", { class: "f " + cls 
 function bind(obj, key, input, kind) {
   input.addEventListener("input", () => {
     obj[key] = kind === "check" ? input.checked : kind === "num" ? Number(input.value) : input.value;
+    rememberStyle();
     hints();
     schedulePreview();
   });
@@ -642,13 +672,23 @@ async function loadPresets() {
 $("#preset").addEventListener("change", () => {
   const p = S.presets[$("#preset").value];
   if (!p) return;
-  S.style = JSON.parse(JSON.stringify(p));
+  S.style = styleIn(p, S.item);
+  rememberStyle();
   buildStyle(); schedulePreview(0);
+});
+$("#style-reset").addEventListener("click", () => {
+  S.style = defaultStyle(S.item);
+  store.set("postero.style", null);
+  store.set("postero.raw", null);
+  if (S.source) $("#raw").checked = rawPref(S.source.kind);
+  $("#preset").value = "";
+  buildStyle(); schedulePreview(0);
+  toast("Réglages par défaut remis", true);
 });
 $("#preset-save").addEventListener("click", guard(async () => {
   const name = prompt("Nom du modèle de style :");
   if (!name) return;
-  await api("/api/presets/" + encodeURIComponent(name), { method: "PUT", json: S.style });
+  await api("/api/presets/" + encodeURIComponent(name), { method: "PUT", json: styleOut(S.style, S.item) });
   await loadPresets(); $("#preset").value = name;
 }));
 $("#preset-del").addEventListener("click", guard(async () => {

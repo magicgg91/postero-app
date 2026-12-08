@@ -193,6 +193,8 @@ button.small { height:34px; padding:0 12px; font-size:13px; }
 .insp-foot { display:grid; gap:12px; padding:14px 16px 16px; }
 .insp-foot .row { display:flex; gap:8px; } .insp-foot .row select { flex:1; min-width:0; } .insp-foot .row button, .insp-foot select { height:38px; }
 .insp-foot .note { display:grid; gap:4px; margin:0; }
+.insp-foot .link { justify-self:start; background:none; border:0; padding:0; color:var(--muted); font-size:13px; text-decoration:underline; text-underline-offset:3px; }
+.insp-foot .link:hover { color:var(--accent); }
 
 /* Téléphone : en-tête qui défile, actions principales et voisins dans une barre fixe en bas. */
 @media (max-width:759px) {
