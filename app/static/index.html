@@ -36,11 +36,19 @@
         <option value="all">Tous</option>
       </select>
       <input id="f-q" type="search" placeholder="Rechercher un titre">
+      <label class="inline muted">Par page
+        <select id="f-limit">
+          <option value="30">30</option>
+          <option value="60">60</option>
+          <option value="120">120</option>
+          <option value="240">240</option>
+        </select>
+      </label>
       <button id="scan" class="primary">Scanner Emby</button>
     </div>
-    <p id="count" class="muted"></p>
+    <nav class="pager" id="pager-top" aria-label="Pages"></nav>
     <div id="grid" class="grid"></div>
-    <div class="bar"><button id="prev">Précédent</button><button id="next">Suivant</button></div>
+    <nav class="pager" id="pager-bottom" aria-label="Pages"></nav>
   </section>
 
   <section id="tab-import" hidden>

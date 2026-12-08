@@ -52,20 +52,88 @@ $("#nav").addEventListener("click", (e) => {
 });
 
 // --- liste des titres ---------------------------------------------------------
-let offset = 0;
-const LIMIT = 60;
+// L'état de la liste vit dans l'adresse (?type=&lib=&status=&q=&page=&n=) : le bouton Précédent
+// du navigateur, le rechargement et les liens gardent filtres et page.
+const LIMITS = [30, 60, 120, 240];
 const STATUS = { todo: "à traiter", redhead: "affiche importée", done: "remplacée", ignored: "ignorée" };
+const F = { type: "", lib: "", status: "todo", q: "", page: 1, n: 60 };
+let lastTotal = 0;
+
+function readUrl() {
+  const u = new URLSearchParams(location.search);
+  const stored = Number(localStorage.getItem("postero.n"));
+  F.type = u.get("type") || "";
+  F.lib = u.get("lib") || "";
+  F.status = u.get("status") || "todo";
+  F.q = u.get("q") || "";
+  F.page = Math.max(1, parseInt(u.get("page"), 10) || 1);
+  const n = Number(u.get("n")) || stored;
+  F.n = LIMITS.includes(n) ? n : 60;
+  $("#f-type").value = F.type;
+  $("#f-status").value = F.status;
+  $("#f-q").value = F.q;
+  $("#f-limit").value = String(F.n);
+}
+
+function writeUrl(push) {
+  const u = new URLSearchParams();
+  if (F.type) u.set("type", F.type);
+  if (F.lib) u.set("lib", F.lib);
+  if (F.status !== "todo") u.set("status", F.status);
+  if (F.q) u.set("q", F.q);
+  if (F.page > 1) u.set("page", F.page);
+  if (F.n !== 60) u.set("n", F.n);
+  const url = location.pathname + (u.toString() ? "?" + u : "");
+  if (url !== location.pathname + location.search) history[push ? "pushState" : "replaceState"](null, "", url);
+}
+
+// Numéros affichés : une fenêtre de 10 pages (5 sur petit écran) autour de la page courante,
+// avec la première et la dernière toujours visibles.
+function pageWindow(page, pages, size) {
+  let from = Math.max(1, page - Math.floor((size - 1) / 2));
+  const to = Math.min(pages, from + size - 1);
+  from = Math.max(1, to - size + 1);
+  const out = [];
+  if (from > 1) out.push(1, from > 2 ? "…" : null);
+  for (let i = from; i <= to; i++) out.push(i);
+  if (to < pages) out.push(to < pages - 1 ? "…" : null, pages);
+  return out.filter((x) => x !== null);
+}
+
+function renderPager(box, total, pages) {
+  if (!total) { box.replaceChildren(); return; }
+  const first = (F.page - 1) * F.n + 1, last = Math.min(total, F.page * F.n);
+  const small = window.matchMedia("(max-width: 600px)").matches;
+  const size = small ? 5 : 10;
+  const btn = (label, page, attrs = {}) =>
+    el("button", { type: "button", disabled: page < 1 || page > pages || page === F.page, onclick: () => goPage(page), ...attrs }, label);
+  const nums = pageWindow(F.page, pages, size).map((x) => x === "…"
+    ? el("span", { class: "gap muted" }, "…")
+    : btn(String(x), x, { class: x === F.page ? "num on" : "num", "aria-current": x === F.page ? "page" : false, title: `Page ${x}` }));
+  const jump = el("input", { type: "number", min: 1, max: pages, placeholder: "Page", class: "jump", title: "Aller à la page (Entrée)",
+    onkeydown: (e) => { if (e.key === "Enter") { const v = parseInt(e.target.value, 10); if (v) goPage(Math.min(pages, Math.max(1, v))); } } });
+  box.replaceChildren(
+    el("span", { class: "info muted" }, `${first}–${last} sur ${total} titre(s) · page ${F.page} sur ${pages}`),
+    el("span", { class: "pages" },
+      small ? "" : btn("«", 1, { title: "Première page", "aria-label": "Première page" }),
+      btn(small ? "‹" : "‹ Précédent", F.page - 1, { "aria-label": "Page précédente" }),
+      ...nums,
+      btn(small ? "›" : "Suivant ›", F.page + 1, { "aria-label": "Page suivante" }),
+      small ? "" : btn("»", pages, { title: `Dernière page (${pages})`, "aria-label": "Dernière page" }),
+      !small && pages > size ? jump : ""));
+}
 
 async function loadItems() {
   const p = new URLSearchParams({
-    type: $("#f-type").value, library: $("#f-lib").value, q: $("#f-q").value,
-    status: $("#f-status").value, limit: LIMIT, offset,
+    type: F.type, library: F.lib, q: F.q, status: F.status, limit: F.n, offset: (F.page - 1) * F.n,
   });
   const d = await api("/api/items?" + p);
-  const sel = $("#f-lib"), cur = sel.value;
+  const pages = Math.max(1, Math.ceil(d.total / F.n));
+  if (F.page > pages) { F.page = pages; writeUrl(false); return loadItems(); }
+  lastTotal = d.total;
+  const sel = $("#f-lib");
   sel.replaceChildren(el("option", { value: "" }, "Toutes bibliothèques"),
-    ...d.libraries.map((l) => el("option", { value: l, selected: l === cur }, l)));
-  $("#count").textContent = d.total ? `${d.total} titre(s)` : "Aucun titre : lancer un scan d'Emby.";
+    ...d.libraries.map((l) => el("option", { value: l, selected: l === F.lib }, l)));
   $("#grid").replaceChildren(...d.items.map((it) =>
     el("div", { class: "card", onclick: () => openDrawer(it.id) },
       el("img", { class: "img", loading: "lazy", src: `/api/emby-image/${it.id}?w=240`, alt: "", onerror: (e) => (e.target.style.visibility = "hidden") }),
@@ -75,21 +143,62 @@ async function loadItems() {
         el("br"),
         el("span", { class: "badge " + it.status }, STATUS[it.status] + (it.status === "redhead" && it.redhead > 1 ? ` (${it.redhead})` : "")),
       ))));
-  $("#prev").disabled = offset === 0;
-  $("#next").disabled = offset + LIMIT >= d.total;
+  if (!d.total) {
+    $("#grid").replaceChildren(el("p", { class: "muted empty" }, F.q || F.type || F.lib
+      ? "Aucun titre pour ces filtres."
+      : "Aucun titre ici : lancez un scan d'Emby ou choisissez un autre statut."));
+  }
+  renderPager($("#pager-top"), d.total, pages);
+  renderPager($("#pager-bottom"), d.total, pages);
 }
-["f-type", "f-lib", "f-status"].forEach((id) => $("#" + id).addEventListener("change", () => { offset = 0; guard(loadItems)(); }));
+
+function goPage(page) {
+  if (page === F.page) return;
+  F.page = page;
+  writeUrl(true);
+  guard(loadItems)();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function setFilter(key, value, push = true) {
+  F[key] = value;
+  F.page = 1;
+  writeUrl(push);
+  guard(loadItems)();
+}
+$("#f-type").addEventListener("change", (e) => setFilter("type", e.target.value));
+$("#f-lib").addEventListener("change", (e) => setFilter("lib", e.target.value));
+$("#f-status").addEventListener("change", (e) => setFilter("status", e.target.value));
+$("#f-limit").addEventListener("change", (e) => {
+  // Garde en vue le premier titre affiché en changeant le nombre par page.
+  const firstIndex = (F.page - 1) * F.n;
+  F.n = Number(e.target.value);
+  localStorage.setItem("postero.n", F.n);
+  F.page = Math.floor(firstIndex / F.n) + 1;
+  writeUrl(true);
+  guard(loadItems)();
+});
 let qTimer;
-$("#f-q").addEventListener("input", () => { clearTimeout(qTimer); qTimer = setTimeout(() => { offset = 0; guard(loadItems)(); }, 300); });
-$("#prev").addEventListener("click", () => { offset = Math.max(0, offset - LIMIT); guard(loadItems)(); });
-$("#next").addEventListener("click", () => { offset += LIMIT; guard(loadItems)(); });
+$("#f-q").addEventListener("input", (e) => { clearTimeout(qTimer); qTimer = setTimeout(() => setFilter("q", e.target.value.trim(), false), 300); });
+window.addEventListener("popstate", () => { readUrl(); guard(loadItems)(); });
+window.matchMedia("(max-width: 600px)").addEventListener("change", () => guard(loadItems)());
+// Flèches gauche et droite : page précédente ou suivante (hors saisie, tiroir fermé).
+document.addEventListener("keydown", (e) => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if ($("#tab-items").hidden || !$("#drawer").hidden) return;
+  if (e.target.closest("input, select, textarea, [contenteditable]")) return;
+  const pages = Math.max(1, Math.ceil(lastTotal / F.n));
+  if (e.key === "ArrowLeft" && F.page > 1) goPage(F.page - 1);
+  if (e.key === "ArrowRight" && F.page < pages) goPage(F.page + 1);
+});
 $("#scan").addEventListener("click", guard(async () => {
   $("#scan").disabled = true;
   $("#scan").textContent = "Scan en cours…";
   try {
     const r = await api("/api/scan", { method: "POST" });
     toast(`${r.total} titre(s) lus dans Emby`, true);
-    offset = 0;
+    F.page = 1;
+    writeUrl(false);
     await loadItems();
   } finally {
     $("#scan").disabled = false;
@@ -332,5 +441,6 @@ $("#test").addEventListener("click", guard(async () => {
 
 // --- démarrage ----------------------------------------------------------------
 (async () => {
+  readUrl();
   try { S.fonts = await api("/api/fonts"); await loadPresets(); await loadItems(); } catch (e) { toast(e.message); }
 })();
