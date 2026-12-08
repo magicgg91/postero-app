@@ -201,6 +201,24 @@ function renderPager(box, total, pages) {
     } },
   el("label", {}, el("span", { class: "muted" }, "Page"), input, el("span", { class: "muted" }, `/ ${fmt(pages)}`)),
   el("button", { type: "submit" }, "OK"));
+  // Téléphone et tablette (8 décembre 2026) : une seule navigation, sous les affiches, avec les boutons de page :
+  // ‹, page en cours, ›. Toucher la page en cours ouvre le champ « Page _ / N OK » ; ✕, Échap ou toucher ailleurs le ferme.
+  if (box.id === "pager-bottom" && matchMedia("(max-width:999px)").matches) {
+    box.classList.remove("jumping");
+    if (pages <= 1) { box.replaceChildren(); return; }
+    const close = () => box.classList.remove("jumping");
+    input.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+    input.addEventListener("blur", () => setTimeout(() => { if (!box.contains(document.activeElement)) close(); }, 150));
+    box.replaceChildren(
+      el("span", { class: "pages" },
+        btn("‹", F.page - 1, { "aria-label": "Page précédente" }),
+        el("button", { type: "button", class: "cur", "aria-label": `Page ${F.page} sur ${pages} : aller à une page`,
+          onclick: () => { box.classList.add("jumping"); input.value = ""; input.classList.remove("bad"); input.focus(); } }, `${F.page} / ${fmt(pages)}`),
+        btn("›", F.page + 1, { "aria-label": "Page suivante" })),
+      jump,
+      el("button", { type: "button", class: "x", "aria-label": "Annuler", onclick: close }, "✕"));
+    return;
+  }
   box.replaceChildren(
     pages > 10 ? jump : "",
     el("span", { class: "info muted" }, `${first}–${last} sur ${total} titre(s) · page ${F.page} sur ${pages}`),
@@ -2052,17 +2070,7 @@ function renderQuick(total, pages) {
   for (const c of document.querySelectorAll("#filters-open .count")) { c.hidden = !n; c.textContent = String(n); }
   $("#filters-open").setAttribute("aria-label", n ? `Filtres (${n} actif${n > 1 ? "s" : ""})` : "Filtres");
   $("#sheet-done").textContent = total ? `Voir ${fmt(total)} titre${total > 1 ? "s" : ""}` : "Aucun titre";
-  const pill = $("#page-pill");
-  pill.hidden = pages <= 1;
-  pill.querySelector("span").textContent = `${F.page} / ${pages}`;
-  pill.querySelector('[data-d="-1"]').disabled = F.page <= 1;
-  pill.querySelector('[data-d="1"]').disabled = F.page >= pages;
-  pill.dataset.pages = String(pages);
 }
-$("#page-pill").addEventListener("click", (e) => {
-  const b = e.target.closest("button[data-d]");
-  if (b) goPage(Math.min(Number($("#page-pill").dataset.pages), Math.max(1, F.page + Number(b.dataset.d))));
-});
 
 // Feuille : bouton Filtres ou raccourci (qui mène à sa partie) ; fermée par « Voir les titres », le fond, Échap ou en la tirant vers le bas.
 let sheetReturn = null, sheetFrom = "";
