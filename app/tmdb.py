@@ -34,7 +34,9 @@ class Tmdb:
             params["year" if kind == "movie" else "first_air_date_year"] = year
         return self._get(f"/search/{kind}", **params).get("results", [])
 
-    def posters(self, kind: str, tmdb_id: int, season: int | None = None, languages: str = "fr,en,null") -> list[dict]:
+    def posters(self, kind: str, tmdb_id: int, season: int | None = None, languages: str = "null,fr,en") -> list[dict]:
+        """Affiches des langues demandées, rangées dans l'ordre de `languages` (« null » : sans texte),
+        puis par note et par taille dans chaque langue."""
         path = f"/{kind}/{tmdb_id}/images"
         if kind == "tv" and season is not None:
             path = f"/tv/{tmdb_id}/season/{season}/images"
@@ -48,6 +50,7 @@ class Tmdb:
                 {
                     "file_path": fp,
                     "lang": p.get("iso_639_1") or "sans texte",
+                    "code": p.get("iso_639_1") or "null",
                     "width": p.get("width"),
                     "height": p.get("height"),
                     "votes": p.get("vote_average", 0),
@@ -55,5 +58,6 @@ class Tmdb:
                     "url": f"{IMG}original{fp}",
                 }
             )
-        out.sort(key=lambda x: (-(x["votes"] or 0), -(x["width"] or 0)))
+        rank = {code: i for i, code in enumerate(languages.split(","))}
+        out.sort(key=lambda x: (rank.get(x.pop("code"), len(rank)), -(x["votes"] or 0), -(x["width"] or 0)))
         return out

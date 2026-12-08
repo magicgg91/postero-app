@@ -237,6 +237,7 @@ async function loadItems() {
   }
   renderPager($("#pager-top"), d.total, pages);
   renderPager($("#pager-bottom"), d.total, pages);
+  renderQuick(d.total, pages);
 }
 
 function goPage(page) {
@@ -943,6 +944,7 @@ async function loadSettings() {
     else if (el_.name.endsWith("_key") || el_.name.endsWith("_cookie")) { el_.value = ""; el_.placeholder = s[el_.name + "_set"] ? "déjà enregistrée (laisser vide pour la conserver)" : "non renseignée"; }
     else el_.value = s[el_.name] ?? "";
   }
+  renderLangs();
   // État du scan : dernier passage, prochain passage automatique, dernière erreur du scan automatique.
   const when = (t) => new Date(t * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
   const sc = s.scan || {};
@@ -1056,7 +1058,8 @@ const tip = el("div", { id: "tip", role: "tooltip", hidden: true });
 document.body.append(tip);
 function hideTip() { tip.hidden = true; }
 function showTip(target) {
-  if (!("mini" in root.dataset) || !matchMedia("(min-width:1000px)").matches) return hideTip();
+  // Bulle : menu replié, ou bouton sans texte (thème, déconnexion).
+  if (!("mini" in root.dataset || target.classList.contains("tip-always")) || !matchMedia("(min-width:1000px)").matches) return hideTip();
   const label = target.dataset.tip || target.querySelector(".lbl")?.textContent || target.getAttribute("aria-label");
   if (!label) return hideTip();
   const n = target.querySelector(".n")?.textContent;
@@ -1105,3 +1108,142 @@ function markToc() {
 }
 addEventListener("scroll", markToc, { passive: true });
 $(".side").addEventListener("click", (e) => { if (e.target.closest('button[data-tab="settings"]')) requestAnimationFrame(markToc); });
+
+// --- téléphone et tablette : feuille de filtres, raccourcis, page en cours -------------
+// Les réglages de la liste (type, tri, nombre, taille, scan) vont dans la feuille sur petit écran,
+// et reviennent dans la barre au-dessus de la grille sur ordinateur : un seul exemplaire de chaque.
+const small = matchMedia("(max-width:999px)");
+function placeListControls() {
+  if (small.matches) {
+    $("#slot-type").append($("#f-type"));
+    $("#slot-opts").append($(".list-opts"));
+    $("#slot-scan").append($("#scan"));
+  } else {
+    $(".tools .search").after($("#f-type"));
+    $("#f-type").after($("#scan"));
+    $(".list-head").append($(".list-opts"));
+    closeSheet();
+  }
+}
+small.addEventListener("change", placeListControls);
+placeListControls();
+
+const TYPE_LABEL = { "": "Tous types", Movie: "Films", Series: "Séries", Season: "Saisons" };
+const chevron = () => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.innerHTML = '<path d="m6 9 6 6 6-6"></path>'; return s; };
+const cross = () => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.innerHTML = '<path d="M6 6l12 12M18 6L6 18"></path>'; return s; };
+function renderQuick(total, pages) {
+  const status = (STATUS_LIST.find(([v]) => v === F.status) || [, "Titres"])[1];
+  const sort = $('#f-sort option[value="' + F.sort + '"]')?.textContent || "";
+  const chip = (label, go, set) => el("button", { type: "button", class: set ? "set" : "", onclick: () => openSheet(go) }, label, chevron());
+  const off = (label, k) => el("button", { type: "button", class: "set", "aria-label": `Retirer le filtre ${label}`, onclick: () => setFilter(k, false) }, label, cross());
+  $("#quick").replaceChildren(
+    chip(status, "f-status", F.status !== "todo"),
+    chip(F.lib || "Toutes bibliothèques", "f-lib", !!F.lib),
+    chip(TYPE_LABEL[F.type] ?? "Tous types", "g-type", !!F.type),
+    chip(sort, "g-opts", F.sort !== "alpha"),
+    ...(F.missing ? [off("Sans affiche dans Emby", "missing")] : []),
+    ...(F.new ? [off("Nouveaux", "new")] : []));
+  const n = (F.status !== "todo") + !!F.lib + !!F.type + F.missing + F.new;
+  const c = $("#filters-open .count");
+  c.hidden = !n; c.textContent = String(n);
+  $("#filters-open").setAttribute("aria-label", n ? `Filtres (${n} actif${n > 1 ? "s" : ""})` : "Filtres");
+  $("#sheet-done").textContent = total ? `Voir ${fmt(total)} titre${total > 1 ? "s" : ""}` : "Aucun titre";
+  const pill = $("#page-pill");
+  pill.hidden = pages <= 1;
+  pill.querySelector("span").textContent = `${F.page} / ${pages}`;
+  pill.querySelector('[data-d="-1"]').disabled = F.page <= 1;
+  pill.querySelector('[data-d="1"]').disabled = F.page >= pages;
+  pill.dataset.pages = String(pages);
+}
+$("#page-pill").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-d]");
+  if (b) goPage(Math.min(Number($("#page-pill").dataset.pages), Math.max(1, F.page + Number(b.dataset.d))));
+});
+
+// Feuille : bouton Filtres ou raccourci (qui mène à sa partie) ; fermée par « Voir les titres », le fond, Échap ou en la tirant vers le bas.
+let sheetReturn = null;
+function openSheet(go) {
+  sheetReturn = document.activeElement;
+  document.body.classList.add("sheet-open");
+  $("#sheet-bg").hidden = false;
+  $("#filters").setAttribute("role", "dialog");
+  $("#filters").setAttribute("aria-modal", "true");
+  const target = go && document.getElementById(go);
+  const sheet = $("#filters");
+  sheet.scrollTop = 0;
+  if (target) requestAnimationFrame(() => { sheet.scrollTop = target.closest(".fgroup").offsetTop - $(".sheet-head").offsetHeight - 6; });
+  $("#sheet-done").focus({ preventScroll: true });
+}
+function closeSheet() {
+  if (!document.body.classList.contains("sheet-open")) return;
+  document.body.classList.remove("sheet-open");
+  $("#sheet-bg").hidden = true;
+  $("#filters").removeAttribute("role");
+  $("#filters").removeAttribute("aria-modal");
+  $("#filters").style.removeProperty("--drag");
+  if (sheetReturn && small.matches) sheetReturn.focus({ preventScroll: true });
+}
+$("#filters-open").addEventListener("click", () => openSheet());
+$("#sheet-done").addEventListener("click", closeSheet);
+$("#sheet-bg").addEventListener("click", closeSheet);
+addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("sheet-open")) closeSheet(); });
+$("#f-reset").addEventListener("click", () => {
+  Object.assign(F, { status: "todo", lib: "", type: "", missing: false, new: false, page: 1 });
+  document.querySelectorAll("#f-type button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === "")));
+  writeUrl(true);
+  guard(loadItems)();
+});
+{
+  const head = $(".sheet-head"), sheet = $("#filters");
+  let y0 = null, dy = 0;
+  head.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("button")) return;
+    y0 = e.clientY; dy = 0;
+    head.setPointerCapture(e.pointerId);
+    document.body.classList.add("dragging");
+  });
+  head.addEventListener("pointermove", (e) => {
+    if (y0 == null) return;
+    dy = Math.max(0, e.clientY - y0);
+    sheet.style.setProperty("--drag", dy + "px");
+  });
+  const end = () => {
+    if (y0 == null) return;
+    y0 = null;
+    document.body.classList.remove("dragging");
+    if (dy > 90) closeSheet(); else sheet.style.removeProperty("--drag");
+  };
+  head.addEventListener("pointerup", end);
+  head.addEventListener("pointercancel", end);
+}
+
+// --- réglages : langues des affiches TMDB, dans l'ordre d'affichage --------------------
+// La liste remplit le champ caché tmdb_languages (« null,fr,en ») enregistré avec le reste du formulaire.
+const LANG_NAMES = { null: "Sans texte", fr: "Français", en: "Anglais", de: "Allemand", es: "Espagnol", it: "Italien",
+  pt: "Portugais", nl: "Néerlandais", ja: "Japonais", ko: "Coréen", zh: "Chinois", ru: "Russe", pl: "Polonais",
+  sv: "Suédois", da: "Danois", no: "Norvégien", fi: "Finnois", tr: "Turc", cs: "Tchèque", hu: "Hongrois" };
+const langInput = form.elements.tmdb_languages;
+const svgIcon = (d) => { const v = document.createElementNS("http://www.w3.org/2000/svg", "svg"); v.setAttribute("viewBox", "0 0 24 24"); v.setAttribute("aria-hidden", "true"); v.innerHTML = `<path d="${d}"></path>`; return v; };
+const langCodes = () => langInput.value.split(",").filter(Boolean);
+function setLangs(codes, focus) {
+  langInput.value = codes.join(",");
+  renderLangs();
+  if (focus) (document.querySelector(focus) || $("#lang-pick")).focus();
+}
+function renderLangs() {
+  const codes = langCodes();
+  const name = (c) => LANG_NAMES[c] || c;
+  const btn = (act, label, d, disabled, onclick) => el("button", { type: "button", "data-a": act, "aria-label": label, title: label, disabled, onclick }, svgIcon(d));
+  $("#langs").replaceChildren(...codes.map((c, i) => el("li", {},
+    el("span", {}, name(c)), el("small", {}, c === "null" ? "" : c),
+    btn("up", `Monter ${name(c)}`, "M12 19V5M6 11l6-6 6 6", i === 0, () => {
+      const n = [...codes]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; setLangs(n, `#langs li:nth-child(${i}) [data-a="${i > 1 ? "up" : "down"}"]`);
+    }),
+    btn("down", `Descendre ${name(c)}`, "M12 5v14M6 13l6 6 6-6", i === codes.length - 1, () => {
+      const n = [...codes]; [n[i + 1], n[i]] = [n[i], n[i + 1]]; setLangs(n, `#langs li:nth-child(${i + 2}) [data-a="${i + 2 < codes.length ? "down" : "up"}"]`);
+    }),
+    btn("rm", `Retirer ${name(c)}`, "M6 6l12 12M18 6L6 18", codes.length === 1, () => setLangs(codes.filter((x) => x !== c))))));
+  $("#lang-pick").replaceChildren(...Object.entries(LANG_NAMES).filter(([c]) => !codes.includes(c)).map(([c, n]) => el("option", { value: c }, n)));
+  $("#lang-add").disabled = !$("#lang-pick").options.length;
+}
+$("#lang-add").addEventListener("click", () => { if ($("#lang-pick").value) setLangs([...langCodes(), $("#lang-pick").value], "#lang-pick"); });

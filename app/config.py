@@ -6,6 +6,8 @@ import threading
 from pathlib import Path
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
+TMDB_LANGUAGES = "null,fr,en"  # sans texte d'abord, puis français, puis anglais
+OLD_TMDB_LANGUAGES = "fr,en,null"  # ancienne valeur par défaut (l'ordre ne comptait pas alors)
 SECRET_KEYS = ("emby_key", "tmdb_key", "tpdb_cookie")
 _lock = threading.Lock()
 
@@ -20,7 +22,7 @@ def defaults() -> dict:
         "write_mode": "file",  # file | api | both
         "refresh_after": True,
         "dry_run": True,  # simulation par défaut au premier lancement
-        "tmdb_languages": "fr,en,null",
+        "tmdb_languages": TMDB_LANGUAGES,  # dans l'ordre d'affichage ; « null » : affiches sans texte
         "movie_naming": "auto",  # auto | poster | name
         # Connecteur ThePosterDB : désactivé par défaut (voir tpdb.py et le README)
         "tpdb_enabled": False,
@@ -84,7 +86,19 @@ def load() -> dict:
             d.update(json.loads(p.read_text("utf-8")))
         except (OSError, ValueError):
             pass
+    # Enregistrée avant que l'ordre compte, l'ancienne valeur par défaut suit la nouvelle (sans texte d'abord).
+    if d.get("tmdb_languages") == OLD_TMDB_LANGUAGES:
+        d["tmdb_languages"] = TMDB_LANGUAGES
     return d
+
+
+def tmdb_languages(value) -> str:
+    """Codes de langue TMDB (« fr », « en »…, « null » pour sans texte), dans l'ordre voulu, sans doublon."""
+    out = []
+    for v in re.split(r"[,\s]+", str(value or "").lower()):
+        if (v == "null" or re.fullmatch(r"[a-z]{2}", v)) and v not in out:
+            out.append(v)
+    return ",".join(out) or TMDB_LANGUAGES
 
 
 def _clean(key, value):
@@ -110,6 +124,8 @@ def _clean(key, value):
         except (TypeError, ValueError):
             return 0
         return v if v in SCAN_EVERY else 0
+    if key == "tmdb_languages":
+        return tmdb_languages(value)
     if key == "exclude_dirs":
         if isinstance(value, str):
             value = value.splitlines()

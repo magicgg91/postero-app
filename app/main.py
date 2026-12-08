@@ -463,7 +463,7 @@ def candidates(item_id: str, languages: str = ""):
         res["tmdb_id"] = tid
         if tid:
             res["tmdb"] = tm.posters(kind, tid, it.get("idx") if it["type"] == "Season" else None,
-                                     languages or cfg["tmdb_languages"])
+                                     config.tmdb_languages(languages or cfg["tmdb_languages"]))
         else:
             res["tmdb_error"] = "Aucune correspondance TMDB"
     except (ValueError, httpx.HTTPError) as e:
