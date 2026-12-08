@@ -167,16 +167,34 @@
 
   <section id="tab-history" hidden>
     <button type="button" class="sub-back m-back link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>Réglages</button>
-    <h2>Couverture</h2>
-    <p id="cov-info" class="muted"></p>
-    <ul id="cov" class="cov"></ul>
-    <details class="scans">
-      <summary>Derniers scans d'Emby</summary>
+    <!-- Journal en trois onglets : affiches posées (par défaut), couverture par bibliothèque, scans d'Emby. -->
+    <div class="j-top">
+      <h2>Journal</h2>
+      <div class="j-tabs" role="tablist" aria-label="Journal">
+        <button type="button" role="tab" id="jt-posted" data-j="posted" aria-controls="j-posted" aria-selected="true">Affiches<span class="j-l"> posées</span><em id="jn-posted"></em></button>
+        <button type="button" role="tab" id="jt-cov" data-j="cov" aria-controls="j-cov" aria-selected="false" tabindex="-1">Couverture</button>
+        <button type="button" role="tab" id="jt-scans" data-j="scans" aria-controls="j-scans" aria-selected="false" tabindex="-1">Scans<span class="j-l"> d'Emby</span><em id="jn-scans"></em></button>
+      </div>
+      <span id="j-sum" class="muted"></span>
+    </div>
+    <div id="j-posted" class="j-pane" role="tabpanel" aria-labelledby="jt-posted">
+      <div class="j-bar">
+        <label class="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <input id="j-q" type="search" placeholder="Rechercher un titre" aria-label="Rechercher dans le journal">
+        </label>
+        <select id="j-lib" aria-label="Bibliothèque"><option value="">Toutes bibliothèques</option></select>
+        <select id="j-src" aria-label="Source"><option value="">Toutes sources</option></select>
+      </div>
+      <ul id="hist" class="hist"></ul>
+      <button type="button" id="j-more" class="j-more" hidden></button>
+    </div>
+    <div id="j-cov" class="j-pane" role="tabpanel" aria-labelledby="jt-cov" hidden>
+      <div class="cov-wrap"><table id="cov" class="cov-t"></table></div>
+    </div>
+    <div id="j-scans" class="j-pane" role="tabpanel" aria-labelledby="jt-scans" hidden>
       <ul id="scans" class="scans-list"></ul>
-    </details>
-    <h2 class="h-journal">Journal</h2>
-    <p class="muted">Chaque affiche posée, avec l'affiche d'avant et celle d'après. « Restaurer » remet l'affiche d'avant.</p>
-    <ul id="hist" class="hist"></ul>
+    </div>
   </section>
 
   <section id="tab-settings" hidden>

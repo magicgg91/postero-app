@@ -99,6 +99,8 @@ def test_full_flow(env):
     assert base64.b64decode(content) == poster  # corps encodé en base64
     assert calls["refresh"] == ["/emby/Items/10/Refresh"]
     assert client.get("/api/items?status=done").json()["total"] == 1
+    h = client.get("/api/history").json()[0]
+    assert (h["type"], h["detail"]["retouches"]) == ("Movie", []) and h["library"]  # posée telle quelle
 
     client.post(f"/api/history/{done['history_id']}/restore")
     assert not target.exists()
@@ -1028,3 +1030,13 @@ def test_preset_never_keeps_text(env):
     assert got["frame"] == {"enabled": True, "width": 20}
     main.db.save_preset("Ancien", style)  # enregistré avant la règle, texte compris
     assert all("text" not in t for t in client.get("/api/presets").json()["Ancien"]["texts"])
+
+
+def test_history_rows_tell_library_type_and_retouches(env):
+    client, tmp, imp, calls = env
+    client.post("/api/scan")
+    assert main._retouches(None) == []
+    assert main._retouches({"frame": {"enabled": True}, "gradient": {"enabled": False},
+                            "texts": [{"text": "Dune"}, {"text": " "}]}) == ["cadre", "texte"]
+    # le logo remplace le texte 1 : sans autre texte, pas de « texte »
+    assert main._retouches({"logo": {"enabled": True}, "texts": [{"text": "Dune"}], "badges": {"enabled": True}}) == ["logo", "badges"]

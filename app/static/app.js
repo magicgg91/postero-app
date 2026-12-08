@@ -1274,49 +1274,107 @@ function goList(lib, status, missing = false) {
   writeUrl(true);
   guard(loadItems)();
 }
+// Couverture : un tableau, une ligne par bibliothèque, le total en pied ; chaque chiffre ouvre la liste.
 function covRow(r, lib) {
   const done = pct(r.done, r.total);
-  const chip = (label, n, status, missing, title) => el("button", { type: "button", class: "chip cov-chip", title,
-    onclick: () => goList(lib, status, missing) }, el("b", {}, nf(n)), " " + label);
-  return el("li", { class: "cov-row" + (lib ? "" : " cov-all") },
-    el("div", { class: "cov-head" }, el("span", { class: "cov-name" }, lib || "Toutes les bibliothèques"),
-      el("span", { class: "muted" }, `${nf(r.total)} titre${r.total > 1 ? "s" : ""}`)),
-    el("div", { class: "cov-bar", role: "img", "aria-label": `${done} % remplacés` },
-      el("span", { class: "c-done", style: `width:${pct(r.done, r.total)}%` }),
-      el("span", { class: "c-ign", style: `width:${pct(r.ignored, r.total)}%` })),
-    el("div", { class: "cov-chips" },
-      chip(`remplacé${r.done > 1 ? "s" : ""} (${done} %)`, r.done, "done", false, "Affiche posée par Postero"),
-      chip("à traiter", r.todo, "todo", false, "Dont les titres qui ont une affiche importée"),
-      r.redhead ? chip(`avec affiche importée`, r.redhead, "redhead", false, "À traiter, une affiche importée correspond") : "",
-      chip(`ignoré${r.ignored > 1 ? "s" : ""}`, r.ignored, "ignored", false, "Titres que vous avez choisi d'ignorer"),
-      chip("sans affiche dans Emby", r.missing, "all", true, "Emby n'a aucune affiche pour ces titres")));
+  const num = (n, status, missing, title) => el("td", { class: n ? "" : "z" }, n
+    ? el("button", { type: "button", class: "cov-n", title, onclick: () => goList(lib, status, missing) }, nf(n)) : "0");
+  return el("tr", {},
+    el("th", { scope: "row" }, lib || "Toutes les bibliothèques"),
+    el("td", {}, nf(r.total)),
+    el("td", { class: "cov-pb" }, el("span", {}, `${done} %`),
+      el("i", { role: "img", "aria-label": `${done} % remplacés` }, el("b", { style: `width:${done}%` }))),
+    num(r.done, "done", false, "Affiche posée par Postero"),
+    num(r.todo, "todo", false, "Dont les titres qui ont une affiche importée"),
+    num(r.redhead, "redhead", false, "À traiter, une affiche importée correspond"),
+    num(r.ignored, "ignored", false, "Titres que vous avez choisi d'ignorer"),
+    num(r.missing, "all", true, "Emby n'a aucune affiche pour ces titres"));
 }
+const whenFull = (ts) => new Date(ts * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+// « Aujourd'hui 18:42 », « Hier 22:14 », sinon la date.
+function whenShort(ts) {
+  const d = new Date(ts * 1000), t = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(new Date()) - day(d)) / 864e5);
+  if (diff === 0) return `Aujourd'hui ${t}`;
+  if (diff === 1) return `Hier ${t}`;
+  return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) }) + " " + t;
+}
+const lowerDay = (t) => t.replace(/^(Aujourd'hui|Hier)/, (w) => w.toLowerCase());
+const J = { tab: "posted", rows: [], shown: 50, sums: {} };
+function setJTab(tab) {
+  J.tab = tab;
+  document.querySelectorAll(".j-tabs [role=tab]").forEach((b) => {
+    const on = b.dataset.j === tab;
+    b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1;
+  });
+  document.querySelectorAll(".j-pane").forEach((p) => (p.hidden = p.id !== "j-" + tab));
+  $("#j-sum").textContent = J.sums[tab] || "";
+}
+$(".j-tabs").addEventListener("click", (e) => { const b = e.target.closest("[role=tab]"); if (b) setJTab(b.dataset.j); });
+$(".j-tabs").addEventListener("keydown", (e) => {
+  const tabs = [...document.querySelectorAll(".j-tabs [role=tab]")];
+  const i = tabs.findIndex((b) => b.dataset.j === J.tab);
+  const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+  if (to == null) return;
+  e.preventDefault();
+  const b = tabs[(to + tabs.length) % tabs.length];
+  setJTab(b.dataset.j); b.focus();
+});
 async function loadCoverage() {
   const d = await api("/api/coverage");
-  const when = (ts) => new Date(ts * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
-  $("#cov-info").textContent = d.last_scan ? `D'après le dernier scan d'Emby, le ${when(d.last_scan)}. Un clic sur un chiffre ouvre la liste.`
-    : "Aucun scan d'Emby pour l'instant : lancez « Scanner » dans la liste des titres.";
-  $("#cov").replaceChildren(...d.libraries.map((r) => covRow(r, r.library)),
-    ...(d.libraries.length > 1 ? [covRow(d.total, "")] : []));
+  J.sums.cov = d.last_scan ? `D'après le scan du ${whenFull(d.last_scan)} · un chiffre ouvre la liste` : "Aucun scan d'Emby pour l'instant";
+  const th = (t, title) => el("th", { scope: "col", title }, t);
+  $("#cov").replaceChildren(
+    el("thead", {}, el("tr", {}, th("Bibliothèque"), th("Titres"), el("th", { scope: "col", colspan: "2" }, "Remplacés"),
+      th("À traiter", "Dont les titres qui ont une affiche importée"), th("Importées", "À traiter, une affiche importée correspond"),
+      th("Ignorés"), th("Sans affiche", "Emby n'a aucune affiche pour ces titres"))),
+    el("tbody", {}, ...(d.libraries.length ? d.libraries.map((r) => covRow(r, r.library))
+      : [el("tr", {}, el("td", { colspan: "8", class: "muted" }, "Aucun scan d'Emby pour l'instant : lancez « Scanner Emby » dans la liste des titres."))])),
+    ...(d.libraries.length > 1 ? [el("tfoot", {}, covRow(d.total, ""))] : []));
+  $("#jn-scans").textContent = d.scans.length ? nf(d.scans.length) : "";
+  const last = d.scans[0];
+  J.sums.scans = last ? `Dernier scan ${lowerDay(whenShort(last.ts))} · ${last.auto ? "automatique" : "manuel"}` : "";
   $("#scans").replaceChildren(...(d.scans.length ? d.scans.map((s) => el("li", { class: s.error ? "err" : "" },
-    el("span", {}, when(s.ts)),
+    el("span", { class: "s-when" }, whenShort(s.ts)),
     el("span", { class: "muted" }, [s.auto ? "automatique" : "manuel", `${s.duration.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} s`].join(" · ")),
     s.error ? el("span", { class: "s-err" }, "Échec : " + s.error)
       : el("span", {}, `${nf(s.total)} titres`, s.added ? el("span", { class: "s-add" }, ` · +${nf(s.added)}`) : "",
         s.removed ? el("span", { class: "s-del" }, ` · −${nf(s.removed)}`) : "")))
     : [el("li", { class: "muted" }, "Aucun scan noté pour l'instant.")]));
+  $("#j-sum").textContent = J.sums[J.tab] || "";
 }
-
+const MODE_SHORT = { file: "Fichier", api: "API", both: "Fichier et API" };
+const srcKind = (h) => h.source.split(":")[0];
+function fillSelect(sel, values, label) {
+  const cur = sel.value;
+  sel.replaceChildren(el("option", { value: "" }, sel.options[0]?.textContent || ""), ...values.map((v) => el("option", { value: v }, label(v))));
+  sel.value = values.includes(cur) ? cur : "";
+}
 async function loadHistory() {
-  const rows = await api("/api/history");
+  J.rows = await api("/api/history");
+  J.shown = 50;
+  $("#jn-posted").textContent = J.rows.length ? nf(J.rows.length) : "";
+  J.sums.posted = J.rows.length ? `Dernière pose ${lowerDay(whenShort(J.rows[0].ts))}` : "";
+  const uniq = (xs) => [...new Set(xs.filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+  fillSelect($("#j-lib"), uniq(J.rows.map((h) => h.library)), (v) => v);
+  fillSelect($("#j-src"), uniq(J.rows.map(srcKind)), (v) => SRC_LABEL[v] || v);
+  renderHistory();
+  $("#j-sum").textContent = J.sums[J.tab] || "";
+}
+function renderHistory() {
+  const q = $("#j-q").value.trim().toLocaleLowerCase("fr"), lib = $("#j-lib").value, src = $("#j-src").value;
+  const rows = J.rows.filter((h) => (!q || h.name.toLocaleLowerCase("fr").includes(q)) && (!lib || h.library === lib) && (!src || srcKind(h) === src));
+  $(".j-bar").hidden = !J.rows.length;
   if (!rows.length) {
-    $("#hist").replaceChildren(el("li", { class: "empty muted" }, "Aucune affiche posée pour l'instant."));
+    $("#hist").replaceChildren(el("li", { class: "empty muted" }, J.rows.length ? "Aucune affiche posée ne correspond." : "Aucune affiche posée pour l'instant."));
+    $("#j-more").hidden = true;
     return;
   }
-  $("#hist").replaceChildren(...rows.map((h) => {
+  $("#hist").replaceChildren(...rows.slice(0, J.shown).map((h) => {
     const [kind, ...ref] = h.source.split(":");
     const src = SRC_LABEL[kind] || kind;
-    const when = new Date(h.ts * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+    const ret = h.detail?.retouches;
     const action = h.restored ? el("span", { class: "chip" }, "Restaurée")
       : h.detail?.pruned ? el("span", { class: "chip", title: "Sauvegarde supprimée par un nettoyage. « Revenir à l'origine », sur la page du titre, reste possible." }, "Sauvegarde supprimée")
       : el("button", { type: "button", onclick: guard(async () => {
@@ -1325,14 +1383,23 @@ async function loadHistory() {
         await loadHistory();
       }) }, "Restaurer");
     return el("li", { class: "hrow" + (h.restored ? " restored" : "") },
+      el("span", { class: "h-when", title: whenFull(h.ts) }, whenShort(h.ts)),
       el("div", { class: "h-pair" }, histThumb(h, "before"), el("span", { class: "h-arrow", "aria-hidden": "true" }, "→"), histThumb(h, "after")),
       el("div", { class: "h-text" },
         el("button", { type: "button", class: "h-name", onclick: () => openDrawer(h.item_id) }, h.name),
-        el("div", { class: "muted" }, when),
-        el("div", { class: "muted" }, kind === "import" && ref.length ? `${src} · ${ref.join(":")}` : src, ` · ${MODE_LABEL[h.mode] || h.mode}`)),
+        el("div", { class: "muted" }, [h.library, KIND[h.type]].filter(Boolean).join(" · ") || "Titre disparu d'Emby")),
+      el("div", { class: "h-src muted", title: kind === "import" && ref.length ? ref.join(":") : null },
+        src, ret ? ` · ${ret.length ? ret.join(", ") : "telle quelle"}` : ""),
+      el("div", { class: "h-mode muted", title: MODE_LABEL[h.mode] || h.mode }, MODE_SHORT[h.mode] || h.mode),
       el("div", { class: "h-act" }, action));
   }));
+  const left = rows.length - J.shown;
+  $("#j-more").hidden = left <= 0;
+  $("#j-more").textContent = `${nf(left)} autre${left > 1 ? "s" : ""} · Afficher plus`;
 }
+$("#j-more").addEventListener("click", () => { J.shown += 50; renderHistory(); });
+for (const id of ["#j-lib", "#j-src"]) $(id).addEventListener("change", () => { J.shown = 50; renderHistory(); });
+$("#j-q").addEventListener("input", () => { J.shown = 50; renderHistory(); });
 
 // --- apparence : sombre, clair ou comme le système, retenu sur cet appareil ------
 function applyTheme(t) {
