@@ -146,6 +146,12 @@ def get_history(hid: int) -> dict | None:
     return r
 
 
+def delete_history_for(item_id: str) -> int:
+    """Retire du journal toutes les entrées d'un titre (titre disparu d'Emby)."""
+    with conn() as c:
+        return c.execute("DELETE FROM history WHERE item_id=?", (item_id,)).rowcount
+
+
 def mark_restored(hid: int) -> None:
     with conn() as c:
         c.execute("UPDATE history SET restored=1 WHERE id=?", (hid,))

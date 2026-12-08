@@ -168,6 +168,17 @@ button.small { height:34px; padding:0 12px; font-size:13px; }
 .thumbs img { width:100%; display:block; border-radius:8px; aspect-ratio:2/3; object-fit:cover; background:var(--card2); }
 .thumbs figcaption { font-size:11px; color:var(--muted); padding:4px 2px 0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .thumbs figure.mine figcaption { color:var(--accent); font-weight:600; }
+.thumbs figure { position:relative; }
+.thumbs figure.small-img figcaption { color:#c98a1a; }
+#c-manual:empty { display:none; } #c-manual { margin-bottom:12px; }
+.m-del { position:absolute; top:5px; right:5px; width:28px; height:28px; padding:0; border:0; border-radius:50%; background:rgba(0,0,0,.62); color:#fff; font-size:12px; line-height:1; }
+.m-add { display:flex; flex-wrap:wrap; gap:8px; margin:2px 0 6px; }
+.m-add input { flex:1 1 100%; min-width:0; height:38px; }
+.m-add button { height:38px; padding:0 14px; }
+.m-file { position:relative; display:inline-flex; align-items:center; height:38px; padding:0 12px; border:1px solid var(--line); border-radius:8px; background:var(--card); cursor:pointer; white-space:nowrap; font-size:14px; }
+.m-file:focus-within { outline:2px solid var(--accent); outline-offset:1px; }
+.m-file input { position:absolute; inset:0; opacity:0; width:100%; cursor:pointer; }
+button.linkish { background:none; border:0; padding:0; color:var(--accent); text-decoration:underline; text-underline-offset:2px; font:inherit; cursor:pointer; }
 
 .cmp-labels { display:flex; justify-content:space-between; width:var(--cmp-w); margin:0 auto; color:var(--muted); font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.6px; }
 .cmp { --cmp-w:min(100%, 280px); }
@@ -200,7 +211,7 @@ button.small { height:34px; padding:0 12px; font-size:13px; }
 .fields input:not([type=checkbox]), .fields select, .fields textarea { width:100%; color:var(--text); background:var(--bg); }
 .fields input[type=number], .fields select { height:38px; }
 .fields input[type=color] { height:38px; padding:3px; }
-.fields .checks { flex-direction:row; gap:18px; }
+.fields .checks { flex-direction:row; flex-wrap:wrap; gap:8px 18px; }
 .toggle { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--text); cursor:pointer; }
 .insp-foot { display:grid; gap:12px; padding:14px 16px 16px; }
 .insp-foot .row { display:flex; gap:8px; } .insp-foot .row select { flex:1; min-width:0; } .insp-foot .row button, .insp-foot select { height:38px; }
@@ -492,3 +503,10 @@ label.inline { display:flex; gap:6px; align-items:center; }
   .set-toc button.on { background:var(--card2); color:var(--text); font-weight:600; }
   .set-card { scroll-margin-top:24px; padding:20px 22px 22px; }
 }
+
+/* Réglages > Sauvegardes : titres disparus d'Emby */
+.or-list { list-style:none; margin:0; padding:0; display:grid; gap:10px; } .or-list:empty { display:none; }
+.or-list label { display:flex; align-items:flex-start; gap:10px; }
+.or-list label input { margin-top:3px; flex:none; }
+.or-list span { display:grid; gap:2px; min-width:0; }
+.or-list small { font-size:12px; } .or-list .warn { color:#c98a1a; }

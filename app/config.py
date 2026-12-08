@@ -23,6 +23,8 @@ def defaults() -> dict:
         "refresh_after": True,
         "dry_run": True,  # simulation par défaut au premier lancement
         "tmdb_languages": TMDB_LANGUAGES,  # dans l'ordre d'affichage ; « null » : affiches sans texte
+        "tmdb_min_width": 1000,  # largeur minimale des affiches TMDB (px) ; les plus petites sont masquées
+        "tmdb_sort": "rating",  # après la langue : rating (note) | votes (nombre de votes) | size (taille)
         "movie_naming": "auto",  # auto | poster | name
         # Connecteur ThePosterDB : désactivé par défaut (voir tpdb.py et le README)
         "tpdb_enabled": False,
@@ -36,6 +38,8 @@ def defaults() -> dict:
 
 
 SCAN_EVERY = (0, 1, 6, 12, 24, 168)
+TMDB_MIN_WIDTH = (0, 500, 1000, 1500, 2000)
+TMDB_SORT = ("rating", "votes", "size")
 
 
 def _rules(values) -> list[str]:
@@ -126,6 +130,14 @@ def _clean(key, value):
         return v if v in SCAN_EVERY else 0
     if key == "tmdb_languages":
         return tmdb_languages(value)
+    if key == "tmdb_min_width":
+        try:
+            v = int(value)
+        except (TypeError, ValueError):
+            return 1000
+        return v if v in TMDB_MIN_WIDTH else 1000
+    if key == "tmdb_sort":
+        return value if value in TMDB_SORT else "rating"
     if key == "exclude_dirs":
         if isinstance(value, str):
             value = value.splitlines()

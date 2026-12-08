@@ -3,7 +3,8 @@
 Outil auto-hébergé (conteneur Docker) pour remplacer les affiches de vos films et séries Emby :
 
 - affiche importée d'un artiste (par exemple RedHeadJedi sur ThePosterDB) si elle existe pour le titre,
-- sinon affiche TMDB, personnalisable (texte, police, couleur, cadre et son épaisseur, dégradé) ; les affiches sans texte passent d'abord, puis celles des langues choisies, dans l'ordre réglé dans **Réglages > Sources d'affiches** (flèches pour monter ou descendre une langue, croix pour la retirer),
+- sinon affiche TMDB, personnalisable (texte avec contour, taille automatique et sous-titre à la ligne, police, couleur, cadre et son épaisseur, dégradé) ; les affiches sans texte passent d'abord, puis celles des langues choisies, dans l'ordre réglé dans **Réglages > Sources d'affiches** (flèches pour monter ou descendre une langue, croix pour la retirer). Dans chaque langue, elles sont rangées par note, par nombre de votes ou par taille, et celles de moins de 1000 px de large (réglable) sont masquées jusqu'à un clic,
+- ou une image de votre choix, ajoutée dans la fiche du titre par son adresse, par un copier-coller ou depuis un fichier,
 - enregistrement au bon endroit du disque (nom de fichier attendu par Emby) et/ou envoi direct à Emby par l'API,
 - sauvegarde de l'ancienne affiche et restauration en un clic, mode simulation, journal avec miniatures avant / après.
 
@@ -44,6 +45,8 @@ Deux façons d'alimenter l'outil, qui se combinent :
 
 **2. Import de fichiers.** Déposez dans l'onglet Import (ou dans `./import`) des affiches téléchargées à la main, sans activer la recherche.
 
+**3. Ajout depuis la fiche.** Dans l'onglet **Importées** de la fiche d'un titre : collez l'adresse d'une image et cliquez sur **Ajouter**, choisissez un fichier, ou collez directement une image copiée (Ctrl + V) n'importe où dans la fiche. JPEG, PNG ou WebP, 25 Mo au plus. L'image est gardée pour ce titre dans `data/manual` et se retouche comme les autres ; la croix sur sa vignette la retire. Par sécurité, seules les adresses publiques en http ou https sont acceptées (jamais le réseau local ni le serveur lui-même).
+
 Les conditions d'utilisation de ThePosterDB interdisent le scraping et l'accès automatisé hors de leurs interfaces publiées, et réservent les affiches à un usage personnel et non commercial. Activer la recherche est donc un choix personnel qui peut conduire le site à bloquer votre compte ou votre adresse. L'outil réduit la charge : une requête à la fois (délai réglable, 3 s par défaut), recherche à l'ouverture d'un titre seulement, cache. Sur une réponse 403 ou 429, la recherche se met en pause une heure sans insister. Ne publiez ni ne redistribuez les fichiers.
 
 Limites actuelles :
@@ -72,7 +75,7 @@ La correspondance se fait par identifiant TMDB s'il figure dans le nom, sinon pa
 | Série | `poster.jpg` dans le dossier de la série |
 | Saison | `season01-poster.jpg` (ou `season-specials-poster.jpg`) dans le dossier de la série |
 
-Avant d'écrire, l'outil copie dans `data/backups/` les images existantes qu'Emby pourrait lire à la place (`folder.jpg`, `cover.jpg`…), puis les retire du dossier. Le bouton **Restaurer** du journal remet tout en place. Les sauvegardes s'accumulent au fil des changements : **Réglages > Sauvegardes des anciennes affiches** affiche leur taille et supprime celles de plus de 3 mois, 6 mois, 1 an ou 2 ans, après confirmation. Pour chaque titre, celles qui permettent de revenir à l'affiche d'avant Postero sont toujours gardées ; les entrées nettoyées ne se restaurent plus une par une depuis le journal. Le journal montre pour chaque affiche posée une miniature de l'affiche d'avant et de celle d'après (gardées dans `data/thumbs/`, quelques ko chacune).
+Avant d'écrire, l'outil copie dans `data/backups/` les images existantes qu'Emby pourrait lire à la place (`folder.jpg`, `cover.jpg`…), puis les retire du dossier. Le bouton **Restaurer** du journal remet tout en place. Les sauvegardes s'accumulent au fil des changements : **Réglages > Sauvegardes des anciennes affiches** affiche leur taille et supprime celles de plus de 3 mois, 6 mois, 1 an ou 2 ans, après confirmation. Pour chaque titre, celles qui permettent de revenir à l'affiche d'avant Postero sont toujours gardées ; les entrées nettoyées ne se restaurent plus une par une depuis le journal. Le journal montre pour chaque affiche posée une miniature de l'affiche d'avant et de celle d'après (gardées dans `data/thumbs/`, quelques ko chacune). Dans le même encadré, **Titres disparus d'Emby** liste ce que Postero garde encore pour des titres absents du dernier scan (journal, sauvegardes, images ajoutées), avec leur taille, et le supprime après confirmation. Un titre dont le nom existe encore dans Emby n'est pas coché d'office : il a peut-être seulement changé d'identifiant, et ses sauvegardes permettent alors encore de revenir à l'affiche d'origine.
 
 Trois modes dans les réglages : **fichier** (écriture sur disque puis demande de rafraîchissement à Emby), **API** (envoi direct à Emby, à utiliser pour les collections ou si l'outil n'a pas accès aux dossiers), **les deux**.
 

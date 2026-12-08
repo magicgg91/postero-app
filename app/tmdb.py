@@ -34,9 +34,11 @@ class Tmdb:
             params["year" if kind == "movie" else "first_air_date_year"] = year
         return self._get(f"/search/{kind}", **params).get("results", [])
 
-    def posters(self, kind: str, tmdb_id: int, season: int | None = None, languages: str = "null,fr,en") -> list[dict]:
-        """Affiches des langues demandées, rangées dans l'ordre de `languages` (« null » : sans texte),
-        puis par note et par taille dans chaque langue."""
+    def posters(self, kind: str, tmdb_id: int, season: int | None = None, languages: str = "null,fr,en",
+                min_width: int = 0, sort: str = "rating") -> list[dict]:
+        """Affiches des langues demandées, rangées dans l'ordre de `languages` (« null » : sans texte), puis selon
+        `sort` dans chaque langue : note (rating), nombre de votes (votes) ou taille (size).
+        Les affiches de moins de `min_width` px de large sont marquées `small` (masquées par défaut dans la fiche)."""
         path = f"/{kind}/{tmdb_id}/images"
         if kind == "tv" and season is not None:
             path = f"/tv/{tmdb_id}/season/{season}/images"
@@ -46,6 +48,7 @@ class Tmdb:
             fp = p.get("file_path", "")
             if not PATH_RE.match(fp):
                 continue
+            width = p.get("width") or 0
             out.append(
                 {
                     "file_path": fp,
@@ -54,10 +57,20 @@ class Tmdb:
                     "width": p.get("width"),
                     "height": p.get("height"),
                     "votes": p.get("vote_average", 0),
+                    "vote_count": p.get("vote_count", 0),
+                    "small": bool(min_width) and width < min_width,
                     "thumb": f"{IMG}w342{fp}",
                     "url": f"{IMG}original{fp}",
                 }
             )
         rank = {code: i for i, code in enumerate(languages.split(","))}
-        out.sort(key=lambda x: (rank.get(x.pop("code"), len(rank)), -(x["votes"] or 0), -(x["width"] or 0)))
+        keys = {
+            "rating": lambda x: (-(x["votes"] or 0), -(x["vote_count"] or 0), -(x["width"] or 0)),
+            "votes": lambda x: (-(x["vote_count"] or 0), -(x["votes"] or 0), -(x["width"] or 0)),
+            "size": lambda x: (-(x["width"] or 0), -(x["votes"] or 0)),
+        }
+        by = keys.get(sort, keys["rating"])
+        out.sort(key=lambda x: (rank.get(x["code"], len(rank)), *by(x)))
+        for x in out:
+            x.pop("code")
         return out

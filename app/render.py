@@ -1,5 +1,6 @@
 """Moteur de rendu : recadrage 1000x1500, dégradé, textes, cadre. Le même code sert à l'aperçu et à l'export."""
 import io
+import re
 
 from PIL import Image, ImageDraw, ImageOps
 
@@ -64,6 +65,40 @@ def _wrap(draw, text: str, font, max_w: int) -> list[str]:
     return lines
 
 
+SPLIT_RE = re.compile(r"\s*(?::|\s[–—-])\s+")  # « Titre : sous-titre », « Titre - sous-titre »
+SUB_RATIO = 0.6  # taille du sous-titre par rapport au titre
+FIT_LINES = 2  # taille automatique : au plus deux lignes par partie
+MIN_SIZE = 20
+
+
+def _parts(text: str, size: int, split: bool) -> list[tuple[str, int]]:
+    """Titre et sous-titre (coupure après « : » ou un tiret entouré d'espaces), avec leur taille."""
+    if split and "\n" not in text:
+        m = SPLIT_RE.search(text)
+        if m and m.start() > 0 and text[m.end():].strip():
+            return [(text[:m.start()].strip(), size), (text[m.end():].strip(), max(MIN_SIZE, round(size * SUB_RATIO)))]
+    return [(text, size)]
+
+
+def _layout(draw, parts, font_name, max_w: int, fit: bool):
+    """Lignes [(texte, police, taille)]. Avec `fit`, la taille baisse jusqu'à ce que chaque partie tienne en deux
+    lignes au plus et qu'aucun mot ne dépasse la largeur."""
+    scale = 1.0
+    while True:
+        lines = []
+        ok = True
+        for text, size in parts:
+            sz = max(MIN_SIZE, round(size * scale))
+            font = fonts.get(font_name, sz)
+            wrapped = _wrap(draw, text, font, max_w)
+            if len(wrapped) > FIT_LINES or any(draw.textlength(w, font=font) > max_w for w in wrapped):
+                ok = False
+            lines += [(w, font, sz) for w in wrapped]
+        if not fit or ok or min(round(size * scale) for _, size in parts) <= MIN_SIZE:
+            return lines
+        scale *= 0.94
+
+
 def _text(img: Image.Image, t: dict, frame_px: int) -> None:
     text = str(t.get("text") or "").strip("\n")
     if not text.strip():
@@ -71,14 +106,12 @@ def _text(img: Image.Image, t: dict, frame_px: int) -> None:
     if t.get("upper"):
         text = text.upper()
     size = _clamp(t.get("size"), 10, 400, 80)
-    font = fonts.get(t.get("font"), size)
     draw = ImageDraw.Draw(img)
     margin = max(50, frame_px + 30)
-    lines = _wrap(draw, text, font, W - 2 * margin)
-    asc, desc = font.getmetrics()
-    line_h = asc + desc
-    gap = int(size * 0.12)
-    block = len(lines) * line_h + (len(lines) - 1) * gap
+    lines = _layout(draw, _parts(text, size, bool(t.get("split"))), t.get("font"), W - 2 * margin, bool(t.get("fit")))
+    heights = [sum(f.getmetrics()) for _, f, _ in lines]
+    gaps = [int(sz * 0.12) for _, _, sz in lines]
+    block = sum(heights) + sum(gaps[:-1])
     pos = t.get("position", "bottom")
     if pos == "top":
         y = frame_px + 40
@@ -88,15 +121,17 @@ def _text(img: Image.Image, t: dict, frame_px: int) -> None:
         y = H - frame_px - 40 - block
     y += _clamp(t.get("offset"), -1500, 1500, 0)
     color = _rgb(t.get("color"))
-    shadow = max(2, size // 25)
+    stroke = _clamp(t.get("stroke"), 0, 30, 0)
+    stroke_color = _rgb(t.get("stroke_color"), (0, 0, 0))
     align = t.get("align", "center")
-    for line in lines:
+    for (line, font, sz), lh, gap in zip(lines, heights, gaps):
         w = draw.textlength(line, font=font)
         x = {"left": margin, "right": W - margin - w}.get(align, (W - w) / 2)
         if t.get("shadow", True):
-            draw.text((x + shadow, y + shadow), line, font=font, fill=(0, 0, 0))
-        draw.text((x, y), line, font=font, fill=color)
-        y += line_h + gap
+            shadow = max(2, sz // 25)
+            draw.text((x + shadow, y + shadow), line, font=font, fill=(0, 0, 0), stroke_width=stroke, stroke_fill=(0, 0, 0))
+        draw.text((x, y), line, font=font, fill=color, stroke_width=stroke, stroke_fill=stroke_color)
+        y += lh + gap
 
 
 def render(data: bytes, style: dict | None) -> bytes:
