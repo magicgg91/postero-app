@@ -478,7 +478,7 @@ label.inline { display:flex; gap:6px; align-items:center; }
   :root { --rail:76px; }
   body { font-size:15px; display:grid; grid-template-columns:calc(var(--rail) + var(--side-w, 250px)) minmax(0, 1fr); }
   /* Panneau masqué, autre onglet que les titres, ou fiche ouverte (elle prend la place) : le rail seul. */
-  :root[data-mini] body, body:not([data-tab="items"]), body.modal-open { grid-template-columns:var(--rail) minmax(0, 1fr); }
+  :root[data-mini] body:not(.login), body:not([data-tab="items"]):not(.login), body.modal-open { grid-template-columns:var(--rail) minmax(0, 1fr); }
   :root[data-mini] .side-scroll, body:not([data-tab="items"]) .side-scroll, body.modal-open .side-scroll,
   :root[data-mini] .side-resize, body:not([data-tab="items"]) .side-resize, body.modal-open .side-resize { display:none; }
   .side { display:grid; grid-template-columns:var(--rail) minmax(0, 1fr); grid-template-rows:auto minmax(0, 1fr) auto; position:sticky; top:0;
