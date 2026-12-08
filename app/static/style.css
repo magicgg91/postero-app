@@ -338,7 +338,7 @@ body.login { min-height:100vh; min-height:100dvh; display:grid; grid-template-co
 .set-card :is(input:not([type="checkbox"]), select, textarea) { background:var(--bg); }
 /* Enregistrer reste à portée en faisant défiler les parties du formulaire. */
 /* Liste des Réglages et sous-pages : téléphone seulement (voir le bloc « max-width:999px »). */
-.set-menu, .sub-head, .m-back { display:none; }
+.set-menu, .sub-head, .m-back, .set-head { display:none; }
 .set-save { position:sticky; bottom:0; z-index:2; margin:0; padding:14px 0 calc(14px + env(safe-area-inset-bottom)); background:linear-gradient(#0000, var(--bg) 35%); }
 /* Bouton clair / sombre : la lune pour passer en sombre, le soleil pour passer en clair. */
 .theme-toggle[data-cur="dark"] .i-moon, .theme-toggle[data-cur="light"] .i-sun, .theme-toggle:not([data-cur]) .i-sun { display:none; }
@@ -654,6 +654,17 @@ label.inline { display:flex; gap:6px; align-items:center; }
   .set-toc button:hover { color:var(--text); background:var(--card); }
   .set-toc button.on { background:var(--card2); color:var(--text); font-weight:600; }
   .set-card { scroll-margin-top:24px; padding:20px 22px 22px; }
+  /* Une partie à la fois (choix P1) : titre, Tester et Enregistrer en haut de la partie ouverte. */
+  .set-head { display:flex; align-items:center; gap:10px; position:sticky; top:0; z-index:5; min-height:46px; margin:-4px 0 0; padding:4px 0 6px; background:var(--bg); }
+  .set-head h3 { margin:0 auto 0 0; font-family:var(--title); font-size:22px; letter-spacing:-.3px; }
+  .set-head button { height:38px; padding:0 16px; border-radius:10px; font-weight:600; }
+  .set-head #set-head-hint { font-size:13px; }
+  .set-head [hidden] { display:none; }
+  #tab-settings .set-card:not(.cur), #tab-settings .set-card.cur > h3, .set-save, #notify-test { display:none; }
+  #tab-settings .set-card.cur > .set-desc:first-of-type { margin-top:0; }
+  #tab-settings:not([data-form]) #settings { display:none; } /* partie hors du formulaire : pas de ligne vide au-dessus */
+  #tab-settings:not([data-sub="set-emby"], [data-sub="set-sources"]) #test-out { display:none; }
+  #test-out { margin:14px 0 0; }
 }
 
 /* Réglages > Sauvegardes : titres disparus d'Emby */

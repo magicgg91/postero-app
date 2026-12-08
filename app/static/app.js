@@ -57,7 +57,7 @@ function setTab(tab) {
     x.dataset.tab === tab || (phone && x.dataset.tab === "settings" && UNDER_SETTINGS.includes(tab))));
   document.querySelectorAll("main > section").forEach((s) => (s.hidden = s.id !== "tab-" + tab));
   if (tab === "history") { guard(loadCoverage)(); guard(loadHistory)(); }
-  if (tab === "settings") { openSub(null, false); guard(loadSettings)(); }
+  if (tab === "settings") { openSub(wide.matches ? pcPart : null, false); guard(loadSettings)(); }
   if (tab === "import") guard(loadImportInfo)();
   syncFiltersBtn();
 }
@@ -1835,19 +1835,42 @@ $("#f-tiles").addEventListener("change", (e) => {
 // --- réglages sur téléphone : une liste, chaque partie en sous-page ----------------
 // La liste remplace le sommaire ; une ligne ouvre sa partie seule, avec « ‹ Réglages » et Enregistrer en haut.
 // Import et Journal s'ouvrent de la même façon. Le retour du téléphone (geste ou bouton) revient à la liste.
+// Sur ordinateur, la même mécanique : le sommaire à gauche ouvre une partie à la fois (choix P1 du 8 décembre 2026),
+// avec son titre, Tester et Enregistrer en haut.
+const tocBtns = [...document.querySelectorAll(".set-toc button")];
 const FORM_SECS = ["set-emby", "set-sources", "set-files", "set-write", "set-notify"];
+const wide = matchMedia("(min-width:1000px)");
+const SET_TEST = { "set-emby": ["Tester la connexion", "#test"], "set-sources": ["Tester les clés", "#test"], "set-notify": ["Envoyer un test", "#notify-test"] };
+let pcPart = "set-emby";
+try { pcPart = localStorage.getItem("postero.setPart") || pcPart; } catch { /* stockage indisponible */ }
 function openSub(id, push = true) {
   const t = $("#tab-settings");
   document.querySelectorAll(".set-card.cur").forEach((c) => c.classList.remove("cur"));
+  if (id && document.getElementById(id)?.hidden) id = "set-emby";  // partie masquée (Compte sans connexion)
   if (!id) { delete t.dataset.sub; delete t.dataset.form; return; }
   t.dataset.sub = id;
   if (FORM_SECS.includes(id)) t.dataset.form = ""; else delete t.dataset.form;
   document.getElementById(id).classList.add("cur");
-  $("#sub-title").textContent = $(`.set-menu [data-go="${id}"] b`).textContent;
+  const title = $(`.set-menu [data-go="${id}"] b`).textContent;
+  $("#sub-title").textContent = title;
   $("#sub-save").hidden = !FORM_SECS.includes(id);
+  // En-tête de l'ordinateur
+  $("#set-head-title").textContent = title;
+  $("#set-head-save").hidden = !FORM_SECS.includes(id);
+  $("#set-head-test").hidden = !SET_TEST[id];
+  if (SET_TEST[id]) $("#set-head-test").textContent = SET_TEST[id][0];
+  $("#set-head-hint").hidden = id !== "set-look";
+  $("#set-head-hint").textContent = id === "set-look" ? "Appliquée tout de suite, sur cet appareil" : "";
+  $("#test-out").textContent = "";
+  tocBtns.forEach((b) => b.classList.toggle("on", b.dataset.go === id));
+  if (wide.matches) { pcPart = id; try { localStorage.setItem("postero.setPart", id); } catch { /* stockage indisponible */ } }
   if (push) history.pushState({ sub: id }, "");
   scrollTo(0, 0);
 }
+$("#set-head-save").addEventListener("click", () => form.requestSubmit());
+$("#set-head-test").addEventListener("click", () => { const t = SET_TEST[$("#tab-settings").dataset.sub]; if (t) $(t[1]).click(); });
+// Passage du téléphone à l'ordinateur (fenêtre élargie) : une partie est toujours ouverte.
+wide.addEventListener("change", () => { if (wide.matches && document.body.dataset.tab === "settings" && !$("#tab-settings").dataset.sub) openSub(pcPart, false); });
 $(".set-menu").addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
@@ -1866,7 +1889,7 @@ addEventListener("popstate", () => {
   if (UNDER_SETTINGS.includes(sub)) { if (tab !== sub) setTab(sub); return; }
   if (sub) { if (tab !== "settings") setTab("settings"); openSub(sub, false); return; }
   if (UNDER_SETTINGS.includes(tab)) setTab("settings");
-  else if (tab === "settings") openSub(null, false);
+  else if (tab === "settings") openSub(wide.matches ? pcPart : null, false);
 });
 // Résumé de chaque partie, sous son nom dans la liste.
 const sum = (k, text) => { $("#sum-" + k).textContent = text; };
@@ -1893,30 +1916,12 @@ async function toolSummaries() {
   sum("history", "Affiches posées, couverture et scans d'Emby");
 }
 
-// --- réglages : sommaire ------------------------------------------------------
-// Un clic mène à la partie ; la partie en haut de l'écran est mise en avant dans le sommaire.
-const tocBtns = [...document.querySelectorAll(".set-toc button")];
+// --- réglages : sommaire (ordinateur) -------------------------------------------
+// Un clic ouvre la partie, seule, à droite.
 $(".set-toc").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-go]");
-  if (!b) return;
-  document.getElementById(b.dataset.go).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  if (b) openSub(b.dataset.go, false);
 });
-function markToc() {
-  if ($("#tab-settings").hidden) return;
-  const top = matchMedia("(min-width:1000px)").matches ? 40 : 90;
-  let cur = tocBtns[0];
-  for (const b of tocBtns) {
-    const sec = document.getElementById(b.dataset.go);
-    if (!b.hidden && sec.getBoundingClientRect().top <= top + 20) cur = b;
-  }
-  // En bas de page, la dernière partie (trop courte pour atteindre le haut) est la bonne.
-  if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) cur = tocBtns.filter((b) => !b.hidden).at(-1);
-  tocBtns.forEach((b) => b.classList.toggle("on", b === cur));
-  const toc = $(".set-toc");  // pastilles du téléphone : la pastille en cours reste visible (sans faire défiler la page)
-  if (toc.scrollWidth > toc.clientWidth) toc.scrollLeft = cur.offsetLeft - toc.offsetLeft - 14;
-}
-addEventListener("scroll", markToc, { passive: true });
-$(".side").addEventListener("click", (e) => { if (e.target.closest('button[data-tab="settings"]')) requestAnimationFrame(markToc); });
 
 // --- téléphone et tablette : feuille de filtres, raccourcis, page en cours -------------
 // Un seul exemplaire de chaque réglage de la liste. Le type : onglets sous la recherche sur petit écran,

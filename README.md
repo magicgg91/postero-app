@@ -49,7 +49,7 @@ Mise à jour : `git pull && docker compose up -d --build`.
 - **Journal** : trois onglets. **Affiches posées** (avant / après, source et retouches, restauration, recherche et filtres), **Couverture** (un tableau par bibliothèque, chaque chiffre ouvre la liste) et **Scans d'Emby**.
 - **Réglages** : Emby, sources d'affiches (langues, ordre, taille minimale), chemins et dossiers exclus, mode d'écriture, scan automatique, notifications, apparence, nettoyage des sauvegardes et des titres disparus.
 
-Sur ordinateur, un rail d'icônes à gauche ; son bouton **Filtres** affiche ou masque le panneau des filtres. Sur téléphone, deux onglets en bas (Titres, Réglages), filtres dans une feuille ; Import et Journal sont en tête des Réglages. Sur iPhone, **Partager > Sur l'écran d'accueil** installe Postero comme une app.
+Sur ordinateur, un rail d'icônes à gauche ; son bouton **Filtres** affiche ou masque le panneau des filtres, et les Réglages s'ouvrent partie par partie depuis leur sommaire, **Enregistrer** en haut. Sur téléphone, deux onglets en bas (Titres, Réglages), filtres dans une feuille ; Import et Journal sont en tête des Réglages. Sur iPhone, **Partager > Sur l'écran d'accueil** installe Postero comme une app.
 
 ## Sources d'affiches
 
