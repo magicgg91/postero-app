@@ -52,6 +52,8 @@ header { display:flex; align-items:center; gap:16px; padding:calc(10px + env(saf
 body:not([data-tab="items"]) #filters, body.modal-open #filters { display:none; }
 .fgroup h2 { display:none; }
 .flist { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; } .flist::-webkit-scrollbar { display:none; }
+.fsub { margin:10px 0 2px 12px; font-size:11px; letter-spacing:.8px; text-transform:uppercase; color:var(--muted); font-weight:600; }
+.fnote { margin:8px 12px 0; font-size:12px; line-height:1.4; }
 .fbtn { display:flex; align-items:center; gap:8px; white-space:nowrap; border-radius:999px; padding:6px 12px; background:var(--card); }
 .fbtn .lbl { text-align:left; } .fbtn .ini { display:none; } /* initiales : seulement dans le menu replié */
 .fbtn.check .box { width:14px; height:14px; border-radius:4px; border:1.5px solid var(--muted); flex:none; display:flex; align-items:center; justify-content:center; }
@@ -362,15 +364,16 @@ body.login { min-height:100vh; min-height:100dvh; display:grid; grid-template-co
 .langs-add { display:flex; gap:8px; } .langs-add select { flex:1; min-width:0; }
 .set-card :is(input:not([type="checkbox"]), select, textarea) { background:var(--bg); }
 /* Réglages (maquettes du 8 décembre 2026) : rangées de boutons pour les menus courts, interrupteurs, une source par bloc. */
+/* Classe à part : .seg sert déjà au type et au menu Affichage, qui ne doivent pas se resserrer. */
 select.has-seg { display:none; }
-.seg { display:flex; padding:3px; border-radius:11px; background:var(--card2); border:1px solid var(--line); }
-.seg button { flex:1 1 0; min-width:0; height:34px; padding:0 6px; border:0; border-radius:8px; background:none; color:var(--text);
+.segset { display:flex; gap:4px; padding:3px; border-radius:11px; background:var(--card2); border:1px solid var(--line); }
+.segset button { flex:1 1 0; min-width:0; height:34px; padding:0 6px; border:0; border-radius:8px; background:none; color:var(--text);
   font-size:14px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.seg button:hover { background:color-mix(in srgb, var(--text) 7%, transparent); }
-.seg button.on { background:var(--accent); color:var(--accent-ink); font-weight:700; }
+.segset button:hover { background:color-mix(in srgb, var(--text) 7%, transparent); }
+.segset button.on { background:var(--accent); color:var(--accent-ink); font-weight:700; }
 .seg-note, .seg-hint { color:var(--muted); font-size:13px; font-weight:400; }
 .set-card label.check { flex-direction:row-reverse; justify-content:space-between; gap:14px; }
-#backups label.inline:has(.seg) { display:grid; gap:6px; flex:1 1 100%; }
+#backups label.inline:has(.segset) { display:grid; gap:6px; flex:1 1 100%; }
 .src-blk { border:1px solid var(--line); border-radius:12px; background:var(--bg); overflow:hidden; }
 .src-blk[open] { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
 .src-blk summary { display:flex; align-items:center; gap:12px; padding:12px 14px; font-weight:700; cursor:pointer; list-style:none; }
@@ -515,6 +518,9 @@ label.inline { display:flex; gap:6px; align-items:center; }
   #nav button.on { background:none; color:var(--accent); } #nav button.on svg { color:var(--accent); }
   body.modal-open #nav, body.sheet-open #nav { display:none; }
   main { padding-bottom:calc(var(--tabbar) + 70px); }
+  /* Page toujours un peu plus haute que l'écran : sur iPhone en mode app, une page qui ne défile pas
+     (Journal > Couverture, Scans) laissait la barre du bas flotter au-dessus d'un vide (signalé le 9 décembre 2026). */
+  body { min-height:calc(100vh + 1px); min-height:calc(100lvh + 1px); }
   #toast { bottom:calc(var(--tabbar) + 12px); }
   .set-save { bottom:var(--tabbar); }
   /* Réglages (maquette R1) : Import et Journal quittent la barre du bas pour la liste des Réglages ;

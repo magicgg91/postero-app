@@ -270,7 +270,9 @@ def _row(it: dict, library: str) -> dict:
 
 
 SCAN_LOCK = threading.Lock()
-COLLECTIONS = "Collections"  # bibliothèque des collections d'Emby dans Postero
+# Types de titres dont Postero sait poser l'affiche, dans l'ordre des filtres. Tout le reste (médiathèques, leurs noms,
+# leur contenu, les types présents) vient d'Emby à chaque scan.
+TYPES = ("Movie", "Series", "Season", "BoxSet")
 
 
 @app.post("/api/scan")
@@ -287,17 +289,24 @@ def _scan(auto: bool = False):
     try:
         emby = make_emby()
         rows: dict[str, dict] = {}
+        names: list[str] = []  # médiathèques d'Emby, dans son ordre
+        boxsets = None  # médiathèque des collections d'Emby
+        # Chaque médiathèque est interrogée sur tous les types connus : son contenu dit ce qu'elle est.
+        # Celles qui n'en ont aucun (vidéos perso, listes de lecture, musique…) sont signalées « non gérées ».
         for lib in emby.libraries():
-            ct = (lib.get("CollectionType") or "").lower()
-            types = {"movies": "Movie", "tvshows": "Series,Season", "": "Movie,Series,Season", "mixed": "Movie,Series,Season"}.get(ct)
-            if not types:
-                continue  # musique, livres, etc.
-            parent = lib.get("ItemId") or lib.get("Id")
-            for it in emby.items(types, parent_id=parent, streams="Movie" in types):
-                rows[str(it["Id"])] = _row(it, lib.get("Name", ""))
-        # Collections d'Emby (sagas) : hors des bibliothèques, leur affiche ne s'écrit que par l'API.
-        for it in emby.items("BoxSet"):
-            rows[str(it["Id"])] = _row(it, COLLECTIONS)
+            name, parent = lib.get("Name", ""), lib.get("ItemId") or lib.get("Id")
+            names.append(name)
+            if (lib.get("CollectionType") or "").lower() == "boxsets":
+                boxsets = name
+            if not parent:
+                continue
+            for it in emby.items(",".join(TYPES), parent_id=parent, streams=True):
+                rows.setdefault(str(it["Id"]), _row(it, name))
+        # Collections (sagas) : toujours dans la médiathèque des collections d'Emby, même vues dans une autre.
+        for r in rows.values():
+            if r["type"] == "BoxSet" and boxsets:
+                r["library"] = boxsets
+        db.meta_set("libraries", names)
         before = {i["id"] for i in db.all_items()}
         db.replace_items(list(rows.values()))
     except Exception as e:
@@ -477,8 +486,20 @@ def list_items(type: str = "", library: str = "", q: str = "", status: str = "al
             counts[k] += _keep(s, k)
         if status_ok:
             out.append({**it, "display": _display(it), "status": s, "redhead": len(matches), "new": _is_new(it)})
-    return {"total": len(out), "items": out[offset: offset + limit], "libraries": db.libraries(),
+    return {"total": len(out), "items": out[offset: offset + limit], **_libraries(by_id),
             "counts": counts, "lib_counts": lib_counts, "new_days": NEW_DAYS, "last_scan": db.meta_get("last_scan")}
+
+
+def _libraries(by_id: dict) -> dict:
+    """Médiathèques d'Emby (ordre d'Emby) avec les types qu'elles contiennent, types présents, médiathèques non gérées."""
+    kinds: dict[str, set] = {}
+    for it in by_id.values():
+        kinds.setdefault(it["library"], set()).add(it["type"])
+    order = db.meta_get("libraries") or []
+    names = [n for n in order if n in kinds] + sorted((n for n in kinds if n not in order), key=str.casefold)
+    present = set().union(*kinds.values()) if kinds else set()
+    return {"libraries": names, "lib_types": {n: [t for t in TYPES if t in kinds[n]] for n in names},
+            "types": [t for t in TYPES if t in present], "ignored": [n for n in order if n not in kinds]}
 
 
 @app.get("/api/items/{item_id}")
