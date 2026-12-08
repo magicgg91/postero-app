@@ -44,12 +44,12 @@ Mise à jour : `git pull && docker compose up -d --build`.
 
 ## Utilisation
 
-- **Titres** : la grille des titres d'Emby, filtrée par type, statut (à traiter, importée, remplacés, ignorés), bibliothèque, « sans affiche » ou « nouveaux (7 jours) ». **Scanner Emby**, à droite du titre de la liste, relit Emby. Un clic ouvre la fiche : sources à gauche, avant / après au centre, retouches à droite. **Enregistrer et suivant** enchaîne les titres. Un modèle de style garde les réglages des retouches, jamais le texte.
+- **Titres** : la grille des titres d'Emby, filtrée par type, statut (à traiter, importée, remplacés, ignorés), bibliothèque, « sans affiche » ou « nouveaux (7 jours) ». Sur ordinateur, au-dessus de la grille, une seule ligne : **Scanner Emby** (relit Emby), le tri, **Affichage** (nombre par page, taille des vignettes) et les pages. Un clic ouvre la fiche : sources à gauche, avant / après au centre, retouches à droite. **Enregistrer et suivant** enchaîne les titres. Un modèle de style garde les réglages des retouches, jamais le texte.
 - **Import** : déposez des affiches téléchargées à la main ; **Appliquer en lot** pose celles qui correspondent à un seul titre (simulation d'abord).
 - **Journal** : trois onglets. **Affiches posées** (avant / après, source et retouches, restauration, recherche et filtres), **Couverture** (un tableau par bibliothèque, chaque chiffre ouvre la liste) et **Scans d'Emby**.
 - **Réglages** : Emby, sources d'affiches (langues, ordre, taille minimale), chemins et dossiers exclus, mode d'écriture, scan automatique, notifications, apparence, nettoyage des sauvegardes et des titres disparus.
 
-Sur ordinateur, un rail d'icônes à gauche ; son bouton **Filtres** affiche ou masque le panneau des filtres, et les Réglages s'ouvrent partie par partie depuis leur sommaire, **Enregistrer** en haut. Sur téléphone, deux onglets en bas (Titres, Réglages), filtres dans une feuille ; Import et Journal sont en tête des Réglages. Sur iPhone, **Partager > Sur l'écran d'accueil** installe Postero comme une app.
+Sur ordinateur, un rail d'icônes à gauche et le panneau des filtres toujours affiché à côté de la grille ; les Réglages s'ouvrent partie par partie depuis leur sommaire, **Enregistrer** en haut. Sur téléphone, deux onglets en bas (Titres, Réglages), filtres dans une feuille ; Import et Journal sont en tête des Réglages. Sur iPhone, **Partager > Sur l'écran d'accueil** installe Postero comme une app.
 
 ## Sources d'affiches
 

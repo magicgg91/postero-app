@@ -59,7 +59,6 @@ function setTab(tab) {
   if (tab === "history") { guard(loadCoverage)(); guard(loadHistory)(); }
   if (tab === "settings") { openSub(wide.matches ? pcPart : null, false); guard(loadSettings)(); }
   if (tab === "import") guard(loadImportInfo)();
-  syncFiltersBtn();
 }
 $(".side").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-tab]");
@@ -114,6 +113,7 @@ function gridCols() {
 }
 function limitLabels() {
   for (const o of $("#f-limit").options) o.textContent = `${o.value} lignes (${Number(o.value) * F.cols})`;
+  if (!$("#view-pop").hidden) renderViewPop();
 }
 // Largeur de la fenêtre, du menu ou taille des vignettes changée : nouveau nombre par ligne,
 // même premier titre en haut de la page.
@@ -163,12 +163,25 @@ function renderPager(box, total, pages) {
   if (!total) { box.replaceChildren(); return; }
   const first = (F.page - 1) * F.n + 1, last = Math.min(total, F.page * F.n);
   const small = window.matchMedia("(max-width: 600px)").matches;
-  const size = small ? 5 : 10;
+  // Ordinateur, au-dessus de la grille : sur la ligne du tri, « 1–60 sur 6 409 » et trois numéros autour de la page.
+  const compact = box.id === "pager-top" && matchMedia("(min-width:1000px)").matches;
+  const size = compact ? 3 : 5;
   const btn = (label, page, attrs = {}) =>
     el("button", { type: "button", disabled: page < 1 || page > pages || page === F.page, onclick: () => goPage(page), ...attrs }, label);
   const nums = pageWindow(F.page, pages, size).map((x) => x === "…"
     ? el("span", { class: "gap muted" }, "…")
     : btn(String(x), x, { class: x === F.page ? "num on" : "num", "aria-current": x === F.page ? "page" : false, title: `Page ${x}` }));
+  if (compact) {
+    const arrow = (d) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true");
+      s.innerHTML = `<path d="${d}"></path>`; return s; };
+    box.replaceChildren(
+      el("span", { class: "info muted" }, `${fmt(first)}–${fmt(last)} sur ${fmt(total)}`),
+      el("span", { class: "pages" },
+        btn(arrow("M15 6l-6 6 6 6"), F.page - 1, { class: "arr", "aria-label": "Page précédente", title: "Page précédente" }),
+        ...nums,
+        btn(arrow("M9 6l6 6-6 6"), F.page + 1, { class: "arr", "aria-label": "Page suivante", title: "Page suivante" })));
+    return;
+  }
   // « Aller à la page » : champ texte numérique (pas de flèches, clavier numérique sur iPhone), Entrée ou « OK ».
   const input = el("input", { type: "text", inputmode: "numeric", pattern: "[0-9]*", autocomplete: "off", enterkeyhint: "go",
     placeholder: String(F.page), "aria-label": `Numéro de page, de 1 à ${pages}` });
@@ -183,7 +196,7 @@ function renderPager(box, total, pages) {
   el("label", {}, el("span", { class: "muted" }, "Page"), input, el("span", { class: "muted" }, `/ ${fmt(pages)}`)),
   el("button", { type: "submit" }, "OK"));
   box.replaceChildren(
-    pages > size ? jump : "",
+    pages > 10 ? jump : "",
     el("span", { class: "info muted" }, `${first}–${last} sur ${total} titre(s) · page ${F.page} sur ${pages}`),
     el("span", { class: "pages" },
       small ? "" : btn("«", 1, { title: "Première page", "aria-label": "Première page" }),
@@ -377,7 +390,7 @@ $("#scan").addEventListener("click", guard(async () => {
   }
 }));
 
-// Ordinateur : « Dernier scan il y a 2 h » à côté du bouton Scanner, au-dessus de la grille.
+// Ordinateur : « il y a 2 h » à côté du bouton Scanner, au-dessus de la grille ; la date au survol.
 let lastScan = 0;
 function ago(t) {
   const m = Math.max(0, Math.round((Date.now() / 1000 - t) / 60));
@@ -388,8 +401,8 @@ function ago(t) {
   return `il y a ${Math.round(h / 24)} jours`;
 }
 function showScanAgo() {
-  $("#scan-ago").textContent = lastScan ? `Dernier scan ${ago(lastScan)}` : "Aucun scan pour l'instant";
-  if (lastScan) $("#scan-ago").title = new Date(lastScan * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+  $("#scan-ago").textContent = lastScan ? ago(lastScan) : "jamais scanné";
+  $("#scan-ago").title = lastScan ? "Dernier scan : " + new Date(lastScan * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }) : "";
 }
 setInterval(() => { if (!$("#tab-items").hidden) showScanAgo(); }, 60000);
 
@@ -1328,7 +1341,7 @@ function covRow(r, lib) {
   const num = (n, status, missing, title) => el("td", { class: n ? "" : "z" }, n
     ? el("button", { type: "button", class: "cov-n", title, onclick: () => goList(lib, status, missing) }, nf(n)) : "0");
   return el("tr", {},
-    el("th", { scope: "row" }, lib || "Toutes les bibliothèques"),
+    el("th", { scope: "row" }, lib || "Toutes"),
     el("td", {}, nf(r.total)),
     el("td", { class: "cov-pb" }, el("span", {}, `${done} %`),
       el("i", { role: "img", "aria-label": `${done} % remplacés` }, el("b", { style: `width:${done}%` }))),
@@ -1762,8 +1775,7 @@ handle.addEventListener("pointerdown", (e) => {
     handle.removeEventListener("pointercancel", up);
     handle.classList.remove("drag");
     document.body.classList.remove("resizing");
-    if (raw < SIDE.min - 60) { setSideW(w0); setMini(true); }  // tiré bien en deçà du minimum : le panneau se masque
-    else setSideW(raw);
+    setSideW(raw);
   };
   handle.addEventListener("pointermove", move);
   handle.addEventListener("pointerup", up);
@@ -1782,25 +1794,10 @@ handle.addEventListener("keydown", (e) => {
   setSideW(to);
 });
 
-// Ordinateur : le bouton Filtres du rail affiche ou masque le panneau ; allumé quand le panneau est ouvert,
-// avec, panneau masqué, le nombre de filtres actifs. Depuis un autre onglet, il ramène aux titres, panneau ouvert.
-function setMini(on) {
-  if (on) root.dataset.mini = ""; else delete root.dataset.mini;
-  try { if (on) localStorage.setItem("postero.sideMini", "1"); else localStorage.removeItem("postero.sideMini"); } catch { /* stockage indisponible */ }
-  syncFiltersBtn();
-  hideTip();
-}
-function syncFiltersBtn() {
-  const open = document.body.dataset.tab === "items" && !("mini" in root.dataset);
-  $("#nav-filters").classList.toggle("on", open);
-  $("#nav-filters").setAttribute("aria-expanded", String(open));
-}
-$("#nav-filters").addEventListener("click", () => {
-  if (document.body.dataset.tab !== "items" || !$("#drawer").hidden) { setTab("items"); setMini(false); }
-  else setMini(!("mini" in root.dataset));
-});
+// Ordinateur : le panneau des filtres reste affiché (l'ancien choix « masqué » est oublié).
+try { localStorage.removeItem("postero.sideMini"); } catch { /* stockage indisponible */ }
 
-// Bulle au survol (ou au clavier) des boutons sans texte du menu (thème, compte, masquer les filtres).
+// Bulle au survol (ou au clavier) des boutons sans texte du menu (thème, compte).
 const tip = el("div", { id: "tip", role: "tooltip", hidden: true });
 document.body.append(tip);
 function hideTip() { tip.hidden = true; }
@@ -1821,7 +1818,6 @@ $(".side").addEventListener("pointerleave", hideTip);
 $(".side").addEventListener("focusin", (e) => { const t = tipTarget(e); if (t && t.matches(":focus-visible")) showTip(t); });
 $(".side").addEventListener("focusout", hideTip);
 $(".side-scroll").addEventListener("scroll", hideTip, { passive: true });
-syncFiltersBtn();  // état du bouton Filtres selon le choix retenu
 
 // Taille des vignettes de la grille.
 $("#f-tiles").value = root.dataset.tiles || "m";
@@ -1831,6 +1827,39 @@ $("#f-tiles").addEventListener("change", (e) => {
   syncCols();
 });
 { let t; new ResizeObserver(() => { clearTimeout(t); t = setTimeout(syncCols, 150); }).observe($("#grid")); }
+
+// Ordinateur : « Affichage » ouvre un petit menu, nombre par page et taille des vignettes en boutons.
+// Les menus déroulants restent la seule source (la feuille des filtres s'en sert sur téléphone).
+function renderViewPop() {
+  const pop = $("#view-pop"), had = [...pop.querySelectorAll("button")].indexOf(document.activeElement);
+  const seg = (sel, label, text, title) => el("div", { class: "seg", role: "group", "aria-label": label },
+    ...[...sel.options].map((o) => el("button", { type: "button", "aria-pressed": String(o.value === sel.value), title: title(o),
+      onclick: () => {
+        if (sel.value !== o.value) { sel.value = o.value; sel.dispatchEvent(new Event("change")); }
+        renderViewPop();
+      } }, text(o))));
+  $("#view-pop").replaceChildren(
+    el("b", {}, "Par page"),
+    seg($("#f-limit"), "Titres par page", (o) => fmt(Number(o.value) * F.cols), (o) => `${o.value} lignes de ${F.cols} vignettes`),
+    el("b", {}, "Vignettes"),
+    seg($("#f-tiles"), "Taille des vignettes", (o) => o.textContent, () => ""));
+  if (had >= 0) pop.querySelectorAll("button")[had]?.focus();  // le choix redessiné garde le focus
+}
+function openViewPop() {
+  renderViewPop();
+  $("#view-pop").hidden = false;
+  $("#view-btn").setAttribute("aria-expanded", "true");
+  $("#view-pop").querySelector('[aria-pressed="true"]')?.focus();
+}
+function closeViewPop(back = true) {
+  if ($("#view-pop").hidden) return;
+  $("#view-pop").hidden = true;
+  $("#view-btn").setAttribute("aria-expanded", "false");
+  if (back) $("#view-btn").focus();
+}
+$("#view-btn").addEventListener("click", () => ($("#view-pop").hidden ? openViewPop() : closeViewPop()));
+$("#view-pop").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeViewPop(); } });
+document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".view-wrap")) closeViewPop(false); });
 
 // --- réglages sur téléphone : une liste, chaque partie en sous-page ----------------
 // La liste remplace le sommaire ; une ligne ouvre sa partie seule, avec « ‹ Réglages » et Enregistrer en haut.
@@ -1928,19 +1957,24 @@ $(".set-toc").addEventListener("click", (e) => {
 // en tête du panneau des filtres sur ordinateur. Tri, nombre, taille et scan : dans la feuille sur petit
 // écran, dans la barre au-dessus de la grille sur ordinateur.
 const small = matchMedia("(max-width:999px)");
+const sortLabel = $("#f-sort").closest("label");
 function placeListControls() {
   if (small.matches) {
     $(".tools").after($("#f-type"));
+    $(".list-opts").prepend(sortLabel);
     $("#slot-opts").append($(".list-opts"));
     $("#slot-scan").append($("#scan"));
+    closeViewPop(false);
   } else {
     $("#slot-type").append($("#f-type"));
     $("#scan-ago").before($("#scan"));
-    $(".list-head").append($(".list-opts"));
+    // Une ligne : Scanner, « il y a 2 h », tri, Affichage (nombre par page et taille des vignettes), pages.
+    $(".view-wrap").before(sortLabel);
+    $(".view-wrap").before($(".list-opts"));
     closeSheet();
   }
 }
-small.addEventListener("change", placeListControls);
+small.addEventListener("change", () => { placeListControls(); if (!$("#tab-items").hidden) guard(loadItems)(); });  // pages : en ligne ou en bas
 placeListControls();
 
 const chevron = () => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.innerHTML = '<path d="m6 9 6 6 6-6"></path>'; return s; };
@@ -1959,8 +1993,7 @@ function renderQuick(total, pages) {
     chip(sort, "g-opts", F.sort !== "alpha"));
   // Pastille du bouton Filtres : les filtres actifs qu'on ne voit pas (le type a ses onglets sur petit écran).
   const n = (F.status !== "todo") + !!F.lib + F.missing + F.new + (!small.matches && !!F.type);
-  for (const c of document.querySelectorAll("#filters-open .count, #nav-filters .count")) { c.hidden = !n; c.textContent = String(n); }
-  $("#nav-filters").setAttribute("aria-label", n ? `Filtres (${n} actif${n > 1 ? "s" : ""})` : "Filtres");
+  for (const c of document.querySelectorAll("#filters-open .count")) { c.hidden = !n; c.textContent = String(n); }
   $("#filters-open").setAttribute("aria-label", n ? `Filtres (${n} actif${n > 1 ? "s" : ""})` : "Filtres");
   $("#sheet-done").textContent = total ? `Voir ${fmt(total)} titre${total > 1 ? "s" : ""}` : "Aucun titre";
   const pill = $("#page-pill");

@@ -451,7 +451,7 @@ label.inline { display:flex; gap:6px; align-items:center; }
 
 /* Téléphone et tablette (maquette A) : onglets en bas ; en haut, une ligne collante (recherche, Filtres, thème) ;
    les filtres dans une feuille qui monte du bas ; la page en cours toujours sous le pouce. */
-#quick, #filters-open, .theme-t, .page-pill, #sheet-bg, .sheet-head, .sheet-more, .sheet-foot, #nav #nav-filters, #scan-ago { display:none; }
+#quick, #filters-open, .theme-t, .page-pill, #sheet-bg, .sheet-head, .sheet-more, .sheet-foot, #scan-ago, .view-wrap { display:none; }
 @media (max-width:999px) {
   :root { --tabbar:calc(58px + env(safe-area-inset-bottom)); }
   /* Onglets en bas (le menu #nav, déplacé par la mise en page) */
@@ -570,14 +570,14 @@ label.inline { display:flex; gap:6px; align-items:center; }
 }
 
 /* Ordinateur : à gauche, un rail d'icônes (sections, thème, réglages, compte) et, sur la liste des titres,
-   le panneau des filtres (type, statut, bibliothèques, affiner), masquable et réglable en largeur. */
+   le panneau des filtres (type, statut, bibliothèques, affiner), toujours affiché et réglable en largeur. */
 @media (min-width:1000px) {
   :root { --rail:76px; }
   body { font-size:15px; display:grid; grid-template-columns:calc(var(--rail) + var(--side-w, 250px)) minmax(0, 1fr); }
-  /* Panneau masqué, autre onglet que les titres, ou fiche ouverte (elle prend la place) : le rail seul. */
-  :root[data-mini] body:not(.login), body:not([data-tab="items"]):not(.login), body.modal-open { grid-template-columns:var(--rail) minmax(0, 1fr); }
-  :root[data-mini] .side-scroll, body:not([data-tab="items"]) .side-scroll, body.modal-open .side-scroll,
-  :root[data-mini] .side-resize, body:not([data-tab="items"]) .side-resize, body.modal-open .side-resize { display:none; }
+  /* Autre onglet que les titres, ou fiche ouverte (elle prend la place) : le rail seul. */
+  body:not([data-tab="items"]):not(.login), body.modal-open { grid-template-columns:var(--rail) minmax(0, 1fr); }
+  body:not([data-tab="items"]) .side-scroll, body.modal-open .side-scroll,
+  body:not([data-tab="items"]) .side-resize, body.modal-open .side-resize { display:none; }
   .side { display:grid; grid-template-columns:var(--rail) minmax(0, 1fr); grid-template-rows:auto minmax(0, 1fr) auto; position:sticky; top:0;
     height:100vh; height:100dvh; z-index:6; padding-top:env(safe-area-inset-top); background:var(--side); border-right:1px solid var(--line); }
   /* Rail */
@@ -616,26 +616,39 @@ label.inline { display:flex; gap:6px; align-items:center; }
   .side-resize:hover::after, .side-resize.drag::after, .side-resize:focus-visible::after { background:var(--accent); }
   .side-resize:focus-visible { outline:none; }
   body.resizing { cursor:col-resize; user-select:none; }
-  /* Bulle des boutons sans texte (thème, compte, masquer les filtres). */
+  /* Bulle des boutons sans texte (thème, compte). */
   #tip { display:block; position:fixed; z-index:60; transform:translateY(-50%); pointer-events:none; padding:5px 10px; border-radius:8px; white-space:nowrap;
     background:var(--text); color:var(--bg); font-size:13px; font-weight:600; box-shadow:0 6px 20px #0005; }
   #tip[hidden] { display:none; } #tip .n { opacity:.65; font-weight:500; margin-left:8px; }
-  /* Bouton Filtres du rail : allumé panneau ouvert ; panneau masqué, pastille du nombre de filtres actifs. */
-  #nav #nav-filters { display:flex; position:relative; }
-  body.modal-open #nav-filters.on { color:var(--muted); background:none; font-weight:500; } body.modal-open #nav-filters.on svg { color:inherit; }
-  #nav-filters .count { position:absolute; top:3px; right:9px; min-width:17px; height:17px; padding:0 4px; border-radius:9px;
-    background:var(--accent); color:var(--accent-ink); font-size:10.5px; font-style:normal; font-weight:700; display:grid; place-items:center; }
-  #nav-filters .count[hidden], #nav-filters.on .count { display:none; }
-  /* Scanner Emby : bouton secondaire à droite du titre de la liste, avec l'heure du dernier scan. */
-  .lh-title { display:flex; align-items:center; gap:14px; flex-wrap:wrap; min-width:0; }
-  .list-head { align-items:center; }
-  .lh-title #scan { height:34px; padding:0 12px; gap:0; display:inline-flex; align-items:center; border-radius:10px; font-size:13.5px; font-weight:600;
+  /* Une ligne au-dessus de la grille (choix L2) : Scanner, « il y a 2 h », tri, Affichage, pages. Le titre « À traiter »
+     n'est lu que par les lecteurs d'écran : le statut et son nombre sont dans le panneau des filtres. */
+  .list-head { position:relative; z-index:6; container-type:inline-size; justify-content:flex-start; align-items:center; gap:8px; margin:18px 0 16px; }
+  .list-head #list-title { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  .lh-title { display:flex; align-items:center; gap:10px; min-width:0; }
+  .lh-title #scan { height:38px; padding:0 12px; gap:0; display:inline-flex; align-items:center; border-radius:10px; font-size:13.5px; font-weight:600; white-space:nowrap;
     background:var(--card); color:var(--text); border:1px solid var(--line); }
   .lh-title #scan:hover:not(:disabled) { border-color:var(--muted); }
   .lh-title #scan svg { display:block; width:16px; height:16px; margin-right:7px; color:var(--accent); }
   .lh-title #scan .opt { white-space:pre; }
   .lh-title #scan:disabled svg { animation:spin 1s linear infinite; }
-  #scan-ago { display:inline; font-size:13px; }
+  #scan-ago { display:inline; font-size:13px; white-space:nowrap; margin-right:6px; }
+  .list-head .list-opts, .list-head .lbl-sort { display:none; }
+  #f-sort { height:38px; }
+  .view-wrap { display:block; position:relative; }
+  #view-btn { height:38px; display:inline-flex; align-items:center; gap:8px; padding:0 12px; border-radius:10px; white-space:nowrap; }
+  #view-btn svg { width:17px; height:17px; color:var(--muted); } #view-btn .chev { width:14px; height:14px; }
+  #view-btn[aria-expanded="true"] { border-color:var(--accent); }
+  .view-pop { position:absolute; left:0; top:calc(100% + 8px); z-index:30; min-width:260px; padding:14px; border-radius:14px;
+    background:var(--card2); border:1px solid var(--line); box-shadow:0 14px 40px var(--shadow); }
+  .view-pop[hidden] { display:none; }
+  .view-pop b { display:block; margin:0 0 8px; font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.6px; color:var(--muted); }
+  .view-pop .seg { margin:0 0 14px; } .view-pop .seg:last-child { margin:0; } .view-pop .seg button { flex:1; white-space:nowrap; }
+  #pager-top { margin:0 0 0 auto; flex-wrap:nowrap; gap:12px; }
+  #pager-top .info { font-size:13px; white-space:nowrap; }
+  #pager-top .pages { flex-wrap:nowrap; }
+  #pager-top button { height:38px; min-width:38px; }
+  #pager-top .arr svg { display:block; width:17px; height:17px; margin:auto; }
+  @container (max-width:820px) { #pager-top .info { display:none; } }
   .flist { flex-direction:column; gap:2px; overflow:visible; }
   .fbtn { border:0; background:transparent; border-radius:10px; height:38px; padding:0 12px; width:100%; }
   .fbtn .lbl { flex:1; overflow:hidden; text-overflow:ellipsis; }
