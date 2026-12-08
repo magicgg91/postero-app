@@ -78,6 +78,7 @@ function readUrl() {
   F.n = LIMITS.includes(n) ? n : 60;
   document.querySelectorAll("#f-type button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === F.type)));
   $("#f-q").value = F.q;
+  $("#f-q-clear").hidden = !F.q;
   $("#f-limit").value = String(F.n);
 }
 
@@ -221,7 +222,19 @@ $("#f-limit").addEventListener("change", (e) => {
   guard(loadItems)();
 });
 let qTimer;
-$("#f-q").addEventListener("input", (e) => { clearTimeout(qTimer); qTimer = setTimeout(() => setFilter("q", e.target.value.trim(), false), 300); });
+$("#f-q").addEventListener("input", (e) => {
+  $("#f-q-clear").hidden = !e.target.value;
+  clearTimeout(qTimer);
+  qTimer = setTimeout(() => setFilter("q", e.target.value.trim(), false), 300);
+});
+// Croix de la recherche : vide le champ tout de suite et garde le curseur dedans pour une nouvelle saisie.
+$("#f-q-clear").addEventListener("click", () => {
+  clearTimeout(qTimer);
+  $("#f-q").value = "";
+  $("#f-q-clear").hidden = true;
+  $("#f-q").focus();
+  if (F.q) setFilter("q", "", false);
+});
 let listSearch = listPart(location.search);
 function listPart(search) {
   const u = new URLSearchParams(search);

@@ -41,6 +41,9 @@ main { padding:14px 14px 32px; max-width:1680px; margin:0 auto; }
 .search { flex:1 1 260px; display:flex; align-items:center; gap:10px; height:44px; padding:0 14px; border-radius:12px; background:var(--card); border:1px solid var(--line); color:var(--muted); }
 .search:focus-within { border-color:var(--accent); }
 .search input { border:0; background:transparent; padding:0; height:100%; width:100%; outline:none; color:var(--text); }
+.search input::-webkit-search-cancel-button { -webkit-appearance:none; appearance:none; } /* la croix du navigateur ferait doublon */
+.search .clear { flex:none; display:flex; align-items:center; justify-content:center; width:36px; height:36px; margin-right:-10px; padding:0; border:0; border-radius:8px; background:transparent; color:var(--muted); }
+.search .clear:hover { color:var(--text); background:var(--card2); } .search .clear[hidden] { display:none; }
 .seg { display:flex; gap:4px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:3px; }
 .seg button { border:0; background:transparent; color:var(--muted); border-radius:9px; padding:7px 12px; }
 .seg button[aria-pressed="true"] { background:var(--text); color:var(--bg); font-weight:600; }
