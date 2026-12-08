@@ -118,17 +118,28 @@ function renderPager(box, total, pages) {
   const nums = pageWindow(F.page, pages, size).map((x) => x === "…"
     ? el("span", { class: "gap muted" }, "…")
     : btn(String(x), x, { class: x === F.page ? "num on" : "num", "aria-current": x === F.page ? "page" : false, title: `Page ${x}` }));
-  const jump = el("input", { type: "number", min: 1, max: pages, placeholder: "Page", class: "jump", title: "Aller à la page (Entrée)",
-    onkeydown: (e) => { if (e.key === "Enter") { const v = parseInt(e.target.value, 10); if (v) goPage(Math.min(pages, Math.max(1, v))); } } });
+  // « Aller à la page » : champ texte numérique (pas de flèches, clavier numérique sur iPhone), Entrée ou « OK ».
+  const input = el("input", { type: "text", inputmode: "numeric", pattern: "[0-9]*", autocomplete: "off", enterkeyhint: "go",
+    placeholder: String(F.page), "aria-label": `Numéro de page, de 1 à ${pages}` });
+  input.addEventListener("input", () => { input.value = input.value.replace(/\D/g, "").slice(0, 5); input.classList.remove("bad"); });
+  const jump = el("form", { class: "jump", title: `Aller à une page (1 à ${pages})`,
+    onsubmit: (e) => {
+      e.preventDefault();
+      const v = parseInt(input.value, 10);
+      if (!v) { input.classList.add("bad"); input.focus(); return; }
+      goPage(Math.min(pages, Math.max(1, v)));
+    } },
+  el("label", {}, el("span", { class: "muted" }, "Page"), input, el("span", { class: "muted" }, `/ ${fmt(pages)}`)),
+  el("button", { type: "submit" }, "OK"));
   box.replaceChildren(
+    pages > size ? jump : "",
     el("span", { class: "info muted" }, `${first}–${last} sur ${total} titre(s) · page ${F.page} sur ${pages}`),
     el("span", { class: "pages" },
       small ? "" : btn("«", 1, { title: "Première page", "aria-label": "Première page" }),
       btn(small ? "‹" : "‹ Précédent", F.page - 1, { "aria-label": "Page précédente" }),
       ...nums,
       btn(small ? "›" : "Suivant ›", F.page + 1, { "aria-label": "Page suivante" }),
-      small ? "" : btn("»", pages, { title: `Dernière page (${pages})`, "aria-label": "Dernière page" }),
-      !small && pages > size ? jump : ""));
+      small ? "" : btn("»", pages, { title: `Dernière page (${pages})`, "aria-label": "Dernière page" })));
 }
 
 const fmt = (n) => n.toLocaleString("fr-FR");
