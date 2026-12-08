@@ -483,3 +483,43 @@ def test_ui_files_are_revalidated():
     assert client.get("/static/app.js").headers["cache-control"] == "no-cache"
     assert client.get("/").headers["cache-control"] == "no-cache"
     assert "no-cache" not in client.get("/static/icons/icon-192.png").headers.get("cache-control", "")
+
+
+def test_tmdb_posters_follow_language_order():
+    """Affiches TMDB rangées par langue dans l'ordre du réglage (sans texte d'abord par défaut), puis par note."""
+    import httpx as _httpx
+    from app import config as _config
+    from app.tmdb import Tmdb
+
+    seen = {}
+
+    def handler(req):
+        seen["langs"] = req.url.params.get("include_image_language")
+        return _httpx.Response(200, json={"posters": [
+            {"file_path": "/en1.jpg", "iso_639_1": "en", "vote_average": 9, "width": 1000},
+            {"file_path": "/fr1.jpg", "iso_639_1": "fr", "vote_average": 5, "width": 1000},
+            {"file_path": "/nt1.jpg", "iso_639_1": None, "vote_average": 3, "width": 1000},
+            {"file_path": "/nt2.jpg", "iso_639_1": None, "vote_average": 7, "width": 1000},
+            {"file_path": "/fr2.jpg", "iso_639_1": "fr", "vote_average": 8, "width": 1000},
+        ]})
+
+    tm = Tmdb("k", transport=_httpx.MockTransport(handler))
+    order = lambda langs: [p["file_path"] for p in tm.posters("movie", 1, languages=langs)]  # noqa: E731
+    assert order("null,fr,en") == ["/nt2.jpg", "/nt1.jpg", "/fr2.jpg", "/fr1.jpg", "/en1.jpg"]
+    assert seen["langs"] == "null,fr,en"
+    assert order("fr,null") == ["/fr2.jpg", "/fr1.jpg", "/nt2.jpg", "/nt1.jpg", "/en1.jpg"]
+    assert all("code" not in p for p in tm.posters("movie", 1, languages="en"))
+
+    assert _config.defaults()["tmdb_languages"] == "null,fr,en"
+    assert _config.tmdb_languages(" FR, null ,fr; de, xxx") == "fr,null,de"
+    assert _config.tmdb_languages("") == "null,fr,en"
+
+
+def test_old_default_language_order_follows_new_default(tmp_path, monkeypatch):
+    from app import config as _config
+    monkeypatch.setattr(_config, "DATA_DIR", tmp_path)
+    (tmp_path / "settings.json").write_text('{"tmdb_languages": "fr,en,null"}')
+    assert _config.load()["tmdb_languages"] == "null,fr,en"  # ancienne valeur par défaut
+    (tmp_path / "settings.json").write_text('{"tmdb_languages": "en,fr"}')
+    assert _config.load()["tmdb_languages"] == "en,fr"  # un choix personnel est gardé
+    assert _config.save({"tmdb_languages": "de, null"})["tmdb_languages"] == "de,null"

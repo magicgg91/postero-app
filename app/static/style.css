@@ -266,7 +266,15 @@ body.login { min-height:100vh; min-height:100dvh; display:grid; grid-template-co
 .set-card h3 { margin:0; font-size:16px; } .set-card p { margin:0; } .set-card .bar { margin:0; }
 .set-card .set-desc { margin:-8px 0 2px; font-size:13px; }
 .set-card h4 { margin:8px 0 -4px; font-size:13px; text-transform:uppercase; letter-spacing:.6px; }
-.set-card label.field { display:grid; gap:4px; }
+.set-card .field { display:grid; gap:6px; }
+/* Langues TMDB : liste ordonnée, flèches pour changer l'ordre. */
+.langs { list-style:none; margin:0; padding:0; display:grid; gap:6px; counter-reset:lang; }
+.langs li { display:flex; align-items:center; gap:8px; min-height:44px; padding:4px 4px 4px 12px; border:1px solid var(--line); border-radius:10px; background:var(--bg); counter-increment:lang; }
+.langs li::before { content:counter(lang); width:14px; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+.langs li span { flex:1; min-width:0; } .langs li small { color:var(--muted); font-size:12px; }
+.langs button { width:34px; height:34px; padding:0; display:grid; place-items:center; border:0; border-radius:8px; background:none; color:var(--muted); }
+.langs button:hover:not(:disabled) { color:var(--text); background:var(--card2); } .langs button:disabled { opacity:.25; cursor:default; }
+.langs-add { display:flex; gap:8px; } .langs-add select { flex:1; min-width:0; }
 .set-card :is(input:not([type="checkbox"]), select, textarea) { background:var(--bg); }
 /* Enregistrer reste à portée en faisant défiler les parties du formulaire. */
 .set-save { position:sticky; bottom:0; z-index:2; margin:0; padding:14px 0 calc(14px + env(safe-area-inset-bottom)); background:linear-gradient(#0000, var(--bg) 35%); }
@@ -419,6 +427,8 @@ label.inline { display:flex; gap:6px; align-items:center; }
   #nav .nav-settings, button.theme-m { display:none; } /* sur ordinateur, Réglages et le thème sont en bas du menu */
   .sbtn { display:flex; align-items:center; gap:8px; width:100%; background:none; border:0; color:var(--muted); padding:10px 12px; border-radius:10px; white-space:nowrap; text-align:left; }
   .sbtn:hover { color:var(--text); background:var(--card); } .sbtn.on { color:var(--text); background:var(--card2); font-weight:600; } .sbtn.on svg { color:var(--accent); }
+  .foot-row { display:flex; align-items:center; gap:4px; } .foot-row .sbtn { flex:1; min-width:0; }
+  .foot-row .theme-toggle { padding:9px; border-radius:10px; }
   .me { display:flex; align-items:center; gap:10px; padding:6px 4px 6px 8px; }
   .avatar { width:30px; height:30px; flex:none; border-radius:50%; display:grid; place-items:center; background:var(--accent); color:var(--accent-ink); font-weight:700; font-size:13px; text-transform:uppercase; }
   .me .txt { flex:1; min-width:0; display:flex; flex-direction:column; line-height:1.25; }
@@ -447,7 +457,8 @@ label.inline { display:flex; gap:6px; align-items:center; }
   :root[data-mini] .fbtn[aria-pressed="true"] .ini { background:var(--accent); color:var(--accent-ink); }
   :root[data-mini] .fbtn .ini svg { width:15px; height:15px; }
   :root[data-mini] .fbtn .dot { width:12px; height:12px; }
-  :root[data-mini] .me { flex-direction:column; gap:4px; padding:4px 0; }
+  :root[data-mini] .me, :root[data-mini] .foot-row { flex-direction:column; gap:4px; padding:4px 0; }
+  :root[data-mini] .foot-row .sbtn { width:100%; }
   :root[data-mini] #side-toggle .chev { transform:scaleX(-1); }
   header { position:static; flex-direction:column; align-items:stretch; gap:22px; padding:0; border:0; background:none; }
   .brand { font-size:24px; padding-left:12px; }

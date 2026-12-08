@@ -944,6 +944,7 @@ async function loadSettings() {
     else if (el_.name.endsWith("_key") || el_.name.endsWith("_cookie")) { el_.value = ""; el_.placeholder = s[el_.name + "_set"] ? "déjà enregistrée (laisser vide pour la conserver)" : "non renseignée"; }
     else el_.value = s[el_.name] ?? "";
   }
+  renderLangs();
   // État du scan : dernier passage, prochain passage automatique, dernière erreur du scan automatique.
   const when = (t) => new Date(t * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
   const sc = s.scan || {};
@@ -1057,7 +1058,8 @@ const tip = el("div", { id: "tip", role: "tooltip", hidden: true });
 document.body.append(tip);
 function hideTip() { tip.hidden = true; }
 function showTip(target) {
-  if (!("mini" in root.dataset) || !matchMedia("(min-width:1000px)").matches) return hideTip();
+  // Bulle : menu replié, ou bouton sans texte (thème, déconnexion).
+  if (!("mini" in root.dataset || target.classList.contains("tip-always")) || !matchMedia("(min-width:1000px)").matches) return hideTip();
   const label = target.dataset.tip || target.querySelector(".lbl")?.textContent || target.getAttribute("aria-label");
   if (!label) return hideTip();
   const n = target.querySelector(".n")?.textContent;
@@ -1214,3 +1216,34 @@ $("#f-reset").addEventListener("click", () => {
   head.addEventListener("pointerup", end);
   head.addEventListener("pointercancel", end);
 }
+
+// --- réglages : langues des affiches TMDB, dans l'ordre d'affichage --------------------
+// La liste remplit le champ caché tmdb_languages (« null,fr,en ») enregistré avec le reste du formulaire.
+const LANG_NAMES = { null: "Sans texte", fr: "Français", en: "Anglais", de: "Allemand", es: "Espagnol", it: "Italien",
+  pt: "Portugais", nl: "Néerlandais", ja: "Japonais", ko: "Coréen", zh: "Chinois", ru: "Russe", pl: "Polonais",
+  sv: "Suédois", da: "Danois", no: "Norvégien", fi: "Finnois", tr: "Turc", cs: "Tchèque", hu: "Hongrois" };
+const langInput = form.elements.tmdb_languages;
+const svgIcon = (d) => { const v = document.createElementNS("http://www.w3.org/2000/svg", "svg"); v.setAttribute("viewBox", "0 0 24 24"); v.setAttribute("aria-hidden", "true"); v.innerHTML = `<path d="${d}"></path>`; return v; };
+const langCodes = () => langInput.value.split(",").filter(Boolean);
+function setLangs(codes, focus) {
+  langInput.value = codes.join(",");
+  renderLangs();
+  if (focus) (document.querySelector(focus) || $("#lang-pick")).focus();
+}
+function renderLangs() {
+  const codes = langCodes();
+  const name = (c) => LANG_NAMES[c] || c;
+  const btn = (act, label, d, disabled, onclick) => el("button", { type: "button", "data-a": act, "aria-label": label, title: label, disabled, onclick }, svgIcon(d));
+  $("#langs").replaceChildren(...codes.map((c, i) => el("li", {},
+    el("span", {}, name(c)), el("small", {}, c === "null" ? "" : c),
+    btn("up", `Monter ${name(c)}`, "M12 19V5M6 11l6-6 6 6", i === 0, () => {
+      const n = [...codes]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; setLangs(n, `#langs li:nth-child(${i}) [data-a="${i > 1 ? "up" : "down"}"]`);
+    }),
+    btn("down", `Descendre ${name(c)}`, "M12 5v14M6 13l6 6 6-6", i === codes.length - 1, () => {
+      const n = [...codes]; [n[i + 1], n[i]] = [n[i], n[i + 1]]; setLangs(n, `#langs li:nth-child(${i + 2}) [data-a="${i + 2 < codes.length ? "down" : "up"}"]`);
+    }),
+    btn("rm", `Retirer ${name(c)}`, "M6 6l12 12M18 6L6 18", codes.length === 1, () => setLangs(codes.filter((x) => x !== c))))));
+  $("#lang-pick").replaceChildren(...Object.entries(LANG_NAMES).filter(([c]) => !codes.includes(c)).map(([c, n]) => el("option", { value: c }, n)));
+  $("#lang-add").disabled = !$("#lang-pick").options.length;
+}
+$("#lang-add").addEventListener("click", () => { if ($("#lang-pick").value) setLangs([...langCodes(), $("#lang-pick").value], "#lang-pick"); });
