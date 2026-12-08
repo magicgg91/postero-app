@@ -15,6 +15,13 @@
   --toast-err:#fdecec; --toast-err-line:#f2a7a7; --toast-ok:#e7f6ec; --toast-ok-line:#8fd0a2; color-scheme:light; } }
 * { box-sizing: border-box; }
 body { margin:0; font:14px/1.45 Inter, system-ui, sans-serif; background:var(--bg); color:var(--text); }
+/* La page ne défile jamais sur le côté : seules les rangées de pastilles le font, sans entraîner la page à leur bout. */
+html { overflow-x:hidden; }
+#nav, .flist, #quick, .set-toc { overscroll-behavior-x:contain; }
+/* Sur écran tactile, Safari zoome toute la page quand on touche un champ de moins de 16 px ; elle glisse ensuite sur le côté. */
+@media (pointer:coarse) {
+  input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea { font-size:16px !important; }
+}
 h1 { font-size:18px; margin:0; } h2 { font-size:16px; margin:0 0 10px; } h3 { font-size:14px; margin:0 0 8px; } h4 { font-size:13px; margin:14px 0 6px; color:var(--muted); font-weight:600; }
 svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none; }
 button, select, input, textarea { font:inherit; color:var(--text); background:var(--card); border:1px solid var(--line); border-radius:8px; padding:6px 10px; }
