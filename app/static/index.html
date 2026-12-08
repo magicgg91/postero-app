@@ -31,18 +31,19 @@
   <h1 class="brand">p<span class="b-rest">ostero</span><span>.</span></h1>
   <nav id="nav" aria-label="Sections">
     <button type="button" data-tab="items" aria-label="Titres" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"></rect><rect x="14" y="3" width="7" height="9" rx="1"></rect><rect x="3" y="15" width="7" height="6" rx="1"></rect><rect x="14" y="15" width="7" height="6" rx="1"></rect></svg><span>Titres</span></button>
+    <button type="button" id="nav-filters" class="nav-filters" aria-controls="filters" aria-expanded="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"></path></svg><span>Filtres</span><i class="count" hidden></i></button>
     <button type="button" data-tab="import" aria-label="Import"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"></path></svg><span>Import</span></button>
     <button type="button" data-tab="history" aria-label="Journal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg><span>Journal</span></button>
-    <button type="button" data-tab="settings" aria-label="Réglages" class="nav-settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"></path></svg><span>Réglages</span></button>
+    <button type="button" data-tab="settings" aria-label="Réglages" class="nav-settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg><span>Réglages</span></button>
   </nav>
   <button type="button" class="icon theme-toggle theme-m"><svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"></path></svg><svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></button>
 </header>
 <div class="side-scroll">
 <div id="filters" aria-label="Filtres">
   <!-- Téléphone : ces filtres forment une feuille qui monte du bas (bouton Filtres).
-       Ordinateur : le panneau à droite du rail, masquable (bouton en tête). -->
+       Ordinateur : le panneau à droite du rail, affiché ou masqué par le bouton Filtres du rail. -->
   <div class="sheet-head"><i class="grab" aria-hidden="true"></i><b>Filtres</b><button type="button" id="f-reset" class="link">Tout effacer</button>
-    <button type="button" id="side-toggle" class="icon tip-always" aria-expanded="true" aria-controls="filters" aria-label="Masquer les filtres" data-tip="Masquer les filtres"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M9 4v16"></path><path class="chev" d="M15 10l-2 2 2 2"></path></svg></button></div>
+</div>
   <!-- Type : en tête du panneau sur ordinateur ; en onglets sous la recherche sur téléphone. -->
   <div class="fgroup" id="g-type"><h2>Type</h2><div id="slot-type"></div></div>
   <div class="fgroup">
@@ -67,7 +68,7 @@
 <!-- Bas du rail (ordinateur) : thème, réglages, compte connecté. -->
 <div class="side-foot">
   <div class="foot-row">
-  <button type="button" data-tab="settings" class="sbtn"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"></path></svg><span class="txt">Réglages</span></button>
+  <button type="button" data-tab="settings" class="sbtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg><span class="txt">Réglages</span></button>
     <button type="button" class="icon theme-toggle tip-always theme-d"><svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"></path></svg><svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></button>
   </div>
   <div id="me" class="me tip-always" hidden>
@@ -100,13 +101,13 @@
         <button type="button" data-v="Season">Saisons</button>
         <button type="button" data-v="BoxSet">Collections</button>
       </div>
-      <button id="scan" type="button" class="primary">Scanner<span class="opt"> Emby</span></button>
+      <button id="scan" type="button" class="primary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.9M4 4v4h4M4 13a8 8 0 0 0 14.9 3.9M20 20v-4h-4"></path></svg>Scanner<span class="opt"> Emby</span></button>
       <button id="filters-open" type="button" class="icon-btn" aria-label="Filtres" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"></path></svg><span class="count" hidden></span></button>
       <button type="button" class="icon-btn theme-toggle theme-t"><svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"></path></svg><svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></button>
     </div>
     <div id="quick" class="quick" aria-label="Filtres en cours"></div>
     <div class="list-head">
-      <h2 id="list-title">À traiter</h2>
+      <div class="lh-title"><h2 id="list-title">À traiter</h2><span id="scan-ago" class="muted"></span></div>
       <div class="list-opts">
       <label class="inline muted">Tri
         <select id="f-sort">
@@ -139,6 +140,7 @@
   </section>
 
   <section id="tab-import" hidden>
+    <button type="button" class="sub-back m-back link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>Réglages</button>
     <h2>Affiches importées</h2>
     <p>Déposez ici les affiches que vous avez téléchargées vous-même (par exemple depuis votre compte ThePosterDB). L'outil lit le nom du fichier pour retrouver le titre.</p>
     <p class="muted">Noms reconnus : <code>Titre (2019).jpg</code>, <code>Titre (2019) - Season 1.jpg</code>, <code>Titre (2019) {tmdb-12345}.jpg</code>. Un sous-dossier portant le titre fonctionne aussi.</p>
@@ -164,21 +166,59 @@
   </section>
 
   <section id="tab-history" hidden>
-    <h2>Couverture</h2>
-    <p id="cov-info" class="muted"></p>
-    <ul id="cov" class="cov"></ul>
-    <details class="scans">
-      <summary>Derniers scans d'Emby</summary>
+    <button type="button" class="sub-back m-back link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>Réglages</button>
+    <!-- Journal en trois onglets : affiches posées (par défaut), couverture par bibliothèque, scans d'Emby. -->
+    <div class="j-top">
+      <h2>Journal</h2>
+      <div class="j-tabs" role="tablist" aria-label="Journal">
+        <button type="button" role="tab" id="jt-posted" data-j="posted" aria-controls="j-posted" aria-selected="true">Affiches<span class="j-l"> posées</span><em id="jn-posted"></em></button>
+        <button type="button" role="tab" id="jt-cov" data-j="cov" aria-controls="j-cov" aria-selected="false" tabindex="-1">Couverture</button>
+        <button type="button" role="tab" id="jt-scans" data-j="scans" aria-controls="j-scans" aria-selected="false" tabindex="-1">Scans<span class="j-l"> d'Emby</span><em id="jn-scans"></em></button>
+      </div>
+      <span id="j-sum" class="muted"></span>
+    </div>
+    <div id="j-posted" class="j-pane" role="tabpanel" aria-labelledby="jt-posted">
+      <div class="j-bar">
+        <label class="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <input id="j-q" type="search" placeholder="Rechercher un titre" aria-label="Rechercher dans le journal">
+        </label>
+        <select id="j-lib" aria-label="Bibliothèque"><option value="">Toutes bibliothèques</option></select>
+        <select id="j-src" aria-label="Source"><option value="">Toutes sources</option></select>
+      </div>
+      <ul id="hist" class="hist"></ul>
+      <button type="button" id="j-more" class="j-more" hidden></button>
+    </div>
+    <div id="j-cov" class="j-pane" role="tabpanel" aria-labelledby="jt-cov" hidden>
+      <div class="cov-wrap"><table id="cov" class="cov-t"></table></div>
+    </div>
+    <div id="j-scans" class="j-pane" role="tabpanel" aria-labelledby="jt-scans" hidden>
       <ul id="scans" class="scans-list"></ul>
-    </details>
-    <h2 class="h-journal">Journal</h2>
-    <p class="muted">Chaque affiche posée, avec l'affiche d'avant et celle d'après. « Restaurer » remet l'affiche d'avant.</p>
-    <ul id="hist" class="hist"></ul>
+    </div>
   </section>
 
   <section id="tab-settings" hidden>
     <h2>Réglages</h2>
-    <!-- Une partie par sujet ; le sommaire y mène directement (à gauche sur ordinateur, en pastilles sur téléphone). -->
+    <!-- Téléphone : la page Réglages est une liste ; chaque ligne ouvre sa partie (ou Import, Journal) en sous-page. -->
+    <nav class="set-menu" aria-label="Réglages et outils">
+      <h4 class="sm-h">Outils</h4><div class="sm-grp">
+        <button type="button" data-open="import"><span class="sm-ic" style="background:#0ea5e9"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"></path></svg></span><span class="sm-tx"><b>Import</b><i id="sum-import"></i></span><span class="sm-badge" id="sum-import-n" hidden></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <button type="button" data-open="history"><span class="sm-ic" style="background:#8b5cf6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg></span><span class="sm-tx"><b>Journal</b><i id="sum-history"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+      </div>
+      <h4 class="sm-h">Réglages</h4><div class="sm-grp">
+        <button type="button" data-go="set-emby"><span class="sm-ic" style="background:#3b82f6"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg></span><span class="sm-tx"><b>Emby</b><i id="sum-emby"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <button type="button" data-go="set-sources"><span class="sm-ic" style="background:#a855f7"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="12" height="16" rx="2"></rect><path d="M8 21h10a2 2 0 0 0 2-2V7"></path></svg></span><span class="sm-tx"><b>Sources d'affiches</b><i id="sum-sources"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <button type="button" data-go="set-files"><span class="sm-ic" style="background:#f59e0b"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg></span><span class="sm-tx"><b>Fichiers et chemins</b><i id="sum-files"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <button type="button" data-go="set-write"><span class="sm-ic" style="background:#ef4444"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path><path d="M13 7l4 4"></path></svg></span><span class="sm-tx"><b>Écriture</b><i id="sum-write"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <button type="button" data-go="set-notify"><span class="sm-ic" style="background:#ec4899"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"></path><path d="M10 20a2 2 0 0 0 4 0"></path></svg></span><span class="sm-tx"><b>Notifications</b><i id="sum-notify"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <button type="button" data-go="set-look"><span class="sm-ic" style="background:#64748b"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"></path></svg></span><span class="sm-tx"><b>Apparence</b><i id="sum-look"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <button type="button" data-go="account" hidden><span class="sm-ic" style="background:#14b8a6"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg></span><span class="sm-tx"><b>Compte</b><i id="sum-account"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <button type="button" data-go="backups"><span class="sm-ic" style="background:#84cc16"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"></path><path d="M3 7l9 4 9-4M12 11v10"></path></svg></span><span class="sm-tx"><b>Sauvegardes</b><i id="sum-backups"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button></div>
+    
+      </div>
+    </nav>
+    <div class="sub-head"><button type="button" class="sub-back link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>Réglages</button><b id="sub-title"></b><button type="button" id="sub-save" class="link">Enregistrer</button></div>
+    <!-- Une partie par sujet ; sur ordinateur, le sommaire à gauche y mène directement. -->
     <div class="set-layout">
       <nav class="set-toc" aria-label="Parties des réglages">
         <button type="button" data-go="set-emby">Emby</button>
@@ -227,7 +267,7 @@
           <label>Clé API personnelle Fanart.tv (affiches de films, de séries et de saisons, dans l'ordre des langues ci-dessus)<input name="fanart_key" type="password"></label>
           <h4>ThePosterDB (optionnel)</h4>
           <label class="check"><input type="checkbox" name="tpdb_enabled"> Rechercher sur ThePosterDB à l'ouverture d'un titre (voir l'avertissement dans l'onglet Import)</label>
-          <label>Artiste préféré (ses affiches passent en tête)<input name="tpdb_user" placeholder="RedHeadJedi"></label>
+          <label>Artiste préféré, facultatif (ses affiches passent en tête)<input name="tpdb_user" placeholder="Nom d'un artiste ThePosterDB"></label>
           <label>Cookie de session (facultatif, à copier depuis votre navigateur connecté)<input name="tpdb_cookie" type="password"></label>
           <label>Délai entre deux requêtes (secondes, minimum 1)<input name="tpdb_delay" type="number" min="1" max="30" step="0.5"></label>
         </section>
@@ -413,8 +453,18 @@
     <section class="panel insp" aria-label="Retouches">
       <div class="insp-preset">
         <select id="preset" aria-label="Modèle de style"><option value="">Modèle de style…</option></select>
-        <button id="preset-save" type="button" title="Enregistrer les réglages actuels comme modèle">Enregistrer</button>
+        <button id="preset-save" type="button" title="Enregistrer les réglages actuels comme modèle" aria-haspopup="dialog" aria-expanded="false" aria-controls="preset-pop">Enregistrer</button>
         <button id="preset-del" type="button" aria-label="Supprimer le modèle" title="Supprimer le modèle choisi">✕</button>
+        <!-- Enregistrer comme modèle : une bulle sous le bouton (Entrée enregistre, Échap ferme). -->
+        <form id="preset-pop" class="preset-pop" role="dialog" aria-labelledby="pp-h" hidden>
+          <b id="pp-h">Enregistrer comme modèle</b>
+          <label for="pp-name">Nom du modèle</label>
+          <input id="pp-name" type="text" maxlength="60" autocomplete="off" placeholder="Par exemple « Cadre noir et logo »" required>
+          <div id="pp-chips" class="pp-chips" aria-label="Réglages enregistrés"></div>
+          <p id="pp-warn" class="pp-warn" hidden>Un modèle porte déjà ce nom : il sera mis à jour avec les retouches actuelles.</p>
+          <p class="pp-hint">Entrée pour enregistrer · Échap pour fermer</p>
+          <div class="pp-bt"><button type="button" id="pp-cancel">Annuler</button><button type="submit" id="pp-ok" class="primary">Enregistrer</button></div>
+        </form>
       </div>
       <label class="raw"><input type="checkbox" id="raw"> Telle quelle, sans retouche</label>
       <div id="style"></div>

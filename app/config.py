@@ -29,7 +29,7 @@ def defaults() -> dict:
         "movie_naming": "auto",  # auto | poster | name
         # Connecteur ThePosterDB : désactivé par défaut (voir tpdb.py et le README)
         "tpdb_enabled": False,
-        "tpdb_user": "RedHeadJedi",
+        "tpdb_user": "",  # artiste préféré, au choix (aucun par défaut)
         "tpdb_cookie": "",  # en-tête Cookie de votre session (facultatif)
         "tpdb_delay": 3.0,  # secondes entre deux requêtes
         # Dossiers à laisser de côté, en plus de ceux de la variable EXCLUDE_DIRS (voir excluded())
@@ -124,7 +124,7 @@ def _clean(key, value):
             return 3.0
     if key == "tpdb_user":
         v = str(value).strip()
-        return v if re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", v) else "RedHeadJedi"
+        return v if re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", v) else ""
     if key == "notify_url":
         return "\n".join(u.strip() for u in str(value).splitlines() if u.strip())
     if key == "tpdb_cookie":

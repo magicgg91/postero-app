@@ -436,7 +436,7 @@ def list_items(type: str = "", library: str = "", q: str = "", status: str = "al
         if status_ok:
             out.append({**it, "display": _display(it), "status": s, "redhead": len(matches), "new": _is_new(it)})
     return {"total": len(out), "items": out[offset: offset + limit], "libraries": db.libraries(),
-            "counts": counts, "lib_counts": lib_counts, "new_days": NEW_DAYS}
+            "counts": counts, "lib_counts": lib_counts, "new_days": NEW_DAYS, "last_scan": db.meta_get("last_scan")}
 
 
 @app.get("/api/items/{item_id}")
@@ -780,14 +780,23 @@ def list_fonts():
     return sorted(fonts.available())
 
 
+def _preset_style(style: dict) -> dict:
+    """Un modèle garde les réglages des textes (police, taille, couleur…), jamais leur contenu."""
+    if isinstance(style, dict) and isinstance(style.get("texts"), list):
+        style = {**style, "texts": [{k: v for k, v in t.items() if k != "text"} if isinstance(t, dict) else t
+                                    for t in style["texts"]]}
+    return style
+
+
 @app.get("/api/presets")
 def list_presets():
-    return db.presets()
+    # Les modèles enregistrés avant cette règle peuvent encore contenir un texte : il n'est pas renvoyé.
+    return {n: _preset_style(s) for n, s in db.presets().items()}
 
 
 @app.put("/api/presets/{name}")
 def put_preset(name: str, style: dict):
-    db.save_preset(name.strip()[:60], style)
+    db.save_preset(name.strip()[:60], _preset_style(style))
     return {"ok": True}
 
 
@@ -892,6 +901,19 @@ def apply(body: ApplyIn):
     return _apply_item(it, by_id, body.source, body.style, body.mode or cfg["write_mode"], dry, cfg)
 
 
+def _retouches(style: dict | None) -> list[str]:
+    """Les retouches d'une affiche posée, pour le journal (liste vide : affiche posée telle quelle)."""
+    if not style:
+        return []
+    on = lambda k: bool({**render.DEFAULT_STYLE.get(k, {}), **(style.get(k) or {})}.get("enabled"))  # noqa: E731
+    texts = [t for t in style.get("texts") or [] if isinstance(t, dict) and str(t.get("text") or "").strip()]
+    out = [label for k, label in (("frame", "cadre"), ("gradient", "dégradé"), ("logo", "logo")) if on(k)]
+    if texts[1 if on("logo") and texts else 0:]:
+        out.append("texte")
+    out += [label for k, label in (("season", "numéro de saison"), ("badges", "badges")) if on(k)]
+    return out
+
+
 def _apply_item(it: dict, by_id: dict, source: Source, style: dict | None, mode: str, dry: bool, cfg: dict) -> dict:
     """Pose une affiche sur un titre (ou, en simulation, dit ce qui serait écrit)."""
     data = fetch_source(source, cfg)
@@ -917,7 +939,7 @@ def _apply_item(it: dict, by_id: dict, source: Source, style: dict | None, mode:
         return {"dry_run": True, "plan": plan}
 
     backup_dir = config.DATA_DIR / "backups" / it["id"]
-    detail: dict = {"file": None, "emby_backup": None, "api": False, "had_primary": it["has_primary"]}
+    detail: dict = {"file": None, "emby_backup": None, "api": False, "had_primary": it["has_primary"], "retouches": _retouches(style)}
     emby = make_emby(cfg) if (do_api or cfg["refresh_after"]) else None
     before = None  # l'affiche d'avant, telle qu'Emby la montrait, pour la miniature du journal
     if it["has_primary"] and not do_api:  # en mode API, l'image complète est lue plus bas pour la sauvegarde
@@ -1009,8 +1031,11 @@ def _thumb_from_emby(h: dict) -> bytes | None:
 
 @app.get("/api/history")
 def get_history():
-    rows = db.history()
+    rows = db.history(5000)
+    by_id = _by_id()
     for r in rows:
+        it = by_id.get(r["item_id"])
+        r["library"], r["type"] = (it["library"], it["type"]) if it else (None, None)
         r["thumbs"] = {w: _thumb_path(r, w).is_file() or _thumb_source(r, w) is not None
                        for w in ("before", "after")}
         if not r["thumbs"]["after"] and r["detail"].get("api"):

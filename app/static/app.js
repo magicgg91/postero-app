@@ -47,17 +47,23 @@ const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toas
 // --- onglets ------------------------------------------------------------------
 document.body.dataset.tab = "items";
 // Boutons d'onglet : le menu, et Réglages en bas du menu sur ordinateur.
-$(".side").addEventListener("click", (e) => {
-  const b = e.target.closest("button[data-tab]");
-  if (!b) return;
-  const tab = b.dataset.tab;
+// Sur téléphone, Import et Journal sont rangés dans les Réglages : l'onglet Réglages reste allumé.
+const UNDER_SETTINGS = ["import", "history"];
+function setTab(tab) {
   if (!$("#drawer").hidden) closeDrawer(false);
   document.body.dataset.tab = tab;
-  document.querySelectorAll(".side button[data-tab]").forEach((x) => x.classList.toggle("on", x.dataset.tab === tab));
+  const phone = matchMedia("(max-width:999px)").matches;
+  document.querySelectorAll(".side button[data-tab]").forEach((x) => x.classList.toggle("on",
+    x.dataset.tab === tab || (phone && x.dataset.tab === "settings" && UNDER_SETTINGS.includes(tab))));
   document.querySelectorAll("main > section").forEach((s) => (s.hidden = s.id !== "tab-" + tab));
   if (tab === "history") { guard(loadCoverage)(); guard(loadHistory)(); }
-  if (tab === "settings") guard(loadSettings)();
+  if (tab === "settings") { openSub(null, false); guard(loadSettings)(); }
   if (tab === "import") guard(loadImportInfo)();
+  syncFiltersBtn();
+}
+$(".side").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-tab]");
+  if (b) setTab(b.dataset.tab);
 });
 
 // --- liste des titres ---------------------------------------------------------
@@ -260,6 +266,8 @@ async function loadItems() {
   renderFilters(d);
   const title = (STATUS_LIST.find(([v]) => v === F.status) || [, "Titres"])[1];
   $("#list-title").replaceChildren(title, " ", el("span", { class: "n" }, fmt(d.total)));
+  lastScan = d.last_scan || 0;
+  showScanAgo();
   $("#grid").replaceChildren(...d.items.map(tile));
   if (!d.total) {
     $("#grid").replaceChildren(el("p", { class: "muted empty" }, F.q || F.type || F.lib || F.missing || F.new
@@ -353,9 +361,10 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft" && F.page > 1) goPage(F.page - 1);
   if (e.key === "ArrowRight" && F.page < pages) goPage(F.page + 1);
 });
+const scanLabel = [...$("#scan").childNodes];
 $("#scan").addEventListener("click", guard(async () => {
   $("#scan").disabled = true;
-  $("#scan").replaceChildren("Scan en cours…");
+  $("#scan").replaceChildren(scanLabel[0], "Scan en cours…");
   try {
     const r = await api("/api/scan", { method: "POST" });
     toast(`${r.total} titre(s) lus dans Emby`, true);
@@ -364,9 +373,25 @@ $("#scan").addEventListener("click", guard(async () => {
     await loadItems();
   } finally {
     $("#scan").disabled = false;
-    $("#scan").replaceChildren("Scanner", el("span", { class: "opt" }, " Emby"));
+    $("#scan").replaceChildren(...scanLabel);
   }
 }));
+
+// Ordinateur : « Dernier scan il y a 2 h » à côté du bouton Scanner, au-dessus de la grille.
+let lastScan = 0;
+function ago(t) {
+  const m = Math.max(0, Math.round((Date.now() / 1000 - t) / 60));
+  if (m < 1) return "à l'instant";
+  if (m < 60) return `il y a ${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `il y a ${h} h`;
+  return `il y a ${Math.round(h / 24)} jours`;
+}
+function showScanAgo() {
+  $("#scan-ago").textContent = lastScan ? `Dernier scan ${ago(lastScan)}` : "Aucun scan pour l'instant";
+  if (lastScan) $("#scan-ago").title = new Date(lastScan * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+}
+setInterval(() => { if (!$("#tab-items").hidden) showScanAgo(); }, 60000);
 
 // --- éditeur ------------------------------------------------------------------
 const S = { item: null, source: null, thumb: "", style: null, fonts: [], presets: {}, req: 0,
@@ -406,6 +431,12 @@ function styleOut(style, item) {
   });
   if (s.logo) s.logo.ref = "";
   if (s.season) delete s.season.number;
+  return s;
+}
+// Style d'un modèle : sans le contenu des textes.
+function presetOut(style) {
+  const s = clone(style);
+  (s.texts || []).forEach((t) => { if (t && typeof t === "object") delete t.text; });
   return s;
 }
 function styleIn(saved, item) {
@@ -601,7 +632,7 @@ function tpdbMessage() {
   const n = TP.results.length, mine = TP.results.filter((r) => r.mine).length, t = TP.title;
   const name = `${t.name}${t.year ? ` (${t.year})` : ""}`;
   $("#c-tpdb-msg").replaceChildren(
-    n ? `${n} affiche(s) les plus téléchargées` + (mine ? `, dont ${mine} de ${TP.user}` : `, aucune de ${TP.user}`) + " · " : "Aucune affiche · ",
+    n ? `${n} affiche(s) les plus téléchargées` + (!TP.user ? "" : mine ? `, dont ${mine} de ${TP.user}` : `, aucune de ${TP.user}`) + " · " : "Aucune affiche · ",
     el("a", { href: t.url, target: "_blank", rel: "noopener noreferrer" }, `${name} sur ThePosterDB`),
     TP.cached ? " (résultat gardé en mémoire)" : "");
 }
@@ -995,7 +1026,10 @@ async function loadPresets() {
 $("#preset").addEventListener("change", () => {
   const p = S.presets[$("#preset").value];
   if (!p) return;
-  S.style = styleIn(p, S.item);
+  // Un modèle n'apporte que les réglages : les textes du titre restent ceux de la fiche.
+  const keep = S.style.texts.map((t) => t.text);
+  S.style = styleIn(presetOut(p), S.item);
+  S.style.texts.forEach((t, i) => { if (keep[i] !== undefined) t.text = keep[i]; });
   pickLogo();
   rememberStyle();
   buildStyle(); schedulePreview(0);
@@ -1010,11 +1044,59 @@ $("#style-reset").addEventListener("click", () => {
   buildStyle(); schedulePreview(0);
   toast("Réglages par défaut remis", true);
 });
-$("#preset-save").addEventListener("click", guard(async () => {
-  const name = prompt("Nom du modèle de style :");
+// Enregistrer comme modèle : bulle sous le bouton, nom prérempli avec le modèle choisi, résumé des réglages ;
+// un nom déjà pris avertit et le bouton devient « Mettre à jour ». Entrée enregistre, Échap ou un clic ailleurs ferme.
+function presetChips(st) {
+  const out = [];
+  const pos = { bottom: "bas", top: "haut", center: "milieu" };
+  if (st.frame?.enabled) out.push(`Cadre ${st.frame.thickness} px`);
+  if (st.gradient?.enabled) out.push(`Dégradé ${pos[st.gradient.position] || st.gradient.position} ${st.gradient.opacity} %`);
+  if (st.logo?.enabled) out.push("Logo");
+  st.texts.forEach((t, i) => {
+    if (!String(t.text || "").trim() || (i === 0 && st.logo?.enabled)) return;
+    out.push(`Texte ${i + 1} : ${(t.font || "police par défaut").replace(/\.(ttf|otf)$/i, "")}, ${t.size} px`);
+  });
+  if (st.season?.enabled) out.push("Numéro de saison");
+  if (st.badges?.enabled) out.push("Badges");
+  return out.length ? out : ["Aucune retouche"];
+}
+const pop = $("#preset-pop");
+function presetPopSync() {
+  const n = $("#pp-name").value.trim();
+  const taken = !!n && Object.hasOwn(S.presets, n);
+  $("#pp-warn").hidden = !taken;
+  $("#pp-ok").textContent = taken ? "Mettre à jour" : "Enregistrer";
+}
+function openPresetPop() {
+  $("#pp-name").value = $("#preset").value;
+  $("#pp-chips").replaceChildren(...presetChips(S.style).map((c) => el("span", {}, c)));
+  presetPopSync();
+  pop.hidden = false;
+  const pr = pop.getBoundingClientRect(), br = $("#preset-save").getBoundingClientRect();
+  pop.style.setProperty("--pp-arrow", `${Math.max(10, pr.right - (br.left + br.width / 2) - 6)}px`);
+  $("#preset-save").setAttribute("aria-expanded", "true");
+  $("#pp-name").focus(); $("#pp-name").select();
+}
+function closePresetPop(back = true) {
+  if (pop.hidden) return;
+  pop.hidden = true;
+  $("#preset-save").setAttribute("aria-expanded", "false");
+  if (back) $("#preset-save").focus({ preventScroll: true });
+}
+$("#preset-save").addEventListener("click", () => (pop.hidden ? openPresetPop() : closePresetPop()));
+$("#pp-name").addEventListener("input", presetPopSync);
+$("#pp-cancel").addEventListener("click", () => closePresetPop());
+pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePresetPop(); } });
+document.addEventListener("pointerdown", (e) => { if (!pop.hidden && !e.target.closest("#preset-pop, #preset-save")) closePresetPop(false); });
+pop.addEventListener("submit", guard(async (e) => {
+  e.preventDefault();
+  const name = $("#pp-name").value.trim().slice(0, 60);
   if (!name) return;
-  await api("/api/presets/" + encodeURIComponent(name), { method: "PUT", json: styleOut(S.style, S.item) });
+  const update = Object.hasOwn(S.presets, name);
+  await api("/api/presets/" + encodeURIComponent(name), { method: "PUT", json: presetOut(styleOut(S.style, S.item)) });
   await loadPresets(); $("#preset").value = name;
+  closePresetPop();
+  toast(update ? `Modèle « ${name} » mis à jour` : `Modèle « ${name} » enregistré`, true);
 }));
 $("#preset-del").addEventListener("click", guard(async () => {
   const n = $("#preset").value;
@@ -1240,49 +1322,107 @@ function goList(lib, status, missing = false) {
   writeUrl(true);
   guard(loadItems)();
 }
+// Couverture : un tableau, une ligne par bibliothèque, le total en pied ; chaque chiffre ouvre la liste.
 function covRow(r, lib) {
   const done = pct(r.done, r.total);
-  const chip = (label, n, status, missing, title) => el("button", { type: "button", class: "chip cov-chip", title,
-    onclick: () => goList(lib, status, missing) }, el("b", {}, nf(n)), " " + label);
-  return el("li", { class: "cov-row" + (lib ? "" : " cov-all") },
-    el("div", { class: "cov-head" }, el("span", { class: "cov-name" }, lib || "Toutes les bibliothèques"),
-      el("span", { class: "muted" }, `${nf(r.total)} titre${r.total > 1 ? "s" : ""}`)),
-    el("div", { class: "cov-bar", role: "img", "aria-label": `${done} % remplacés` },
-      el("span", { class: "c-done", style: `width:${pct(r.done, r.total)}%` }),
-      el("span", { class: "c-ign", style: `width:${pct(r.ignored, r.total)}%` })),
-    el("div", { class: "cov-chips" },
-      chip(`remplacé${r.done > 1 ? "s" : ""} (${done} %)`, r.done, "done", false, "Affiche posée par Postero"),
-      chip("à traiter", r.todo, "todo", false, "Dont les titres qui ont une affiche importée"),
-      r.redhead ? chip(`avec affiche importée`, r.redhead, "redhead", false, "À traiter, une affiche importée correspond") : "",
-      chip(`ignoré${r.ignored > 1 ? "s" : ""}`, r.ignored, "ignored", false, "Titres que vous avez choisi d'ignorer"),
-      chip("sans affiche dans Emby", r.missing, "all", true, "Emby n'a aucune affiche pour ces titres")));
+  const num = (n, status, missing, title) => el("td", { class: n ? "" : "z" }, n
+    ? el("button", { type: "button", class: "cov-n", title, onclick: () => goList(lib, status, missing) }, nf(n)) : "0");
+  return el("tr", {},
+    el("th", { scope: "row" }, lib || "Toutes les bibliothèques"),
+    el("td", {}, nf(r.total)),
+    el("td", { class: "cov-pb" }, el("span", {}, `${done} %`),
+      el("i", { role: "img", "aria-label": `${done} % remplacés` }, el("b", { style: `width:${done}%` }))),
+    num(r.done, "done", false, "Affiche posée par Postero"),
+    num(r.todo, "todo", false, "Dont les titres qui ont une affiche importée"),
+    num(r.redhead, "redhead", false, "À traiter, une affiche importée correspond"),
+    num(r.ignored, "ignored", false, "Titres que vous avez choisi d'ignorer"),
+    num(r.missing, "all", true, "Emby n'a aucune affiche pour ces titres"));
 }
+const whenFull = (ts) => new Date(ts * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+// « Aujourd'hui 18:42 », « Hier 22:14 », sinon la date.
+function whenShort(ts) {
+  const d = new Date(ts * 1000), t = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(new Date()) - day(d)) / 864e5);
+  if (diff === 0) return `Aujourd'hui ${t}`;
+  if (diff === 1) return `Hier ${t}`;
+  return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) }) + " " + t;
+}
+const lowerDay = (t) => t.replace(/^(Aujourd'hui|Hier)/, (w) => w.toLowerCase());
+const J = { tab: "posted", rows: [], shown: 50, sums: {} };
+function setJTab(tab) {
+  J.tab = tab;
+  document.querySelectorAll(".j-tabs [role=tab]").forEach((b) => {
+    const on = b.dataset.j === tab;
+    b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1;
+  });
+  document.querySelectorAll(".j-pane").forEach((p) => (p.hidden = p.id !== "j-" + tab));
+  $("#j-sum").textContent = J.sums[tab] || "";
+}
+$(".j-tabs").addEventListener("click", (e) => { const b = e.target.closest("[role=tab]"); if (b) setJTab(b.dataset.j); });
+$(".j-tabs").addEventListener("keydown", (e) => {
+  const tabs = [...document.querySelectorAll(".j-tabs [role=tab]")];
+  const i = tabs.findIndex((b) => b.dataset.j === J.tab);
+  const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+  if (to == null) return;
+  e.preventDefault();
+  const b = tabs[(to + tabs.length) % tabs.length];
+  setJTab(b.dataset.j); b.focus();
+});
 async function loadCoverage() {
   const d = await api("/api/coverage");
-  const when = (ts) => new Date(ts * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
-  $("#cov-info").textContent = d.last_scan ? `D'après le dernier scan d'Emby, le ${when(d.last_scan)}. Un clic sur un chiffre ouvre la liste.`
-    : "Aucun scan d'Emby pour l'instant : lancez « Scanner » dans la liste des titres.";
-  $("#cov").replaceChildren(...d.libraries.map((r) => covRow(r, r.library)),
-    ...(d.libraries.length > 1 ? [covRow(d.total, "")] : []));
+  J.sums.cov = d.last_scan ? `D'après le scan du ${whenFull(d.last_scan)} · un chiffre ouvre la liste` : "Aucun scan d'Emby pour l'instant";
+  const th = (t, title) => el("th", { scope: "col", title }, t);
+  $("#cov").replaceChildren(
+    el("thead", {}, el("tr", {}, th("Bibliothèque"), th("Titres"), el("th", { scope: "col", colspan: "2" }, "Remplacés"),
+      th("À traiter", "Dont les titres qui ont une affiche importée"), th("Importées", "À traiter, une affiche importée correspond"),
+      th("Ignorés"), th("Sans affiche", "Emby n'a aucune affiche pour ces titres"))),
+    el("tbody", {}, ...(d.libraries.length ? d.libraries.map((r) => covRow(r, r.library))
+      : [el("tr", {}, el("td", { colspan: "8", class: "muted" }, "Aucun scan d'Emby pour l'instant : lancez « Scanner Emby » dans la liste des titres."))])),
+    ...(d.libraries.length > 1 ? [el("tfoot", {}, covRow(d.total, ""))] : []));
+  $("#jn-scans").textContent = d.scans.length ? nf(d.scans.length) : "";
+  const last = d.scans[0];
+  J.sums.scans = last ? `Dernier scan ${lowerDay(whenShort(last.ts))} · ${last.auto ? "automatique" : "manuel"}` : "";
   $("#scans").replaceChildren(...(d.scans.length ? d.scans.map((s) => el("li", { class: s.error ? "err" : "" },
-    el("span", {}, when(s.ts)),
+    el("span", { class: "s-when" }, whenShort(s.ts)),
     el("span", { class: "muted" }, [s.auto ? "automatique" : "manuel", `${s.duration.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} s`].join(" · ")),
     s.error ? el("span", { class: "s-err" }, "Échec : " + s.error)
       : el("span", {}, `${nf(s.total)} titres`, s.added ? el("span", { class: "s-add" }, ` · +${nf(s.added)}`) : "",
         s.removed ? el("span", { class: "s-del" }, ` · −${nf(s.removed)}`) : "")))
     : [el("li", { class: "muted" }, "Aucun scan noté pour l'instant.")]));
+  $("#j-sum").textContent = J.sums[J.tab] || "";
 }
-
+const MODE_SHORT = { file: "Fichier", api: "API", both: "Fichier et API" };
+const srcKind = (h) => h.source.split(":")[0];
+function fillSelect(sel, values, label) {
+  const cur = sel.value;
+  sel.replaceChildren(el("option", { value: "" }, sel.options[0]?.textContent || ""), ...values.map((v) => el("option", { value: v }, label(v))));
+  sel.value = values.includes(cur) ? cur : "";
+}
 async function loadHistory() {
-  const rows = await api("/api/history");
+  J.rows = await api("/api/history");
+  J.shown = 50;
+  $("#jn-posted").textContent = J.rows.length ? nf(J.rows.length) : "";
+  J.sums.posted = J.rows.length ? `Dernière pose ${lowerDay(whenShort(J.rows[0].ts))}` : "";
+  const uniq = (xs) => [...new Set(xs.filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+  fillSelect($("#j-lib"), uniq(J.rows.map((h) => h.library)), (v) => v);
+  fillSelect($("#j-src"), uniq(J.rows.map(srcKind)), (v) => SRC_LABEL[v] || v);
+  renderHistory();
+  $("#j-sum").textContent = J.sums[J.tab] || "";
+}
+function renderHistory() {
+  const q = $("#j-q").value.trim().toLocaleLowerCase("fr"), lib = $("#j-lib").value, src = $("#j-src").value;
+  const rows = J.rows.filter((h) => (!q || h.name.toLocaleLowerCase("fr").includes(q)) && (!lib || h.library === lib) && (!src || srcKind(h) === src));
+  $(".j-bar").hidden = !J.rows.length;
   if (!rows.length) {
-    $("#hist").replaceChildren(el("li", { class: "empty muted" }, "Aucune affiche posée pour l'instant."));
+    $("#hist").replaceChildren(el("li", { class: "empty muted" }, J.rows.length ? "Aucune affiche posée ne correspond." : "Aucune affiche posée pour l'instant."));
+    $("#j-more").hidden = true;
     return;
   }
-  $("#hist").replaceChildren(...rows.map((h) => {
+  $("#hist").replaceChildren(...rows.slice(0, J.shown).map((h) => {
     const [kind, ...ref] = h.source.split(":");
     const src = SRC_LABEL[kind] || kind;
-    const when = new Date(h.ts * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+    const ret = h.detail?.retouches;
     const action = h.restored ? el("span", { class: "chip" }, "Restaurée")
       : h.detail?.pruned ? el("span", { class: "chip", title: "Sauvegarde supprimée par un nettoyage. « Revenir à l'origine », sur la page du titre, reste possible." }, "Sauvegarde supprimée")
       : el("button", { type: "button", onclick: guard(async () => {
@@ -1291,14 +1431,23 @@ async function loadHistory() {
         await loadHistory();
       }) }, "Restaurer");
     return el("li", { class: "hrow" + (h.restored ? " restored" : "") },
+      el("span", { class: "h-when", title: whenFull(h.ts) }, whenShort(h.ts)),
       el("div", { class: "h-pair" }, histThumb(h, "before"), el("span", { class: "h-arrow", "aria-hidden": "true" }, "→"), histThumb(h, "after")),
       el("div", { class: "h-text" },
         el("button", { type: "button", class: "h-name", onclick: () => openDrawer(h.item_id) }, h.name),
-        el("div", { class: "muted" }, when),
-        el("div", { class: "muted" }, kind === "import" && ref.length ? `${src} · ${ref.join(":")}` : src, ` · ${MODE_LABEL[h.mode] || h.mode}`)),
+        el("div", { class: "muted" }, [h.library, KIND[h.type]].filter(Boolean).join(" · ") || "Titre disparu d'Emby")),
+      el("div", { class: "h-src muted", title: kind === "import" && ref.length ? ref.join(":") : null },
+        src, ret ? ` · ${ret.length ? ret.join(", ") : "telle quelle"}` : ""),
+      el("div", { class: "h-mode muted", title: MODE_LABEL[h.mode] || h.mode }, MODE_SHORT[h.mode] || h.mode),
       el("div", { class: "h-act" }, action));
   }));
+  const left = rows.length - J.shown;
+  $("#j-more").hidden = left <= 0;
+  $("#j-more").textContent = `${nf(left)} autre${left > 1 ? "s" : ""} · Afficher plus`;
 }
+$("#j-more").addEventListener("click", () => { J.shown += 50; renderHistory(); });
+for (const id of ["#j-lib", "#j-src"]) $(id).addEventListener("change", () => { J.shown = 50; renderHistory(); });
+$("#j-q").addEventListener("input", () => { J.shown = 50; renderHistory(); });
 
 // --- apparence : sombre, clair ou comme le système, retenu sur cet appareil ------
 function applyTheme(t) {
@@ -1351,6 +1500,7 @@ const mo = (n) => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + " ko"
 async function loadBackups() {
   const s = await api("/api/backups");
   $("#bk-info").textContent = s.files ? `${s.files} fichier(s), ${mo(s.bytes)} dans data/backups.` : "Aucune sauvegarde pour l'instant.";
+  $("#sum-backups").textContent = s.files ? `${mo(s.bytes)} d'anciennes affiches` : "Aucune sauvegarde";
   loadOrphans().catch(() => {});
   loadRestoreAll().catch(() => {});
 }
@@ -1500,8 +1650,10 @@ async function loadAccount() {
   $("#account").hidden = !m.auth;
   $("#me").hidden = !m.auth;
   $('.set-toc [data-go="account"]').hidden = !m.auth;
+  $('.set-menu [data-go="account"]').hidden = !m.auth;
   const via = { oidc: "par OIDC", password: "par mot de passe", basic: "par en-tête Basic" }[m.via] || "";
   $("#account-who").textContent = m.user ? `Connecté : ${m.user} (${via}).` : "";
+  $("#sum-account").textContent = m.user ? `${m.user} · ${via.replace(/^par /, "")}` : "";
   if (!m.auth) return;
   $("#me .avatar").textContent = (m.user || "?").trim()[0] || "?";
   $("#me-name").textContent = m.user || "";
@@ -1522,6 +1674,8 @@ async function loadSettings() {
     else el_.value = s[el_.name] ?? "";
   }
   renderLangs();
+  settingsSummaries(s);
+  toolSummaries().catch(() => {});
   // État du scan : dernier passage, prochain passage automatique, dernière erreur du scan automatique.
   const when = (t) => new Date(t * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
   const sc = s.scan || {};
@@ -1628,15 +1782,23 @@ handle.addEventListener("keydown", (e) => {
   setSideW(to);
 });
 
-// Panneau masqué : le bouton Filtres de la barre du haut (avec le nombre de filtres actifs) le rouvre.
+// Ordinateur : le bouton Filtres du rail affiche ou masque le panneau ; allumé quand le panneau est ouvert,
+// avec, panneau masqué, le nombre de filtres actifs. Depuis un autre onglet, il ramène aux titres, panneau ouvert.
 function setMini(on) {
   if (on) root.dataset.mini = ""; else delete root.dataset.mini;
-  $("#side-toggle").setAttribute("aria-expanded", String(!on));
-  $("#filters-open").setAttribute("aria-expanded", String(!on));
   try { if (on) localStorage.setItem("postero.sideMini", "1"); else localStorage.removeItem("postero.sideMini"); } catch { /* stockage indisponible */ }
+  syncFiltersBtn();
   hideTip();
 }
-$("#side-toggle").addEventListener("click", () => { setMini(true); $("#filters-open").focus({ preventScroll: true }); });
+function syncFiltersBtn() {
+  const open = document.body.dataset.tab === "items" && !("mini" in root.dataset);
+  $("#nav-filters").classList.toggle("on", open);
+  $("#nav-filters").setAttribute("aria-expanded", String(open));
+}
+$("#nav-filters").addEventListener("click", () => {
+  if (document.body.dataset.tab !== "items" || !$("#drawer").hidden) { setTab("items"); setMini(false); }
+  else setMini(!("mini" in root.dataset));
+});
 
 // Bulle au survol (ou au clavier) des boutons sans texte du menu (thème, compte, masquer les filtres).
 const tip = el("div", { id: "tip", role: "tooltip", hidden: true });
@@ -1659,7 +1821,7 @@ $(".side").addEventListener("pointerleave", hideTip);
 $(".side").addEventListener("focusin", (e) => { const t = tipTarget(e); if (t && t.matches(":focus-visible")) showTip(t); });
 $(".side").addEventListener("focusout", hideTip);
 $(".side-scroll").addEventListener("scroll", hideTip, { passive: true });
-if ("mini" in root.dataset) setMini(true);  // état des boutons selon le choix retenu
+syncFiltersBtn();  // état du bouton Filtres selon le choix retenu
 
 // Taille des vignettes de la grille.
 $("#f-tiles").value = root.dataset.tiles || "m";
@@ -1669,6 +1831,67 @@ $("#f-tiles").addEventListener("change", (e) => {
   syncCols();
 });
 { let t; new ResizeObserver(() => { clearTimeout(t); t = setTimeout(syncCols, 150); }).observe($("#grid")); }
+
+// --- réglages sur téléphone : une liste, chaque partie en sous-page ----------------
+// La liste remplace le sommaire ; une ligne ouvre sa partie seule, avec « ‹ Réglages » et Enregistrer en haut.
+// Import et Journal s'ouvrent de la même façon. Le retour du téléphone (geste ou bouton) revient à la liste.
+const FORM_SECS = ["set-emby", "set-sources", "set-files", "set-write", "set-notify"];
+function openSub(id, push = true) {
+  const t = $("#tab-settings");
+  document.querySelectorAll(".set-card.cur").forEach((c) => c.classList.remove("cur"));
+  if (!id) { delete t.dataset.sub; delete t.dataset.form; return; }
+  t.dataset.sub = id;
+  if (FORM_SECS.includes(id)) t.dataset.form = ""; else delete t.dataset.form;
+  document.getElementById(id).classList.add("cur");
+  $("#sub-title").textContent = $(`.set-menu [data-go="${id}"] b`).textContent;
+  $("#sub-save").hidden = !FORM_SECS.includes(id);
+  if (push) history.pushState({ sub: id }, "");
+  scrollTo(0, 0);
+}
+$(".set-menu").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.go) return openSub(b.dataset.go);
+  setTab(b.dataset.open);
+  history.pushState({ sub: b.dataset.open }, "");
+  scrollTo(0, 0);
+});
+document.querySelectorAll(".sub-back").forEach((b) => b.addEventListener("click", () => {
+  if (history.state?.sub) return history.back();
+  if (UNDER_SETTINGS.includes(document.body.dataset.tab)) setTab("settings"); else openSub(null, false);
+}));
+$("#sub-save").addEventListener("click", () => form.requestSubmit());
+addEventListener("popstate", () => {
+  const sub = history.state?.sub, tab = document.body.dataset.tab;
+  if (UNDER_SETTINGS.includes(sub)) { if (tab !== sub) setTab(sub); return; }
+  if (sub) { if (tab !== "settings") setTab("settings"); openSub(sub, false); return; }
+  if (UNDER_SETTINGS.includes(tab)) setTab("settings");
+  else if (tab === "settings") openSub(null, false);
+});
+// Résumé de chaque partie, sous son nom dans la liste.
+const sum = (k, text) => { $("#sum-" + k).textContent = text; };
+const selText = (sel) => sel.selectedOptions[0]?.textContent.trim() || "";
+function lookSummary() {
+  sum("look", `${selText($("#theme"))} · ${$("#insp-layout").value === "tabs" ? "retouches en onglets" : "retouches en blocs"}`);
+}
+$("#theme").addEventListener("change", lookSummary);
+$("#insp-layout").addEventListener("change", lookSummary);
+function settingsSummaries(s) {
+  const every = { 0: "scan à la main", 1: "scan toutes les heures", 6: "scan toutes les 6 h", 12: "scan toutes les 12 h", 24: "scan chaque jour", 168: "scan chaque semaine" };
+  sum("emby", [s.emby_url || "adresse à renseigner", every[s.scan_every] || ""].filter(Boolean).join(" · "));
+  const src = [s.tmdb_key_set && "TMDB", s.fanart_key_set && "Fanart.tv", s.tpdb_enabled && "ThePosterDB"].filter(Boolean);
+  sum("sources", src.length ? src.join(", ") : "aucune source configurée");
+  const n = s.path_map.length, x = (s.exclude_dirs || []).length + (s.exclude_dirs_env || []).length;
+  sum("files", `${plural(n, "correspondance")} · ${plural(x, "dossier")} exclu${x > 1 ? "s" : ""}`);
+  sum("write", { file: "Fichier", api: "Envoi à Emby", both: "Fichier et envoi à Emby" }[s.write_mode] + (s.dry_run ? " · simulation" : ""));
+  sum("notify", s.notify_url_set ? [s.notify_new && "nouveaux titres", s.notify_errors && "erreurs"].filter(Boolean).join(" et ") || "adresse enregistrée" : "aucune adresse");
+  lookSummary();
+}
+async function toolSummaries() {
+  const st = await api("/api/import/stats");
+  sum("import", st.count ? `${plural(st.count, "fichier")} dans le dossier d'import` : "Déposer des affiches téléchargées");
+  sum("history", "Affiches posées, couverture et scans d'Emby");
+}
 
 // --- réglages : sommaire ------------------------------------------------------
 // Un clic mène à la partie ; la partie en haut de l'écran est mise en avant dans le sommaire.
@@ -1707,7 +1930,7 @@ function placeListControls() {
     $("#slot-scan").append($("#scan"));
   } else {
     $("#slot-type").append($("#f-type"));
-    $(".tools .search").after($("#scan"));
+    $("#scan-ago").before($("#scan"));
     $(".list-head").append($(".list-opts"));
     closeSheet();
   }
@@ -1731,8 +1954,8 @@ function renderQuick(total, pages) {
     chip(sort, "g-opts", F.sort !== "alpha"));
   // Pastille du bouton Filtres : les filtres actifs qu'on ne voit pas (le type a ses onglets sur petit écran).
   const n = (F.status !== "todo") + !!F.lib + F.missing + F.new + (!small.matches && !!F.type);
-  const c = $("#filters-open .count");
-  c.hidden = !n; c.textContent = String(n);
+  for (const c of document.querySelectorAll("#filters-open .count, #nav-filters .count")) { c.hidden = !n; c.textContent = String(n); }
+  $("#nav-filters").setAttribute("aria-label", n ? `Filtres (${n} actif${n > 1 ? "s" : ""})` : "Filtres");
   $("#filters-open").setAttribute("aria-label", n ? `Filtres (${n} actif${n > 1 ? "s" : ""})` : "Filtres");
   $("#sheet-done").textContent = total ? `Voir ${fmt(total)} titre${total > 1 ? "s" : ""}` : "Aucun titre";
   const pill = $("#page-pill");
@@ -1770,7 +1993,7 @@ function closeSheet() {
   $("#filters").style.removeProperty("--drag");
   if (sheetReturn && small.matches) sheetReturn.focus({ preventScroll: true });
 }
-$("#filters-open").addEventListener("click", () => { if (small.matches) openSheet(); else { setMini(false); $("#side-toggle").focus({ preventScroll: true }); } });
+$("#filters-open").addEventListener("click", () => openSheet());
 $("#sheet-done").addEventListener("click", closeSheet);
 $("#sheet-bg").addEventListener("click", closeSheet);
 addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("sheet-open")) closeSheet(); });

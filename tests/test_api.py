@@ -70,8 +70,11 @@ def env(tmp_path, monkeypatch):
 
 def test_full_flow(env):
     client, tmp, imp, calls = env
+    assert client.get("/api/items?status=all").json()["last_scan"] is None
     assert client.post("/api/scan").json()["total"] == 3
-    assert client.get("/api/items?status=all").json()["total"] == 3
+    items = client.get("/api/items?status=all").json()
+    assert items["total"] == 3
+    assert items["last_scan"] > 0  # « Dernier scan il y a … » à côté du bouton Scanner
 
     d = client.get("/api/items/10").json()
     assert d["target"]["file"] == "poster.jpg" and d["target"]["dir_exists"]
@@ -96,6 +99,8 @@ def test_full_flow(env):
     assert base64.b64decode(content) == poster  # corps encodé en base64
     assert calls["refresh"] == ["/emby/Items/10/Refresh"]
     assert client.get("/api/items?status=done").json()["total"] == 1
+    h = client.get("/api/history").json()[0]
+    assert (h["type"], h["detail"]["retouches"]) == ("Movie", []) and h["library"]  # posée telle quelle
 
     client.post(f"/api/history/{done['history_id']}/restore")
     assert not target.exists()
@@ -159,7 +164,8 @@ def test_tpdb_on_demand_search_cache_and_pause(env, monkeypatch):
     monkeypatch.setattr(tpdb, "_client", lambda cfg, transport=None: httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True))
     monkeypatch.setattr(tpdb.LIMITER, "wait", lambda delay: None)
     tpdb.PAUSE["until"] = 0
-    client.put("/api/settings", json={"tpdb_enabled": True})
+    assert client.get("/api/settings").json()["tpdb_user"] == ""  # aucun artiste préféré par défaut
+    client.put("/api/settings", json={"tpdb_enabled": True, "tpdb_user": "RedHeadJedi"})
 
     r = client.get("/api/items/10/tpdb").json()
     # Dune (1984) écarté (mauvaise année) ; l'affiche du profil réglé passe en tête ; identifiants d'affiche
@@ -170,6 +176,10 @@ def test_tpdb_on_demand_search_cache_and_pause(env, monkeypatch):
     assert not r["cached"] and len(seen) == 2
     assert "/search?term=Dune&section=movies" in seen[0] and seen[1].endswith("/posters/42710")
     assert client.get("/api/items/10/tpdb").json()["cached"] and len(seen) == 2  # pas de nouvelle requête
+    client.put("/api/settings", json={"tpdb_user": ""})  # sans artiste préféré : l'ordre du site, aucune en tête
+    r = client.get("/api/items/10/tpdb").json()
+    assert [(x["id"], x["mine"]) for x in r["results"]] == [(554, False), (555, False)] and r["user"] == "" and len(seen) == 2
+    client.put("/api/settings", json={"tpdb_user": "RedHeadJedi"})
     assert client.get("/api/tpdb/image/555?w=100").headers["content-type"] == "image/jpeg"
 
     r = client.get("/api/tpdb/image/999")  # 429 -> pause d'une heure
@@ -1012,3 +1022,26 @@ def test_apprise_rejects_unknown_address():
     from app import notify
     ok, detail = notify._send(["pas-une-adresse"], "t", "b")
     assert ok is False and "non reconnue" in detail
+
+
+def test_preset_never_keeps_text(env):
+    """Un modèle de style garde les réglages des textes, jamais leur contenu (même pour un ancien modèle)."""
+    client, *_ = env
+    style = {"frame": {"enabled": True, "width": 20},
+             "texts": [{"text": "12 Monkeys", "size": 90, "color": "#ffffff"}, {"text": "SAISON UNE", "size": 40}]}
+    assert client.put("/api/presets/Neon", json=style).json()["ok"]
+    got = client.get("/api/presets").json()["Neon"]
+    assert got["texts"] == [{"size": 90, "color": "#ffffff"}, {"size": 40}]
+    assert got["frame"] == {"enabled": True, "width": 20}
+    main.db.save_preset("Ancien", style)  # enregistré avant la règle, texte compris
+    assert all("text" not in t for t in client.get("/api/presets").json()["Ancien"]["texts"])
+
+
+def test_history_rows_tell_library_type_and_retouches(env):
+    client, tmp, imp, calls = env
+    client.post("/api/scan")
+    assert main._retouches(None) == []
+    assert main._retouches({"frame": {"enabled": True}, "gradient": {"enabled": False},
+                            "texts": [{"text": "Dune"}, {"text": " "}]}) == ["cadre", "texte"]
+    # le logo remplace le texte 1 : sans autre texte, pas de « texte »
+    assert main._retouches({"logo": {"enabled": True}, "texts": [{"text": "Dune"}], "badges": {"enabled": True}}) == ["logo", "badges"]
