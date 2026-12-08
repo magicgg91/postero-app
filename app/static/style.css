@@ -60,3 +60,16 @@ label.inline { display:flex; gap:6px; align-items:center; }
   .pager .pages { gap:3px; justify-content:center; } .pager button { min-width:30px; padding:5px 4px; }
 }
 
+/* Plus grand sur ordinateur */
+@media (min-width:1000px) {
+  body { font-size:15px; }
+  main { max-width:1680px; padding:20px 32px; }
+  .grid { grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:16px; }
+  .card .meta { padding:10px 12px; font-size:13px; } .card .t { font-size:14px; }
+  .badge { font-size:12px; padding:2px 8px; }
+  .thumbs { grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); gap:10px; }
+  #preview { max-width:460px; }
+  #drawer { padding:16px 32px 48px; }
+  .cols { grid-template-columns:minmax(0, 1.1fr) minmax(0, 1fr); gap:32px; }
+}
+@media (min-width:1800px) { .grid { grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); } }
