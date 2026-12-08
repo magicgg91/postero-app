@@ -319,20 +319,89 @@ label.inline { display:flex; gap:6px; align-items:center; }
 .pager .jump button { min-width:0; height:30px; padding:0 10px; border-radius:7px; font-weight:600; }
 .grid .empty { grid-column:1 / -1; }
 @media (max-width:600px) {
-  header { gap:10px; } .brand { font-size:20px; } #nav { margin-left:auto; } #nav button { padding:9px; }
-  #nav button:not(.on) span { display:none; } /* icônes seules, sauf l'onglet ouvert (le libellé reste lu par aria-label) */
+  header { gap:10px; } .brand { font-size:20px; }
   .pager { justify-content:center; } .pager .info { width:100%; text-align:center; }
   .pager .pages { gap:3px; justify-content:center; } .pager button { min-width:34px; padding:0 4px; }
   #pager-top .jump, #pager-bottom:has(.jump) .info { display:none; } /* téléphone : le champ en bas seulement */
   #pager-bottom .jump { order:2; }
   .pager .jump input { font-size:16px; } /* sous 16 px, l'iPhone zoome sur le champ */
-  .seg { flex:1 1 auto; } .seg button { flex:1; padding:7px 4px; } #scan { flex:none; padding:0 14px; } #scan .opt { display:none; }
   .grid { --cols:3; grid-template-columns:repeat(var(--cols), minmax(0, 1fr)); gap:8px; } .tile { border-radius:8px; }
   :root[data-tiles="s"] .grid { --cols:4; gap:6px; } :root[data-tiles="l"] .grid { --cols:2; gap:10px; }
   :root[data-tiles="s"] .tile .over { padding:6px; } :root[data-tiles="s"] .tile .over .t { font-size:11px; }
   :root[data-tiles="s"] .tile .fallback { font-size:12px; left:7px; right:7px; bottom:7px; }
   #list-title { font-size:22px; }
   .tile .new-badge { top:6px; left:6px; padding:1px 6px; font-size:9px; }
+}
+
+/* Téléphone et tablette (maquette A) : onglets en bas ; en haut, une ligne collante (recherche, Filtres, thème) ;
+   les filtres dans une feuille qui monte du bas ; la page en cours toujours sous le pouce. */
+#quick, #filters-open, .theme-t, .page-pill, #sheet-bg, .sheet-head, .sheet-more, .sheet-foot { display:none; }
+@media (max-width:999px) {
+  :root { --tabbar:calc(58px + env(safe-area-inset-bottom)); }
+  /* Onglets en bas (le menu #nav, déplacé par la mise en page) */
+  #nav { position:fixed; left:0; right:0; bottom:0; z-index:20; height:var(--tabbar); display:flex; justify-content:space-around; align-items:flex-start; gap:0;
+    padding:6px calc(8px + env(safe-area-inset-right)) env(safe-area-inset-bottom) calc(8px + env(safe-area-inset-left)); overflow:visible;
+    background:color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); border-top:1px solid var(--line); }
+  #nav button { flex:1; max-width:110px; flex-direction:column; gap:3px; padding:4px 0; font-size:11px; font-weight:600; border-radius:10px; }
+  #nav button svg { width:22px; height:22px; }
+  #nav button.on { background:none; color:var(--accent); } #nav button.on svg { color:var(--accent); }
+  body.modal-open #nav, body.sheet-open #nav { display:none; }
+  main { padding-bottom:calc(var(--tabbar) + 70px); }
+  #toast { bottom:calc(var(--tabbar) + 12px); }
+  .set-save { bottom:var(--tabbar); }
+  /* Liste : la barre du site laisse la place à la ligne de recherche. */
+  body[data-tab="items"]:not(.modal-open) header { display:contents; }
+  body[data-tab="items"]:not(.modal-open) header > :not(#nav) { display:none; }
+  body[data-tab="items"] main { padding-top:0; }
+  .tools { position:sticky; top:0; z-index:6; flex-wrap:nowrap; gap:8px; margin:0 -14px; padding:calc(8px + env(safe-area-inset-top)) 14px 8px;
+    background:color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); }
+  .tools .search { flex:1 1 auto; min-width:0; height:42px; }
+  .tools .search input { font-size:16px; } /* sous 16 px, l'iPhone zoome sur le champ */
+  .icon-btn { position:relative; flex:none; width:42px; height:42px; padding:0; display:grid; place-items:center; border-radius:12px; color:var(--text); }
+  #filters-open, .theme-t { display:grid; }
+  #filters-open .count { position:absolute; top:-6px; right:-6px; min-width:19px; height:19px; padding:0 5px; border-radius:10px;
+    background:var(--accent); color:var(--accent-ink); font-size:11px; font-weight:700; display:grid; place-items:center; }
+  #filters-open .count[hidden] { display:none; }
+  /* Raccourcis : les filtres en cours, touchés pour ouvrir la feuille au bon endroit */
+  #quick { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; margin:4px -14px 0; padding:2px 14px; } #quick::-webkit-scrollbar { display:none; }
+  #quick button { flex:none; display:flex; align-items:center; gap:4px; white-space:nowrap; height:34px; padding:0 12px; border-radius:999px; font-size:14px; }
+  #quick button.set { border-color:var(--accent); color:var(--text); font-weight:600; }
+  #quick button svg { width:14px; height:14px; color:var(--muted); }
+  .list-head { margin:12px 0 8px; } #list-title { font-size:18px; letter-spacing:0; }
+  #pager-top { display:none; }
+  /* Feuille de filtres */
+  #filters { position:fixed; left:0; right:0; bottom:0; z-index:40; display:block; max-height:86vh; max-height:86dvh; overflow-y:auto; overscroll-behavior:contain;
+    padding:0 calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left)); background:var(--card); border-radius:22px 22px 0 0;
+    box-shadow:0 -12px 40px #0008; transform:translateY(105%); visibility:hidden; transition:transform .25s ease, visibility 0s linear .25s; }
+  body.sheet-open #filters { transform:translateY(var(--drag, 0px)); visibility:visible; transition:transform .25s ease; }
+  body.sheet-open.dragging #filters { transition:none; }
+  body:not([data-tab="items"]) #filters, body.modal-open #filters { display:block; } /* masquée par sa position, pas retirée */
+  #sheet-bg { position:fixed; inset:0; z-index:39; background:#0009; }
+  body.sheet-open #sheet-bg { display:block; } #sheet-bg[hidden] { display:none !important; }
+  body.sheet-open { overflow:hidden; }
+  .sheet-head { display:flex; align-items:center; justify-content:space-between; position:sticky; top:0; z-index:1; background:var(--card); padding:22px 0 8px; touch-action:none; cursor:grab; }
+  .sheet-head b { font-size:18px; } .sheet-head .grab { position:absolute; top:8px; left:50%; width:40px; height:5px; margin-left:-20px; border-radius:3px; background:var(--line); }
+  .sheet-head .link { background:none; border:0; padding:6px 0; color:var(--muted); font-size:14px; } .sheet-head .link:hover { color:var(--accent); }
+  #filters .fgroup { margin-top:14px; }
+  #filters .fgroup h2 { display:block; margin:0 0 8px; font-size:12px; text-transform:uppercase; letter-spacing:1px; color:var(--muted); font-weight:600; }
+  #filters .flist { flex-wrap:wrap; overflow:visible; }
+  #filters .fbtn { background:var(--bg); }
+  #filters .fbtn[aria-pressed="true"] { background:var(--text); color:var(--bg); }
+  .sheet-more { display:block; }
+  #slot-type .seg { width:100%; } #slot-type .seg button { flex:1; padding:8px 4px; }
+  #slot-opts .list-opts { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  #slot-opts label { display:grid; gap:4px; font-size:13px; } #slot-opts label:first-child { grid-column:1 / -1; }
+  #slot-opts select { width:100%; height:42px; font-size:16px; background:var(--bg); }
+  #slot-scan #scan { width:100%; height:44px; background:var(--bg); color:var(--text); border-color:var(--line); font-weight:600; } #slot-scan #scan .opt { display:inline; }
+  .sheet-foot { display:block; position:sticky; bottom:0; padding:14px 0 calc(14px + env(safe-area-inset-bottom)); background:linear-gradient(#0000, var(--card) 30%); margin-top:8px; }
+  .sheet-foot button { width:100%; height:48px; border-radius:12px; font-size:16px; }
+  /* Page en cours, au-dessus des onglets */
+  .page-pill { position:fixed; left:50%; bottom:calc(var(--tabbar) + 12px); transform:translateX(-50%); z-index:15; display:flex; align-items:center;
+    background:var(--text); color:var(--bg); border-radius:999px; box-shadow:0 8px 24px #0007; font-size:15px; font-variant-numeric:tabular-nums; }
+  .page-pill[hidden], body:not([data-tab="items"]) .page-pill, body.modal-open .page-pill, body.sheet-open .page-pill { display:none; }
+  .page-pill span { padding:0 4px; font-weight:600; white-space:nowrap; }
+  .page-pill button { width:44px; height:40px; padding:0; border:0; background:none; color:inherit; font-size:22px; line-height:1; border-radius:999px; }
+  .page-pill button:disabled { opacity:.3; }
 }
 
 /* Ordinateur : barre latérale fixe à gauche (menu, statuts, bibliothèques), contenu à droite, plus grand. */

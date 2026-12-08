@@ -38,7 +38,9 @@
   </nav>
   <button type="button" class="icon theme-toggle theme-m"><svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"></path></svg><svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></button>
 </header>
-<div id="filters">
+<div id="filters" aria-label="Filtres">
+  <!-- Téléphone : ces filtres forment une feuille qui monte du bas (bouton Filtres). -->
+  <div class="sheet-head"><i class="grab" aria-hidden="true"></i><b>Filtres</b><button type="button" id="f-reset" class="link">Tout effacer</button></div>
   <div class="fgroup">
     <h2 id="f-status-h">Statut</h2>
     <div id="f-status" class="flist" role="group" aria-labelledby="f-status-h"></div>
@@ -51,6 +53,12 @@
     <h2 id="f-more-h">Affiner</h2>
     <div id="f-more" class="flist" role="group" aria-labelledby="f-more-h"></div>
   </div>
+  <div class="sheet-more">
+    <div class="fgroup" id="g-type"><h2>Type</h2><div id="slot-type"></div></div>
+    <div class="fgroup" id="g-opts"><h2>Tri et affichage</h2><div id="slot-opts"></div></div>
+    <div class="fgroup"><h2>Emby</h2><div id="slot-scan"></div></div>
+  </div>
+  <div class="sheet-foot"><button type="button" id="sheet-done" class="primary">Voir les titres</button></div>
 </div>
 </div>
 <!-- Pied du menu (ordinateur) : réglages, compte connecté, replier le menu. -->
@@ -67,6 +75,9 @@
 <div class="side-resize" role="separator" aria-orientation="vertical" aria-label="Largeur du menu (double-clic : largeur d'origine)" aria-valuemin="200" aria-valuemax="420" tabindex="0"></div>
 </div>
 <div id="toast" hidden></div>
+<div id="sheet-bg" hidden></div>
+<!-- Téléphone : page en cours et flèches, toujours sous le pouce. -->
+<div id="page-pill" class="page-pill" hidden><button type="button" data-d="-1" aria-label="Page précédente">‹</button><span></span><button type="button" data-d="1" aria-label="Page suivante">›</button></div>
 
 <main>
   <section id="tab-items">
@@ -85,7 +96,10 @@
         <button type="button" data-v="Season">Saisons</button>
       </div>
       <button id="scan" type="button" class="primary">Scanner<span class="opt"> Emby</span></button>
+      <button id="filters-open" type="button" class="icon-btn" aria-label="Filtres" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"></path></svg><span class="count" hidden></span></button>
+      <button type="button" class="icon-btn theme-toggle theme-t"><svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"></path></svg><svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></button>
     </div>
+    <div id="quick" class="quick" aria-label="Filtres en cours"></div>
     <div class="list-head">
       <h2 id="list-title">À traiter</h2>
       <div class="list-opts">
