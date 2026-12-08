@@ -2034,20 +2034,19 @@ function placeListControls() {
 small.addEventListener("change", () => { placeListControls(); if (!$("#tab-items").hidden) guard(loadItems)(); });  // pages : en ligne ou en bas
 placeListControls();
 
-const chevron = () => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.innerHTML = '<path d="m6 9 6 6 6-6"></path>'; return s; };
-const cross = () => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.innerHTML = '<path d="M6 6l12 12M18 6L6 18"></path>'; return s; };
 function renderQuick(total, pages) {
-  const status = (STATUS_LIST.find(([v]) => v === F.status) || [, "Titres"])[1];
-  const sort = $('#f-sort option[value="' + F.sort + '"]')?.textContent || "";
-  const chip = (label, go, set) => el("button", { type: "button", class: set ? "set" : "", onclick: () => openSheet(go) }, label, chevron());
-  // Cases « Sans affiche » et « Nouveaux » : cochées ou décochées d'un toucher, sans ouvrir la feuille.
-  const box = (label, k) => el("button", { type: "button", class: "box" + (F[k] ? " set" : ""), "aria-pressed": String(!!F[k]),
-    onclick: () => setFilter(k, !F[k]) }, el("span", { class: "tick", "aria-hidden": "true" }), label);
-  $("#quick").replaceChildren(
-    chip(status, "f-status", F.status !== "todo"),
-    chip(F.lib || "Toutes bibliothèques", "f-lib", !!F.lib),
-    box("Sans affiche", "missing"), box("Nouveaux", "new"),
-    chip(sort, "g-opts", F.sort !== "alpha"));
+  // Téléphone (choix B du 8 décembre 2026) : pas de ligne de raccourcis ; si des filtres de la feuille sont actifs
+  // (le statut est déjà le titre, le type a ses onglets), une ligne de texte les rappelle.
+  // La toucher ouvre la feuille ; « Effacer » retire ces filtres-là.
+  const parts = [F.lib, F.missing && "Sans affiche", F.new && "Nouveaux"].filter(Boolean);
+  $("#quick").hidden = !parts.length;
+  $("#quick").replaceChildren(...(parts.length ? [
+    el("button", { type: "button", class: "q-open", onclick: () => openSheet() }, "Filtres : ", el("b", {}, parts.join(" · "))),
+    el("button", { type: "button", class: "q-clear", onclick: () => {
+      Object.assign(F, { lib: "", missing: false, new: false, page: 1 });
+      writeUrl(true);
+      guard(loadItems)();
+    } }, "Effacer")] : []));
   // Pastille du bouton Filtres : les filtres actifs qu'on ne voit pas (le type a ses onglets sur petit écran).
   const n = (F.status !== "todo") + !!F.lib + F.missing + F.new + (!small.matches && !!F.type);
   for (const c of document.querySelectorAll("#filters-open .count")) { c.hidden = !n; c.textContent = String(n); }
