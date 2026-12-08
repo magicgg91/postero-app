@@ -175,7 +175,10 @@ def scan():
 
 # --- liste des titres ---------------------------------------------------------
 def _by_id():
-    return {i["id"]: i for i in db.all_items()}
+    """Titres connus, sans ceux des dossiers exclus (variable EXCLUDE_DIRS et réglages) : appliqué à la lecture,
+    un changement de règle prend effet tout de suite, sans nouveau scan."""
+    rules = config.exclude_rules()
+    return {i["id"]: i for i in db.all_items() if not (rules and config.excluded(i["path"], rules))}
 
 
 def _display(it: dict) -> str:

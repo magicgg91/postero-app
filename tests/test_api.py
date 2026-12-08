@@ -239,6 +239,29 @@ def test_item_neighbors_follow_filters_and_keep_current(env):
     assert client.get("/api/items/nope/neighbors").status_code == 404
 
 
+def test_exclude_dirs_from_settings_and_env(env, monkeypatch):
+    client, tmp, *_ = env
+    client.post("/api/scan")
+    ids = lambda: [i["id"] for i in client.get("/api/items?status=all").json()["items"]]
+    assert ids() == ["10", "20", "21"]  # rien n'est exclu par défaut
+    try:
+        # un nom de dossier, à n'importe quel niveau, sans tenir compte des majuscules
+        r = client.put("/api/settings", json={"exclude_dirs": "season 1\n\n  season 1  "}).json()
+        assert r["exclude_dirs"] == ["season 1"]
+        assert ids() == ["10", "20"]
+        assert client.get("/api/items/20/neighbors?status=all").json()["next"] is None
+        assert client.get("/api/items/21").status_code == 404
+        # un chemin : le dossier et tout ce qu'il contient (la série et ses saisons)
+        client.put("/api/settings", json={"exclude_dirs": [str(tmp / "series")]})
+        assert ids() == ["10"]
+        # la variable du compose s'ajoute toujours aux réglages et se voit dans l'interface
+        monkeypatch.setenv("EXCLUDE_DIRS", "Dune (2021); autre")
+        assert ids() == []
+        assert client.get("/api/settings").json()["exclude_dirs_env"] == ["Dune (2021)", "autre"]
+    finally:
+        client.put("/api/settings", json={"exclude_dirs": []})
+
+
 def test_unignore(env):
     client, *_ = env
     client.post("/api/scan")

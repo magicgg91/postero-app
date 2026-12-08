@@ -24,6 +24,8 @@ Ouvrez `http://<serveur>:8099`, puis l'onglet **Réglages** :
 3. Si Emby et l'outil ne voient pas les médias au même chemin, une règle par ligne : `chemin vu par Emby=chemin vu par l'outil`, par exemple `/mnt/nas/films=/media/films`.
 4. Testez les connexions, puis cliquez sur **Scanner Emby** dans l'onglet Titres.
 
+Aucun dossier n'est écarté d'office. Pour laisser de côté des dossiers (bonus, « Specials », une bibliothèque d'enfants…), indiquez-les dans **Réglages > Dossiers exclus**, une règle par ligne, ou dans la variable `EXCLUDE_DIRS` du compose, séparés par `;`. Ceux du compose s'appliquent toujours, en plus de ceux des réglages. Une règle est soit un nom de dossier, cherché à n'importe quel niveau du chemin (`Specials`), soit un chemin Emby complet, qui exclut le dossier et tout ce qu'il contient (`/mnt/nas/films/Enfants`). Les majuscules sont ignorées. Le changement prend effet tout de suite, sans nouveau scan.
+
 Le mode simulation est actif au premier lancement : il montre le fichier qui serait écrit sans rien modifier. Décochez-le quand le chemin affiché est le bon.
 
 ## Affiches de RedHeadJedi (ThePosterDB)
