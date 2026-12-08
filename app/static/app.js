@@ -779,6 +779,7 @@ async function loadHistory() {
     const src = SRC_LABEL[kind] || kind;
     const when = new Date(h.ts * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
     const action = h.restored ? el("span", { class: "chip" }, "Restaurée")
+      : h.detail?.pruned ? el("span", { class: "chip", title: "Sauvegarde supprimée par un nettoyage. « Revenir à l'origine », sur la page du titre, reste possible." }, "Sauvegarde supprimée")
       : el("button", { type: "button", onclick: guard(async () => {
         await api(`/api/history/${h.id}/restore`, { method: "POST" });
         toast("Affiche d'avant remise", true);
@@ -794,9 +795,28 @@ async function loadHistory() {
   }));
 }
 
+// --- sauvegardes : taille, nettoyage des anciennes ----------------------------
+const mo = (n) => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + " ko"
+  : (n / 1048576).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " Mo";
+async function loadBackups() {
+  const s = await api("/api/backups");
+  $("#bk-info").textContent = s.files ? `${s.files} fichier(s), ${mo(s.bytes)} dans data/backups.` : "Aucune sauvegarde pour l'instant.";
+}
+$("#bk-prune").addEventListener("click", guard(async () => {
+  const days = Number($("#bk-age").value);
+  const p = (await api(`/api/backups?older_than_days=${days}`)).prunable;
+  const age = $("#bk-age").selectedOptions[0].textContent;
+  if (!p.files) { toast(`Aucune sauvegarde de plus de ${age} à supprimer`, true); return; }
+  if (!confirm(`Supprimer ${p.files} sauvegarde(s) (${mo(p.bytes)}) liées à ${p.entries} entrée(s) du journal de plus de ${age} ?\n\nCes entrées ne pourront plus être restaurées une par une. « Revenir à l'origine » reste possible pour chaque titre.`)) return;
+  const r = await api("/api/backups/prune", { json: { older_than_days: days } });
+  toast(`${r.files} sauvegarde(s) supprimée(s), ${mo(r.bytes)} libérés`, true);
+  await loadBackups();
+}));
+
 // --- réglages -----------------------------------------------------------------
 const form = $("#settings");
 async function loadSettings() {
+  loadBackups().catch(() => {});
   const s = await api("/api/settings");
   for (const el_ of form.elements) {
     if (!el_.name) continue;

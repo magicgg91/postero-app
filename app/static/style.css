@@ -209,6 +209,9 @@ button.small { height:34px; padding:0 12px; font-size:13px; }
   .cmp { --cmp-w:min(100%, 420px, calc((100vh - 300px) * 2 / 3)); padding:20px; }
 }
 fieldset { border:1px solid var(--line); border-radius:8px; margin:0; padding:8px 12px 12px; display:grid; gap:10px; } fieldset legend { padding:0 6px; color:var(--muted); }
+#test-out:empty { display:none; }
+.maint { margin-top:28px; padding-top:18px; border-top:1px solid var(--line); max-width:640px; display:grid; gap:10px; }
+.maint h3 { margin:0; } .maint p { margin:0; } .maint .bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
 /* Journal : affiche d'avant → affiche d'après, puis le titre et l'action. */
 .hist { list-style:none; margin:0; padding:0; display:grid; gap:10px; max-width:900px; }
 .hrow { display:grid; grid-template-columns:auto minmax(0, 1fr) auto; gap:16px; align-items:center;

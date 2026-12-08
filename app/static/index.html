@@ -155,6 +155,21 @@
       <div class="bar"><button class="primary" type="submit">Enregistrer</button><button type="button" id="test">Tester les connexions</button></div>
       <pre id="test-out" class="muted"></pre>
     </form>
+    <div id="backups" class="maint">
+      <h3>Sauvegardes des anciennes affiches</h3>
+      <p id="bk-info" class="muted"></p>
+      <div class="bar">
+        <label class="inline">Supprimer celles de plus de
+          <select id="bk-age">
+            <option value="90">3 mois</option>
+            <option value="180" selected>6 mois</option>
+            <option value="365">1 an</option>
+            <option value="730">2 ans</option>
+          </select></label>
+        <button type="button" id="bk-prune">Supprimer…</button>
+      </div>
+      <p class="muted note-tight">Toujours gardé : pour chaque titre, de quoi revenir à l'affiche d'avant Postero (« Revenir à l'origine »). Les entrées nettoyées ne peuvent plus être restaurées une par une depuis le journal.</p>
+    </div>
   </section>
 </main>
 

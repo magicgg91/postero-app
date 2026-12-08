@@ -109,17 +109,26 @@ def existing_conflicts(target: dict) -> list[Path]:
     return out
 
 
+def backup_path(backup_dir: Path, name: str) -> Path:
+    """Nom de sauvegarde daté et unique : deux écritures dans la même seconde ne s'écrasent pas."""
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    p, n = backup_dir / f"{stamp}-{name}", 1
+    while p.exists():
+        n += 1
+        p = backup_dir / f"{stamp}-{n}-{name}"
+    return p
+
+
 def write_poster(target: dict, data: bytes, ext: str, backup_dir: Path) -> dict:
     """Sauvegarde les images concurrentes, puis écrit le nouveau fichier. Retourne ce qu'il faut pour annuler."""
     d: Path = target["dir"]
     if not d.is_dir():
         raise ValueError(f"Dossier introuvable pour l'outil : {d} (vérifier les volumes et la correspondance de chemins)")
     final = d / f"{target['base']}{ext}"
-    stamp = time.strftime("%Y%m%d-%H%M%S")
     backups = []
     for f in existing_conflicts(target):
-        b = backup_dir / f"{stamp}-{f.name}"
-        backup_dir.mkdir(parents=True, exist_ok=True)
+        b = backup_path(backup_dir, f.name)
         shutil.copy2(f, b)
         backups.append({"path": str(f), "backup": str(b)})
         if f != final:
@@ -135,4 +144,5 @@ def undo_write(info: dict) -> None:
     if w and Path(w).exists():
         Path(w).unlink()
     for b in info.get("backups", []):
-        shutil.copy2(b["backup"], b["path"])
+        if Path(b["backup"]).exists():  # absente si un nettoyage des sauvegardes l'a retirée
+            shutil.copy2(b["backup"], b["path"])

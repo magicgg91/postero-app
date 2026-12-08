@@ -673,8 +673,7 @@ def apply(body: ApplyIn):
         try:
             old, old_type = emby.get_image(it["id"], "Primary")
             before = old
-            backup_dir.mkdir(parents=True, exist_ok=True)
-            bp = backup_dir / f"{time.strftime('%Y%m%d-%H%M%S')}-emby-primary{'.png' if 'png' in old_type else '.jpg'}"
+            bp = paths.backup_path(backup_dir, f"emby-primary{'.png' if 'png' in old_type else '.jpg'}")
             bp.write_bytes(old)
             detail["emby_backup"] = str(bp)
         except httpx.HTTPError:
@@ -802,6 +801,9 @@ def restore(hid: int):
         raise HTTPException(404, "Entrée inconnue")
     if h["restored"]:
         raise ValueError("Déjà restaurée")
+    if h["detail"].get("pruned"):
+        raise ValueError("Les sauvegardes de cette entrée ont été supprimées par un nettoyage : "
+                         "« Revenir à l'origine », sur la page du titre, remet toujours l'affiche d'avant Postero")
     cfg = config.load()
     emby = make_emby(cfg) if (h["detail"].get("emby_backup") or cfg["refresh_after"]) else None
     _undo(h, cfg, emby)
@@ -821,6 +823,69 @@ def restore_original(item_id: str):
         _undo(h, cfg, emby)
     _refresh(item_id, cfg, emby)
     return {"ok": True, "restored": len(entries)}
+
+
+# --- nettoyage des sauvegardes --------------------------------------------------------
+# Chaque écriture garde l'affiche d'avant dans data/backups. Le nettoyage retire celles des entrées anciennes,
+# sauf, pour chaque titre, celles de sa première entrée et de sa plus ancienne entrée non annulée :
+# « Revenir à l'origine » remet toujours l'affiche d'avant Postero.
+def _backup_paths(h: dict) -> list[Path]:
+    d = h["detail"]
+    out = [d.get("emby_backup")] + [b["backup"] for b in (d.get("file") or {}).get("backups", [])]
+    return [Path(p) for p in out if p]
+
+
+def _prunable(days: int) -> list[dict]:
+    rows = db.all_history()
+    keep: set[int] = set()
+    for item in {r["item_id"] for r in rows}:
+        mine = [r for r in rows if r["item_id"] == item]
+        keep.add(mine[0]["id"])
+        active = [r for r in mine if not r["restored"]]
+        if active:
+            keep.add(active[0]["id"])
+    limit = time.time() - days * 86400
+    return [r for r in rows if r["id"] not in keep and r["ts"] < limit and not r["detail"].get("pruned")
+            and any(p.is_file() for p in _backup_paths(r))]
+
+
+def _files_size(paths: list[Path]) -> tuple[int, int]:
+    files = [p for p in paths if p.is_file()]
+    return len(files), sum(p.stat().st_size for p in files)
+
+
+@app.get("/api/backups")
+def backups_stats(older_than_days: int = 0):
+    root = config.DATA_DIR / "backups"
+    n, size = _files_size(list(root.rglob("*")) if root.is_dir() else [])
+    res = {"files": n, "bytes": size}
+    if older_than_days > 0:
+        entries = _prunable(older_than_days)
+        pn, psize = _files_size([p for r in entries for p in _backup_paths(r)])
+        res["prunable"] = {"entries": len(entries), "files": pn, "bytes": psize}
+    return res
+
+
+class PruneIn(BaseModel):
+    older_than_days: int
+
+
+@app.post("/api/backups/prune")
+def backups_prune(body: PruneIn):
+    if body.older_than_days < 30:
+        raise ValueError("Seules les sauvegardes de plus de 30 jours peuvent être supprimées")
+    files = size = 0
+    for r in _prunable(body.older_than_days):
+        for p in _backup_paths(r):
+            if p.is_file():
+                size += p.stat().st_size
+                p.unlink()
+                files += 1
+                if p.parent.is_dir() and not any(p.parent.iterdir()):
+                    p.parent.rmdir()
+        r["detail"]["pruned"] = time.time()  # « Restaurer » de cette entrée n'est plus possible
+        db.set_detail(r["id"], r["detail"])
+    return {"files": files, "bytes": size}
 
 
 # --- interface ----------------------------------------------------------------

@@ -432,3 +432,40 @@ def test_history_thumbs_before_and_after(env):
     assert [n.rsplit("-", 1)[1] for n in saved()] == ["before.jpg"]  # gardée pour la fois suivante
     assert color(hid, "after")[2] > 150  # mode API, toujours en place : l'image d'après est lue chez Emby
     assert client.get("/api/history/999/thumb/before").status_code == 404
+
+
+def test_backups_prune_keeps_what_restores_the_original(env):
+    client, tmp, imp, calls = env
+    client.post("/api/scan")
+    target = tmp / "films" / "Dune (2021)" / "poster.jpg"
+
+    def jpeg(rgb):
+        b = io.BytesIO()
+        Image.new("RGB", (40, 60), rgb).save(b, "JPEG")
+        return b.getvalue()
+
+    with main.db.conn() as c:  # la base est partagée entre les tests : journal vide pour ce titre
+        c.execute("DELETE FROM history")
+    original = jpeg((0, 200, 0))
+    target.write_bytes(original)  # l'affiche d'avant Postero, à côté du film
+    hids = []
+    for n, rgb in enumerate([(200, 0, 0), (0, 0, 200), (200, 200, 0)]):
+        (imp / f"v{n}.jpg").write_bytes(jpeg(rgb))
+        client.post("/api/import/rescan")
+        hids.append(client.post("/api/apply", json={"item_id": "10", "mode": "both", "dry_run": False, "style": None,
+                                                   "source": {"kind": "import", "ref": f"v{n}.jpg"}}).json()["history_id"])
+    with main.db.conn() as c:  # les trois écritures datent de 100 jours
+        c.executemany("UPDATE history SET ts=ts-? WHERE id=?", [(100 * 86400, h) for h in hids])
+
+    assert client.get("/api/backups?older_than_days=200").json()["prunable"]["entries"] == 0
+    stats = client.get("/api/backups?older_than_days=90").json()
+    assert stats["prunable"]["entries"] == 2 and stats["prunable"]["files"] == 4  # la première entrée est gardée
+    assert client.post("/api/backups/prune", json={"older_than_days": 10}).status_code == 400
+    assert client.post("/api/backups/prune", json={"older_than_days": 90}).json()["files"] == 4
+    assert client.get("/api/backups?older_than_days=90").json()["prunable"]["entries"] == 0
+
+    r = client.post(f"/api/history/{hids[2]}/restore")
+    assert r.status_code == 400 and "nettoyage" in r.json()["detail"]
+    assert client.post("/api/items/10/restore-original").json()["restored"] == 3
+    assert target.read_bytes() == original  # l'affiche d'avant Postero est revenue
+    assert base64.b64decode(calls["posts"][-1][2]) == _jpeg()  # et l'image Emby d'origine renvoyée

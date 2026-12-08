@@ -122,6 +122,20 @@ def history(limit: int = 200) -> list[dict]:
     return rows
 
 
+def all_history() -> list[dict]:
+    """Tout le journal, du plus ancien au plus récent."""
+    with conn() as c:
+        rows = [dict(r) for r in c.execute("SELECT * FROM history ORDER BY id")]
+    for r in rows:
+        r["detail"] = json.loads(r["detail"] or "{}")
+    return rows
+
+
+def set_detail(hid: int, detail: dict) -> None:
+    with conn() as c:
+        c.execute("UPDATE history SET detail=? WHERE id=?", (json.dumps(detail, ensure_ascii=False), hid))
+
+
 def get_history(hid: int) -> dict | None:
     with conn() as c:
         r = c.execute("SELECT * FROM history WHERE id=?", (hid,)).fetchone()
