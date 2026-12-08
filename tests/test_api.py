@@ -461,7 +461,10 @@ def test_backups_prune_keeps_what_restores_the_original(env):
     stats = client.get("/api/backups?older_than_days=90").json()
     assert stats["prunable"]["entries"] == 2 and stats["prunable"]["files"] == 4  # la première entrée est gardée
     assert client.post("/api/backups/prune", json={"older_than_days": 10}).status_code == 400
+    for p in (config.DATA_DIR / "thumbs").glob(f"{hids[1]}-*"):
+        p.unlink()  # entrée d'avant les miniatures
     assert client.post("/api/backups/prune", json={"older_than_days": 90}).json()["files"] == 4
+    assert client.get(f"/api/history/{hids[1]}/thumb/before").status_code == 200  # tirée avant la suppression
     assert client.get("/api/backups?older_than_days=90").json()["prunable"]["entries"] == 0
 
     r = client.post(f"/api/history/{hids[2]}/restore")

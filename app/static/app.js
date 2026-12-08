@@ -795,6 +795,27 @@ async function loadHistory() {
   }));
 }
 
+// --- apparence : sombre, clair ou comme le système, retenu sur cet appareil ------
+function applyTheme(t) {
+  if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+  else delete document.documentElement.dataset.theme;
+  // Barre d'état de l'iPhone et onglets d'Android : un choix explicite l'emporte sur celui du système.
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+    if (!m.dataset.media) m.dataset.media = m.media;
+    m.media = t === "light" || t === "dark" ? (m.dataset.media.includes(t) ? "all" : "not all") : m.dataset.media;
+  });
+}
+{
+  let t = "system";
+  try { t = localStorage.getItem("postero.theme") || "system"; } catch { /* stockage indisponible */ }
+  $("#theme").value = t;
+  applyTheme(t);
+  $("#theme").addEventListener("change", (e) => {
+    try { localStorage.setItem("postero.theme", e.target.value); } catch { /* stockage indisponible */ }
+    applyTheme(e.target.value);
+  });
+}
+
 // --- sauvegardes : taille, nettoyage des anciennes ----------------------------
 const mo = (n) => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + " ko"
   : (n / 1048576).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " Mo";

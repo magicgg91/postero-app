@@ -876,6 +876,9 @@ def backups_prune(body: PruneIn):
         raise ValueError("Seules les sauvegardes de plus de 30 jours peuvent être supprimées")
     files = size = 0
     for r in _prunable(body.older_than_days):
+        src = _thumb_source(r, "before")
+        if src and not _thumb_path(r, "before").is_file():
+            _save_thumb(r, "before", src.read_bytes())  # le journal garde la miniature d'avant
         for p in _backup_paths(r):
             if p.is_file():
                 size += p.stat().st_size

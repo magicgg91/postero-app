@@ -6,7 +6,10 @@
   <title>Postero</title>
   <!-- Application installable : écran d'accueil de l'iPhone (Partager > Sur l'écran d'accueil) ou d'Android. -->
   <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
-  <meta name="theme-color" content="#101014">
+  <meta name="theme-color" content="#101014" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f5f5f8" media="(prefers-color-scheme: light)">
+  <!-- Mode clair ou sombre choisi sur cet appareil, posé avant l'affichage pour éviter un éclair. -->
+  <script>try { const t = localStorage.getItem("postero.theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Postero">
@@ -110,6 +113,12 @@
 
   <section id="tab-settings" hidden>
     <h2>Réglages</h2>
+    <label class="appearance">Apparence (sur cet appareil)
+      <select id="theme">
+        <option value="system">Comme le système</option>
+        <option value="dark">Sombre</option>
+        <option value="light">Clair</option>
+      </select></label>
     <form id="settings" autocomplete="off">
       <label>URL d'Emby<input name="emby_url" placeholder="http://emby:8096"></label>
       <label>Clé API Emby<input name="emby_key" type="password" placeholder=""></label>
