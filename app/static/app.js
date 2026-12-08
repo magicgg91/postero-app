@@ -2092,6 +2092,15 @@ $("#filters-open").addEventListener("click", () => openSheet());
 $("#sheet-done").addEventListener("click", closeSheet);
 $("#sheet-bg").addEventListener("click", closeSheet);
 addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("sheet-open")) closeSheet(); });
+// Feuille ouverte : un glissé ne doit jamais faire défiler la liste derrière. Sur iPhone, ni overflow:hidden
+// ni overscroll-behavior ne suffisent quand la feuille ne défile pas elle-même (elle tient sur l'écran) ou
+// quand le doigt est sur le fond. On ne laisse passer que le défilement de la feuille, si elle en a.
+document.addEventListener("touchmove", (e) => {
+  if (!document.body.classList.contains("sheet-open")) return;
+  const sheet = $("#filters");
+  if (e.target.closest?.("#filters") && !e.target.closest(".sheet-head") && sheet.scrollHeight > sheet.clientHeight + 1) return;
+  if (e.cancelable) e.preventDefault();
+}, { passive: false });
 $("#f-reset").addEventListener("click", () => {
   Object.assign(F, { status: "todo", lib: "", type: "", missing: false, new: false, page: 1 });
   document.querySelectorAll("#f-type button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === "")));
