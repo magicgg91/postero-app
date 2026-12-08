@@ -2066,9 +2066,13 @@ $("#page-pill").addEventListener("click", (e) => {
 });
 
 // Feuille : bouton Filtres ou raccourci (qui mène à sa partie) ; fermée par « Voir les titres », le fond, Échap ou en la tirant vers le bas.
-let sheetReturn = null;
+let sheetReturn = null, sheetFrom = "";
 function openSheet(go) {
   sheetReturn = document.activeElement;
+  // Sur iPhone, si la liste derrière raccourcit (filtre avec peu de titres) alors que la page était défilée,
+  // la feuille et le fond remontent et laissent un vide en bas : la page garde sa hauteur tant que la feuille est ouverte.
+  document.body.style.minHeight = document.documentElement.scrollHeight + "px";
+  sheetFrom = location.search;
   document.body.classList.add("sheet-open");
   $("#sheet-bg").hidden = false;
   $("#filters").setAttribute("role", "dialog");
@@ -2086,12 +2090,23 @@ function closeSheet() {
   $("#filters").removeAttribute("role");
   $("#filters").removeAttribute("aria-modal");
   $("#filters").style.removeProperty("--drag");
+  document.body.style.minHeight = "";
+  if (location.search !== sheetFrom) window.scrollTo(0, 0);  // nouveaux filtres : la liste depuis le début
   if (sheetReturn && small.matches) sheetReturn.focus({ preventScroll: true });
 }
 $("#filters-open").addEventListener("click", () => openSheet());
 $("#sheet-done").addEventListener("click", closeSheet);
 $("#sheet-bg").addEventListener("click", closeSheet);
 addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("sheet-open")) closeSheet(); });
+// Feuille ouverte : un glissé ne doit jamais faire défiler la liste derrière. Sur iPhone, ni overflow:hidden
+// ni overscroll-behavior ne suffisent quand la feuille ne défile pas elle-même (elle tient sur l'écran) ou
+// quand le doigt est sur le fond. On ne laisse passer que le défilement de la feuille, si elle en a.
+document.addEventListener("touchmove", (e) => {
+  if (!document.body.classList.contains("sheet-open")) return;
+  const sheet = $("#filters");
+  if (e.target.closest?.("#filters") && !e.target.closest(".sheet-head") && sheet.scrollHeight > sheet.clientHeight + 1) return;
+  if (e.cancelable) e.preventDefault();
+}, { passive: false });
 $("#f-reset").addEventListener("click", () => {
   Object.assign(F, { status: "todo", lib: "", type: "", missing: false, new: false, page: 1 });
   document.querySelectorAll("#f-type button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === "")));
