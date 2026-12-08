@@ -753,12 +753,45 @@ async function loadImportInfo() {
 }
 
 // --- journal ------------------------------------------------------------------
+// Une ligne par affiche posée : miniature d'avant → miniature d'après, titre (ouvre sa page), date, source, mode.
+const SRC_LABEL = { tpdb: "ThePosterDB", tmdb: "TMDB", import: "Import", emby: "Image d'Emby retouchée" };
+const MODE_LABEL = { file: "fichier à côté du média", api: "envoyée à Emby", both: "fichier et envoi à Emby" };
+function histThumb(h, which) {
+  const label = which === "before" ? "Avant" : "Après";
+  if (!h.thumbs?.[which]) {
+    const none = which === "before" && h.detail?.had_primary === 0 ? "Aucune affiche" : "Pas d'aperçu";
+    return el("figure", { class: "h-img none" }, el("span", {}, none), el("figcaption", {}, label));
+  }
+  const fig = el("figure", { class: "h-img" },
+    el("img", { src: `/api/history/${h.id}/thumb/${which}`, alt: `${label} : ${h.name}`, loading: "lazy",
+      onerror: () => fig.replaceWith(histThumb({ ...h, thumbs: { ...h.thumbs, [which]: false } }, which)) }),
+    el("figcaption", {}, label));
+  return fig;
+}
 async function loadHistory() {
   const rows = await api("/api/history");
-  $("#hist tbody").replaceChildren(...rows.map((h) => el("tr", {},
-    el("td", {}, new Date(h.ts * 1000).toLocaleString("fr-FR")), el("td", {}, h.name), el("td", {}, h.source), el("td", {}, h.mode),
-    el("td", {}, h.restored ? el("span", { class: "muted" }, "restaurée")
-      : el("button", { onclick: guard(async () => { await api(`/api/history/${h.id}/restore`, { method: "POST" }); toast("Affiche restaurée", true); await loadHistory(); }) }, "Restaurer")))));
+  if (!rows.length) {
+    $("#hist").replaceChildren(el("li", { class: "empty muted" }, "Aucune affiche posée pour l'instant."));
+    return;
+  }
+  $("#hist").replaceChildren(...rows.map((h) => {
+    const [kind, ...ref] = h.source.split(":");
+    const src = SRC_LABEL[kind] || kind;
+    const when = new Date(h.ts * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+    const action = h.restored ? el("span", { class: "chip" }, "Restaurée")
+      : el("button", { type: "button", onclick: guard(async () => {
+        await api(`/api/history/${h.id}/restore`, { method: "POST" });
+        toast("Affiche d'avant remise", true);
+        await loadHistory();
+      }) }, "Restaurer");
+    return el("li", { class: "hrow" + (h.restored ? " restored" : "") },
+      el("div", { class: "h-pair" }, histThumb(h, "before"), el("span", { class: "h-arrow", "aria-hidden": "true" }, "→"), histThumb(h, "after")),
+      el("div", { class: "h-text" },
+        el("button", { type: "button", class: "h-name", onclick: () => openDrawer(h.item_id) }, h.name),
+        el("div", { class: "muted" }, when),
+        el("div", { class: "muted" }, kind === "import" && ref.length ? `${src} · ${ref.join(":")}` : src, ` · ${MODE_LABEL[h.mode] || h.mode}`)),
+      el("div", { class: "h-act" }, action));
+  }));
 }
 
 // --- réglages -----------------------------------------------------------------

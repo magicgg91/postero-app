@@ -478,7 +478,14 @@ def import_image(rel: str, w: int = 300):
 
 @app.post("/api/import/rescan")
 def import_rescan():
+    _forget_imports()
     return {"count": INDEX.build(config.load()["import_dir"])}
+
+
+def _forget_imports() -> None:
+    """Un fichier d'import remplacé sous le même nom ne doit pas resservir l'ancienne image gardée en mémoire."""
+    for k in [k for k in _cache if k.startswith("import:")]:
+        del _cache[k]
 
 
 @app.post("/api/import/upload")
@@ -492,6 +499,7 @@ async def import_upload(files: list[UploadFile] = File(...)):
             continue
         (root / name).write_bytes(await f.read())
         saved += 1
+    _forget_imports()
     return {"saved": saved, "count": INDEX.build(str(root))}
 
 
@@ -651,11 +659,20 @@ def apply(body: ApplyIn):
     backup_dir = config.DATA_DIR / "backups" / it["id"]
     detail: dict = {"file": None, "emby_backup": None, "api": False, "had_primary": it["has_primary"]}
     emby = make_emby(cfg) if (do_api or cfg["refresh_after"]) else None
+    before = None  # l'affiche d'avant, telle qu'Emby la montrait, pour la miniature du journal
+    if it["has_primary"] and not do_api:  # en mode API, l'image complète est lue plus bas pour la sauvegarde
+        try:
+            before = (emby or make_emby(cfg)).get_image(it["id"], "Primary", THUMB[0])[0]
+        except (ValueError, httpx.HTTPError):
+            pass
     if do_file:
         detail["file"] = paths.write_poster(target, out, ext, backup_dir)
+        if before is None and detail["file"]["backups"]:
+            before = Path(detail["file"]["backups"][0]["backup"]).read_bytes()
     if do_api:
         try:
             old, old_type = emby.get_image(it["id"], "Primary")
+            before = old
             backup_dir.mkdir(parents=True, exist_ok=True)
             bp = backup_dir / f"{time.strftime('%Y%m%d-%H%M%S')}-emby-primary{'.png' if 'png' in old_type else '.jpg'}"
             bp.write_bytes(old)
@@ -673,14 +690,87 @@ def apply(body: ApplyIn):
             pass
     detail["refreshed"] = refreshed
     hid = db.add_history(it["id"], _display(it), f"{body.source.kind}:{body.source.ref}", mode, detail)
+    h = db.get_history(hid)
+    _save_thumb(h, "after", out)
+    if before is not None:
+        _save_thumb(h, "before", before)
     db.set_has_primary(it["id"], 1)  # le titre a maintenant une affiche (filtre « sans affiche »)
     return {"dry_run": False, "history_id": hid, "detail": detail}
 
 
 # --- journal / restauration ---------------------------------------------------
+THUMB = (200, 300)  # miniatures avant / après du journal, dans data/thumbs
+
+
+def _thumb_path(h: dict, which: str) -> Path:
+    # L'heure de l'entrée dans le nom : un numéro réutilisé (base remise à zéro) ne montre pas une ancienne image.
+    return config.DATA_DIR / "thumbs" / f"{h['id']}-{int(h['ts'] * 1000)}-{which}.jpg"
+
+
+def _save_thumb(h: dict, which: str, data: bytes) -> bool:
+    try:
+        im = Image.open(io.BytesIO(data))
+        im.thumbnail(THUMB)
+        if im.mode != "RGB":
+            im = im.convert("RGB")
+        p = _thumb_path(h, which)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        im.save(p, "JPEG", quality=82)
+        return True
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return False
+
+
+def _in_place(h: dict) -> bool:
+    """L'affiche de cette entrée est encore celle du titre : entrée non annulée et la plus récente du titre."""
+    latest = db.active_history(h["item_id"])
+    return not h["restored"] and bool(latest) and latest[0]["id"] == h["id"]
+
+
+def _thumb_source(h: dict, which: str) -> Path | None:
+    """Entrées d'avant les miniatures : l'image d'avant vient des sauvegardes, celle d'après du fichier écrit,
+    tant qu'il est encore en place."""
+    d = h["detail"]
+    if which == "before":
+        cands = [d.get("emby_backup")] + [b["backup"] for b in (d.get("file") or {}).get("backups", [])]
+    else:
+        cands = [(d.get("file") or {}).get("written")] if _in_place(h) else []
+    return next((Path(c) for c in cands if c and Path(c).is_file()), None)
+
+
+def _thumb_from_emby(h: dict) -> bytes | None:
+    """Entrée d'avant les miniatures, envoyée à Emby et toujours en place : l'image d'après est celle d'Emby."""
+    if not (h["detail"].get("api") and _in_place(h)):
+        return None
+    try:
+        return make_emby().get_image(h["item_id"], "Primary", THUMB[0])[0]
+    except (ValueError, httpx.HTTPError):
+        return None
+
+
 @app.get("/api/history")
 def get_history():
-    return db.history()
+    rows = db.history()
+    for r in rows:
+        r["thumbs"] = {w: _thumb_path(r, w).is_file() or _thumb_source(r, w) is not None
+                       for w in ("before", "after")}
+        if not r["thumbs"]["after"] and r["detail"].get("api"):
+            r["thumbs"]["after"] = _in_place(r)  # lue chez Emby à la première demande
+    return rows
+
+
+@app.get("/api/history/{hid}/thumb/{which}")
+def history_thumb(hid: int, which: Literal["before", "after"]):
+    h = db.get_history(hid)
+    if not h:
+        raise HTTPException(404, "Entrée inconnue")
+    p = _thumb_path(h, which)
+    if not p.is_file():
+        src = _thumb_source(h, which)
+        data = src.read_bytes() if src else (_thumb_from_emby(h) if which == "after" else None)
+        if not data or not _save_thumb(h, which, data):
+            raise HTTPException(404, "Pas de miniature")
+    return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
 
 
 def _undo(h: dict, cfg: dict, emby: Emby | None) -> None:

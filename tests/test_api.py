@@ -400,3 +400,35 @@ def test_manifest_and_icons_for_home_screen(env):
     assert client.get("/static/icons/apple-touch-icon.png").status_code == 200
     page = client.get("/").text
     assert 'rel="manifest"' in page and 'rel="apple-touch-icon"' in page
+
+
+def test_history_thumbs_before_and_after(env):
+    client, tmp, imp, calls = env
+    client.post("/api/scan")
+    b = io.BytesIO()
+    Image.new("RGB", (400, 600), (220, 30, 30)).save(b, "JPEG")
+    (imp / "Dune (2021).jpg").write_bytes(b.getvalue())
+    client.post("/api/import/rescan")
+    body = {"item_id": "10", "source": {"kind": "import", "ref": "Dune (2021).jpg"}, "style": None, "dry_run": False}
+
+    def color(hid, which):
+        r = client.get(f"/api/history/{hid}/thumb/{which}")
+        assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+        im = Image.open(io.BytesIO(r.content))
+        assert max(im.size) <= 300
+        return im.getpixel((im.width // 2, im.height // 2))
+
+    # Fichier seul : l'image d'avant est lue chez Emby (bleue), avant l'écriture ; l'image d'après est la rouge.
+    hid = client.post("/api/apply", json={**body, "mode": "file"}).json()["history_id"]
+    assert color(hid, "before")[2] > 150 and color(hid, "after")[0] > 150
+    assert client.get("/api/history").json()[0]["thumbs"] == {"before": True, "after": True}
+
+    # Entrée sans miniature enregistrée (journal d'avant) : repli sur la sauvegarde de l'image Emby.
+    hid = client.post("/api/apply", json={**body, "mode": "api"}).json()["history_id"]
+    saved = lambda: sorted(p.name for p in (config.DATA_DIR / "thumbs").glob(f"{hid}-*"))  # noqa: E731
+    for name in saved():
+        (config.DATA_DIR / "thumbs" / name).unlink()
+    assert color(hid, "before")[2] > 150
+    assert [n.rsplit("-", 1)[1] for n in saved()] == ["before.jpg"]  # gardée pour la fois suivante
+    assert color(hid, "after")[2] > 150  # mode API, toujours en place : l'image d'après est lue chez Emby
+    assert client.get("/api/history/999/thumb/before").status_code == 404

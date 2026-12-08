@@ -5,7 +5,7 @@ Outil auto-hébergé (conteneur Docker) pour remplacer les affiches de vos films
 - affiche importée d'un artiste (par exemple RedHeadJedi sur ThePosterDB) si elle existe pour le titre,
 - sinon affiche TMDB, personnalisable (texte, police, couleur, cadre et son épaisseur, dégradé),
 - enregistrement au bon endroit du disque (nom de fichier attendu par Emby) et/ou envoi direct à Emby par l'API,
-- sauvegarde de l'ancienne affiche et restauration en un clic, mode simulation, journal.
+- sauvegarde de l'ancienne affiche et restauration en un clic, mode simulation, journal avec miniatures avant / après.
 
 ## Démarrage
 
@@ -66,7 +66,7 @@ La correspondance se fait par identifiant TMDB s'il figure dans le nom, sinon pa
 | Série | `poster.jpg` dans le dossier de la série |
 | Saison | `season01-poster.jpg` (ou `season-specials-poster.jpg`) dans le dossier de la série |
 
-Avant d'écrire, l'outil copie dans `data/backups/` les images existantes qu'Emby pourrait lire à la place (`folder.jpg`, `cover.jpg`…), puis les retire du dossier. Le bouton **Restaurer** du journal remet tout en place.
+Avant d'écrire, l'outil copie dans `data/backups/` les images existantes qu'Emby pourrait lire à la place (`folder.jpg`, `cover.jpg`…), puis les retire du dossier. Le bouton **Restaurer** du journal remet tout en place. Le journal montre pour chaque affiche posée une miniature de l'affiche d'avant et de celle d'après (gardées dans `data/thumbs/`, quelques ko chacune).
 
 Trois modes dans les réglages : **fichier** (écriture sur disque puis demande de rafraîchissement à Emby), **API** (envoi direct à Emby, à utiliser pour les collections ou si l'outil n'a pas accès aux dossiers), **les deux**.
 
