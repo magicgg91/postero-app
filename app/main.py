@@ -198,26 +198,38 @@ def _status(it, by_id, applied, decided):
     return s, matches
 
 
+def _keep(s: str, want: str) -> bool:
+    """Le statut s passe-t-il le filtre want ? « À traiter » comprend les titres qui ont une affiche importée."""
+    return want == "all" or s == want or (want == "todo" and s == "redhead")
+
+
 @app.get("/api/items")
 def list_items(type: str = "", library: str = "", q: str = "", status: str = "all", limit: int = 60, offset: int = 0):
     by_id = _by_id()
     applied, decided = db.applied_item_ids(), db.decisions()
     qn = q.lower().strip()
     out = []
+    # Compteurs de la barre latérale : par statut (avec les autres filtres) et par bibliothèque (avec les autres filtres).
+    counts = {"todo": 0, "redhead": 0, "done": 0, "ignored": 0, "all": 0}
+    lib_counts: dict[str, int] = {}
+
     for it in by_id.values():
         if type and it["type"] != type:
-            continue
-        if library and it["library"] != library:
             continue
         if qn and qn not in _display(it).lower() and qn not in (it["original"] or "").lower():
             continue
         s, matches = _status(it, by_id, applied, decided)
-        if status == "todo" and s not in ("todo", "redhead"):
+        if _keep(s, status):
+            lib_counts[it["library"]] = lib_counts.get(it["library"], 0) + 1
+        if library and it["library"] != library:
             continue
-        if status not in ("all", "todo") and s != status:
+        for k in counts:
+            counts[k] += _keep(s, k)
+        if not _keep(s, status):
             continue
         out.append({**it, "display": _display(it), "status": s, "redhead": len(matches)})
-    return {"total": len(out), "items": out[offset: offset + limit], "libraries": db.libraries()}
+    return {"total": len(out), "items": out[offset: offset + limit], "libraries": db.libraries(),
+            "counts": counts, "lib_counts": lib_counts}
 
 
 @app.get("/api/items/{item_id}")
@@ -237,6 +249,33 @@ def item_detail(item_id: str):
         target = {"error": str(e)}
     return {**it, "display": _display(it), "status": s, "redhead": matches, "target": target,
             "applied_count": len(db.active_history(item_id))}
+
+
+@app.get("/api/items/{item_id}/neighbors")
+def item_neighbors(item_id: str, type: str = "", library: str = "", q: str = "", status: str = "all"):
+    """Titres précédent et suivant dans la liste filtrée (même ordre que la grille, toutes pages confondues).
+    Le titre ouvert reste dans la liste même s'il ne passe plus le filtre (statut changé après un enregistrement)."""
+    by_id = _by_id()
+    if item_id not in by_id:
+        raise HTTPException(404, "Titre inconnu")
+    applied, decided = db.applied_item_ids(), db.decisions()
+    qn = q.lower().strip()
+    seq = []
+    for it in by_id.values():
+        if it["id"] != item_id:
+            if (type and it["type"] != type) or (library and it["library"] != library):
+                continue
+            if qn and qn not in _display(it).lower() and qn not in (it["original"] or "").lower():
+                continue
+            if not _keep(_status(it, by_id, applied, decided)[0], status):
+                continue
+        seq.append(it)
+    i = next(n for n, it in enumerate(seq) if it["id"] == item_id)
+
+    def pack(j: int):
+        return {"id": seq[j]["id"], "display": _display(seq[j]), "year": seq[j]["year"]} if 0 <= j < len(seq) else None
+
+    return {"prev": pack(i - 1), "next": pack(i + 1), "position": i + 1, "total": len(seq)}
 
 
 class DecisionIn(BaseModel):
