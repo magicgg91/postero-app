@@ -111,13 +111,14 @@ body.modal-open main { display:none; }
 .note a { color:var(--accent); }
 button.small { height:34px; padding:0 12px; font-size:13px; margin-top:12px; }
 
-.tabs { display:flex; gap:2px; padding:4px; border-radius:10px; background:var(--bg); overflow-x:auto; scrollbar-width:none; }
-.tabs::-webkit-scrollbar { display:none; }
-.tabs button { flex:1 0 auto; border:0; background:transparent; color:var(--muted); border-radius:8px; height:34px; padding:0 10px; font-size:13px; white-space:nowrap; }
+/* Onglets en grille : ils passent à la ligne au lieu de déborder (2 × 2 dans le panneau étroit). */
+.tabs { display:grid; grid-template-columns:repeat(auto-fit, minmax(124px, 1fr)); gap:2px; padding:4px; border-radius:10px; background:var(--bg); }
+.tabs button { border:0; background:transparent; color:var(--muted); border-radius:8px; height:34px; padding:0 10px; font-size:13px; white-space:nowrap; }
 .tabs button:hover { color:var(--text); }
 .tabs button[aria-selected="true"] { background:var(--card2); color:var(--text); font-weight:600; box-shadow:0 1px 0 #0006; }
 .tabs .n { color:var(--muted); font-weight:500; font-variant-numeric:tabular-nums; margin-left:2px; }
 .tabs .n:empty { display:none; }
+.tabs button.empty:not([aria-selected="true"]) { opacity:.55; }
 .lang { display:flex; align-items:center; gap:8px; } .lang select { flex:1; height:34px; }
 
 .thumbs { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px; }
@@ -186,7 +187,7 @@ button.small { height:34px; padding:0 12px; font-size:13px; margin-top:12px; }
 }
 /* Grand écran : trois colonnes ; sources et comparaison restent visibles pendant qu'on règle. */
 @media (min-width:1280px) {
-  .fiche { grid-template-columns:280px minmax(0, 1fr) 330px; grid-template-areas:"src cmp insp"; gap:24px; margin-top:20px; }
+  .fiche { grid-template-columns:300px minmax(0, 1fr) 330px; grid-template-areas:"src cmp insp"; gap:24px; margin-top:20px; }
   .src, .cmp { position:sticky; top:96px; }
   .src { display:flex; flex-direction:column; max-height:calc(100vh - 116px); }
   .src .tabpanel { overflow-y:auto; min-height:0; margin-right:-8px; padding-right:8px; }
