@@ -1553,7 +1553,7 @@ function renderHistory() {
         await api(`/api/history/${h.id}/restore`, { method: "POST" });
         toast("Affiche d'avant remise", true);
         await loadHistory();
-      }) }, "Restaurer");
+      }) }, svgIcon("M3 12a9 9 0 1 0 3-6.7M3 4v5h5"), "Restaurer");
     return el("li", { class: "hrow" + (h.restored ? " restored" : "") },
       el("span", { class: "h-when", title: whenFull(h.ts) }, whenShort(h.ts)),
       el("div", { class: "h-pair" }, histThumb(h, "before"), el("span", { class: "h-arrow", "aria-hidden": "true" }, "→"), histThumb(h, "after")),

@@ -418,12 +418,18 @@ button.icon { display:flex; background:none; border:0; color:var(--muted); paddi
 .h-name { background:none; border:0; padding:0; text-align:left; font-weight:600; font-size:15px; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .h-name:hover { color:var(--accent); }
 .h-act button { height:32px; padding:0 12px; border-radius:9px; font-size:13px; font-weight:600; }
+.h-act svg { display:none; width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; }
 .hist .empty { padding:20px 16px; }
 .j-more { display:block; width:100%; margin-top:-1px; padding:12px; border:1px solid var(--line); border-radius:0 0 14px 14px; background:var(--card); color:var(--muted); font-size:13px; }
 .j-more:hover { color:var(--accent); } .j-more[hidden] { display:none; }
 .j-pane:has(.j-more:not([hidden])) .hist { border-radius:14px 14px 0 0; }
 @media (max-width:900px) {
-  .hrow { grid-template-columns:auto minmax(0, 1fr) auto; grid-template-areas:"pair text act" "pair src act" "pair when act"; gap:2px 12px; }
+  /* Restaurer devient un lien sur la ligne de la date (choix C du 8 décembre 2026) : le titre et la source prennent toute la largeur. */
+  .hrow { grid-template-columns:auto minmax(0, 1fr) auto; grid-template-areas:"pair text text" "pair src src" "pair when act"; gap:2px 12px; }
+  .h-act { align-self:center; }
+  .h-act button { display:inline-flex; align-items:center; gap:4px; height:auto; padding:4px 0; border:0; background:none; color:var(--accent); font-size:13.5px; }
+  .h-act svg { display:block; }
+  .h-act .chip { font-size:11px; padding:1px 7px; }
   .h-pair { grid-area:pair; } .h-text { grid-area:text; } .h-src { grid-area:src; } .h-when { grid-area:when; font-size:12.5px; } .h-act { grid-area:act; }
   .h-mode { display:none; }
   .h-name { font-size:14.5px; }
