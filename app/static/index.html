@@ -27,7 +27,7 @@
 <body>
 <div class="side">
 <header>
-  <h1 class="brand">p<span class="b-rest">ostero</span><span>.</span></h1>
+  <h1 class="brand"><a href="/" id="home" title="Accueil" aria-label="Postero, accueil">p<span class="b-rest">ostero</span><span>.</span></a></h1>
   <nav id="nav" aria-label="Sections">
     <button type="button" data-tab="items" aria-label="Titres" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"></rect><rect x="14" y="3" width="7" height="9" rx="1"></rect><rect x="3" y="15" width="7" height="6" rx="1"></rect><rect x="14" y="15" width="7" height="6" rx="1"></rect></svg><span>Titres</span></button>
     <button type="button" data-tab="settings" aria-label="Réglages" class="nav-settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg><span>Réglages</span></button>
@@ -404,6 +404,8 @@
 
   <div class="fiche">
     <section class="panel src" aria-label="Sources">
+      <div class="src-head"><h2>Choix de l'affiche</h2><button id="src-fold" type="button" class="link" aria-expanded="true">Replier <span aria-hidden="true">˄</span></button></div>
+      <button id="src-sum" type="button" class="src-sum" aria-expanded="false"><img alt=""><span class="t"><b></b><small></small></span><span class="c">Changer <span aria-hidden="true">˅</span></span></button>
       <div class="tabs" role="tablist" aria-label="Sources des affiches">
         <button type="button" role="tab" id="t-tpdb" data-src="tpdb" aria-controls="p-tpdb">ThePosterDB <span class="n"></span></button>
         <button type="button" role="tab" id="t-import" data-src="import" aria-controls="p-import">Importées <span class="n"></span></button>

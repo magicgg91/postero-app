@@ -64,6 +64,15 @@ $(".side").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-tab]");
   if (b) setTab(b.dataset.tab);
 });
+// Logo (« postero. » sur téléphone, « p. » en haut du rail) : retour à l'accueil, la liste « À traiter » en haut,
+// fiche fermée, sans recherche ni filtre (le tri et le nombre par page restent).
+$("#home").addEventListener("click", (e) => {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; // nouvel onglet : lien normal
+  e.preventDefault();
+  if (document.body.classList.contains("sheet-open")) closeSheet();
+  goList("", "todo");
+  window.scrollTo(0, 0);
+});
 
 // --- liste des titres ---------------------------------------------------------
 // L'état de la liste vit dans l'adresse (?type=&lib=&status=&q=&page=&n=) : le bouton Précédent
@@ -581,6 +590,7 @@ async function openDrawer(id, push = true) {
   if ($("#tab-items").hidden) $('#nav button[data-tab="items"]').click();
   const d = await api("/api/items/" + id);
   S.item = d; S.source = null; S.logos = null; S.style = styleIn(store.get(styleKey(d)), d);
+  srcSummary();
   $("#d-title").textContent = d.display;
   $("#d-meta").textContent = [d.year, KIND[d.type], quality(d).join(" ").replace("DV", "Dolby Vision").replace("ATMOS", "Atmos")].filter(Boolean).join(" · ");
   const t = d.target;
@@ -657,6 +667,7 @@ function setCount(k, n) {
   S.n[k] = n;
   $(`#t-${k} .n`).textContent = n == null ? "" : String(n);
   $("#t-" + k).classList.toggle("empty", n === 0);
+  srcSummary();
   if (S.tabTouched) return;
   const pick = ["import", "tpdb", "tmdb", "fanart"].find((t) => S.n[t] > 0 && (t !== "tpdb" || S.tpdbOn));
   if (pick) showTab(pick);
@@ -855,10 +866,38 @@ $("#c-lang").addEventListener("change", guard(() => Promise.all([loadCandidates(
 $("#d-close").addEventListener("click", () => closeDrawer());
 $("#d-back").addEventListener("click", () => closeDrawer());
 
+// Téléphone et tablette (maquette du 8 décembre 2026) : le choix de l'affiche se replie à la main en une ligne
+// (vignette choisie, sa source, « Changer ») pour arriver vite aux retouches ; replié, il le reste d'un titre à l'autre.
+const SRC_NAMES = { import: "Importée", manual: "Ajoutée", tpdb: "ThePosterDB", tmdb: "TMDB", fanart: "Fanart", emby: "Actuelle" };
+function srcSummary() {
+  const fig = S.source && document.querySelector("#drawer .src figure.sel");
+  const img = $("#src-sum img");
+  img.hidden = !fig;
+  if (fig) img.src = fig.querySelector("img")?.src || "";
+  const cap = fig?.querySelector("figcaption")?.textContent.trim();
+  $("#src-sum b").textContent = !S.source ? "Aucune affiche choisie"
+    : S.source.kind === "emby" ? cap || "Affiche actuelle" : [SRC_NAMES[S.source.kind] || "Affiche", cap].filter(Boolean).join(" · ");
+  // Les sources qui ont des affiches, avec leur nombre.
+  const found = [...document.querySelectorAll("#drawer .src .tabs button[data-src]:not([hidden])")]
+    .filter((b) => S.n?.[b.dataset.src] > 0).map((b) => b.textContent.replace(/\s+/g, " ").trim());
+  $("#src-sum small").textContent = found.length ? found.join(" · ") : "Aucune autre affiche trouvée";
+}
+function foldSources(on, save = true) {
+  $("#drawer .src").classList.toggle("folded", on);
+  $("#src-fold").setAttribute("aria-expanded", String(!on));
+  $("#src-sum").setAttribute("aria-expanded", String(!on));
+  if (on) srcSummary();
+  if (save) store.set("postero.srcFold", on);
+}
+$("#src-fold").addEventListener("click", () => foldSources(true));
+$("#src-sum").addEventListener("click", () => foldSources(false));
+foldSources(!!store.get("postero.srcFold"), false);
+
 function selectSource(kind, ref, src, fig) {
   document.querySelectorAll("#drawer .src figure").forEach((f) => f.classList.remove("sel"));
   fig.classList.add("sel");
   S.source = { kind, ref };
+  srcSummary();
   S.thumb = kind === "import" ? `/api/import/image?rel=${encodeURIComponent(ref)}&w=600`
     : kind === "manual" ? `/api/manual/image?ref=${encodeURIComponent(ref)}&w=600`
     : kind === "tpdb" ? `/api/tpdb/image/${ref}?w=600`

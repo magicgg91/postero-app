@@ -37,7 +37,9 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline:2px so
 body { padding-left:env(safe-area-inset-left); padding-right:env(safe-area-inset-right); }
 header { display:flex; align-items:center; gap:16px; padding:calc(10px + env(safe-area-inset-top)) 14px 10px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:5; }
 .brand { font-family:var(--title); font-weight:700; font-size:22px; letter-spacing:-.5px; }
-.brand > span:last-child { color:var(--accent); }
+.brand > span:last-child, .brand a > span:last-child { color:var(--accent); }
+.brand a { color:inherit; text-decoration:none; } /* le logo ramène à l'accueil */
+.src-head, .src-sum { display:none; }
 #nav { display:flex; gap:2px; overflow-x:auto; }
 #nav button { display:flex; align-items:center; gap:8px; background:none; border:0; color:var(--muted); padding:8px 10px; border-radius:10px; white-space:nowrap; }
 #nav button.on { color:var(--text); background:var(--card2); font-weight:600; } #nav button.on svg { color:var(--accent); }
@@ -596,6 +598,19 @@ label.inline { display:flex; gap:6px; align-items:center; }
   #slot-scan #scan .opt { display:none; }
   .sheet-foot { display:block; position:sticky; bottom:0; padding:14px 0 calc(14px + env(safe-area-inset-bottom)); background:linear-gradient(#0000, var(--card) 30%); margin-top:8px; }
   .sheet-foot button { width:100%; height:48px; border-radius:12px; font-size:16px; }
+  /* Fiche : le choix de l'affiche se replie à la main en une ligne (vignette choisie, source, « Changer »). */
+  .src-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:-2px 0 10px; }
+  .src-head h2 { margin:0; font-size:16px; }
+  .src-head .link { background:none; border:0; padding:6px 0; height:auto; color:var(--accent); font-size:15px; font-weight:600; text-decoration:none; }
+  .src.folded > :not(.src-sum) { display:none !important; }
+  .src.folded .src-sum { display:flex; }
+  .src-sum { width:100%; align-items:center; gap:12px; height:auto; padding:0; border:0; background:none; color:var(--text); text-align:left; }
+  .src-sum img { width:44px; height:66px; object-fit:cover; border-radius:6px; flex:none; background:var(--card2); }
+  .src-sum img[hidden] { display:none; }
+  .src-sum .t { flex:1; min-width:0; display:grid; gap:3px; }
+  .src-sum b { font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .src-sum small { color:var(--muted); font-size:13px; font-weight:400; }
+  .src-sum .c { color:var(--accent); font-weight:600; font-size:15px; white-space:nowrap; }
   /* Pages : une seule navigation, sous les affiches (rien ne flotte sur la liste) ; le champ en touchant la page en cours. */
   body[data-tab="items"] main { padding-bottom:calc(var(--tabbar) + 16px); }
   #pager-bottom { justify-content:center; flex-wrap:nowrap; gap:6px; margin:20px 0 8px; }
