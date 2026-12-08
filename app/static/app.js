@@ -1468,9 +1468,10 @@ function whenShort(ts) {
   const diff = Math.round((day(new Date()) - day(d)) / 864e5);
   if (diff === 0) return `Aujourd'hui ${t}`;
   if (diff === 1) return `Hier ${t}`;
+  if (diff === -1) return `Demain ${t}`;
   return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) }) + " " + t;
 }
-const lowerDay = (t) => t.replace(/^(Aujourd'hui|Hier)/, (w) => w.toLowerCase());
+const lowerDay = (t) => t.replace(/^(Aujourd'hui|Hier|Demain)/, (w) => w.toLowerCase());
 const J = { tab: "posted", rows: [], shown: 50, sums: {} };
 function setJTab(tab) {
   J.tab = tab;
@@ -1504,7 +1505,8 @@ async function loadCoverage() {
     ...(d.libraries.length > 1 ? [el("tfoot", {}, covRow(d.total, ""))] : []));
   $("#jn-scans").textContent = d.scans.length ? nf(d.scans.length) : "";
   const last = d.scans[0];
-  J.sums.scans = last ? `Dernier scan ${lowerDay(whenShort(last.ts))} · ${last.auto ? "automatique" : "manuel"}` : "";
+  J.sums.scans = [last ? `Dernier scan ${lowerDay(whenShort(last.ts))} · ${last.auto ? "automatique" : "manuel"}` : "",
+    d.next_scan ? `prochain scan automatique ${lowerDay(whenShort(d.next_scan))}` : "pas de scan automatique (Réglages > Emby)"].filter(Boolean).join(" · ");
   $("#scans").replaceChildren(...(d.scans.length ? d.scans.map((s) => el("li", { class: s.error ? "err" : "" },
     el("span", { class: "s-when" }, whenShort(s.ts)),
     el("span", { class: "muted" }, [s.auto ? "automatique" : "manuel", `${s.duration.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} s`].join(" · ")),
@@ -1551,7 +1553,7 @@ function renderHistory() {
         await api(`/api/history/${h.id}/restore`, { method: "POST" });
         toast("Affiche d'avant remise", true);
         await loadHistory();
-      }) }, "Restaurer");
+      }) }, svgIcon("M3 12a9 9 0 1 0 3-6.7M3 4v5h5"), "Restaurer");
     return el("li", { class: "hrow" + (h.restored ? " restored" : "") },
       el("span", { class: "h-when", title: whenFull(h.ts) }, whenShort(h.ts)),
       el("div", { class: "h-pair" }, histThumb(h, "before"), el("span", { class: "h-arrow", "aria-hidden": "true" }, "→"), histThumb(h, "after")),
@@ -2004,6 +2006,8 @@ function openSub(id, push = true) {
   const t = $("#tab-settings");
   document.querySelectorAll(".set-card.cur").forEach((c) => c.classList.remove("cur"));
   if (id && document.getElementById(id)?.hidden) id = "set-emby";  // partie masquée (Compte sans connexion)
+  // Repris sur <body> : Safari sur iPhone ne réévalue pas toujours le :has() qui masquait la barre du site.
+  document.body.toggleAttribute("data-setsub", !!id);
   if (!id) { delete t.dataset.sub; delete t.dataset.form; return; }
   t.dataset.sub = id;
   if (FORM_SECS.includes(id)) t.dataset.form = ""; else delete t.dataset.form;

@@ -141,10 +141,17 @@ def health():
 def _public(cfg: dict | None = None) -> dict:
     """Réglages pour le navigateur, avec l'état du scan (dernier passage, prochain passage automatique)."""
     out = config.public(cfg)
-    last = db.meta_get("last_scan")
-    out["scan"] = {"last": last, "auto_error": db.meta_get("auto_scan_error"),
-                   "next": (last or time.time()) + out["scan_every"] * 3600 if out["scan_every"] else None}
+    out["scan"] = {"last": db.meta_get("last_scan"), "auto_error": db.meta_get("auto_scan_error"), "next": _next_scan(out)}
     return out
+
+
+def _next_scan(cfg: dict | None = None) -> float | None:
+    """Prochain scan automatique (jamais avant maintenant), ou None si le scan automatique est coupé."""
+    every = (cfg or config.load())["scan_every"]
+    if not every:
+        return None
+    last = db.meta_get("last_scan")
+    return max((last or time.time()) + every * 3600, time.time())
 
 
 @app.get("/api/settings")
@@ -550,7 +557,7 @@ def coverage():
             r["todo"] += s == "redhead"  # « À traiter » comprend les titres qui ont une affiche importée
             r["missing"] += not it["has_primary"]
     return {"libraries": sorted(libs.values(), key=lambda r: r["library"].casefold()), "total": total,
-            "last_scan": db.meta_get("last_scan"), "scans": db.scans()}
+            "last_scan": db.meta_get("last_scan"), "next_scan": _next_scan(), "scans": db.scans()}
 
 
 class DecisionIn(BaseModel):
