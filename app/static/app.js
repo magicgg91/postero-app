@@ -863,7 +863,28 @@ function applyTheme(t) {
     if (!m.dataset.media) m.dataset.media = m.media;
     m.media = t === "light" || t === "dark" ? (m.dataset.media.includes(t) ? "all" : "not all") : m.dataset.media;
   });
+  syncThemeButtons();
 }
+// Bouton clair / sombre (bas du menu, barre du haut sur téléphone) : bascule vers l'autre mode et le retient.
+const prefersLight = matchMedia("(prefers-color-scheme: light)");
+const shownTheme = () => document.documentElement.dataset.theme || (prefersLight.matches ? "light" : "dark");
+function syncThemeButtons() {
+  const cur = shownTheme(), label = cur === "dark" ? "Passer en mode clair" : "Passer en mode sombre";
+  document.querySelectorAll(".theme-toggle").forEach((b) => {
+    b.dataset.cur = cur;
+    b.dataset.tip = label;
+    b.setAttribute("aria-label", label);
+    const t = b.querySelector(".txt");
+    if (t) t.textContent = cur === "dark" ? "Mode clair" : "Mode sombre";
+  });
+}
+prefersLight.addEventListener("change", syncThemeButtons);
+document.querySelectorAll(".theme-toggle").forEach((b) => b.addEventListener("click", () => {
+  const t = shownTheme() === "dark" ? "light" : "dark";
+  try { localStorage.setItem("postero.theme", t); } catch { /* stockage indisponible */ }
+  $("#theme").value = t;
+  applyTheme(t);
+}));
 {
   let t = "system";
   try { t = localStorage.getItem("postero.theme") || "system"; } catch { /* stockage indisponible */ }
@@ -900,6 +921,7 @@ async function loadAccount() {
   const m = await api("/api/me");
   $("#account").hidden = !m.auth;
   $("#me").hidden = !m.auth;
+  $('.set-toc [data-go="account"]').hidden = !m.auth;
   const via = { oidc: "par OIDC", password: "par mot de passe", basic: "par en-tête Basic" }[m.via] || "";
   $("#account-who").textContent = m.user ? `Connecté : ${m.user} (${via}).` : "";
   if (!m.auth) return;
@@ -1058,3 +1080,28 @@ $("#f-tiles").addEventListener("change", (e) => {
   root.dataset.tiles = e.target.value;
   try { localStorage.setItem("postero.tiles", e.target.value); } catch { /* stockage indisponible */ }
 });
+
+// --- réglages : sommaire ------------------------------------------------------
+// Un clic mène à la partie ; la partie en haut de l'écran est mise en avant dans le sommaire.
+const tocBtns = [...document.querySelectorAll(".set-toc button")];
+$(".set-toc").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-go]");
+  if (!b) return;
+  document.getElementById(b.dataset.go).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+});
+function markToc() {
+  if ($("#tab-settings").hidden) return;
+  const top = matchMedia("(min-width:1000px)").matches ? 40 : 90;
+  let cur = tocBtns[0];
+  for (const b of tocBtns) {
+    const sec = document.getElementById(b.dataset.go);
+    if (!b.hidden && sec.getBoundingClientRect().top <= top + 20) cur = b;
+  }
+  // En bas de page, la dernière partie (trop courte pour atteindre le haut) est la bonne.
+  if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) cur = tocBtns.filter((b) => !b.hidden).at(-1);
+  tocBtns.forEach((b) => b.classList.toggle("on", b === cur));
+  const toc = $(".set-toc");  // pastilles du téléphone : la pastille en cours reste visible (sans faire défiler la page)
+  if (toc.scrollWidth > toc.clientWidth) toc.scrollLeft = cur.offsetLeft - toc.offsetLeft - 14;
+}
+addEventListener("scroll", markToc, { passive: true });
+$(".side").addEventListener("click", (e) => { if (e.target.closest('button[data-tab="settings"]')) requestAnimationFrame(markToc); });
