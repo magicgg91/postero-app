@@ -113,7 +113,9 @@ body.modal-open main { display:none; }
 .src { grid-area:src; } .cmp { grid-area:cmp; } .insp { grid-area:insp; padding:0; overflow:hidden; }
 .note { color:var(--muted); font-size:13px; margin:10px 2px; overflow-wrap:anywhere; } .note:empty { display:none; } .note.center { text-align:center; }
 .note a { color:var(--accent); }
-button.small { height:34px; padding:0 12px; font-size:13px; margin-top:12px; }
+button.small { height:34px; padding:0 12px; font-size:13px; }
+.tp-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+.tp-actions .more { flex:1; border-color:var(--accent); color:var(--accent); font-weight:600; }
 
 /* Onglets en grille : ils passent à la ligne au lieu de déborder (2 × 2 dans le panneau étroit). */
 .tabs { display:grid; grid-template-columns:repeat(auto-fit, minmax(124px, 1fr)); gap:2px; padding:4px; border-radius:10px; background:var(--bg); }

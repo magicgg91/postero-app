@@ -378,8 +378,9 @@ def import_stats():
 
 # --- connecteur ThePosterDB (optionnel) -------------------------------------------
 @app.get("/api/items/{item_id}/tpdb")
-def item_tpdb(item_id: str, refresh: bool = False):
-    """Recherche ThePosterDB pour un titre, à l'ouverture de sa fiche (jamais en continu)."""
+def item_tpdb(item_id: str, refresh: bool = False, page: int = 1):
+    """Recherche ThePosterDB pour un titre, à l'ouverture de sa fiche (jamais en continu).
+    page > 1 : « Voir plus », sur clic seulement."""
     cfg = config.load()
     if not cfg["tpdb_enabled"]:
         return {"enabled": False, "results": []}
@@ -389,7 +390,8 @@ def item_tpdb(item_id: str, refresh: bool = False):
         raise HTTPException(404, "Titre inconnu")
     series = by_id.get(it.get("parent_id") or "") if it["type"] == "Season" else None
     try:
-        return {"enabled": True, "user": cfg["tpdb_user"], **tpdb.find_for_item(it, series, cfg, refresh)}
+        return {"enabled": True, "user": cfg["tpdb_user"],
+                **tpdb.find_for_item(it, series, cfg, refresh, page=max(1, min(page, 50)))}
     except (ValueError, httpx.HTTPError) as e:
         return {"enabled": True, "user": cfg["tpdb_user"], "results": [], "error": str(e) or type(e).__name__}
 

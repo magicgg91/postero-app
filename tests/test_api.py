@@ -178,6 +178,33 @@ def test_tpdb_on_demand_search_cache_and_pause(env, monkeypatch):
     tpdb.PAUSE["until"] = 0
 
 
+def test_tpdb_more_fetches_next_page_on_click_only(env, monkeypatch):
+    client, *_ = env
+    client.post("/api/scan")
+    seen = []
+    nxt = '<ul class="pagination"><li><a class="page-link" href="https://theposterdb.com/posters/42710?page=2" rel="next">Next</a></li></ul>'
+    page2 = TITLE_PAGE.replace("555", "557").replace("554", "556")
+
+    def handler(req):
+        seen.append(str(req.url))
+        if req.url.path == "/search":
+            return httpx.Response(200, text=SEARCH_PAGE)
+        if req.url.params.get("page") == "2":
+            return httpx.Response(200, text=page2)
+        return httpx.Response(200, text=TITLE_PAGE + nxt)
+
+    monkeypatch.setattr(tpdb, "_client", lambda cfg, transport=None: httpx.Client(transport=httpx.MockTransport(handler)))
+    monkeypatch.setattr(tpdb.LIMITER, "wait", lambda delay: None)
+    tpdb.PAUSE["until"] = 0
+    client.put("/api/settings", json={"tpdb_enabled": True})
+    r = client.get("/api/items/10/tpdb?refresh=true").json()  # page 1 : recherche + page du titre
+    assert r["more"] is True and r["page"] == 1 and len(seen) == 2
+    r = client.get("/api/items/10/tpdb?page=2").json()  # « Voir plus » : une seule requête, la page 2
+    assert len(seen) == 3 and seen[2].endswith("/posters/42710?page=2")
+    assert [x["id"] for x in r["results"]] == [557, 556] and r["more"] is False and r["page"] == 2
+    assert client.get("/api/items/10/tpdb?page=2").json()["cached"] and len(seen) == 3  # gardée 30 jours
+
+
 def test_tpdb_season_uses_season_filter(env, monkeypatch):
     client, *_ = env
     client.post("/api/scan")

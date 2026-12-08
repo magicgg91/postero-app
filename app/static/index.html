@@ -75,7 +75,7 @@
     <button id="rescan">Réindexer le dossier</button>
 
     <h2 style="margin-top:28px">ThePosterDB</h2>
-    <p>Quand le connecteur est activé (Réglages), l'ouverture d'un titre cherche ce titre sur ThePosterDB et affiche ses affiches, tous artistes confondus, celles du profil configuré en tête. Rien n'est synchronisé en continu : deux requêtes à la première ouverture d'un titre (la recherche, puis la page du titre), résultats gardés 30 jours, image en pleine résolution téléchargée seulement pour l'affiche choisie.</p>
+    <p>Quand le connecteur est activé (Réglages), l'ouverture d'un titre cherche ce titre sur ThePosterDB et affiche ses affiches, tous artistes confondus, celles du profil configuré en tête. Rien n'est synchronisé en continu : deux requêtes à la première ouverture d'un titre (la recherche, puis la page du titre), une de plus à chaque clic sur « Voir plus » (page suivante), résultats gardés 30 jours, image en pleine résolution téléchargée seulement pour l'affiche choisie.</p>
     <p class="muted">Les conditions de ThePosterDB interdisent l'accès automatisé : c'est un choix personnel, pour un usage privé. Si le site refuse une requête (403, 429), le connecteur se met en pause une heure.</p>
   </section>
 
@@ -161,7 +161,10 @@
       <div id="p-tpdb" class="tabpanel" role="tabpanel" aria-labelledby="t-tpdb">
         <p id="c-tpdb-msg" class="note"></p>
         <div id="c-tpdb" class="thumbs"></div>
-        <button id="c-tpdb-reload" type="button" class="small">Relancer la recherche</button>
+        <div class="tp-actions">
+          <button id="c-tpdb-more" type="button" class="small more" hidden>Voir plus</button>
+          <button id="c-tpdb-reload" type="button" class="small">Relancer la recherche</button>
+        </div>
       </div>
       <div id="p-import" class="tabpanel" role="tabpanel" aria-labelledby="t-import" hidden>
         <p class="note">Affiches de votre dossier d'import qui correspondent à ce titre.</p>
