@@ -164,6 +164,11 @@
       <div class="bar"><button class="primary" type="submit">Enregistrer</button><button type="button" id="test">Tester les connexions</button></div>
       <pre id="test-out" class="muted"></pre>
     </form>
+    <div id="account" class="maint" hidden>
+      <h3>Compte</h3>
+      <p id="account-who" class="muted"></p>
+      <form method="post" action="/auth/logout" class="bar"><button type="submit">Se déconnecter</button></form>
+    </div>
     <div id="backups" class="maint">
       <h3>Sauvegardes des anciennes affiches</h3>
       <p id="bk-info" class="muted"></p>
@@ -263,6 +268,7 @@
           <button id="preset-save" type="button" title="Enregistrer les réglages actuels comme modèle">Enregistrer</button>
           <button id="preset-del" type="button" aria-label="Supprimer le modèle" title="Supprimer le modèle choisi">✕</button>
         </div>
+        <button id="style-reset" type="button" class="link" title="Les réglages de style sont retenus d'une affiche à l'autre, sur cet appareil">Revenir aux réglages par défaut</button>
         <label class="note">Écriture pour ce titre
           <select id="a-mode"><option value="">comme dans les réglages</option><option value="file">fichier</option><option value="api">API Emby</option><option value="both">les deux</option></select>
         </label>

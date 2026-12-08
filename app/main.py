@@ -1,24 +1,23 @@
 """API et interface web de l'outil de remplacement d'affiches Emby."""
-import base64
 import io
 import os
 import re
 import logging
-import secrets
 import threading
 import time
 from collections import OrderedDict
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlencode, urlparse
 
 import httpx
 from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import BaseModel
 
-from . import config, db, fonts, paths, render, tpdb
+from . import auth, config, db, fonts, paths, render, tpdb
 from .emby import Emby
 from .importer import EXT as IMPORT_EXT
 from .importer import INDEX
@@ -39,21 +38,38 @@ def make_tmdb(cfg: dict | None = None) -> Tmdb:
 
 
 # --- sécurité / erreurs -------------------------------------------------------
+# Chemins ouverts sans session : page de connexion et ce qu'elle charge, santé du conteneur.
+PUBLIC = ("/auth/", "/api/health", "/static/style.css", "/static/login.js", "/static/icons/", "/manifest.webmanifest")
+
+
+def _same_origin(request: Request) -> bool:
+    """Requête qui modifie quelque chose : refusée si elle vient d'un autre site (en-tête Origin du navigateur)."""
+    origin = request.headers.get("origin")
+    if request.method in ("GET", "HEAD", "OPTIONS") or not origin:
+        return True
+    host = urlparse(origin).netloc
+    public = urlparse(os.environ.get("PUBLIC_URL") or "").netloc
+    return host in {request.headers.get("host", ""), public} - {""}
+
+
 @app.middleware("http")
-async def basic_auth(request: Request, call_next):
-    pw = os.environ.get("APP_PASSWORD")
-    if pw and request.url.path != "/api/health":
-        ok = False
-        h = request.headers.get("authorization", "")
-        if h.lower().startswith("basic "):
-            try:
-                _, _, given = base64.b64decode(h[6:]).decode().partition(":")
-                ok = secrets.compare_digest(given, pw)
-            except Exception:
-                ok = False
-        if not ok:
-            return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="Postero"'})
-    return await call_next(request)
+async def require_login(request: Request, call_next):
+    path = request.url.path
+    if not _same_origin(request):
+        return JSONResponse({"detail": "Requête venue d'un autre site refusée"}, status_code=403)
+    if not auth.enabled() or path.startswith(PUBLIC):
+        return await call_next(request)
+    sess = auth.read_session(request.cookies.get(auth.COOKIE))
+    if sess:
+        request.state.user = sess
+        return await call_next(request)
+    if auth.check_basic(request.headers.get("authorization", "")):  # scripts : en-tête Basic avec APP_PASSWORD
+        request.state.user = {"u": "script", "via": "basic"}
+        return await call_next(request)
+    if path.startswith("/api/"):
+        return JSONResponse({"detail": "Connexion nécessaire"}, status_code=401)
+    target = path + (f"?{request.url.query}" if request.url.query else "")
+    return RedirectResponse("/auth/login?" + urlencode({"next": target}), status_code=303)
 
 
 @app.exception_handler(ValueError)
@@ -889,6 +905,100 @@ def backups_prune(body: PruneIn):
         r["detail"]["pruned"] = time.time()  # « Restaurer » de cette entrée n'est plus possible
         db.set_detail(r["id"], r["detail"])
     return {"files": files, "bytes": size}
+
+
+# --- connexion ----------------------------------------------------------------------
+def _base(request: Request) -> str:
+    return str(request.base_url).rstrip("/")
+
+
+def _secure(request: Request) -> bool:
+    return (os.environ.get("PUBLIC_URL") or str(request.base_url)).startswith("https://")
+
+
+def _login_page(request: Request) -> HTMLResponse:
+    return HTMLResponse((STATIC / "login.html").read_text(), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/auth/login")
+def login_page(request: Request, next: str = "/"):
+    if not auth.enabled() or auth.read_session(request.cookies.get(auth.COOKIE)):
+        return RedirectResponse(auth.safe_next(next), status_code=303)
+    return _login_page(request)
+
+
+@app.get("/auth/methods")
+def login_methods():
+    return auth.methods()
+
+
+def _logged_in(request: Request, user: str, via: str, next_url: str) -> Response:
+    r = RedirectResponse(auth.safe_next(next_url), status_code=303)
+    r.set_cookie(auth.COOKIE, auth.new_session(user, via), max_age=auth.session_days() * 86400,
+                 httponly=True, samesite="lax", secure=_secure(request), path="/")
+    r.delete_cookie(auth.FLOW_COOKIE, path="/auth/")
+    return r
+
+
+def _login_error(message: str, next_url: str = "/") -> RedirectResponse:
+    return RedirectResponse("/auth/login?" + urlencode({"error": message, "next": auth.safe_next(next_url)}),
+                            status_code=303)
+
+
+@app.post("/auth/password")
+async def login_password(request: Request):
+    form = await request.form()
+    next_url = str(form.get("next") or "/")
+    if not auth.password():
+        return _login_error("La connexion par mot de passe n'est pas activée", next_url)
+    ip = request.client.host if request.client else "?"
+    wait = auth.password_wait(ip)
+    if wait:
+        return _login_error(f"Trop d'essais : réessayez dans {wait} s", next_url)
+    if not auth.password_ok(ip, str(form.get("password") or "")):
+        log.warning("connexion refusée (mot de passe) depuis %s", ip)
+        return _login_error("Mot de passe incorrect", next_url)
+    return _logged_in(request, "admin", "password", next_url)
+
+
+@app.get("/auth/oidc")
+def login_oidc(request: Request, next: str = "/"):
+    if not auth.oidc_enabled():
+        return _login_error("La connexion OIDC n'est pas configurée", next)
+    try:
+        url, flow = auth.start(_base(request), next)
+    except auth.OidcError as e:
+        return _login_error(str(e), next)
+    r = RedirectResponse(url, status_code=303)
+    r.set_cookie(auth.FLOW_COOKIE, flow, max_age=auth.FLOW_TTL, httponly=True, samesite="lax",
+                 secure=_secure(request), path="/auth/")
+    return r
+
+
+@app.get("/auth/callback")
+def login_callback(request: Request, code: str = "", state: str = "", error: str = "", error_description: str = ""):
+    if error:
+        return _login_error(f"Connexion refusée par le fournisseur : {error_description or error}")
+    try:
+        user, next_url = auth.finish(_base(request), code, state, request.cookies.get(auth.FLOW_COOKIE))
+    except auth.OidcError as e:
+        log.warning("connexion OIDC refusée : %s", e)
+        return _login_error(str(e))
+    log.info("connexion OIDC : %s", user)
+    return _logged_in(request, user, "oidc", next_url)
+
+
+@app.post("/auth/logout")
+def logout():
+    r = RedirectResponse("/auth/login", status_code=303)
+    r.delete_cookie(auth.COOKIE, path="/")
+    return r
+
+
+@app.get("/api/me")
+def me(request: Request):
+    u = getattr(request.state, "user", None)
+    return {"auth": auth.enabled(), "user": u.get("u") if u else None, "via": u.get("via") if u else None}
 
 
 # --- interface ----------------------------------------------------------------

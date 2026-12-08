@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Connexion · Postero</title>
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+  <meta name="theme-color" content="#101014" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f5f5f8" media="(prefers-color-scheme: light)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Postero">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="/static/icons/favicon-64.png">
+  <script>try { const t = localStorage.getItem("postero.theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;display=swap">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="login">
+  <div class="login-box">
+    <img src="/static/icons/icon-192.png" alt="" width="72" height="72" class="login-icon">
+    <h1 class="brand">postero<span>.</span></h1>
+    <p id="login-error" class="login-error" role="alert" hidden></p>
+    <form id="login-pw" method="post" action="/auth/password" hidden>
+      <input type="hidden" name="next">
+      <label>Mot de passe<input name="password" type="password" autocomplete="current-password" required autofocus></label>
+      <button class="primary" type="submit">Se connecter</button>
+    </form>
+    <p id="login-or" class="login-or" hidden><span>ou</span></p>
+    <a id="login-oidc" class="login-oidc" href="/auth/oidc" hidden>Se connecter avec <span></span></a>
+  </div>
+  <script src="/static/login.js"></script>
+</body>
+</html>

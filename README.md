@@ -82,10 +82,25 @@ Ces points reposent sur la documentation d'Emby et sur des échanges de forum, p
 - Le rafraîchissement demandé après écriture d'un fichier : si Emby n'affiche pas la nouvelle affiche, lancez « Actualiser les métadonnées » sur le titre dans Emby, ou utilisez le mode API.
 - Pour les films à versions multiples, Emby n'utilise `poster.jpg` que si le nom du fichier avant le premier tiret correspond au nom du dossier.
 
+## Connexion
+
+Sans réglage, l'interface est ouverte à quiconque l'atteint. Dès qu'une méthode est configurée dans le compose, une page de connexion protège tout, et la session dure 30 jours (`SESSION_DAYS`). La déconnexion est dans **Réglages > Compte**.
+
+- **Mot de passe** : `APP_PASSWORD`. Après 5 essais manqués en 5 minutes, il faut attendre. Changer le mot de passe ferme les sessions ouvertes avec l'ancien. Un en-tête `Authorization: Basic` avec ce mot de passe reste accepté, pour les scripts.
+- **OIDC** (Authelia, Authentik, Pocket ID, Keycloak…) : déclarez Postero comme client dans votre fournisseur, avec l'adresse de retour `https://postero.example.com/auth/callback`, puis renseignez :
+  - `OIDC_ISSUER` : l'adresse du fournisseur (celle qui sert `/.well-known/openid-configuration`) ;
+  - `OIDC_CLIENT_ID` et `OIDC_CLIENT_SECRET` (le secret peut manquer pour un client public : PKCE est toujours utilisé) ;
+  - `PUBLIC_URL` : l'adresse publique de Postero, pour l'adresse de retour et le cookie « Secure » en HTTPS ;
+  - facultatif : `OIDC_NAME` (libellé du bouton), `OIDC_ALLOWED_USERS` (identifiants ou e-mails, séparés par des virgules), `OIDC_ALLOWED_GROUPS` (groupes ; le scope `groups` est alors demandé), `OIDC_GROUPS_CLAIM` (`groups` par défaut), `OIDC_SCOPES`.
+
+  Sans `OIDC_ALLOWED_USERS` ni `OIDC_ALLOWED_GROUPS`, tout compte du fournisseur peut entrer : limitez l'accès d'un côté ou de l'autre.
+
+Les deux méthodes peuvent cohabiter. Les sessions sont signées avec `SESSION_SECRET`, ou à défaut avec une clé générée dans `data/session_secret` (à ne pas partager).
+
 ## Données et sécurité
 
 - `data/settings.json` contient vos clés (droits 600) ; elles ne sont jamais renvoyées au navigateur.
-- La clé API d'Emby est une clé d'administrateur : n'exposez pas l'outil sur Internet sans `APP_PASSWORD` et sans reverse proxy HTTPS.
+- La clé API d'Emby est une clé d'administrateur : n'exposez pas l'outil sur Internet sans connexion (mot de passe ou OIDC) et sans reverse proxy HTTPS.
 - Polices personnalisées : déposez des fichiers `.ttf` ou `.otf` dans `data/fonts`, elles apparaissent dans l'éditeur.
 
 ## Développement
