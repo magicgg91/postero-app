@@ -85,6 +85,8 @@ const STATUS = { todo: "à traiter", redhead: "affiche importée", done: "rempla
 // Statuts de la barre latérale : libellé du filtre et titre de la liste.
 const STATUS_LIST = [["todo", "À traiter"], ["redhead", "Affiche importée"], ["done", "Remplacés"], ["ignored", "Ignorés"], ["all", "Tous"]];
 const KIND = { Movie: "film", Series: "série", Season: "saison", BoxSet: "collection" };
+// Libellés des types et catégories de médiathèques ; les types affichés sont ceux qu'Emby renvoie.
+const KINDS = { Movie: "Films", Series: "Séries", Season: "Saisons", BoxSet: "Collections" };
 const F = { type: "", lib: "", status: "todo", q: "", page: 1, rows: 10, cols: 6, n: 60, sort: "alpha", missing: false, new: false };
 const SORTS = ["alpha", "added", "year", "year_asc"];
 let lastTotal = 0;
@@ -260,14 +262,33 @@ function renderFilters(d) {
     el("button", { type: "button", class: "fbtn st-" + v, "aria-pressed": String(F.status === v), onclick: () => setFilter("status", v) },
       el("span", { class: "dot", "aria-hidden": "true" }), el("span", { class: "lbl" }, label),
       el("span", { class: "n" }, fmt(d.counts[v] || 0)))));
+  // Types : ceux que contient Emby (au dernier scan), plus celui qui est choisi s'il a disparu.
+  const types = [...(d.types || []), ...(F.type && !(d.types || []).includes(F.type) ? [F.type] : [])];
+  $("#f-type").replaceChildren(...[["", "Tous"], ...types.map((t) => [t, KINDS[t] || t])].map(([v, label]) =>
+    el("button", { type: "button", "data-v": v, "aria-pressed": String(F.type === v) }, label)));
+  // Médiathèques d'Emby, dans son ordre, rangées par catégorie d'après leur contenu (films, séries, collections,
+  // ou mixtes) ; avec un type choisi, seules celles qui en contiennent restent.
+  const cat = (n) => {
+    const t = (d.lib_types?.[n] || []).map((x) => (x === "Season" ? "Series" : x));
+    return new Set(t).size === 1 ? KINDS[t[0]] : "Mixtes";
+  };
+  const shown = d.libraries.filter((l) => !F.type || d.lib_counts[l] || l === F.lib);
+  const cats = [...new Set(shown.map(cat))];
   const libs = [["", "Toutes", Object.values(d.lib_counts).reduce((a, b) => a + b, 0)],
-    ...d.libraries.map((l) => [l, l, d.lib_counts[l] || 0])];
-  $("#f-lib").replaceChildren(...libs.map(([v, label, n]) =>
+    ...shown.map((l) => [l, l, d.lib_counts[l] || 0])];
+  const btn = ([v, label, n]) =>
     el("button", { type: "button", class: "fbtn", "aria-pressed": String(F.lib === v), onclick: () => setFilter("lib", v) },
       el("span", { class: "ini", "aria-hidden": "true" }, v ? initials(label) : stackIcon()),
-      el("span", { class: "lbl" }, label), el("span", { class: "n" }, fmt(n)))));
-  // Téléphone : la bibliothèque choisie sur une ligne, avec son nombre de titres.
-  $("#f-lib-sel").replaceChildren(...libs.map(([v, label, n]) => el("option", { value: v }, `${label} (${fmt(n)})`)));
+      el("span", { class: "lbl" }, label), el("span", { class: "n" }, fmt(n)));
+  $("#f-lib").replaceChildren(btn(libs[0]),
+    ...(cats.length > 1 ? cats.flatMap((c) => [el("h3", { class: "fsub" }, c), ...libs.slice(1).filter(([v]) => cat(v) === c).map(btn)])
+      : libs.slice(1).map(btn)),
+    ...(d.ignored?.length ? [el("p", { class: "fnote muted", title: "Médiathèques d'Emby sans film ni série : Postero ne s'en occupe pas" },
+      `Non gérées : ${d.ignored.join(", ")}`)] : []));
+  // Téléphone : la médiathèque choisie sur une ligne, avec son nombre de titres ; la liste par catégorie.
+  const opt = ([v, label, n]) => el("option", { value: v }, `${label} (${fmt(n)})`);
+  $("#f-lib-sel").replaceChildren(opt(libs[0]), ...(cats.length > 1
+    ? cats.map((c) => el("optgroup", { label: c }, ...libs.slice(1).filter(([v]) => cat(v) === c).map(opt))) : libs.slice(1).map(opt)));
   $("#f-lib-sel").value = F.lib;
   const cur = libs.find(([v]) => v === F.lib) || libs[0];
   $(".lib-pick .lbl").textContent = cur[1];

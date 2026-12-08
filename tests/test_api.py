@@ -40,13 +40,15 @@ def env(tmp_path, monkeypatch):
         ],
         "BoxSet": [],
     }
-    calls = {"posts": [], "refresh": [], "items": items}  # items : un test peut ajouter des titres avant de scanner
+    libs = [{"Name": "Films", "CollectionType": "movies", "ItemId": "L1"},
+            {"Name": "Séries", "CollectionType": "tvshows", "ItemId": "L2"}]
+    # items et libs : un test peut ajouter des titres ou des médiathèques avant de scanner
+    calls = {"posts": [], "refresh": [], "items": items, "libs": libs}
 
     def handler(req: httpx.Request) -> httpx.Response:
         path = req.url.path
         if path == "/emby/Library/VirtualFolders":
-            return httpx.Response(200, json=[{"Name": "Films", "CollectionType": "movies", "ItemId": "L1"},
-                                             {"Name": "Séries", "CollectionType": "tvshows", "ItemId": "L2"}])
+            return httpx.Response(200, json=libs)
         if path == "/emby/Items":
             rows = items[req.url.params.get("ParentId") or req.url.params["IncludeItemTypes"]]
             return httpx.Response(200, json={"Items": rows, "TotalRecordCount": len(rows)})
@@ -1126,3 +1128,33 @@ def test_settings_test_by_part(env, monkeypatch):
 
     # Sans partie : tout, avec le dossier d'import
     assert set(client.post("/api/settings/test").json()) == {"emby", "tmdb", "fanart", "import"}
+
+
+def test_libraries_and_types_come_from_emby(env, monkeypatch):
+    """Médiathèques et types lus dans Emby : ordre d'Emby, types d'après leur contenu, collections dans la médiathèque
+    des collections d'Emby (son vrai nom), médiathèques sans film ni série signalées comme non gérées."""
+    client, tmp, imp, calls = env
+    _fresh_data(client, tmp, imp, monkeypatch)
+    libs, items = calls["libs"], calls["items"]
+    libs[:] = [{"Name": "Animation", "CollectionType": "movies", "ItemId": "L5"}, *libs,
+               {"Name": "Mes sagas", "CollectionType": "boxsets", "ItemId": "L4"},
+               {"Name": "Special", "CollectionType": "homevideos", "ItemId": "L3"},
+               {"Name": "Listes de lecture", "CollectionType": "playlists", "ItemId": "L6"}]
+    saga = {"Id": "90", "Type": "BoxSet", "Name": "Dune - Saga", "Path": "/config/collections/Dune [boxset]"}
+    items.update({"L5": [{"Id": "50", "Type": "Movie", "Name": "Coco", "Path": "/m/Coco.mkv"}, dict(saga)],
+                  "L4": [saga], "L3": [], "L6": []})
+    try:
+        client.post("/api/scan")
+        r = client.get("/api/items?status=all").json()
+        assert r["libraries"] == ["Animation", "Films", "Séries", "Mes sagas"]
+        assert r["lib_types"] == {"Animation": ["Movie"], "Films": ["Movie"], "Séries": ["Series", "Season"], "Mes sagas": ["BoxSet"]}
+        assert r["types"] == ["Movie", "Series", "Season", "BoxSet"]
+        assert r["ignored"] == ["Special", "Listes de lecture"]
+        assert {i["id"]: i["library"] for i in r["items"]}["90"] == "Mes sagas"
+        # Sans film ni série, le type « Films » disparaît des filtres
+        items["L1"], items["L5"] = [], [dict(saga)]
+        client.post("/api/scan")
+        assert client.get("/api/items?status=all").json()["types"] == ["Series", "Season", "BoxSet"]
+    finally:
+        for k in ("L3", "L4", "L5", "L6"):
+            items.pop(k, None)
