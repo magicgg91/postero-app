@@ -44,6 +44,7 @@ const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toas
 $("#nav").addEventListener("click", (e) => {
   const tab = e.target.dataset.tab;
   if (!tab) return;
+  if (!$("#drawer").hidden) closeDrawer(false);
   document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("on", b === e.target));
   document.querySelectorAll("main > section").forEach((s) => (s.hidden = s.id !== "tab-" + tab));
   if (tab === "history") guard(loadHistory)();
@@ -85,6 +86,7 @@ function writeUrl(push) {
   if (F.n !== 60) u.set("n", F.n);
   const url = location.pathname + (u.toString() ? "?" + u : "");
   if (url !== location.pathname + location.search) history[push ? "pushState" : "replaceState"](null, "", url);
+  listSearch = listPart(location.search);
 }
 
 // Numéros affichés : une fenêtre de 10 pages (5 sur petit écran) autour de la page courante,
@@ -180,10 +182,22 @@ $("#f-limit").addEventListener("change", (e) => {
 });
 let qTimer;
 $("#f-q").addEventListener("input", (e) => { clearTimeout(qTimer); qTimer = setTimeout(() => setFilter("q", e.target.value.trim(), false), 300); });
-window.addEventListener("popstate", () => { readUrl(); guard(loadItems)(); });
+let listSearch = listPart(location.search);
+function listPart(search) {
+  const u = new URLSearchParams(search);
+  u.delete("item");
+  return u.toString();
+}
+window.addEventListener("popstate", () => {
+  const item = new URLSearchParams(location.search).get("item");
+  if (item) { if (S.item?.id !== item || $("#drawer").hidden) guard(openDrawer)(item, false); }
+  else if (!$("#drawer").hidden) showDrawer(false);
+  if (listPart(location.search) !== listSearch) { listSearch = listPart(location.search); readUrl(); guard(loadItems)(); }
+});
 window.matchMedia("(max-width: 600px)").addEventListener("change", () => guard(loadItems)());
 // Flèches gauche et droite : page précédente ou suivante (hors saisie, tiroir fermé).
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("#drawer").hidden) { closeDrawer(); return; }
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   if ($("#tab-items").hidden || !$("#drawer").hidden) return;
   if (e.target.closest("input, select, textarea, [contenteditable]")) return;
@@ -224,7 +238,38 @@ function thumb(kind, ref, src, caption) {
   return f;
 }
 
-async function openDrawer(id) {
+// --- fiche d'un titre (modale) ----------------------------------------------------
+// La fiche remplace la liste sous le menu ; ?item= dans l'adresse la rouvre au rechargement
+// et le bouton Précédent du navigateur la ferme. La position dans la grille est restaurée.
+// Hauteur réelle du menu (il passe sur deux lignes sur petit écran) : l'en-tête de la fiche se colle dessous.
+new ResizeObserver(([e]) => document.documentElement.style.setProperty("--head-h", e.target.offsetHeight + "px"))
+  .observe($("header"));
+let scrollBefore = 0;
+function showDrawer(on) {
+  const open = !$("#drawer").hidden;
+  if (on === open) return;
+  if (on) scrollBefore = window.scrollY;
+  $("#drawer").hidden = !on;
+  document.body.classList.toggle("modal-open", on);
+  window.scrollTo(0, on ? 0 : scrollBefore);
+}
+
+function closeDrawer(useHistory = true) {
+  if ($("#drawer").hidden) return;
+  if (useHistory && history.state?.item) { history.back(); return; }
+  const u = new URLSearchParams(location.search);
+  u.delete("item");
+  history.replaceState(null, "", location.pathname + (u.toString() ? "?" + u : ""));
+  showDrawer(false);
+}
+
+async function openDrawer(id, push = true) {
+  if (push) {
+    const u = new URLSearchParams(location.search);
+    u.set("item", id);
+    history.pushState({ item: id }, "", location.pathname + "?" + u);
+  }
+  if ($("#tab-items").hidden) $('#nav button[data-tab="items"]').click();
   const d = await api("/api/items/" + id);
   S.item = d; S.source = null; S.style = defaultStyle(d);
   $("#d-title").textContent = d.display;
@@ -233,7 +278,7 @@ async function openDrawer(id) {
     : `Fichier visé : ${t.dir}/${t.file} (${t.reason})${t.dir_exists ? "" : " — dossier introuvable pour l'outil"}`;
   $("#preview").hidden = true; $("#p-hint").hidden = false; $("#a-out").textContent = "";
   $("#c-lang").value = "";
-  $("#drawer").hidden = false;
+  showDrawer(true);
   buildStyle();
   const cur = thumb("emby", d.id, `/api/emby-image/${d.id}?w=200`, "Affiche actuelle");
   $("#c-current").replaceChildren(el("div", { class: "thumbs" }, cur));
@@ -274,7 +319,8 @@ async function loadCandidates() {
   $("#c-tmdb").replaceChildren(...d.tmdb.map((p) => thumb("tmdb", p.file_path, p.thumb, `${p.lang} · ${p.width}×${p.height}`)));
 }
 $("#c-lang").addEventListener("change", guard(loadCandidates));
-$("#d-close").addEventListener("click", () => { $("#drawer").hidden = true; });
+$("#d-close").addEventListener("click", () => closeDrawer());
+$("#d-back").addEventListener("click", () => closeDrawer());
 
 function selectSource(kind, ref, src, fig) {
   document.querySelectorAll("#drawer figure").forEach((f) => f.classList.remove("sel"));
@@ -388,7 +434,7 @@ $("#a-go").addEventListener("click", guard(async () => {
 }));
 $("#a-ignore").addEventListener("click", guard(async () => {
   await api(`/api/items/${S.item.id}/decision`, { json: { status: "ignored" } });
-  $("#drawer").hidden = true; await loadItems();
+  closeDrawer(); await loadItems();
 }));
 
 // --- import -------------------------------------------------------------------
@@ -443,4 +489,9 @@ $("#test").addEventListener("click", guard(async () => {
 (async () => {
   readUrl();
   try { S.fonts = await api("/api/fonts"); await loadPresets(); await loadItems(); } catch (e) { toast(e.message); }
+  const item = new URLSearchParams(location.search).get("item");
+  if (item) {
+    history.replaceState({ item }, "", location.href);
+    guard(openDrawer)(item, false);
+  }
 })();

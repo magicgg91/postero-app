@@ -106,10 +106,11 @@
   </section>
 </main>
 
-<aside id="drawer" hidden>
+<aside id="drawer" role="dialog" aria-modal="true" aria-labelledby="d-title" hidden>
   <div class="drawer-head">
+    <button id="d-back" type="button" class="back" title="Retour aux titres (Échap)">‹ Titres</button>
     <h2 id="d-title"></h2>
-    <button id="d-close" aria-label="Fermer">✕</button>
+    <button id="d-close" type="button" aria-label="Fermer" title="Fermer (Échap)">✕</button>
   </div>
   <p id="d-target" class="muted"></p>
   <div class="cols">
