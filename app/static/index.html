@@ -27,7 +27,7 @@
 <body>
 <div class="side">
 <header>
-  <h1 class="brand">p<span class="b-rest">ostero</span><span>.</span></h1>
+  <h1 class="brand"><a href="/" id="home" title="Accueil" aria-label="Postero, accueil">p<span class="b-rest">ostero</span><span>.</span></a></h1>
   <nav id="nav" aria-label="Sections">
     <button type="button" data-tab="items" aria-label="Titres" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"></rect><rect x="14" y="3" width="7" height="9" rx="1"></rect><rect x="3" y="15" width="7" height="6" rx="1"></rect><rect x="14" y="15" width="7" height="6" rx="1"></rect></svg><span>Titres</span></button>
     <button type="button" data-tab="settings" aria-label="Réglages" class="nav-settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg><span>Réglages</span></button>
@@ -263,7 +263,11 @@
         <section class="set-card" id="set-sources">
           <h3>Sources d'affiches</h3>
           <p class="muted set-desc">Où chercher des affiches pour un titre, en plus de vos imports.</p>
-          <h4>TMDB</h4>
+          <p class="muted note-tight">Une source coupée garde sa clé mais n'est plus interrogée du tout, et son onglet disparaît de la fiche. Vos imports sont toujours là.</p>
+          <!-- Une source par bloc repliable, interrupteur sur sa ligne (maquette du 8 décembre 2026). -->
+          <details class="src-blk" open>
+            <summary><span class="name">TMDB</span><input type="checkbox" name="tmdb_enabled" class="sw" role="switch" aria-label="Utiliser TMDB" title="Utiliser TMDB"></summary>
+            <div class="blk-body">
           <label>Clé API TMDB (v3 ou jeton v4)<input name="tmdb_key" type="password"></label>
           <div class="field" role="group" aria-labelledby="langs-h">
             <span id="langs-h">Langues des affiches TMDB, dans l'ordre d'affichage</span>
@@ -271,17 +275,29 @@
             <div class="langs-add"><select id="lang-pick" aria-label="Langue à ajouter"></select><button type="button" id="lang-add">Ajouter</button></div>
             <input type="hidden" name="tmdb_languages">
           </div>
-          <label>Largeur minimale (les affiches plus petites sont masquées dans la fiche, un clic les montre)
-            <select name="tmdb_min_width"><option value="0">aucune</option><option value="500">500 px</option><option value="1000">1000 px (taille de l'affiche enregistrée)</option><option value="1500">1500 px</option><option value="2000">2000 px</option></select></label>
+          <label>Largeur minimale
+            <select name="tmdb_min_width" data-seg="Aucune|500|1000|1500|2000"><option value="0">aucune</option><option value="500">500 px</option><option value="1000">1000 px (taille de l'affiche enregistrée)</option><option value="1500">1500 px</option><option value="2000">2000 px</option></select>
+            <small class="seg-hint">Les affiches plus petites sont masquées dans la fiche, un clic les montre.</small></label>
           <label>Dans chaque langue, ranger par
-            <select name="tmdb_sort"><option value="rating">note</option><option value="votes">nombre de votes</option><option value="size">taille</option></select></label>
-          <h4>Fanart.tv (optionnel)</h4>
-          <label>Clé API personnelle Fanart.tv (affiches de films, de séries et de saisons, dans l'ordre des langues ci-dessus)<input name="fanart_key" type="password"></label>
-          <h4>ThePosterDB (optionnel)</h4>
-          <label class="check"><input type="checkbox" name="tpdb_enabled"> Rechercher sur ThePosterDB à l'ouverture d'un titre (voir l'avertissement dans l'onglet Import)</label>
+            <select name="tmdb_sort" data-seg="Note|Votes|Taille"><option value="rating">note</option><option value="votes">nombre de votes</option><option value="size">taille</option></select></label>
+            </div>
+          </details>
+          <details class="src-blk">
+            <summary><span class="name">ThePosterDB</span><input type="checkbox" name="tpdb_enabled" class="sw" role="switch" aria-label="Utiliser ThePosterDB" title="Utiliser ThePosterDB"></summary>
+            <div class="blk-body">
+          <p class="muted note-tight">Une recherche à l'ouverture d'un titre, rien d'autre (voir l'avertissement dans l'onglet Import).</p>
           <label>Artiste préféré, facultatif (ses affiches passent en tête)<input name="tpdb_user" placeholder="Nom d'un artiste ThePosterDB"></label>
           <label>Cookie de session (facultatif, à copier depuis votre navigateur connecté)<input name="tpdb_cookie" type="password"></label>
           <label>Délai entre deux requêtes (secondes, minimum 1)<input name="tpdb_delay" type="number" min="1" max="30" step="0.5"></label>
+            </div>
+          </details>
+          <details class="src-blk">
+            <summary><span class="name">Fanart.tv</span><input type="checkbox" name="fanart_enabled" class="sw" role="switch" aria-label="Utiliser Fanart.tv" title="Utiliser Fanart.tv"></summary>
+            <div class="blk-body">
+          <p class="muted note-tight">Affiches de films, de séries et de saisons, dans l'ordre des langues de TMDB.</p>
+          <label>Clé API personnelle Fanart.tv<input name="fanart_key" type="password"></label>
+            </div>
+          </details>
         </section>
         <section class="set-card" id="set-files">
           <h3>Fichiers et chemins</h3>
@@ -297,27 +313,27 @@
           <h3>Écriture des affiches</h3>
           <p class="muted set-desc">Comment une affiche choisie est enregistrée.</p>
           <label>Mode d'écriture
-        <select name="write_mode">
+        <select name="write_mode" data-seg="Fichier|API Emby|Les deux" data-seg-note>
           <option value="file">Fichier dans le dossier du média</option>
           <option value="api">Envoi direct à Emby (API)</option>
           <option value="both">Les deux</option>
         </select></label>
           <label>Nom du fichier des films
-        <select name="movie_naming">
+        <select name="movie_naming" data-seg="Auto|poster.jpg|nom-poster" data-seg-note>
           <option value="auto">Automatique (dossier dédié ou partagé)</option>
           <option value="poster">Toujours poster.jpg</option>
           <option value="name">Toujours nom-du-film-poster.jpg</option>
         </select></label>
-          <label class="check"><input type="checkbox" name="refresh_after"> Demander un rafraîchissement des images à Emby après écriture</label>
-          <label class="check"><input type="checkbox" name="dry_run"> Mode simulation (n'écrit rien)</label>
+          <label class="check"><input type="checkbox" name="refresh_after" class="sw" role="switch"> Demander un rafraîchissement des images à Emby après écriture</label>
+          <label class="check"><input type="checkbox" name="dry_run" class="sw" role="switch"> Mode simulation (n'écrit rien)</label>
         </section>
         <section class="set-card" id="set-notify">
           <h3>Notifications</h3>
           <p class="muted set-desc">Prévenir sur votre téléphone ou votre messagerie, par <a href="https://github.com/caronc/apprise/wiki" target="_blank" rel="noopener">Apprise</a> : une adresse couvre Telegram, ntfy, Discord, Gotify, le courriel…</p>
           <label><span>Adresses Apprise (une par ligne, par exemple <code>ntfys://ntfy.sh/mon-sujet</code> ou <code>tgram://jeton/identifiant</code>)</span>
         <textarea name="notify_url" rows="2" spellcheck="false"></textarea></label>
-          <label class="check"><input type="checkbox" name="notify_new"> Nouveaux titres après un scan automatique (seulement s'il y en a)</label>
-          <label class="check"><input type="checkbox" name="notify_errors"> Erreurs : scan automatique raté, ThePosterDB en pause</label>
+          <label class="check"><input type="checkbox" name="notify_new" class="sw" role="switch"> Nouveaux titres après un scan automatique (seulement s'il y en a)</label>
+          <label class="check"><input type="checkbox" name="notify_errors" class="sw" role="switch"> Erreurs : scan automatique raté, ThePosterDB en pause</label>
           <div class="bar"><button type="button" id="notify-test">Tester</button><span id="notify-out" class="muted" role="status"></span></div>
         </section>
         <div class="bar set-save"><button class="primary" type="submit">Enregistrer</button><button type="button" id="test">Tester les connexions</button><span class="test-res" role="status"></span></div>
@@ -326,13 +342,13 @@
         <h3>Apparence</h3>
         <p class="muted set-desc">Sur cet appareil seulement. Le bouton en bas du menu bascule aussi entre clair et sombre.</p>
         <label class="field">Thème
-          <select id="theme">
+          <select id="theme" data-seg="Système|Sombre|Clair">
         <option value="system">Comme le système</option>
         <option value="dark">Sombre</option>
         <option value="light">Clair</option>
       </select></label>
         <label class="field">Retouches dans la fiche d'un titre
-          <select id="insp-layout">
+          <select id="insp-layout" data-seg="Blocs|Onglets" data-seg-note>
             <option value="cards">Blocs repliables, un seul ouvert à la fois</option>
             <option value="tabs">Onglets</option>
           </select></label>
@@ -347,7 +363,7 @@
         <p id="bk-info" class="muted"></p>
       <div class="bar">
         <label class="inline">Supprimer celles de plus de
-          <select id="bk-age">
+          <select id="bk-age" data-seg="3 mois|6 mois|1 an|2 ans">
             <option value="90">3 mois</option>
             <option value="180" selected>6 mois</option>
             <option value="365">1 an</option>
@@ -404,6 +420,8 @@
 
   <div class="fiche">
     <section class="panel src" aria-label="Sources">
+      <div class="src-head"><h2>Choix de l'affiche</h2><button id="src-fold" type="button" class="link" aria-expanded="true">Replier <span aria-hidden="true">˄</span></button></div>
+      <button id="src-sum" type="button" class="src-sum" aria-expanded="false"><img alt=""><span class="t"><b></b><small></small></span><span class="c">Changer <span aria-hidden="true">˅</span></span></button>
       <div class="tabs" role="tablist" aria-label="Sources des affiches">
         <button type="button" role="tab" id="t-tpdb" data-src="tpdb" aria-controls="p-tpdb">ThePosterDB <span class="n"></span></button>
         <button type="button" role="tab" id="t-import" data-src="import" aria-controls="p-import">Importées <span class="n"></span></button>

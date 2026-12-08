@@ -64,6 +64,15 @@ $(".side").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-tab]");
   if (b) setTab(b.dataset.tab);
 });
+// Logo (« postero. » sur téléphone, « p. » en haut du rail) : retour à l'accueil, la liste « À traiter » en haut,
+// fiche fermée, sans recherche ni filtre (le tri et le nombre par page restent).
+$("#home").addEventListener("click", (e) => {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; // nouvel onglet : lien normal
+  e.preventDefault();
+  if (document.body.classList.contains("sheet-open")) closeSheet();
+  goList("", "todo");
+  window.scrollTo(0, 0);
+});
 
 // --- liste des titres ---------------------------------------------------------
 // L'état de la liste vit dans l'adresse (?type=&lib=&status=&q=&page=&n=) : le bouton Précédent
@@ -581,6 +590,7 @@ async function openDrawer(id, push = true) {
   if ($("#tab-items").hidden) $('#nav button[data-tab="items"]').click();
   const d = await api("/api/items/" + id);
   S.item = d; S.source = null; S.logos = null; S.style = styleIn(store.get(styleKey(d)), d);
+  srcSummary();
   $("#d-title").textContent = d.display;
   $("#d-meta").textContent = [d.year, KIND[d.type], quality(d).join(" ").replace("DV", "Dolby Vision").replace("ATMOS", "Atmos")].filter(Boolean).join(" · ");
   const t = d.target;
@@ -657,10 +667,11 @@ function setCount(k, n) {
   S.n[k] = n;
   $(`#t-${k} .n`).textContent = n == null ? "" : String(n);
   $("#t-" + k).classList.toggle("empty", n === 0);
+  srcSummary();
   if (S.tabTouched) return;
   const pick = ["import", "tpdb", "tmdb", "fanart"].find((t) => S.n[t] > 0 && (t !== "tpdb" || S.tpdbOn));
   if (pick) showTab(pick);
-  else if (!S.tpdbOn && S.tab === "tpdb") showTab("tmdb");
+  else if ($("#t-" + S.tab)?.hidden) showTab("import");  // onglet masqué (source coupée dans les Réglages)
 }
 $(".tabs").addEventListener("click", (e) => {
   const b = e.target.closest("[role=tab]");
@@ -763,6 +774,7 @@ async function loadCandidates() {
     ? d.redhead.map((r) => thumb("import", r.rel, `/api/import/image?rel=${encodeURIComponent(r.rel)}&w=200`, `${r.title} ${r.year || ""} · ${r.score}`))
     : [el("span", { class: "muted" }, "Aucune affiche importée ne correspond.")]));
   $("#c-tmdb-err").textContent = d.tmdb_error || (d.tmdb_guess ? "Identifiant TMDB deviné d'après le titre : à vérifier." : "");
+  $("#t-tmdb").hidden = d.tmdb_enabled === false;  // TMDB coupé dans les Réglages : pas d'onglet
   TM.all = d.tmdb; TM.min = d.tmdb_min_width || 0; TM.showSmall = false;
   renderTmdb();
   S.logos = d.logos || [];
@@ -770,7 +782,7 @@ async function loadCandidates() {
   renderLogos(); hints();
   S.nRedhead = d.redhead.length;
   setCount("import", S.nRedhead + S.nManual);
-  setCount("tmdb", d.tmdb.length);
+  setCount("tmdb", d.tmdb_enabled === false ? null : d.tmdb.length);
 }
 
 // Affiches ajoutées à la main dans la fiche : adresse, collage ou fichier. Gardées pour ce titre.
@@ -855,10 +867,38 @@ $("#c-lang").addEventListener("change", guard(() => Promise.all([loadCandidates(
 $("#d-close").addEventListener("click", () => closeDrawer());
 $("#d-back").addEventListener("click", () => closeDrawer());
 
+// Téléphone et tablette (maquette du 8 décembre 2026) : le choix de l'affiche se replie à la main en une ligne
+// (vignette choisie, sa source, « Changer ») pour arriver vite aux retouches ; replié, il le reste d'un titre à l'autre.
+const SRC_NAMES = { import: "Importée", manual: "Ajoutée", tpdb: "ThePosterDB", tmdb: "TMDB", fanart: "Fanart", emby: "Actuelle" };
+function srcSummary() {
+  const fig = S.source && document.querySelector("#drawer .src figure.sel");
+  const img = $("#src-sum img");
+  img.hidden = !fig;
+  if (fig) img.src = fig.querySelector("img")?.src || "";
+  const cap = fig?.querySelector("figcaption")?.textContent.trim();
+  $("#src-sum b").textContent = !S.source ? "Aucune affiche choisie"
+    : S.source.kind === "emby" ? cap || "Affiche actuelle" : [SRC_NAMES[S.source.kind] || "Affiche", cap].filter(Boolean).join(" · ");
+  // Les sources qui ont des affiches, avec leur nombre.
+  const found = [...document.querySelectorAll("#drawer .src .tabs button[data-src]:not([hidden])")]
+    .filter((b) => S.n?.[b.dataset.src] > 0).map((b) => b.textContent.replace(/\s+/g, " ").trim());
+  $("#src-sum small").textContent = found.length ? found.join(" · ") : "Aucune autre affiche trouvée";
+}
+function foldSources(on, save = true) {
+  $("#drawer .src").classList.toggle("folded", on);
+  $("#src-fold").setAttribute("aria-expanded", String(!on));
+  $("#src-sum").setAttribute("aria-expanded", String(!on));
+  if (on) srcSummary();
+  if (save) store.set("postero.srcFold", on);
+}
+$("#src-fold").addEventListener("click", () => foldSources(true));
+$("#src-sum").addEventListener("click", () => foldSources(false));
+foldSources(!!store.get("postero.srcFold"), false);
+
 function selectSource(kind, ref, src, fig) {
   document.querySelectorAll("#drawer .src figure").forEach((f) => f.classList.remove("sel"));
   fig.classList.add("sel");
   S.source = { kind, ref };
+  srcSummary();
   S.thumb = kind === "import" ? `/api/import/image?rel=${encodeURIComponent(ref)}&w=600`
     : kind === "manual" ? `/api/manual/image?ref=${encodeURIComponent(ref)}&w=600`
     : kind === "tpdb" ? `/api/tpdb/image/${ref}?w=600`
@@ -1560,6 +1600,7 @@ document.querySelectorAll(".theme-toggle").forEach((b) => b.addEventListener("cl
   const t = shownTheme() === "dark" ? "light" : "dark";
   try { localStorage.setItem("postero.theme", t); } catch { /* stockage indisponible */ }
   $("#theme").value = t;
+  syncSegs();
   applyTheme(t);
 }));
 {
@@ -1756,6 +1797,7 @@ async function loadSettings() {
     else el_.value = s[el_.name] ?? "";
   }
   renderLangs();
+  syncSegs(); srcBlocks();
   settingsSummaries(s);
   toolSummaries().catch(() => {});
   // État du scan : dernier passage, prochain passage automatique, dernière erreur du scan automatique.
@@ -2020,7 +2062,7 @@ $("#insp-layout").addEventListener("change", lookSummary);
 function settingsSummaries(s) {
   const every = { 0: "scan à la main", 1: "scan toutes les heures", 6: "scan toutes les 6 h", 12: "scan toutes les 12 h", 24: "scan chaque jour", 168: "scan chaque semaine" };
   sum("emby", [s.emby_url || "adresse à renseigner", every[s.scan_every] || ""].filter(Boolean).join(" · "));
-  const src = [s.tmdb_key_set && "TMDB", s.fanart_key_set && "Fanart.tv", s.tpdb_enabled && "ThePosterDB"].filter(Boolean);
+  const src = [s.tmdb_enabled && s.tmdb_key_set && "TMDB", s.fanart_enabled && s.fanart_key_set && "Fanart.tv", s.tpdb_enabled && "ThePosterDB"].filter(Boolean);
   sum("sources", src.length ? src.join(", ") : "aucune source configurée");
   const n = s.path_map.length, x = (s.exclude_dirs || []).length + (s.exclude_dirs_env || []).length;
   sum("files", `${plural(n, "correspondance")} · ${plural(x, "dossier")} exclu${x > 1 ? "s" : ""}`);
@@ -2193,3 +2235,30 @@ function renderLangs() {
   $("#lang-add").disabled = !$("#lang-pick").options.length;
 }
 $("#lang-add").addEventListener("click", () => { if ($("#lang-pick").value) setLangs([...langCodes(), $("#lang-pick").value], "#lang-pick"); });
+
+// Réglages (maquettes du 8 décembre 2026) : un menu de peu de choix courts devient une rangée de boutons
+// (data-seg="libellés courts|…" sur le <select>, qui reste la valeur du formulaire ; data-seg-note : le libellé
+// complet du choix en petit dessous). Les menus longs ou qui dépendent d'Emby restent des menus.
+function segmented(sel) {
+  const labels = sel.dataset.seg.split("|");
+  const note = sel.hasAttribute("data-seg-note") ? el("small", { class: "seg-note" }) : null;
+  const sync = () => {
+    btns.forEach((b, i) => { const on = sel.options[i].value === sel.value; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
+    if (note) note.textContent = sel.selectedOptions[0]?.textContent || "";
+  };
+  const btns = [...sel.options].map((o, i) => el("button", { type: "button", role: "radio", title: o.textContent,
+    onclick: () => { if (sel.value === o.value) return; sel.value = o.value; sel.dispatchEvent(new Event("change", { bubbles: true })); sync(); } }, labels[i] || o.textContent));
+  sel._segSync = sync;
+  sel.addEventListener("change", sync);
+  sel.classList.add("has-seg");
+  sel.after(el("div", { class: "seg", role: "radiogroup" }, ...btns), ...(note ? [note] : []));
+  sync();
+}
+function syncSegs() { document.querySelectorAll("select.has-seg").forEach((s) => s._segSync?.()); }
+document.querySelectorAll("select[data-seg]").forEach(segmented);
+// Sources d'affiches : l'interrupteur sur la ligne du bloc ne le replie pas ; source coupée, réglages grisés.
+function srcBlocks() { document.querySelectorAll(".src-blk").forEach((d) => d.classList.toggle("off", !d.querySelector("summary .sw").checked)); }
+document.querySelectorAll(".src-blk summary .sw").forEach((i) => {
+  i.addEventListener("click", (e) => e.stopPropagation());
+  i.addEventListener("change", srcBlocks);
+});

@@ -196,12 +196,13 @@ def test_settings(part: str = ""):
         except (ValueError, httpx.HTTPError) as e:
             out["emby"] = {"ok": False, "detail": _why(e)}
     if part in ("", "sources"):
-        try:
-            make_tmdb(cfg).ping()
-            out["tmdb"] = {"ok": True, "detail": "clé valide"}
-        except (ValueError, httpx.HTTPError) as e:
-            out["tmdb"] = {"ok": False, "detail": _why(e)}
-        if cfg["fanart_key"]:
+        if cfg["tmdb_enabled"]:  # source coupée : pas testée, pas interrogée
+            try:
+                make_tmdb(cfg).ping()
+                out["tmdb"] = {"ok": True, "detail": "clé valide"}
+            except (ValueError, httpx.HTTPError) as e:
+                out["tmdb"] = {"ok": False, "detail": _why(e)}
+        if cfg["fanart_enabled"] and cfg["fanart_key"]:
             try:
                 make_fanart(cfg).ping()
                 out["fanart"] = {"ok": True, "detail": "clé valide"}
@@ -570,7 +571,10 @@ def candidates(item_id: str, languages: str = ""):
         raise HTTPException(404, "Titre inconnu")
     cfg = config.load()
     series = by_id.get(it.get("parent_id") or "") if it["type"] == "Season" else None
-    res = {"redhead": INDEX.match(it, series), "tmdb": [], "logos": [], "tmdb_error": None, "tmdb_id": None}
+    res = {"redhead": INDEX.match(it, series), "tmdb": [], "logos": [], "tmdb_error": None, "tmdb_id": None,
+           "tmdb_enabled": bool(cfg["tmdb_enabled"])}
+    if not cfg["tmdb_enabled"]:  # TMDB coupé dans les Réglages : aucune requête (ni affiches ni logos)
+        return res
     base = series or it
     kind = {"Movie": "movie", "BoxSet": "collection"}.get(it["type"], "tv")
     try:
@@ -771,7 +775,7 @@ def item_fanart(item_id: str, languages: str = "", refresh: bool = False):
     """Affiches Fanart.tv d'un titre, à l'ouverture de sa fiche : une requête (gardée 7 jours).
     Films par numéro TMDB, séries et saisons par numéro TVDB de la série ; ordre des langues des Réglages."""
     cfg = config.load()
-    if not cfg["fanart_key"]:
+    if not (cfg["fanart_enabled"] and cfg["fanart_key"]):  # coupé dans les Réglages ou sans clé : aucune requête
         return {"enabled": False, "results": []}
     by_id = _by_id()
     it = by_id.get(item_id)
