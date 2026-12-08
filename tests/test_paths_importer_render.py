@@ -172,20 +172,3 @@ def test_render_tolerates_bad_values():
     render.render(_src(), {"frame": {"enabled": True, "thickness": "abc", "color": "zz"},
                            "texts": [{"text": "x", "size": "huge", "font": "inconnue"}]})
 
-
-def test_remote_entries_match_with_kind():
-    idx = importer.Index()
-    idx.build("/nonexistent")
-    idx.set_remote([
-        {"id": 1, "kind": "Movie", "title": "Dune", "year": 2021, "season": None},
-        {"id": 2, "kind": "Show", "title": "Dune", "year": 2021, "season": None},
-        {"id": 3, "kind": "Collection", "title": "Dune", "year": 2021, "season": None},
-        {"id": 4, "kind": "Show", "title": "Ted Lasso", "year": 2020, "season": 0},
-    ])
-    movie = {"type": "Movie", "name": "Dune", "original": "", "year": 2021, "tmdb": None}
-    assert [m["rel"] for m in idx.match(movie)] == ["tpdb:1"]
-    assert idx.match(movie)[0]["remote"] is True
-    series = {"type": "Series", "name": "Dune", "original": "", "year": 2021, "tmdb": None}
-    assert [m["rel"] for m in idx.match(series)] == ["tpdb:2"]
-    lasso = {"type": "Series", "name": "Ted Lasso", "original": "", "year": 2020, "tmdb": None}
-    assert idx.match({"type": "Season", "idx": 0}, lasso)[0]["rel"] == "tpdb:4"

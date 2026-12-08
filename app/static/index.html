@@ -60,7 +60,7 @@
     <button id="rescan">Réindexer le dossier</button>
 
     <h2 style="margin-top:28px">ThePosterDB</h2>
-    <p>Quand le connecteur est activé (Réglages), l'ouverture d'un titre lance une recherche dans le profil configuré. Rien n'est synchronisé en continu : une requête par titre ouvert, résultats gardés 30 jours, images téléchargées seulement quand elles s'affichent.</p>
+    <p>Quand le connecteur est activé (Réglages), l'ouverture d'un titre cherche ce titre sur ThePosterDB et affiche ses affiches, tous artistes confondus, celles du profil configuré en tête. Rien n'est synchronisé en continu : deux requêtes à la première ouverture d'un titre (la recherche, puis la page du titre), résultats gardés 30 jours, image en pleine résolution téléchargée seulement pour l'affiche choisie.</p>
     <p class="muted">Les conditions de ThePosterDB interdisent l'accès automatisé : c'est un choix personnel, pour un usage privé. Si le site refuse une requête (403, 429), le connecteur se met en pause une heure.</p>
   </section>
 
@@ -94,7 +94,7 @@
       <fieldset>
         <legend>Connecteur ThePosterDB (optionnel)</legend>
         <label class="check"><input type="checkbox" name="tpdb_enabled"> Rechercher sur ThePosterDB à l'ouverture d'un titre (voir l'avertissement dans l'onglet Import)</label>
-        <label>Profil à synchroniser<input name="tpdb_user" placeholder="RedHeadJedi"></label>
+        <label>Artiste préféré (ses affiches passent en tête)<input name="tpdb_user" placeholder="RedHeadJedi"></label>
         <label>Cookie de session (facultatif, à copier depuis votre navigateur connecté)<input name="tpdb_cookie" type="password"></label>
         <label>Délai entre deux requêtes (secondes, minimum 1)<input name="tpdb_delay" type="number" min="1" max="30" step="0.5"></label>
       </fieldset>

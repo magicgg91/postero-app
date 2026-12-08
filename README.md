@@ -30,7 +30,7 @@ Le mode simulation est actif au premier lancement : il montre le fichier qui ser
 
 Deux façons d'alimenter l'outil, qui se combinent :
 
-**1. Recherche à la demande sur ThePosterDB (désactivée par défaut).** Dans Réglages, cochez la recherche ThePosterDB et vérifiez le profil (`RedHeadJedi`). Aucune synchronisation en continu : quand vous ouvrez un titre d'Emby, l'affiche actuelle s'affiche d'abord, puis l'outil fait une seule recherche dans le profil (page filtrée sur le titre, titre original d'abord, puis titre affiché). Le résultat est gardé 30 jours ; « Relancer la recherche » force une nouvelle requête. Les images ne sont téléchargées que lorsqu'elles s'affichent, puis gardées dans `data/tpdb-cache`. Le cookie de session (copié depuis votre navigateur connecté) est facultatif ; il ne sert que si le site refuse le téléchargement sans connexion.
+**1. Recherche à la demande sur ThePosterDB (désactivée par défaut).** Dans Réglages, cochez la recherche ThePosterDB et vérifiez le profil préféré (`RedHeadJedi`). Aucune synchronisation en continu : quand vous ouvrez un titre d'Emby, l'affiche actuelle s'affiche d'abord, puis l'outil cherche le titre sur ThePosterDB (titre original d'abord, titre affiché ensuite seulement si le premier ne donne rien) et lit la page de ce titre (ou de la saison). Cela fait deux requêtes à la première ouverture ; les deux réponses sont gardées 30 jours, donc aucune requête aux ouvertures suivantes. « Relancer la recherche » force de nouvelles requêtes. La fiche montre les 24 affiches les plus téléchargées, tous artistes confondus, celles du profil préféré en tête, avec un lien vers la page du titre sur ThePosterDB. Les vignettes viennent du serveur d'images du site et sont chargées par le navigateur ; l'image en pleine résolution n'est téléchargée que pour l'affiche choisie, puis gardée dans `data/tpdb-cache`. Le cookie de session (copié depuis votre navigateur connecté) est facultatif ; il ne sert que si le site refuse le téléchargement sans connexion.
 
 **2. Import de fichiers.** Déposez dans l'onglet Import (ou dans `./import`) des affiches téléchargées à la main, sans activer la recherche.
 
@@ -38,9 +38,8 @@ Les conditions d'utilisation de ThePosterDB interdisent le scraping et l'accès 
 
 Limites actuelles :
 
-- Elle n'a pas pu être testée contre le vrai site au moment de l'écriture. Le filtre `?term=` du profil est déduit du lien de pagination observé (`?term=Dune&page=2`) ; l'analyse des pages repose sur la structure observée (liens `/posters/{ID}`, titre en texte « Nom (année) », saisons « - Season N »). Si aucune affiche n'est trouvée alors qu'elle existe, la dernière page lue est enregistrée dans `data/tpdb-last-page.html` pour adapter `app/tpdb.py` ou `app/tpdb_parse.py`.
-- Le téléchargement de l'image passe par `https://theposterdb.com/api/assets/{ID}` : l'identifiant d'affiche sert d'identifiant d'image, ce qui est à confirmer.
-- Seule l'affiche représentant chaque set est trouvée, pas les autres affiches du même set.
+- Seule la première page d'affiches d'un titre est lue (24 affiches, triées par nombre de téléchargements) : une affiche peu téléchargée du profil préféré peut ne pas apparaître ; le lien vers la page du titre permet de la retrouver.
+- L'analyse repose sur la structure des pages relevée en décembre 2026. Si le site change, la dernière page lue est enregistrée dans `data/tpdb-last-page.html` pour adapter `app/tpdb_parse.py`.
 
 Noms de fichiers reconnus pour l'import manuel :
 
