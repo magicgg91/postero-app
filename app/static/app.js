@@ -21,6 +21,10 @@ async function api(path, opts = {}) {
     delete o.json;
   }
   const r = await fetch(path, o);
+  if (r.status === 401) {  // session expirée : retour à la page de connexion, puis ici
+    location.href = "/auth/login?" + new URLSearchParams({ next: location.pathname + location.search });
+    throw new Error("Connexion nécessaire");
+  }
   if (!r.ok) {
     let d = r.statusText;
     try { d = (await r.json()).detail || d; } catch (_) { /* pas de JSON */ }
@@ -836,8 +840,15 @@ $("#bk-prune").addEventListener("click", guard(async () => {
 
 // --- réglages -----------------------------------------------------------------
 const form = $("#settings");
+async function loadAccount() {
+  const m = await api("/api/me");
+  $("#account").hidden = !m.auth;
+  const via = { oidc: "par OIDC", password: "par mot de passe", basic: "par en-tête Basic" }[m.via] || "";
+  $("#account-who").textContent = m.user ? `Connecté : ${m.user} (${via}).` : "";
+}
 async function loadSettings() {
   loadBackups().catch(() => {});
+  loadAccount().catch(() => {});
   const s = await api("/api/settings");
   for (const el_ of form.elements) {
     if (!el_.name) continue;

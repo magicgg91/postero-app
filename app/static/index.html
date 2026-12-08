@@ -164,6 +164,11 @@
       <div class="bar"><button class="primary" type="submit">Enregistrer</button><button type="button" id="test">Tester les connexions</button></div>
       <pre id="test-out" class="muted"></pre>
     </form>
+    <div id="account" class="maint" hidden>
+      <h3>Compte</h3>
+      <p id="account-who" class="muted"></p>
+      <form method="post" action="/auth/logout" class="bar"><button type="submit">Se déconnecter</button></form>
+    </div>
     <div id="backups" class="maint">
       <h3>Sauvegardes des anciennes affiches</h3>
       <p id="bk-info" class="muted"></p>

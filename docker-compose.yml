@@ -10,8 +10,17 @@ services:
       - "8099:8000"
     environment:
       TZ: Europe/Paris
-      # Optionnel : protège l'interface par un mot de passe (identifiant libre).
+      # Connexion (voir le README). Sans l'une ou l'autre, l'interface est ouverte.
+      # Mot de passe :
       # APP_PASSWORD: "changez-moi"
+      # OIDC (Authelia, Authentik, Pocket ID, Keycloak…), adresse de retour : <PUBLIC_URL>/auth/callback
+      # PUBLIC_URL: "https://postero.example.com"
+      # OIDC_ISSUER: "https://auth.example.com"
+      # OIDC_CLIENT_ID: "postero"
+      # OIDC_CLIENT_SECRET: ""
+      # OIDC_NAME: "Authelia"
+      # OIDC_ALLOWED_USERS: "guillaume"
+      # OIDC_ALLOWED_GROUPS: "postero"
       # Optionnel : valeurs initiales, modifiables ensuite dans l'interface.
       # EMBY_URL: "http://emby:8096"
       # EMBY_API_KEY: ""

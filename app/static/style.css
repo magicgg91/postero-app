@@ -224,6 +224,21 @@ button.small { height:34px; padding:0 12px; font-size:13px; }
 }
 fieldset { border:1px solid var(--line); border-radius:8px; margin:0; padding:8px 12px 12px; display:grid; gap:10px; } fieldset legend { padding:0 6px; color:var(--muted); }
 #test-out:empty { display:none; }
+/* Page de connexion */
+.login-box [hidden], #account[hidden] { display:none; }
+body.login { min-height:100vh; min-height:100dvh; display:grid; grid-template-columns:minmax(0, 1fr); place-items:center; padding:24px 16px; }
+.login-box { width:100%; max-width:360px; display:grid; gap:16px; justify-items:center; text-align:center; }
+.login-icon { border-radius:18px; }
+.login-box .brand { font-size:30px; margin-bottom:6px; }
+.login-box form { width:100%; text-align:left; } .login-box form button { height:44px; }
+.login-box input { height:44px; font-size:16px; }
+.login-error { margin:0; width:100%; padding:10px 12px; border-radius:8px; background:var(--toast-err); border:1px solid var(--toast-err-line); }
+.login-or { width:100%; margin:0; display:flex; align-items:center; gap:10px; color:var(--muted); font-size:13px; }
+.login-or::before, .login-or::after { content:""; flex:1; border-top:1px solid var(--line); }
+.login-oidc { width:100%; height:44px; display:flex; gap:.3em; align-items:center; justify-content:center; border-radius:8px;
+  border:1px solid var(--line); background:var(--card); color:var(--text); text-decoration:none; font-weight:600; }
+.login-oidc:hover { border-color:var(--accent); }
+.login-oidc:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .appearance { display:grid; gap:4px; max-width:640px; margin-bottom:18px; }
 .maint { margin-top:28px; padding-top:18px; border-top:1px solid var(--line); max-width:640px; display:grid; gap:10px; }
 .maint h3 { margin:0; } .maint p { margin:0; } .maint .bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
