@@ -218,7 +218,7 @@
       </div>
     </nav>
     <div class="sub-head"><button type="button" class="sub-back link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>Réglages</button><b id="sub-title"></b><button type="button" id="sub-save" class="link">Enregistrer</button></div>
-    <!-- Une partie par sujet ; sur ordinateur, le sommaire à gauche y mène directement. -->
+    <!-- Une partie par sujet ; sur ordinateur, le sommaire à gauche sert d'onglets : une partie affichée à la fois. -->
     <div class="set-layout">
       <nav class="set-toc" aria-label="Parties des réglages">
         <button type="button" data-go="set-emby">Emby</button>
@@ -231,6 +231,9 @@
         <button type="button" data-go="backups">Sauvegardes</button>
       </nav>
       <div class="set-body">
+      <!-- Ordinateur : titre de la partie ouverte, avec Tester (parties qui ont une connexion) et Enregistrer. -->
+      <div class="set-head"><h3 id="set-head-title"></h3><span id="set-head-hint" class="muted" hidden></span>
+        <button type="button" id="set-head-test" hidden></button><button type="button" id="set-head-save" class="primary" hidden>Enregistrer</button></div>
       <form id="settings" autocomplete="off">
         <section class="set-card" id="set-emby">
           <h3>Emby</h3>
