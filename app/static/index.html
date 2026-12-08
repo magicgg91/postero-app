@@ -196,6 +196,10 @@
             <div class="langs-add"><select id="lang-pick" aria-label="Langue à ajouter"></select><button type="button" id="lang-add">Ajouter</button></div>
             <input type="hidden" name="tmdb_languages">
           </div>
+          <label>Largeur minimale (les affiches plus petites sont masquées dans la fiche, un clic les montre)
+            <select name="tmdb_min_width"><option value="0">aucune</option><option value="500">500 px</option><option value="1000">1000 px (taille de l'affiche enregistrée)</option><option value="1500">1500 px</option><option value="2000">2000 px</option></select></label>
+          <label>Dans chaque langue, ranger par
+            <select name="tmdb_sort"><option value="rating">note</option><option value="votes">nombre de votes</option><option value="size">taille</option></select></label>
           <h4>ThePosterDB (optionnel)</h4>
           <label class="check"><input type="checkbox" name="tpdb_enabled"> Rechercher sur ThePosterDB à l'ouverture d'un titre (voir l'avertissement dans l'onglet Import)</label>
           <label>Artiste préféré (ses affiches passent en tête)<input name="tpdb_user" placeholder="RedHeadJedi"></label>
@@ -262,6 +266,10 @@
         <button type="button" id="bk-prune">Supprimer…</button>
       </div>
       <p class="muted note-tight">Toujours gardé : pour chaque titre, de quoi revenir à l'affiche d'avant Postero (« Revenir à l'origine »). Les entrées nettoyées ne peuvent plus être restaurées une par une depuis le journal.</p>
+        <h4>Titres disparus d'Emby</h4>
+        <p id="or-info" class="muted"></p>
+        <ul id="or-list" class="or-list"></ul>
+        <div class="bar"><button type="button" id="or-del" hidden>Supprimer la sélection…</button></div>
       </section>
       </div>
     </div>
@@ -311,6 +319,13 @@
         </div>
       </div>
       <div id="p-import" class="tabpanel" role="tabpanel" aria-labelledby="t-import" hidden>
+        <form id="m-add" class="m-add">
+          <input id="m-url" type="url" inputmode="url" placeholder="Adresse d'une image (https://…)" aria-label="Adresse d'une image à ajouter">
+          <button type="submit">Ajouter</button>
+          <label class="m-file" title="Choisir un fichier image">Fichier…<input id="m-file" type="file" accept="image/jpeg,image/png,image/webp"></label>
+        </form>
+        <p class="note">Une image copiée se colle aussi directement dans la fiche (Ctrl + V). JPEG, PNG ou WebP, 25 Mo au plus.</p>
+        <div id="c-manual" class="thumbs"></div>
         <p class="note">Affiches de votre dossier d'import qui correspondent à ce titre.</p>
         <div id="c-redhead" class="thumbs"></div>
       </div>
@@ -320,6 +335,7 @@
         </label>
         <p id="c-tmdb-err" class="note"></p>
         <div id="c-tmdb" class="thumbs"></div>
+        <p id="c-tmdb-small" class="note" hidden><button type="button" class="linkish"></button></p>
       </div>
       <div id="p-emby" class="tabpanel" role="tabpanel" aria-labelledby="t-emby" hidden>
         <p class="note">L'affiche actuelle d'Emby, pour la retoucher (titre, cadre, dégradé).</p>

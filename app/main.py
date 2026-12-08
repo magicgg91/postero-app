@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import BaseModel
 
-from . import auth, config, db, fonts, paths, render, tpdb
+from . import auth, config, db, fonts, manual, paths, render, tpdb
 from .emby import Emby
 from .importer import EXT as IMPORT_EXT
 from .importer import INDEX
@@ -463,7 +463,9 @@ def candidates(item_id: str, languages: str = ""):
         res["tmdb_id"] = tid
         if tid:
             res["tmdb"] = tm.posters(kind, tid, it.get("idx") if it["type"] == "Season" else None,
-                                     config.tmdb_languages(languages or cfg["tmdb_languages"]))
+                                     config.tmdb_languages(languages or cfg["tmdb_languages"]),
+                                     cfg["tmdb_min_width"], cfg["tmdb_sort"])
+            res["tmdb_min_width"] = cfg["tmdb_min_width"]
         else:
             res["tmdb_error"] = "Aucune correspondance TMDB"
     except (ValueError, httpx.HTTPError) as e:
@@ -535,6 +537,57 @@ def import_stats():
     return {"count": len(INDEX.local), "dir": str(INDEX.root or "")}
 
 
+# --- affiches ajoutées à la main depuis la fiche (adresse, collage, fichier) ---------------
+def _known_item(item_id: str) -> dict:
+    it = _by_id().get(item_id)
+    if not it:
+        raise HTTPException(404, "Titre inconnu")
+    return it
+
+
+@app.get("/api/items/{item_id}/manual")
+def manual_list(item_id: str):
+    return {"images": manual.list_for(item_id)}
+
+
+class ManualUrlIn(BaseModel):
+    url: str
+
+
+@app.post("/api/items/{item_id}/manual/url")
+def manual_from_url(item_id: str, body: ManualUrlIn):
+    _known_item(item_id)
+    try:
+        data = manual.download(body.url)
+    except httpx.HTTPError as e:
+        raise ValueError(f"Téléchargement impossible : {type(e).__name__}")
+    return manual.save(item_id, data)
+
+
+@app.post("/api/items/{item_id}/manual/upload")
+async def manual_upload(item_id: str, file: UploadFile = File(...)):
+    _known_item(item_id)
+    data = await file.read(manual.MAX_BYTES + 1)
+    return manual.save(item_id, data)
+
+
+@app.delete("/api/manual")
+def manual_delete(ref: str):
+    manual.remove(ref)
+    for k in [k for k in _cache if k == f"manual:{ref}"]:
+        del _cache[k]
+    return {"ok": True}
+
+
+@app.get("/api/manual/image")
+def manual_image(ref: str, w: int = 300):
+    im = Image.open(manual.path(ref)).convert("RGB")
+    im.thumbnail((max(50, min(w, 1000)), 3000))
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=82)
+    return Response(buf.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "max-age=300"})
+
+
 # --- connecteur ThePosterDB (optionnel) -------------------------------------------
 @app.get("/api/items/{item_id}/tpdb")
 def item_tpdb(item_id: str, refresh: bool = False, page: int = 1):
@@ -590,7 +643,7 @@ def del_preset(name: str):
 
 # --- sources, aperçu, application ------------------------------------------------
 class Source(BaseModel):
-    kind: Literal["tmdb", "import", "emby", "tpdb"]
+    kind: Literal["tmdb", "import", "emby", "tpdb", "manual"]
     ref: str = ""
 
 
@@ -610,6 +663,8 @@ def fetch_source(src: Source, cfg: dict) -> bytes:
         data = r.content
     elif src.kind == "import":
         data = _import_path(src.ref).read_bytes()
+    elif src.kind == "manual":
+        data = manual.path(src.ref).read_bytes()
     elif src.kind == "tpdb":
         if not src.ref.isdigit():
             raise ValueError("Référence ThePosterDB invalide")
@@ -916,6 +971,86 @@ def backups_prune(body: PruneIn):
         r["detail"]["pruned"] = time.time()  # « Restaurer » de cette entrée n'est plus possible
         db.set_detail(r["id"], r["detail"])
     return {"files": files, "bytes": size}
+
+
+# --- titres disparus d'Emby (orphelins) -------------------------------------------
+def _orphans() -> dict:
+    """Ce que Postero garde pour des titres qui ne sont plus dans Emby (au dernier scan) : entrées du journal,
+    sauvegardes, miniatures, images ajoutées, décisions. Les titres des dossiers exclus ne sont pas orphelins."""
+    items = db.all_items()
+    if not items:
+        return {"scanned": False, "orphans": []}
+    known = {i["id"] for i in items}
+    names = {_display(i).casefold() for i in items}
+    found: dict[str, dict] = {}
+
+    def entry(item_id: str) -> dict:
+        return found.setdefault(item_id, {"item_id": item_id, "name": "", "last": 0.0, "entries": 0, "paths": []})
+
+    for h in db.all_history():
+        if h["item_id"] in known:
+            continue
+        e = entry(h["item_id"])
+        e["entries"] += 1
+        e["name"], e["last"] = h["name"], max(e["last"], h["ts"])
+        e["paths"] += [_thumb_path(h, w) for w in ("before", "after")]
+    for sub in ("backups", "manual"):
+        d = config.DATA_DIR / sub
+        for p in (d.iterdir() if d.is_dir() else []):
+            if p.is_dir() and p.name not in known:
+                entry(p.name)["paths"] += list(p.rglob("*"))
+    for item_id in db.decisions():
+        if item_id not in known:
+            entry(item_id)
+    out = []
+    for e in found.values():
+        files, size = _files_size(e.pop("paths"))
+        e.update(files=files, bytes=size, name=e["name"] or "Titre inconnu",
+                 same_name=bool(e["name"]) and e["name"].casefold() in names)
+        out.append(e)
+    out.sort(key=lambda e: -e["last"])
+    return {"scanned": True, "orphans": out}
+
+
+@app.get("/api/orphans")
+def orphans():
+    return _orphans()
+
+
+class OrphansIn(BaseModel):
+    item_ids: list[str]
+
+
+@app.post("/api/orphans/delete")
+def orphans_delete(body: OrphansIn):
+    current = {e["item_id"] for e in _orphans()["orphans"]}
+    removed = files = size = 0
+    for item_id in body.item_ids:
+        if item_id not in current or not manual.ID_RE.match(item_id):
+            continue  # n'efface jamais un titre encore présent dans Emby
+        for h in db.all_history():
+            if h["item_id"] == item_id:
+                for w in ("before", "after"):
+                    p = _thumb_path(h, w)
+                    if p.is_file():
+                        size += p.stat().st_size
+                        p.unlink()
+                        files += 1
+        for sub in ("backups", "manual"):
+            d = config.DATA_DIR / sub / item_id
+            if d.is_dir():
+                for p in sorted(d.rglob("*"), reverse=True):
+                    if p.is_file():
+                        size += p.stat().st_size
+                        p.unlink()
+                        files += 1
+                    else:
+                        p.rmdir()
+                d.rmdir()
+        db.delete_history_for(item_id)
+        db.set_decision(item_id, None)
+        removed += 1
+    return {"removed": removed, "files": files, "bytes": size}
 
 
 # --- connexion ----------------------------------------------------------------------

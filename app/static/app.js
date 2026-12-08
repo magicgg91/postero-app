@@ -338,14 +338,16 @@ $("#scan").addEventListener("click", guard(async () => {
 
 // --- éditeur ------------------------------------------------------------------
 const S = { item: null, source: null, thumb: "", style: null, fonts: [], presets: {}, req: 0,
-  tab: "tpdb", tabTouched: false, n: {}, tpdbOn: true };
+  tab: "tpdb", tabTouched: false, n: {}, tpdbOn: true, nManual: 0, nRedhead: null };
 
 const defaultStyle = (item) => ({
   frame: { enabled: true, thickness: 20, color: "#ffffff" },
   gradient: { enabled: true, color: "#000000", opacity: 85, height: 40, position: "bottom" },
   texts: [
-    { text: item.display, font: "", size: 90, color: "#ffffff", position: "bottom", offset: 0, align: "center", upper: false, shadow: true },
-    { text: "", font: "", size: 50, color: "#ffffff", position: "top", offset: 0, align: "center", upper: false, shadow: true },
+    { text: item.display, font: "", size: 90, color: "#ffffff", position: "bottom", offset: 0, align: "center", upper: false, shadow: true,
+      stroke: 0, stroke_color: "#000000", fit: true, split: false },
+    { text: "", font: "", size: 50, color: "#ffffff", position: "top", offset: 0, align: "center", upper: false, shadow: true,
+      stroke: 0, stroke_color: "#000000", fit: true, split: false },
   ],
 });
 
@@ -430,7 +432,7 @@ async function openDrawer(id, push = true) {
   $("#cmp").classList.remove("no-before");
   $("#before").src = `/api/emby-image/${d.id}?w=600&v=${Date.now()}`;
   setSplit(50);
-  Object.assign(S, { tabTouched: false, n: {}, tpdbOn: true });
+  Object.assign(S, { tabTouched: false, n: {}, tpdbOn: true, nManual: 0, nRedhead: null });
   for (const k of ["tpdb", "import", "tmdb"]) { $(`#t-${k} .n`).textContent = ""; $("#t-" + k).classList.remove("empty"); }
   $("#t-tpdb").hidden = false;
   showTab(d.status === "redhead" ? "import" : "tpdb");
@@ -573,16 +575,98 @@ async function loadCandidates() {
   $("#c-redhead").replaceChildren(el("span", { class: "muted" }, "Chargement…"));
   $("#c-tmdb").replaceChildren();
   $("#c-tmdb-err").textContent = "";
-  const d = await api(`/api/items/${id}/candidates?languages=${encodeURIComponent($("#c-lang").value)}`);
+  const [d] = await Promise.all([
+    api(`/api/items/${id}/candidates?languages=${encodeURIComponent($("#c-lang").value)}`), loadManual(id)]);
   if (S.item.id !== id) return;
   $("#c-redhead").replaceChildren(...(d.redhead.length
     ? d.redhead.map((r) => thumb("import", r.rel, `/api/import/image?rel=${encodeURIComponent(r.rel)}&w=200`, `${r.title} ${r.year || ""} · ${r.score}`))
     : [el("span", { class: "muted" }, "Aucune affiche importée ne correspond.")]));
   $("#c-tmdb-err").textContent = d.tmdb_error || (d.tmdb_guess ? "Identifiant TMDB deviné d'après le titre : à vérifier." : "");
-  $("#c-tmdb").replaceChildren(...d.tmdb.map((p) => thumb("tmdb", p.file_path, p.thumb, `${p.lang} · ${p.width}×${p.height}`)));
-  setCount("import", d.redhead.length);
+  TM.all = d.tmdb; TM.min = d.tmdb_min_width || 0; TM.showSmall = false;
+  renderTmdb();
+  S.nRedhead = d.redhead.length;
+  setCount("import", S.nRedhead + S.nManual);
   setCount("tmdb", d.tmdb.length);
 }
+
+// Affiches ajoutées à la main dans la fiche : adresse, collage ou fichier. Gardées pour ce titre.
+const manualSrc = (ref, w) => `/api/manual/image?ref=${encodeURIComponent(ref)}&w=${w}`;
+async function loadManual(id = S.item.id, select = "") {
+  const d = await api(`/api/items/${id}/manual`);
+  if (S.item.id !== id) return;
+  S.nManual = d.images.length;
+  $("#c-manual").replaceChildren(...d.images.map((m) => {
+    const f = thumb("manual", m.ref, manualSrc(m.ref, 200), `ajoutée · ${m.width}×${m.height}`);
+    const del = el("button", { type: "button", class: "m-del", title: "Retirer cette image", "aria-label": "Retirer cette image" }, "✕");
+    del.addEventListener("click", guard(async (e) => {
+      e.stopPropagation();
+      if (!confirm("Retirer cette image ajoutée ?")) return;
+      await api("/api/manual?ref=" + encodeURIComponent(m.ref), { method: "DELETE" });
+      if (S.source?.kind === "manual" && S.source.ref === m.ref) S.source = null;
+      await loadManual();
+    }));
+    f.append(del);
+    if (m.ref === select) setTimeout(() => f.click());
+    return f;
+  }));
+  if (S.nRedhead != null) setCount("import", S.nRedhead + S.nManual);
+}
+async function addManual(send) {
+  const id = S.item.id;
+  showTab("import", true);
+  toast("Ajout de l'image…", true);
+  const r = await send(id);
+  if (S.item.id !== id) return;
+  await loadManual(id, r.ref);
+  toast("Image ajoutée", true);
+}
+const addUrl = (url) => addManual((id) => api(`/api/items/${id}/manual/url`, { json: { url } }));
+const addFile = (file) => addManual((id) => {
+  const fd = new FormData();
+  fd.append("file", file, file.name || "image");
+  return api(`/api/items/${id}/manual/upload`, { method: "POST", body: fd });
+});
+$("#m-add").addEventListener("submit", guard(async (e) => {
+  e.preventDefault();
+  const url = $("#m-url").value.trim();
+  if (!url) { $("#m-url").focus(); return; }
+  await addUrl(url);
+  $("#m-url").value = "";
+}));
+$("#m-file").addEventListener("change", guard(async (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (f) await addFile(f);
+}));
+// Coller une image (ou une adresse d'image) n'importe où dans la fiche, hors des champs de texte.
+document.addEventListener("paste", (e) => {
+  if ($("#drawer").hidden || !S.item) return;
+  const file = [...(e.clipboardData?.files || [])].find((f) => f.type.startsWith("image/"));
+  if (file) { e.preventDefault(); guard(addFile)(file); return; }
+  const t = e.target;
+  if (t.closest?.("input, textarea, select, [contenteditable]")) return;
+  const text = (e.clipboardData?.getData("text") || "").trim();
+  if (/^https?:\/\/\S+$/i.test(text)) { e.preventDefault(); guard(addUrl)(text); }
+});
+// Affiches TMDB plus petites que la largeur minimale des Réglages : masquées, un clic les montre.
+// Si toutes sont petites, elles restent toutes visibles.
+const TM = { all: [], min: 0, showSmall: false };
+function renderTmdb() {
+  const small = TM.all.filter((p) => p.small);
+  const hide = !TM.showSmall && small.length < TM.all.length;
+  const shown = hide ? TM.all.filter((p) => !p.small) : TM.all;
+  $("#c-tmdb").replaceChildren(...shown.map((p) => {
+    const f = thumb("tmdb", p.file_path, p.thumb, `${p.lang} · ${p.width}×${p.height}`);
+    if (p.small) f.classList.add("small-img");
+    return f;
+  }));
+  const box = $("#c-tmdb-small");
+  box.hidden = !small.length || small.length === TM.all.length;
+  box.firstElementChild.textContent = hide
+    ? `Voir aussi ${small.length} affiche${small.length > 1 ? "s" : ""} de moins de ${TM.min} px de large`
+    : `Masquer les affiches de moins de ${TM.min} px`;
+}
+$("#c-tmdb-small button").addEventListener("click", () => { TM.showSmall = !TM.showSmall; renderTmdb(); });
 $("#c-lang").addEventListener("change", guard(loadCandidates));
 $("#d-close").addEventListener("click", () => closeDrawer());
 $("#d-back").addEventListener("click", () => closeDrawer());
@@ -592,6 +676,7 @@ function selectSource(kind, ref, src, fig) {
   fig.classList.add("sel");
   S.source = { kind, ref };
   S.thumb = kind === "import" ? `/api/import/image?rel=${encodeURIComponent(ref)}&w=600`
+    : kind === "manual" ? `/api/manual/image?ref=${encodeURIComponent(ref)}&w=600`
     : kind === "tpdb" ? `/api/tpdb/image/${ref}?w=600`
     : kind === "emby" ? `/api/emby-image/${ref}?w=600` : src.replace("/w342/", "/w500/");
   $("#raw").checked = rawPref(kind); // actuelle, import, ThePosterDB : telles quelles par défaut, puis le dernier choix
@@ -668,12 +753,15 @@ function buildStyle() {
       field("Texte", bind(t, "text", el("textarea", { rows: 2 }, t.text)), "wide"),
       field("Police", select(t, "font", [["", "Par défaut"], ...S.fonts.map((f) => [f, f])]), "wide"),
       field("Taille", num(t, "size", 10, 400)), field("Couleur", color(t, "color")),
+      field("Contour (px)", num(t, "stroke", 0, 30)), field("Couleur du contour", color(t, "stroke_color")),
       field("Position", select(t, "position", [["top", "Haut"], ["middle", "Milieu"], ["bottom", "Bas"]])),
       field("Décalage (px)", num(t, "offset", -1500, 1500)),
       field("Alignement", select(t, "align", [["center", "Centré"], ["left", "Gauche"], ["right", "Droite"]])),
       el("div", { class: "f checks" },
         el("label", { class: "toggle" }, check(t, "upper"), "Majuscules"),
-        el("label", { class: "toggle" }, check(t, "shadow"), "Ombre"))));
+        el("label", { class: "toggle" }, check(t, "shadow"), "Ombre"),
+        el("label", { class: "toggle", title: "Le texte rétrécit pour tenir en deux lignes au plus" }, check(t, "fit"), "Taille automatique"),
+        el("label", { class: "toggle", title: "« Titre : sous-titre » ou « Titre - sous-titre » : le sous-titre passe à la ligne, plus petit" }, check(t, "split"), "Sous-titre à la ligne"))));
   });
   $("#style").replaceChildren(...parts);
   hints();
@@ -814,7 +902,7 @@ async function loadImportInfo() {
 
 // --- journal ------------------------------------------------------------------
 // Une ligne par affiche posée : miniature d'avant → miniature d'après, titre (ouvre sa page), date, source, mode.
-const SRC_LABEL = { tpdb: "ThePosterDB", tmdb: "TMDB", import: "Import", emby: "Image d'Emby retouchée" };
+const SRC_LABEL = { tpdb: "ThePosterDB", tmdb: "TMDB", import: "Import", manual: "Image ajoutée", emby: "Image d'Emby retouchée" };
 const MODE_LABEL = { file: "fichier à côté du média", api: "envoyée à Emby", both: "fichier et envoi à Emby" };
 function histThumb(h, which) {
   const label = which === "before" ? "Avant" : "Après";
@@ -903,7 +991,38 @@ const mo = (n) => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + " ko"
 async function loadBackups() {
   const s = await api("/api/backups");
   $("#bk-info").textContent = s.files ? `${s.files} fichier(s), ${mo(s.bytes)} dans data/backups.` : "Aucune sauvegarde pour l'instant.";
+  loadOrphans().catch(() => {});
 }
+
+// Titres disparus d'Emby : journal, sauvegardes et images ajoutées qui ne servent plus.
+// Un titre du même nom encore présent n'est pas coché d'office (il a peut-être changé d'identifiant dans Emby).
+async function loadOrphans() {
+  const d = await api("/api/orphans");
+  const list = d.orphans || [];
+  const when = (t) => t ? new Date(t * 1000).toLocaleDateString("fr-FR", { dateStyle: "medium" }) : "";
+  $("#or-info").textContent = !d.scanned ? "Lancez un scan d'Emby pour repérer les titres disparus."
+    : !list.length ? "Aucun : tout ce que garde Postero correspond à un titre d'Emby."
+    : `${list.length} titre(s) qui ne sont plus dans Emby au dernier scan, ${mo(list.reduce((a, o) => a + o.bytes, 0))} au total.`;
+  $("#or-list").replaceChildren(...list.map((o) => el("li", {},
+    el("label", { class: "check" },
+      el("input", { type: "checkbox", value: o.item_id, checked: !o.same_name }),
+      el("span", {}, el("b", {}, o.name),
+        el("small", { class: "muted" }, [
+          o.last ? `dernier changement le ${when(o.last)}` : "",
+          o.entries ? `${o.entries} entrée(s) du journal` : "",
+          o.files ? `${o.files} fichier(s), ${mo(o.bytes)}` : "",
+        ].filter(Boolean).join(" · ")),
+        o.same_name ? el("small", { class: "warn" }, "Un titre du même nom est encore dans Emby : peut-être le même, sous un autre identifiant. Ses sauvegardes permettent alors encore de revenir à l'affiche d'origine.") : "")))));
+  $("#or-del").hidden = !list.length;
+}
+$("#or-del").addEventListener("click", guard(async () => {
+  const ids = [...document.querySelectorAll("#or-list input:checked")].map((i) => i.value);
+  if (!ids.length) { toast("Cochez d'abord les titres à nettoyer"); return; }
+  if (!confirm(`Supprimer définitivement le journal, les sauvegardes et les images ajoutées de ${ids.length} titre(s) disparu(s) d'Emby ?`)) return;
+  const r = await api("/api/orphans/delete", { json: { item_ids: ids } });
+  toast(`${r.removed} titre(s) nettoyé(s), ${mo(r.bytes)} libérés`, true);
+  await loadBackups();
+}));
 $("#bk-prune").addEventListener("click", guard(async () => {
   const days = Number($("#bk-age").value);
   const p = (await api(`/api/backups?older_than_days=${days}`)).prunable;

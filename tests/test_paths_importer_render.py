@@ -172,3 +172,28 @@ def test_render_tolerates_bad_values():
     render.render(_src(), {"frame": {"enabled": True, "thickness": "abc", "color": "zz"},
                            "texts": [{"text": "x", "size": "huge", "font": "inconnue"}]})
 
+
+
+def test_render_subtitle_split_and_auto_size():
+    from PIL import ImageDraw
+    assert render._parts("Dune - Deuxième partie", 90, True) == [("Dune", 90), ("Deuxième partie", 54)]
+    assert render._parts("Le Seigneur des anneaux : Les Deux Tours", 100, True)[1] == ("Les Deux Tours", 60)
+    assert render._parts("Spider-Man", 90, True) == [("Spider-Man", 90)]  # tiret collé : pas de coupure
+    assert render._parts("Dune - Deuxième partie", 90, False) == [("Dune - Deuxième partie", 90)]
+    draw = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+    long = "Anticonstitutionnellement extraordinaire et interminable titre de film"
+    fixed = render._layout(draw, [(long, 160)], "", 900, False)
+    fitted = render._layout(draw, [(long, 160)], "", 900, True)
+    assert len(fixed) > 2 and len(fitted) <= 2
+    assert all(draw.textlength(t, font=f) <= 900 for t, f, _ in fitted)
+    assert fitted[0][2] < 160
+
+
+def test_render_text_stroke_changes_pixels():
+    b = io.BytesIO()
+    Image.new("RGB", (1000, 1500), (255, 255, 255)).save(b, "JPEG")
+    t = {"text": "TEST", "size": 200, "color": "#ffffff", "position": "middle", "shadow": False}
+    plain = Image.open(io.BytesIO(render.render(b.getvalue(), {"texts": [t]})))
+    stroked = Image.open(io.BytesIO(render.render(b.getvalue(), {"texts": [{**t, "stroke": 8, "stroke_color": "#ff0000"}]})))
+    reds = lambda im: sum(1 for p in im.resize((250, 375)).getdata() if p[0] > 180 and p[1] < 90)  # noqa: E731
+    assert reds(plain) == 0 and reds(stroked) > 50

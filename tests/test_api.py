@@ -523,3 +523,116 @@ def test_old_default_language_order_follows_new_default(tmp_path, monkeypatch):
     (tmp_path / "settings.json").write_text('{"tmdb_languages": "en,fr"}')
     assert _config.load()["tmdb_languages"] == "en,fr"  # un choix personnel est gardé
     assert _config.save({"tmdb_languages": "de, null"})["tmdb_languages"] == "de,null"
+
+
+def test_tmdb_min_width_and_sort():
+    """Les petites affiches sont marquées `small` ; le tri après la langue suit le réglage."""
+    import httpx as _httpx
+    from app import config as _config
+    from app.tmdb import Tmdb
+
+    rows = [
+        {"file_path": "/a.jpg", "iso_639_1": None, "vote_average": 9, "vote_count": 2, "width": 800},
+        {"file_path": "/b.jpg", "iso_639_1": None, "vote_average": 5, "vote_count": 40, "width": 2000},
+        {"file_path": "/c.jpg", "iso_639_1": None, "vote_average": 7, "vote_count": 10, "width": 1400},
+    ]
+    tm = Tmdb("k", transport=_httpx.MockTransport(lambda req: _httpx.Response(200, json={"posters": rows})))
+    order = lambda **kw: [p["file_path"] for p in tm.posters("movie", 1, languages="null", **kw)]  # noqa: E731
+    assert order(sort="rating") == ["/a.jpg", "/c.jpg", "/b.jpg"]
+    assert order(sort="votes") == ["/b.jpg", "/c.jpg", "/a.jpg"]
+    assert order(sort="size") == ["/b.jpg", "/c.jpg", "/a.jpg"]
+    small = {p["file_path"]: p["small"] for p in tm.posters("movie", 1, languages="null", min_width=1000)}
+    assert small == {"/a.jpg": True, "/b.jpg": False, "/c.jpg": False}
+    assert not any(p["small"] for p in tm.posters("movie", 1, languages="null", min_width=0))
+    assert _config._clean("tmdb_min_width", "1500") == 1500 and _config._clean("tmdb_min_width", "123") == 1000
+    assert _config._clean("tmdb_sort", "votes") == "votes" and _config._clean("tmdb_sort", "x") == "rating"
+    assert _config.defaults()["tmdb_min_width"] == 1000
+
+
+def _png(w=400, h=600):
+    b = io.BytesIO()
+    Image.new("RGB", (w, h), (200, 30, 30)).save(b, "PNG")
+    return b.getvalue()
+
+
+def test_manual_download_is_safe():
+    """Adresse publique seulement, redirections revérifiées, taille limitée, vraie image."""
+    from app import manual
+    public = lambda host, port: [(2, 1, 6, "", ("93.184.216.34", 0))]  # noqa: E731
+    local = lambda host, port: [(2, 1, 6, "", ("192.168.1.10", 0))]  # noqa: E731
+    resolver = lambda host, port: (local if host in ("nas.lan", "127.0.0.1") else public)(host, port)  # noqa: E731
+
+    def handler(req):
+        if req.url.path == "/redir":
+            return httpx.Response(302, headers={"location": "http://nas.lan/secret.png"})
+        if req.url.path == "/ok.png":
+            return httpx.Response(200, content=_png())
+        if req.url.path == "/big":
+            return httpx.Response(200, content=b"x" * (manual.MAX_BYTES + 10))
+        return httpx.Response(404)
+
+    t = httpx.MockTransport(handler)
+    assert manual.download("https://example.org/ok.png", transport=t, resolve=resolver) == _png()
+    for url, msg in [("http://nas.lan/a.png", "publiques"), ("http://127.0.0.1/a.png", "publiques"),
+                     ("https://example.org/redir", "publiques"), ("ftp://example.org/a.png", "http"),
+                     ("file:///etc/passwd", "http"), ("https://example.org/big", "lourde"),
+                     ("https://example.org/missing", "404")]:
+        with pytest.raises(ValueError, match=msg):
+            manual.download(url, transport=t, resolve=resolver)
+    with pytest.raises(ValueError, match="lisible"):
+        manual.check_image(b"<html>pas une image</html>")
+    with pytest.raises(ValueError, match="petite"):
+        manual.check_image(_png(50, 80))
+
+
+def test_manual_images_in_the_fiche(env, monkeypatch):
+    """Ajout par adresse ou fichier, liste dans la fiche, aperçu, écriture, suppression."""
+    from app import manual
+    client, tmp, imp, calls = env
+    client.post("/api/scan")
+    monkeypatch.setattr(manual, "download", lambda url: _png())
+    r = client.post("/api/items/10/manual/url", json={"url": "https://example.org/dune.png"})
+    assert r.status_code == 200, r.text
+    ref = r.json()["ref"]
+    assert ref.startswith("10/") and r.json()["width"] == 400
+    # le même fichier envoyé à nouveau ne fait pas de doublon
+    r2 = client.post("/api/items/10/manual/upload", files={"file": ("x.png", _png(), "image/png")})
+    assert r2.json()["ref"] == ref
+    assert [i["ref"] for i in client.get("/api/items/10/manual").json()["images"]] == [ref]
+    bad = client.post("/api/items/10/manual/upload", files={"file": ("x.txt", b"bonjour", "text/plain")})
+    assert bad.status_code == 400 and "image" in bad.json()["detail"]
+    assert client.post("/api/items/999/manual/url", json={"url": "https://example.org/a.png"}).status_code == 404
+    assert client.get("/api/manual/image", params={"ref": ref, "w": 100}).status_code == 200
+    assert client.get("/api/manual/image", params={"ref": "../../settings"}).status_code == 400
+    assert client.post("/api/preview", json={"source": {"kind": "manual", "ref": ref}, "style": {}}).status_code == 200
+    a = client.post("/api/apply", json={"item_id": "10", "source": {"kind": "manual", "ref": ref}, "style": None, "dry_run": False})
+    assert a.status_code == 200 and (tmp / "films" / "Dune (2021)" / "poster.png").read_bytes() == _png()
+    assert client.delete("/api/manual", params={"ref": ref}).json() == {"ok": True}
+    assert client.get("/api/items/10/manual").json()["images"] == []
+
+
+def test_orphans_listed_and_deleted(env):
+    """Journal, sauvegardes et images ajoutées d'un titre disparu d'Emby ; jamais ceux d'un titre présent."""
+    from app import config as _config
+    from app import db
+    client, tmp, imp, calls = env
+    client.post("/api/scan")
+    data = _config.DATA_DIR
+    for item_id, name in (("990", "Film disparu"), ("991", "Dune")):
+        db.add_history(item_id, name, "tmdb:/x.jpg", "file", {"file": None})
+        (data / "backups" / item_id).mkdir(parents=True, exist_ok=True)
+        (data / "backups" / item_id / "folder.jpg").write_bytes(b"x" * 100)
+    (data / "manual" / "990").mkdir(parents=True, exist_ok=True)
+    (data / "manual" / "990" / ("0" * 16 + ".png")).write_bytes(_png())
+    db.set_decision("990", "ignored")
+    found = {o["item_id"]: o for o in client.get("/api/orphans").json()["orphans"]}
+    assert "10" not in found and "20" not in found
+    assert found["990"]["name"] == "Film disparu" and found["990"]["files"] == 2 and not found["990"]["same_name"]
+    assert found["991"]["same_name"]  # un titre du même nom existe encore : peut-être réapparu sous un autre identifiant
+    r = client.post("/api/orphans/delete", json={"item_ids": ["990", "10"]}).json()
+    assert r["removed"] == 1 and r["files"] == 2
+    assert not (data / "backups" / "990").exists() and not (data / "manual" / "990").exists()
+    assert "990" not in db.decisions() and all(h["item_id"] != "990" for h in db.all_history())
+    left = {o["item_id"] for o in client.get("/api/orphans").json()["orphans"]}
+    assert "990" not in left and "991" in left
+    client.post("/api/orphans/delete", json={"item_ids": ["991"]})
