@@ -10,6 +10,11 @@
   <meta name="theme-color" content="#f5f5f8" media="(prefers-color-scheme: light)">
   <!-- Mode clair ou sombre choisi sur cet appareil, posé avant l'affichage pour éviter un éclair. -->
   <script>try { const t = localStorage.getItem("postero.theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
+  <!-- Idem pour le menu (largeur, replié) et la taille des vignettes. -->
+  <script>try { const r = document.documentElement, w = Number(localStorage.getItem("postero.sideW")), v = localStorage.getItem("postero.tiles");
+    if (w >= 200 && w <= 420) r.style.setProperty("--side-w", w + "px");
+    if (localStorage.getItem("postero.sideMini") === "1") r.dataset.mini = "";
+    if (v === "s" || v === "m" || v === "l") r.dataset.tiles = v; } catch (e) {}</script>
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Postero">
@@ -22,14 +27,16 @@
 </head>
 <body>
 <div class="side">
+<div class="side-scroll">
 <header>
-  <h1 class="brand">postero<span>.</span></h1>
+  <h1 class="brand">p<span class="b-rest">ostero</span><span>.</span></h1>
   <nav id="nav" aria-label="Sections">
     <button type="button" data-tab="items" aria-label="Titres" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"></rect><rect x="14" y="3" width="7" height="9" rx="1"></rect><rect x="3" y="15" width="7" height="6" rx="1"></rect><rect x="14" y="15" width="7" height="6" rx="1"></rect></svg><span>Titres</span></button>
     <button type="button" data-tab="import" aria-label="Import"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"></path></svg><span>Import</span></button>
     <button type="button" data-tab="history" aria-label="Journal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg><span>Journal</span></button>
-    <button type="button" data-tab="settings" aria-label="Réglages"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"></path></svg><span>Réglages</span></button>
+    <button type="button" data-tab="settings" aria-label="Réglages" class="nav-settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"></path></svg><span>Réglages</span></button>
   </nav>
+  <button type="button" class="icon theme-toggle theme-m"><svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"></path></svg><svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></button>
 </header>
 <div id="filters">
   <div class="fgroup">
@@ -45,6 +52,19 @@
     <div id="f-more" class="flist" role="group" aria-labelledby="f-more-h"></div>
   </div>
 </div>
+</div>
+<!-- Pied du menu (ordinateur) : réglages, compte connecté, replier le menu. -->
+<div class="side-foot">
+  <button type="button" data-tab="settings" class="sbtn" data-tip="Réglages"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"></path></svg><span class="txt">Réglages</span></button>
+  <button type="button" class="sbtn theme-toggle"><svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"></path></svg><svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg><span class="txt">Mode sombre</span></button>
+  <div id="me" class="me" hidden>
+    <span class="avatar" aria-hidden="true"></span>
+    <span class="txt"><b id="me-name"></b><small id="me-via"></small></span>
+    <form method="post" action="/auth/logout"><button type="submit" class="icon" aria-label="Se déconnecter" data-tip="Se déconnecter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4"></path></svg></button></form>
+  </div>
+  <button type="button" id="side-toggle" class="sbtn" aria-expanded="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M9 4v16"></path><path class="chev" d="M15 10l-2 2 2 2"></path></svg><span class="txt">Replier le menu</span></button>
+</div>
+<div class="side-resize" role="separator" aria-orientation="vertical" aria-label="Largeur du menu (double-clic : largeur d'origine)" aria-valuemin="200" aria-valuemax="420" tabindex="0"></div>
 </div>
 <div id="toast" hidden></div>
 
@@ -85,6 +105,13 @@
           <option value="240">240</option>
         </select>
       </label>
+      <label class="inline muted">Vignettes
+        <select id="f-tiles">
+          <option value="s">Petites</option>
+          <option value="m">Moyennes</option>
+          <option value="l">Grandes</option>
+        </select>
+      </label>
       </div>
     </div>
     <nav class="pager" id="pager-top" aria-label="Pages"></nav>
@@ -113,17 +140,25 @@
 
   <section id="tab-settings" hidden>
     <h2>Réglages</h2>
-    <label class="appearance">Apparence (sur cet appareil)
-      <select id="theme">
-        <option value="system">Comme le système</option>
-        <option value="dark">Sombre</option>
-        <option value="light">Clair</option>
-      </select></label>
-    <form id="settings" autocomplete="off">
-      <label>URL d'Emby<input name="emby_url" placeholder="http://emby:8096"></label>
-      <label>Clé API Emby<input name="emby_key" type="password" placeholder=""></label>
-      <label>Clé API TMDB (v3 ou jeton v4)<input name="tmdb_key" type="password"></label>
-      <label>Scan automatique d'Emby
+    <!-- Une partie par sujet ; le sommaire y mène directement (à gauche sur ordinateur, en pastilles sur téléphone). -->
+    <div class="set-layout">
+      <nav class="set-toc" aria-label="Parties des réglages">
+        <button type="button" data-go="set-emby">Emby</button>
+        <button type="button" data-go="set-sources">Sources d'affiches</button>
+        <button type="button" data-go="set-files">Fichiers et chemins</button>
+        <button type="button" data-go="set-write">Écriture</button>
+        <button type="button" data-go="set-look">Apparence</button>
+        <button type="button" data-go="account" hidden>Compte</button>
+        <button type="button" data-go="backups">Sauvegardes</button>
+      </nav>
+      <div class="set-body">
+      <form id="settings" autocomplete="off">
+        <section class="set-card" id="set-emby">
+          <h3>Emby</h3>
+          <p class="muted set-desc">Le serveur d'où viennent les titres et où partent les affiches.</p>
+          <label>URL d'Emby<input name="emby_url" placeholder="http://emby:8096"></label>
+          <label>Clé API Emby<input name="emby_key" type="password" placeholder=""></label>
+          <label>Scan automatique d'Emby
         <select name="scan_every">
           <option value="0">Jamais (bouton « Scanner » seulement)</option>
           <option value="1">Toutes les heures</option>
@@ -132,46 +167,69 @@
           <option value="24">Une fois par jour</option>
           <option value="168">Une fois par semaine</option>
         </select></label>
-      <p id="scan-info" class="muted note-tight"></p>
-      <label>Dossier d'import (vu par l'outil)<input name="import_dir"></label>
-      <label><span>Correspondance de chemins (une règle par ligne : <code>chemin Emby=chemin de l'outil</code>)</span>
+          <p id="scan-info" class="muted note-tight"></p>
+        </section>
+        <section class="set-card" id="set-sources">
+          <h3>Sources d'affiches</h3>
+          <p class="muted set-desc">Où chercher des affiches pour un titre, en plus de vos imports.</p>
+          <h4>TMDB</h4>
+          <label>Clé API TMDB (v3 ou jeton v4)<input name="tmdb_key" type="password"></label>
+          <label>Langues des affiches TMDB<input name="tmdb_languages" placeholder="fr,en,null"></label>
+          <h4>ThePosterDB (optionnel)</h4>
+          <label class="check"><input type="checkbox" name="tpdb_enabled"> Rechercher sur ThePosterDB à l'ouverture d'un titre (voir l'avertissement dans l'onglet Import)</label>
+          <label>Artiste préféré (ses affiches passent en tête)<input name="tpdb_user" placeholder="RedHeadJedi"></label>
+          <label>Cookie de session (facultatif, à copier depuis votre navigateur connecté)<input name="tpdb_cookie" type="password"></label>
+          <label>Délai entre deux requêtes (secondes, minimum 1)<input name="tpdb_delay" type="number" min="1" max="30" step="0.5"></label>
+        </section>
+        <section class="set-card" id="set-files">
+          <h3>Fichiers et chemins</h3>
+          <p class="muted set-desc">Où l'outil trouve les dossiers des médias et les affiches importées.</p>
+          <label>Dossier d'import (vu par l'outil)<input name="import_dir"></label>
+          <label><span>Correspondance de chemins (une règle par ligne : <code>chemin Emby=chemin de l'outil</code>)</span>
         <textarea name="path_map" rows="3" placeholder="/mnt/nas/films=/media/films"></textarea></label>
-      <label><span>Dossiers exclus (une règle par ligne : un nom de dossier, cherché à n'importe quel niveau, ou un chemin Emby complet ; majuscules ignorées)</span>
+          <label><span>Dossiers exclus (une règle par ligne : un nom de dossier, cherché à n'importe quel niveau, ou un chemin Emby complet ; majuscules ignorées)</span>
         <textarea name="exclude_dirs" rows="3" placeholder="Specials&#10;/mnt/nas/films/Enfants"></textarea></label>
-      <p id="exclude-env" class="muted" hidden></p>
-      <label>Mode d'écriture
+          <p id="exclude-env" class="muted" hidden></p>
+        </section>
+        <section class="set-card" id="set-write">
+          <h3>Écriture des affiches</h3>
+          <p class="muted set-desc">Comment une affiche choisie est enregistrée.</p>
+          <label>Mode d'écriture
         <select name="write_mode">
           <option value="file">Fichier dans le dossier du média</option>
           <option value="api">Envoi direct à Emby (API)</option>
           <option value="both">Les deux</option>
         </select></label>
-      <label>Nom du fichier des films
+          <label>Nom du fichier des films
         <select name="movie_naming">
           <option value="auto">Automatique (dossier dédié ou partagé)</option>
           <option value="poster">Toujours poster.jpg</option>
           <option value="name">Toujours nom-du-film-poster.jpg</option>
         </select></label>
-      <label>Langues des affiches TMDB<input name="tmdb_languages" placeholder="fr,en,null"></label>
-      <fieldset>
-        <legend>Connecteur ThePosterDB (optionnel)</legend>
-        <label class="check"><input type="checkbox" name="tpdb_enabled"> Rechercher sur ThePosterDB à l'ouverture d'un titre (voir l'avertissement dans l'onglet Import)</label>
-        <label>Artiste préféré (ses affiches passent en tête)<input name="tpdb_user" placeholder="RedHeadJedi"></label>
-        <label>Cookie de session (facultatif, à copier depuis votre navigateur connecté)<input name="tpdb_cookie" type="password"></label>
-        <label>Délai entre deux requêtes (secondes, minimum 1)<input name="tpdb_delay" type="number" min="1" max="30" step="0.5"></label>
-      </fieldset>
-      <label class="check"><input type="checkbox" name="refresh_after"> Demander un rafraîchissement des images à Emby après écriture</label>
-      <label class="check"><input type="checkbox" name="dry_run"> Mode simulation (n'écrit rien)</label>
-      <div class="bar"><button class="primary" type="submit">Enregistrer</button><button type="button" id="test">Tester les connexions</button></div>
-      <pre id="test-out" class="muted"></pre>
-    </form>
-    <div id="account" class="maint" hidden>
-      <h3>Compte</h3>
-      <p id="account-who" class="muted"></p>
-      <form method="post" action="/auth/logout" class="bar"><button type="submit">Se déconnecter</button></form>
-    </div>
-    <div id="backups" class="maint">
-      <h3>Sauvegardes des anciennes affiches</h3>
-      <p id="bk-info" class="muted"></p>
+          <label class="check"><input type="checkbox" name="refresh_after"> Demander un rafraîchissement des images à Emby après écriture</label>
+          <label class="check"><input type="checkbox" name="dry_run"> Mode simulation (n'écrit rien)</label>
+        </section>
+        <div class="bar set-save"><button class="primary" type="submit">Enregistrer</button><button type="button" id="test">Tester les connexions</button></div>
+        <pre id="test-out" class="muted"></pre>
+      </form>
+      <section class="set-card" id="set-look">
+        <h3>Apparence</h3>
+        <p class="muted set-desc">Sur cet appareil seulement. Le bouton en bas du menu bascule aussi entre clair et sombre.</p>
+        <label class="field">Thème
+          <select id="theme">
+        <option value="system">Comme le système</option>
+        <option value="dark">Sombre</option>
+        <option value="light">Clair</option>
+      </select></label>
+      </section>
+      <section class="set-card" id="account" hidden>
+        <h3>Compte</h3>
+        <p id="account-who" class="muted"></p>
+        <form method="post" action="/auth/logout" class="bar"><button type="submit">Se déconnecter</button></form>
+      </section>
+      <section class="set-card" id="backups">
+        <h3>Sauvegardes des anciennes affiches</h3>
+        <p id="bk-info" class="muted"></p>
       <div class="bar">
         <label class="inline">Supprimer celles de plus de
           <select id="bk-age">
@@ -183,6 +241,8 @@
         <button type="button" id="bk-prune">Supprimer…</button>
       </div>
       <p class="muted note-tight">Toujours gardé : pour chaque titre, de quoi revenir à l'affiche d'avant Postero (« Revenir à l'origine »). Les entrées nettoyées ne peuvent plus être restaurées une par une depuis le journal.</p>
+      </section>
+      </div>
     </div>
   </section>
 </main>

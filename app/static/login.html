@@ -19,16 +19,18 @@
 </head>
 <body class="login">
   <div class="login-box">
-    <img src="/static/icons/icon-192.png" alt="" width="72" height="72" class="login-icon">
+    <img src="/static/icons/icon-192.png" alt="" width="84" height="84" class="login-icon">
     <h1 class="brand">postero<span>.</span></h1>
+    <p class="login-sub">Les affiches de votre médiathèque Emby</p>
     <p id="login-error" class="login-error" role="alert" hidden></p>
+    <!-- Le fournisseur OIDC passe en premier ; le mot de passe reste dessous quand les deux sont configurés. -->
+    <a id="login-oidc" class="login-oidc" href="/auth/oidc" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"></circle><path d="M10.8 12.2 20 3M16 7l3 3M14 9l2 2"></path></svg><span>Se connecter avec <b></b></span></a>
+    <p id="login-or" class="login-or" hidden><span>ou avec le mot de passe</span></p>
     <form id="login-pw" method="post" action="/auth/password" hidden>
       <input type="hidden" name="next">
-      <label>Mot de passe<input name="password" type="password" autocomplete="current-password" required autofocus></label>
+      <label>Mot de passe<input name="password" type="password" autocomplete="current-password" required></label>
       <button class="primary" type="submit">Se connecter</button>
     </form>
-    <p id="login-or" class="login-or" hidden><span>ou</span></p>
-    <a id="login-oidc" class="login-oidc" href="/auth/oidc" hidden>Se connecter avec <span></span></a>
   </div>
   <script src="/static/login.js"></script>
 </body>

@@ -46,13 +46,14 @@ const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toas
 
 // --- onglets ------------------------------------------------------------------
 document.body.dataset.tab = "items";
-$("#nav").addEventListener("click", (e) => {
+// Boutons d'onglet : le menu, et Réglages en bas du menu sur ordinateur.
+$(".side").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-tab]");
   if (!b) return;
   const tab = b.dataset.tab;
   if (!$("#drawer").hidden) closeDrawer(false);
   document.body.dataset.tab = tab;
-  document.querySelectorAll("#nav button").forEach((x) => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".side button[data-tab]").forEach((x) => x.classList.toggle("on", x.dataset.tab === tab));
   document.querySelectorAll("main > section").forEach((s) => (s.hidden = s.id !== "tab-" + tab));
   if (tab === "history") guard(loadHistory)();
   if (tab === "settings") guard(loadSettings)();
@@ -157,6 +158,19 @@ function renderPager(box, total, pages) {
 
 const fmt = (n) => n.toLocaleString("fr-FR");
 
+// Menu replié : une bibliothèque se reconnaît à ses initiales (« Animes (Films) » → AF, « Films » → Fi).
+function initials(name) {
+  const w = name.replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+  if (!w.length) return "?";
+  return w.length > 1 ? (w[0][0] + w[1][0]).toUpperCase() : w[0][0].toUpperCase() + (w[0][1] || "").toLowerCase();
+}
+function stackIcon() {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.innerHTML = '<path d="M12 3 3 8l9 5 9-5-9-5zM3 13l9 5 9-5"></path>';
+  return svg;
+}
+
 // Barre latérale : statuts et bibliothèques avec leur nombre de titres.
 function renderFilters(d) {
   $("#f-status").replaceChildren(...STATUS_LIST.map(([v, label]) =>
@@ -167,6 +181,7 @@ function renderFilters(d) {
     ...d.libraries.map((l) => [l, l, d.lib_counts[l] || 0])];
   $("#f-lib").replaceChildren(...libs.map(([v, label, n]) =>
     el("button", { type: "button", class: "fbtn", "aria-pressed": String(F.lib === v), onclick: () => setFilter("lib", v) },
+      el("span", { class: "ini", "aria-hidden": "true" }, v ? initials(label) : stackIcon()),
       el("span", { class: "lbl" }, label), el("span", { class: "n" }, fmt(n)))));
   // Cases à cocher : elles s'ajoutent aux autres filtres (cliquer de nouveau les retire).
   const more = [["missing", "Sans affiche dans Emby", "Titres sans image principale dans Emby"],
@@ -848,7 +863,28 @@ function applyTheme(t) {
     if (!m.dataset.media) m.dataset.media = m.media;
     m.media = t === "light" || t === "dark" ? (m.dataset.media.includes(t) ? "all" : "not all") : m.dataset.media;
   });
+  syncThemeButtons();
 }
+// Bouton clair / sombre (bas du menu, barre du haut sur téléphone) : bascule vers l'autre mode et le retient.
+const prefersLight = matchMedia("(prefers-color-scheme: light)");
+const shownTheme = () => document.documentElement.dataset.theme || (prefersLight.matches ? "light" : "dark");
+function syncThemeButtons() {
+  const cur = shownTheme(), label = cur === "dark" ? "Passer en mode clair" : "Passer en mode sombre";
+  document.querySelectorAll(".theme-toggle").forEach((b) => {
+    b.dataset.cur = cur;
+    b.dataset.tip = label;
+    b.setAttribute("aria-label", label);
+    const t = b.querySelector(".txt");
+    if (t) t.textContent = cur === "dark" ? "Mode clair" : "Mode sombre";
+  });
+}
+prefersLight.addEventListener("change", syncThemeButtons);
+document.querySelectorAll(".theme-toggle").forEach((b) => b.addEventListener("click", () => {
+  const t = shownTheme() === "dark" ? "light" : "dark";
+  try { localStorage.setItem("postero.theme", t); } catch { /* stockage indisponible */ }
+  $("#theme").value = t;
+  applyTheme(t);
+}));
 {
   let t = "system";
   try { t = localStorage.getItem("postero.theme") || "system"; } catch { /* stockage indisponible */ }
@@ -880,12 +916,21 @@ $("#bk-prune").addEventListener("click", guard(async () => {
 
 // --- réglages -----------------------------------------------------------------
 const form = $("#settings");
+// Compte connecté : dans les Réglages, et en bas du menu sur ordinateur (avec la déconnexion).
 async function loadAccount() {
   const m = await api("/api/me");
   $("#account").hidden = !m.auth;
+  $("#me").hidden = !m.auth;
+  $('.set-toc [data-go="account"]').hidden = !m.auth;
   const via = { oidc: "par OIDC", password: "par mot de passe", basic: "par en-tête Basic" }[m.via] || "";
   $("#account-who").textContent = m.user ? `Connecté : ${m.user} (${via}).` : "";
+  if (!m.auth) return;
+  $("#me .avatar").textContent = (m.user || "?").trim()[0] || "?";
+  $("#me-name").textContent = m.user || "";
+  $("#me-via").textContent = { oidc: "OIDC", password: "Mot de passe", basic: "En-tête Basic" }[m.via] || "";
+  $("#me").dataset.tip = m.user || "";
 }
+loadAccount().catch(() => {});
 async function loadSettings() {
   loadBackups().catch(() => {});
   loadAccount().catch(() => {});
@@ -946,3 +991,117 @@ $("#test").addEventListener("click", guard(async () => {
     guard(openDrawer)(item, false);
   }
 })();
+
+// --- menu de gauche (ordinateur) : largeur, repli, bulles --------------------------
+// Réglages gardés sur l'appareil ; la page les pose déjà avant l'affichage (script en tête de index.html).
+const root = document.documentElement;
+const SIDE = { min: 200, max: 420, def: 260 };
+const handle = $(".side-resize");
+const sideW = () => parseInt(getComputedStyle(root).getPropertyValue("--side-w"), 10) || SIDE.def;
+function setSideW(w, save = true) {
+  w = Math.round(Math.min(SIDE.max, Math.max(SIDE.min, w)));
+  root.style.setProperty("--side-w", w + "px");
+  handle.setAttribute("aria-valuenow", String(w));
+  if (save) try { localStorage.setItem("postero.sideW", String(w)); } catch { /* stockage indisponible */ }
+}
+handle.setAttribute("aria-valuenow", String(sideW()));
+handle.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  handle.setPointerCapture(e.pointerId);
+  handle.classList.add("drag");
+  document.body.classList.add("resizing");
+  const x0 = e.clientX, w0 = sideW();
+  let raw = w0;
+  const move = (ev) => { raw = w0 + ev.clientX - x0; setSideW(raw, false); };
+  const up = () => {
+    handle.removeEventListener("pointermove", move);
+    handle.removeEventListener("pointerup", up);
+    handle.removeEventListener("pointercancel", up);
+    handle.classList.remove("drag");
+    document.body.classList.remove("resizing");
+    if (raw < SIDE.min - 60) { setSideW(w0); setMini(true); }  // tiré bien en deçà du minimum : le menu se replie
+    else setSideW(raw);
+  };
+  handle.addEventListener("pointermove", move);
+  handle.addEventListener("pointerup", up);
+  handle.addEventListener("pointercancel", up);
+});
+handle.addEventListener("dblclick", () => {
+  root.style.removeProperty("--side-w");
+  handle.setAttribute("aria-valuenow", String(SIDE.def));
+  try { localStorage.removeItem("postero.sideW"); } catch { /* stockage indisponible */ }
+});
+handle.addEventListener("keydown", (e) => {
+  const step = e.shiftKey ? 40 : 10;
+  const to = { ArrowLeft: sideW() - step, ArrowRight: sideW() + step, Home: SIDE.min, End: SIDE.max }[e.key];
+  if (to == null) return;
+  e.preventDefault();
+  setSideW(to);
+});
+
+function setMini(on) {
+  if (on) root.dataset.mini = ""; else delete root.dataset.mini;
+  const t = $("#side-toggle");
+  t.setAttribute("aria-expanded", String(!on));
+  t.querySelector(".txt").textContent = on ? "Déplier le menu" : "Replier le menu";
+  t.dataset.tip = on ? "Déplier le menu" : "";
+  try { if (on) localStorage.setItem("postero.sideMini", "1"); else localStorage.removeItem("postero.sideMini"); } catch { /* stockage indisponible */ }
+  hideTip();
+}
+$("#side-toggle").addEventListener("click", () => setMini(!("mini" in root.dataset)));
+
+// Bulle au survol (ou au clavier) quand le menu est replié : nom, et nombre de titres pour un filtre.
+const tip = el("div", { id: "tip", role: "tooltip", hidden: true });
+document.body.append(tip);
+function hideTip() { tip.hidden = true; }
+function showTip(target) {
+  if (!("mini" in root.dataset) || !matchMedia("(min-width:1000px)").matches) return hideTip();
+  const label = target.dataset.tip || target.querySelector(".lbl")?.textContent || target.getAttribute("aria-label");
+  if (!label) return hideTip();
+  const n = target.querySelector(".n")?.textContent;
+  tip.replaceChildren(label, ...(n ? [el("span", { class: "n" }, n)] : []));
+  const r = target.getBoundingClientRect();
+  tip.style.left = r.right + 10 + "px";
+  tip.style.top = r.top + r.height / 2 + "px";
+  tip.hidden = false;
+}
+const tipTarget = (e) => e.target.closest?.(".side button, .side .me");
+$(".side").addEventListener("pointerover", (e) => { const t = tipTarget(e); if (t) showTip(t); else hideTip(); });
+$(".side").addEventListener("pointerleave", hideTip);
+$(".side").addEventListener("focusin", (e) => { const t = tipTarget(e); if (t && t.matches(":focus-visible")) showTip(t); });
+$(".side").addEventListener("focusout", hideTip);
+$(".side-scroll").addEventListener("scroll", hideTip, { passive: true });
+if ("mini" in root.dataset) setMini(true);  // libellés du bouton selon l'état retenu
+
+// Taille des vignettes de la grille.
+$("#f-tiles").value = root.dataset.tiles || "m";
+$("#f-tiles").addEventListener("change", (e) => {
+  root.dataset.tiles = e.target.value;
+  try { localStorage.setItem("postero.tiles", e.target.value); } catch { /* stockage indisponible */ }
+});
+
+// --- réglages : sommaire ------------------------------------------------------
+// Un clic mène à la partie ; la partie en haut de l'écran est mise en avant dans le sommaire.
+const tocBtns = [...document.querySelectorAll(".set-toc button")];
+$(".set-toc").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-go]");
+  if (!b) return;
+  document.getElementById(b.dataset.go).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+});
+function markToc() {
+  if ($("#tab-settings").hidden) return;
+  const top = matchMedia("(min-width:1000px)").matches ? 40 : 90;
+  let cur = tocBtns[0];
+  for (const b of tocBtns) {
+    const sec = document.getElementById(b.dataset.go);
+    if (!b.hidden && sec.getBoundingClientRect().top <= top + 20) cur = b;
+  }
+  // En bas de page, la dernière partie (trop courte pour atteindre le haut) est la bonne.
+  if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) cur = tocBtns.filter((b) => !b.hidden).at(-1);
+  tocBtns.forEach((b) => b.classList.toggle("on", b === cur));
+  const toc = $(".set-toc");  // pastilles du téléphone : la pastille en cours reste visible (sans faire défiler la page)
+  if (toc.scrollWidth > toc.clientWidth) toc.scrollLeft = cur.offsetLeft - toc.offsetLeft - 14;
+}
+addEventListener("scroll", markToc, { passive: true });
+$(".side").addEventListener("click", (e) => { if (e.target.closest('button[data-tab="settings"]')) requestAnimationFrame(markToc); });

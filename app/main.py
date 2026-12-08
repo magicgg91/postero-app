@@ -72,6 +72,17 @@ async def require_login(request: Request, call_next):
     return RedirectResponse("/auth/login?" + urlencode({"next": target}), status_code=303)
 
 
+@app.middleware("http")
+async def revalidate_ui(request: Request, call_next):
+    """Interface (pages, CSS, JS) : le navigateur revérifie à chaque chargement (304 si rien n'a changé).
+    Sans cela, il peut garder une ancienne feuille de style des heures après une mise à jour."""
+    resp = await call_next(request)
+    p = request.url.path
+    if p in ("/", "/manifest.webmanifest") or (p.startswith("/static/") and p.endswith((".css", ".js", ".html"))):
+        resp.headers.setdefault("Cache-Control", "no-cache")
+    return resp
+
+
 @app.exception_handler(ValueError)
 async def value_error(_, exc: ValueError):
     return JSONResponse({"detail": str(exc)}, status_code=400)

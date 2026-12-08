@@ -472,3 +472,14 @@ def test_backups_prune_keeps_what_restores_the_original(env):
     assert client.post("/api/items/10/restore-original").json()["restored"] == 3
     assert target.read_bytes() == original  # l'affiche d'avant Postero est revenue
     assert base64.b64decode(calls["posts"][-1][2]) == _jpeg()  # et l'image Emby d'origine renvoyée
+
+
+def test_ui_files_are_revalidated():
+    """CSS, JS et pages : revérifiés à chaque chargement, pour qu'une mise à jour s'affiche sans vider le cache."""
+    client = TestClient(main.app)
+    r = client.get("/static/style.css")
+    assert r.headers["cache-control"] == "no-cache" and r.headers.get("etag")
+    assert client.get("/static/style.css", headers={"If-None-Match": r.headers["etag"]}).status_code == 304
+    assert client.get("/static/app.js").headers["cache-control"] == "no-cache"
+    assert client.get("/").headers["cache-control"] == "no-cache"
+    assert "no-cache" not in client.get("/static/icons/icon-192.png").headers.get("cache-control", "")
