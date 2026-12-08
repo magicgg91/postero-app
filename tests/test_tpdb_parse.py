@@ -39,3 +39,20 @@ def test_parse_page():
 
 def test_parse_page_empty():
     assert parse_page("<html><body>rien</body></html>", "RedHeadJedi") == []
+
+
+def test_tpdb_client_headers_are_ascii():
+    """Les en-têtes HTTP doivent être en ASCII : un « à » dans le User-Agent faisait échouer toute recherche."""
+    import httpx
+
+    from app import tpdb
+
+    seen = {}
+
+    def handler(req):
+        seen.update(req.headers)
+        return httpx.Response(200, text="")
+
+    with tpdb._client({}, transport=httpx.MockTransport(handler)) as c:
+        c.get(tpdb.BASE + "/user/RedHeadJedi?term=" + "À bout de souffle")
+    assert seen["user-agent"] == tpdb.UA
