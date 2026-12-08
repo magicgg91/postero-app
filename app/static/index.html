@@ -93,6 +93,9 @@
       <label>Dossier d'import (vu par l'outil)<input name="import_dir"></label>
       <label><span>Correspondance de chemins (une règle par ligne : <code>chemin Emby=chemin de l'outil</code>)</span>
         <textarea name="path_map" rows="3" placeholder="/mnt/nas/films=/media/films"></textarea></label>
+      <label><span>Dossiers exclus (une règle par ligne : un nom de dossier, cherché à n'importe quel niveau, ou un chemin Emby complet ; majuscules ignorées)</span>
+        <textarea name="exclude_dirs" rows="3" placeholder="Specials&#10;/mnt/nas/films/Enfants"></textarea></label>
+      <p id="exclude-env" class="muted" hidden></p>
       <label>Mode d'écriture
         <select name="write_mode">
           <option value="file">Fichier dans le dossier du média</option>

@@ -27,7 +27,49 @@ def defaults() -> dict:
         "tpdb_user": "RedHeadJedi",
         "tpdb_cookie": "",  # en-tête Cookie de votre session (facultatif)
         "tpdb_delay": 3.0,  # secondes entre deux requêtes
+        # Dossiers à laisser de côté, en plus de ceux de la variable EXCLUDE_DIRS (voir excluded())
+        "exclude_dirs": [],
     }
+
+
+def _rules(values) -> list[str]:
+    out = []
+    for v in values:
+        v = str(v).strip().replace("\\", "/")
+        if v and v not in out:
+            out.append(v)
+    return out
+
+
+def env_excludes() -> list[str]:
+    """Dossiers exclus par la variable d'environnement EXCLUDE_DIRS (séparés par « ; » ou un saut de ligne).
+    Toujours appliqués, en plus de ceux des réglages."""
+    return _rules(re.split(r"[;\n]", os.environ.get("EXCLUDE_DIRS", "")))
+
+
+def excluded(path: str, rules: list[str]) -> bool:
+    """Le chemin Emby tombe-t-il dans un dossier exclu ? Une règle qui contient « / » est un chemin
+    (le dossier et tout ce qu'il contient) ; sinon c'est un nom de dossier, cherché à n'importe quel niveau.
+    Majuscules ignorées."""
+    p = (path or "").replace("\\", "/").rstrip("/").lower()
+    if not p:
+        return False
+    parts = set(p.split("/"))
+    for r in rules:
+        r = r.lower().rstrip("/")
+        if not r:
+            continue
+        if "/" in r:
+            if p == r or p.startswith(r + "/"):
+                return True
+        elif r in parts:
+            return True
+    return False
+
+
+def exclude_rules(cfg: dict | None = None) -> list[str]:
+    cfg = cfg or load()
+    return _rules(env_excludes() + list(cfg.get("exclude_dirs") or []))
 
 
 def load() -> dict:
@@ -58,6 +100,10 @@ def _clean(key, value):
         return v if re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", v) else "RedHeadJedi"
     if key == "tpdb_cookie":
         return str(value).replace("\n", " ").replace("\r", " ").strip()
+    if key == "exclude_dirs":
+        if isinstance(value, str):
+            value = value.splitlines()
+        return _rules(value or [])
     if key == "path_map":
         out = []
         for row in value or []:
@@ -95,4 +141,5 @@ def public(cfg: dict | None = None) -> dict:
     cfg = dict(cfg or load())
     for k in SECRET_KEYS:
         cfg[k + "_set"] = bool(cfg.pop(k, ""))
+    cfg["exclude_dirs_env"] = env_excludes()
     return cfg

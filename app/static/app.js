@@ -613,10 +613,14 @@ async function loadSettings() {
   for (const el_ of form.elements) {
     if (!el_.name) continue;
     if (el_.name === "path_map") el_.value = s.path_map.map((r) => `${r.emby}=${r.local}`).join("\n");
+    else if (el_.name === "exclude_dirs") el_.value = (s.exclude_dirs || []).join("\n");
     else if (el_.type === "checkbox") el_.checked = !!s[el_.name];
     else if (el_.name.endsWith("_key") || el_.name.endsWith("_cookie")) { el_.value = ""; el_.placeholder = s[el_.name + "_set"] ? "déjà enregistrée (laisser vide pour la conserver)" : "non renseignée"; }
     else el_.value = s[el_.name] ?? "";
   }
+  const env = s.exclude_dirs_env || [];
+  $("#exclude-env").hidden = !env.length;
+  $("#exclude-env").textContent = env.length ? `Toujours exclus par la variable EXCLUDE_DIRS du compose : ${env.join(" ; ")}` : "";
 }
 form.addEventListener("submit", guard(async (e) => {
   e.preventDefault();
