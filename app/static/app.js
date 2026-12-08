@@ -1328,7 +1328,7 @@ function covRow(r, lib) {
   const num = (n, status, missing, title) => el("td", { class: n ? "" : "z" }, n
     ? el("button", { type: "button", class: "cov-n", title, onclick: () => goList(lib, status, missing) }, nf(n)) : "0");
   return el("tr", {},
-    el("th", { scope: "row" }, lib || "Toutes les bibliothèques"),
+    el("th", { scope: "row" }, lib || "Toutes"),
     el("td", {}, nf(r.total)),
     el("td", { class: "cov-pb" }, el("span", {}, `${done} %`),
       el("i", { role: "img", "aria-label": `${done} % remplacés` }, el("b", { style: `width:${done}%` }))),
