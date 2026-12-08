@@ -516,6 +516,9 @@ label.inline { display:flex; gap:6px; align-items:center; }
   #nav button.on { background:none; color:var(--accent); } #nav button.on svg { color:var(--accent); }
   body.modal-open #nav, body.sheet-open #nav { display:none; }
   main { padding-bottom:calc(var(--tabbar) + 70px); }
+  /* Page toujours un peu plus haute que l'écran : sur iPhone en mode app, une page qui ne défile pas
+     (Journal > Couverture, Scans) laissait la barre du bas flotter au-dessus d'un vide (signalé le 9 décembre 2026). */
+  body { min-height:calc(100vh + 1px); min-height:calc(100lvh + 1px); }
   #toast { bottom:calc(var(--tabbar) + 12px); }
   .set-save { bottom:var(--tabbar); }
   /* Réglages (maquette R1) : Import et Journal quittent la barre du bas pour la liste des Réglages ;
