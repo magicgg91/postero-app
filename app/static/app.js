@@ -1717,17 +1717,34 @@ form.addEventListener("submit", guard(async (e) => {
   toast("Réglages enregistrés", true);
   await loadSettings();
 }));
+// Résultat d'un test (choix A du 8 décembre 2026) : une pastille verte « ✓ … » ou rouge « ✕ … · cause »
+// à côté du bouton, une par service testé. Elle reste jusqu'au changement de partie.
+const TEST_NAMES = { emby: "Emby", tmdb: "TMDB", fanart: "Fanart.tv", import: "Dossier d'import" };
+const pill = (ok, label, detail) => el("span", { class: "test-pill " + (ok ? "ok" : "ko") }, `${ok ? "✓" : "✕"} ${label}`,
+  ...(detail ? [el("small", {}, ` · ${detail}`)] : []));
+function showTest(nodes, where = ".test-res") {
+  for (const box of document.querySelectorAll(where)) box.replaceChildren(...nodes.map((n) => n.cloneNode(true)));
+}
+const testing = () => [el("span", { class: "test-pill busy" }, "Test en cours…")];
 // Notification de test : avec les adresses tapées, ou celles enregistrées si le champ est vide.
 $("#notify-test").addEventListener("click", guard(async () => {
-  const out = $("#notify-out");
-  out.textContent = "Envoi…"; out.className = "muted";
+  const where = "#notify-out, .set-head .test-res";
+  showTest(testing(), where);
   const r = await api("/api/notify/test", { json: { urls: form.elements.notify_url.value } }).catch((e) => ({ ok: false, detail: e.message }));
-  out.textContent = r.ok ? "Notification envoyée." : r.detail;
-  out.className = r.ok ? "ok" : "err";
+  showTest([pill(r.ok, r.ok ? "Notification envoyée" : "Échec", r.ok ? "" : r.detail)], where);
 }));
+// Connexions : Emby dans la partie Emby, TMDB (et Fanart.tv) dans les Sources.
 $("#test").addEventListener("click", guard(async () => {
-  const r = await api("/api/settings/test", { method: "POST" });
-  $("#test-out").textContent = Object.entries(r).map(([k, v]) => `${v.ok ? "OK " : "ÉCHEC"}  ${k} : ${v.detail}`).join("\n");
+  const part = { "set-emby": "emby", "set-sources": "sources" }[$("#tab-settings").dataset.sub] || "";
+  const btns = [$("#test"), $("#set-head-test")];
+  btns.forEach((b) => (b.disabled = true));
+  showTest(testing());
+  try {
+    const r = await api("/api/settings/test?part=" + part, { method: "POST" });
+    const one = part === "emby";
+    showTest(Object.entries(r).map(([k, v]) => pill(v.ok, one ? (v.ok ? "Connexion OK" : "Échec") : TEST_NAMES[k] || k, v.detail)));
+  } catch (e) { showTest([pill(false, "Échec", e.message)]); }
+  finally { btns.forEach((b) => (b.disabled = false)); }
 }));
 
 // --- démarrage ----------------------------------------------------------------
@@ -1890,7 +1907,10 @@ function openSub(id, push = true) {
   if (SET_TEST[id]) $("#set-head-test").textContent = SET_TEST[id][0];
   $("#set-head-hint").hidden = id !== "set-look";
   $("#set-head-hint").textContent = id === "set-look" ? "Appliquée tout de suite, sur cet appareil" : "";
-  $("#test-out").textContent = "";
+  showTest([]);
+  showTest([], "#notify-out");
+  $("#test").hidden = !(id === "set-emby" || id === "set-sources");  // téléphone : Tester dans la barre du bas
+  if (SET_TEST[id]) $("#test").textContent = SET_TEST[id][0];
   tocBtns.forEach((b) => b.classList.toggle("on", b.dataset.go === id));
   if (wide.matches) { pcPart = id; try { localStorage.setItem("postero.setPart", id); } catch { /* stockage indisponible */ } }
   if (push) history.pushState({ sub: id }, "");

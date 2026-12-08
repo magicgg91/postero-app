@@ -1045,3 +1045,35 @@ def test_history_rows_tell_library_type_and_retouches(env):
                             "texts": [{"text": "Dune"}, {"text": " "}]}) == ["cadre", "texte"]
     # le logo remplace le texte 1 : sans autre texte, pas de « texte »
     assert main._retouches({"logo": {"enabled": True}, "texts": [{"text": "Dune"}], "badges": {"enabled": True}}) == ["logo", "badges"]
+
+
+def test_settings_test_by_part(env, monkeypatch):
+    """« Tester la connexion » ne teste que la partie ouverte ; la cause d'un échec est dite en quelques mots."""
+    client, *_ = env
+    from app import fanart
+    from app.tmdb import Tmdb
+    # Emby : le serveur de test ne connaît pas /System/Info → 404
+    r = client.post("/api/settings/test?part=emby").json()
+    assert list(r) == ["emby"] and r["emby"] == {"ok": False, "detail": "adresse introuvable (404)"}
+
+    def emby_ok(req):
+        return httpx.Response(200, json={"ServerName": "GuiguiFlix", "Version": "4.10.2.0"})
+    monkeypatch.setattr(main, "make_emby", lambda cfg=None: Emby("http://emby:8096", "key", transport=httpx.MockTransport(emby_ok)))
+    assert client.post("/api/settings/test?part=emby").json()["emby"] == {"ok": True, "detail": "GuiguiFlix 4.10.2.0"}
+
+    # Sources : TMDB sans clé ; Fanart.tv seulement si sa clé est renseignée
+    client.put("/api/settings", json={"tmdb_key": "", "fanart_key": ""})
+    r = client.post("/api/settings/test?part=sources").json()
+    assert r == {"tmdb": {"ok": False, "detail": "clé non renseignée"}}
+    client.put("/api/settings", json={"fanart_key": "fk"})
+    real = fanart.Fanart
+    monkeypatch.setattr(main, "make_tmdb", lambda cfg=None: Tmdb("k", transport=httpx.MockTransport(lambda req: httpx.Response(401))))
+    monkeypatch.setattr(main, "make_fanart", lambda cfg=None: real("fk", transport=httpx.MockTransport(
+        lambda req: httpx.Response(200, json={"name": "The Matrix"}) if req.url.path == "/v3/movies/603" else httpx.Response(404))))
+    r = client.post("/api/settings/test?part=sources").json()
+    assert r == {"tmdb": {"ok": False, "detail": "clé refusée (401)"}, "fanart": {"ok": True, "detail": "clé valide"}}
+    monkeypatch.setattr(main, "make_fanart", lambda cfg=None: real("fk", transport=httpx.MockTransport(lambda req: httpx.Response(401))))
+    assert client.post("/api/settings/test?part=sources").json()["fanart"] == {"ok": False, "detail": "clé refusée"}
+
+    # Sans partie : tout, avec le dossier d'import
+    assert set(client.post("/api/settings/test").json()) == {"emby", "tmdb", "fanart", "import"}

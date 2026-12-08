@@ -22,6 +22,13 @@ class Fanart:
         self.key = key
         self.c = httpx.Client(timeout=20, transport=transport, headers={"Accept": "application/json"})
 
+    def ping(self) -> None:
+        """Vérifie la clé (bouton « Tester les clés ») : une requête sur un film connu, sans cache."""
+        r = self.c.get(f"{API}/movies/603", params={"api_key": self.key})
+        if r.status_code in (401, 403):
+            raise ValueError("Clé Fanart.tv refusée")
+        r.raise_for_status()
+
     def get(self, kind: str, ident: int, refresh: bool = False) -> tuple[dict, bool]:
         """Réponse de Fanart.tv pour un film (movies) ou une série (tv), et si elle vient du cache.
         Un titre inconnu de Fanart.tv (404) donne une réponse vide, gardée elle aussi."""
