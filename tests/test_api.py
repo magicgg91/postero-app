@@ -164,7 +164,8 @@ def test_tpdb_on_demand_search_cache_and_pause(env, monkeypatch):
     monkeypatch.setattr(tpdb, "_client", lambda cfg, transport=None: httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True))
     monkeypatch.setattr(tpdb.LIMITER, "wait", lambda delay: None)
     tpdb.PAUSE["until"] = 0
-    client.put("/api/settings", json={"tpdb_enabled": True})
+    assert client.get("/api/settings").json()["tpdb_user"] == ""  # aucun artiste préféré par défaut
+    client.put("/api/settings", json={"tpdb_enabled": True, "tpdb_user": "RedHeadJedi"})
 
     r = client.get("/api/items/10/tpdb").json()
     # Dune (1984) écarté (mauvaise année) ; l'affiche du profil réglé passe en tête ; identifiants d'affiche
@@ -175,6 +176,10 @@ def test_tpdb_on_demand_search_cache_and_pause(env, monkeypatch):
     assert not r["cached"] and len(seen) == 2
     assert "/search?term=Dune&section=movies" in seen[0] and seen[1].endswith("/posters/42710")
     assert client.get("/api/items/10/tpdb").json()["cached"] and len(seen) == 2  # pas de nouvelle requête
+    client.put("/api/settings", json={"tpdb_user": ""})  # sans artiste préféré : l'ordre du site, aucune en tête
+    r = client.get("/api/items/10/tpdb").json()
+    assert [(x["id"], x["mine"]) for x in r["results"]] == [(554, False), (555, False)] and r["user"] == "" and len(seen) == 2
+    client.put("/api/settings", json={"tpdb_user": "RedHeadJedi"})
     assert client.get("/api/tpdb/image/555?w=100").headers["content-type"] == "image/jpeg"
 
     r = client.get("/api/tpdb/image/999")  # 429 -> pause d'une heure

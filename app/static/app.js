@@ -632,7 +632,7 @@ function tpdbMessage() {
   const n = TP.results.length, mine = TP.results.filter((r) => r.mine).length, t = TP.title;
   const name = `${t.name}${t.year ? ` (${t.year})` : ""}`;
   $("#c-tpdb-msg").replaceChildren(
-    n ? `${n} affiche(s) les plus téléchargées` + (mine ? `, dont ${mine} de ${TP.user}` : `, aucune de ${TP.user}`) + " · " : "Aucune affiche · ",
+    n ? `${n} affiche(s) les plus téléchargées` + (!TP.user ? "" : mine ? `, dont ${mine} de ${TP.user}` : `, aucune de ${TP.user}`) + " · " : "Aucune affiche · ",
     el("a", { href: t.url, target: "_blank", rel: "noopener noreferrer" }, `${name} sur ThePosterDB`),
     TP.cached ? " (résultat gardé en mémoire)" : "");
 }

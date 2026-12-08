@@ -172,7 +172,7 @@ def find_for_item(item: dict, series: dict | None, cfg: dict, refresh: bool = Fa
     rows = got["rows"]
     mine = cfg["tpdb_user"].lower()
     results = [
-        {"rel": f"tpdb:{r['id']}", "id": r["id"], "user": r["user"], "mine": r["user"].lower() == mine,
+        {"rel": f"tpdb:{r['id']}", "id": r["id"], "user": r["user"], "mine": bool(mine) and r["user"].lower() == mine,
          "thumb": r["thumb"], "title": r["raw"]}
         for r in rows
     ]
