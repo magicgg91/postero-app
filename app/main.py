@@ -128,7 +128,7 @@ def test_settings():
     except (ValueError, httpx.HTTPError) as e:
         out["tmdb"] = {"ok": False, "detail": str(e) or type(e).__name__}
     root = Path(cfg["import_dir"])
-    out["import"] = {"ok": root.is_dir(), "detail": f"{len(INDEX.entries)} affiche(s) indexée(s)" if root.is_dir() else "dossier introuvable"}
+    out["import"] = {"ok": root.is_dir(), "detail": f"{len(INDEX.local)} affiche(s) indexée(s)" if root.is_dir() else "dossier introuvable"}
     return out
 
 

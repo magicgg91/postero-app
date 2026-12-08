@@ -128,11 +128,16 @@ def test_tpdb_disabled_by_default(env):
     assert client.get("/api/tpdb/image/1").status_code == 400
 
 
-PROFILE = """<div>Dune (2021)
-<a href="https://theposterdb.com/set/1" title="Posters in Set">3</a>
-<a href="https://theposterdb.com/posters/555" title="Movie">x</a></div>
-<div>Dune (1984)
-<a href="https://theposterdb.com/posters/556" title="Movie">x</a></div>"""
+SEARCH_PAGE = """
+<a class="btn btn-dark-lighter flex-grow-1" href="https://theposterdb.com/posters/42709"><strong>Dune</strong> (1984)</a>
+<a class="btn btn-dark-lighter flex-grow-1" href="https://theposterdb.com/posters/42710"><strong>Dune</strong> (2021)</a>"""
+TITLE_PAGE = """
+<picture><source type="image/jpeg" srcset="https://images.theposterdb.com/p/optimized/movies/42710/a.jpg"></picture>
+<div class="overlay" data-poster-id='554' data-poster-type='movie'><p class="text-break">Dune (2021)</p>
+<p>by <a href="https://theposterdb.com/user/deArt">deArt</a></p></div>
+<picture><source type="image/jpeg" srcset="https://images.theposterdb.com/p/optimized/movies/42710/b.jpg"></picture>
+<div class="overlay" data-poster-id='555' data-poster-type='movie'><p class="text-break">Dune (2021)</p>
+<p>by <a href="https://theposterdb.com/user/RedHeadJedi">RedHeadJedi</a></p></div>"""
 
 
 def test_tpdb_on_demand_search_cache_and_pause(env, monkeypatch):
@@ -142,8 +147,10 @@ def test_tpdb_on_demand_search_cache_and_pause(env, monkeypatch):
 
     def handler(req):
         seen.append(str(req.url))
-        if req.url.path == "/user/RedHeadJedi":
-            return httpx.Response(200, text=PROFILE)
+        if req.url.path == "/search":
+            return httpx.Response(200, text=SEARCH_PAGE)
+        if req.url.path == "/posters/42710":
+            return httpx.Response(200, text=TITLE_PAGE)
         if req.url.path == "/api/assets/555":
             return httpx.Response(200, content=_jpeg(), headers={"content-type": "image/jpeg"})
         return httpx.Response(429)
@@ -154,9 +161,14 @@ def test_tpdb_on_demand_search_cache_and_pause(env, monkeypatch):
     client.put("/api/settings", json={"tpdb_enabled": True})
 
     r = client.get("/api/items/10/tpdb").json()
-    assert [x["rel"] for x in r["results"]] == ["tpdb:555"]  # Dune (1984) écarté : mauvaise année
-    assert not r["cached"] and len(seen) == 1 and "term=" in seen[0]
-    assert client.get("/api/items/10/tpdb").json()["cached"] and len(seen) == 1  # pas de nouvelle requête
+    # Dune (1984) écarté (mauvaise année) ; l'affiche du profil réglé passe en tête ; identifiants d'affiche
+    assert [(x["id"], x["user"], x["mine"]) for x in r["results"]] == [(555, "RedHeadJedi", True), (554, "deArt", False)]
+    assert r["results"][0]["thumb"].startswith("https://images.theposterdb.com/")
+    assert r["title"] == {"name": "Dune", "year": 2021, "url": "https://theposterdb.com/posters/42710"}
+    # deux requêtes : la recherche (section films) puis la page du titre
+    assert not r["cached"] and len(seen) == 2
+    assert "/search?term=Dune&section=movies" in seen[0] and seen[1].endswith("/posters/42710")
+    assert client.get("/api/items/10/tpdb").json()["cached"] and len(seen) == 2  # pas de nouvelle requête
     assert client.get("/api/tpdb/image/555?w=100").headers["content-type"] == "image/jpeg"
 
     r = client.get("/api/tpdb/image/999")  # 429 -> pause d'une heure
@@ -164,6 +176,26 @@ def test_tpdb_on_demand_search_cache_and_pause(env, monkeypatch):
     n = len(seen)
     assert "pause" in client.get("/api/items/10/tpdb?refresh=true").json()["error"] and len(seen) == n
     tpdb.PAUSE["until"] = 0
+
+
+def test_tpdb_season_uses_season_filter(env, monkeypatch):
+    client, *_ = env
+    client.post("/api/scan")
+    seen = []
+
+    def handler(req):
+        seen.append(str(req.url))
+        if req.url.path == "/search":
+            return httpx.Response(200, text='<a class="btn btn-dark-lighter" href="/posters/77"><strong>Severance</strong> (2022)</a>')
+        return httpx.Response(200, text="")
+
+    monkeypatch.setattr(tpdb, "_client", lambda cfg, transport=None: httpx.Client(transport=httpx.MockTransport(handler)))
+    monkeypatch.setattr(tpdb.LIMITER, "wait", lambda delay: None)
+    tpdb.PAUSE["until"] = 0
+    client.put("/api/settings", json={"tpdb_enabled": True})
+    r = client.get("/api/items/21/tpdb").json()
+    assert "section=shows" in seen[0] and seen[1].endswith("/posters/77?season=1")
+    assert r["results"] == [] and r["title"]["url"].endswith("/posters/77?season=1")
 
 
 def test_unignore(env):

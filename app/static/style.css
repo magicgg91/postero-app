@@ -36,7 +36,7 @@ body.modal-open main { display:none; }
 .thumbs { display:grid; grid-template-columns:repeat(auto-fill, minmax(96px, 1fr)); gap:8px; }
 .thumbs > span { grid-column:1 / -1; }
 .thumbs figure { margin:0; border:2px solid transparent; border-radius:6px; cursor:pointer; background:var(--card); }
-.thumbs figure.sel { border-color:var(--accent); } .thumbs img { width:100%; display:block; border-radius:4px; aspect-ratio:2/3; object-fit:cover; }
+.thumbs figure.sel { border-color:var(--accent); } .thumbs figure.mine figcaption { color:var(--accent); font-weight:600; } .thumbs img { width:100%; display:block; border-radius:4px; aspect-ratio:2/3; object-fit:cover; }
 .thumbs figcaption { font-size:11px; color:var(--muted); padding:2px 4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #preview { width:100%; max-width:360px; border-radius:6px; display:block; margin-bottom:10px; }
 fieldset { border:1px solid var(--line); border-radius:8px; margin:10px 0; padding:8px 10px; }

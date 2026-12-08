@@ -1,4 +1,4 @@
-"""Index des affiches : fichiers déposés dans le dossier d'import + affiches distantes de ThePosterDB (si le connecteur est activé).
+"""Index des affiches : fichiers déposés dans le dossier d'import.
 
 Le nom est analysé : titre, année « (2019) », saison « Season 1 » / « S01 » / « Saison 2 » / « Specials »,
 identifiant TMDB « {tmdb-123} ». Le dossier parent sert de titre si le nom du fichier est générique."""
@@ -64,17 +64,12 @@ class Index:
     def __init__(self):
         self.root: Path | None = None
         self.local: list[dict] = []
-        self.remote: list[dict] = []
         self.by_tmdb: dict[int, list[dict]] = {}
         self.by_title: dict[str, list[dict]] = {}
 
-    @property
-    def entries(self) -> list[dict]:
-        return self.local + self.remote
-
     def _reindex(self) -> None:
         self.by_tmdb, self.by_title = {}, {}
-        for e in self.entries:
+        for e in self.local:
             if e.get("tmdb"):
                 self.by_tmdb.setdefault(e["tmdb"], []).append(e)
             self.by_title.setdefault(e["norm"], []).append(e)
@@ -94,17 +89,6 @@ class Index:
         self._reindex()
         return len(self.local)
 
-    def set_remote(self, rows: list[dict]) -> int:
-        """Affiches ThePosterDB déjà listées (sans image) : id, kind, title, year, season."""
-        self.remote = [
-            {"rel": f"tpdb:{r['id']}", "title": r["title"], "year": r["year"], "season": r["season"],
-             "tmdb": None, "kind": r["kind"], "norm": norm(r["title"])}
-            for r in rows
-            if r["kind"] != "Collection" and r["title"]
-        ]
-        self._reindex()
-        return len(self.remote)
-
     def match(self, item: dict, series: dict | None = None) -> list[dict]:
         """Affiches de l'index qui correspondent au titre Emby, meilleure correspondance d'abord."""
         if item["type"] == "Season":
@@ -113,12 +97,11 @@ class Index:
             base, want = series, item.get("idx")
         else:
             base, want = item, None
-        want_kind = "Movie" if item["type"] == "Movie" else "Show"
         names = {norm(base.get("name")), norm(base.get("original"))} - {""}
         found: dict[str, tuple[int, dict]] = {}
 
         def add(e, score):
-            if e["season"] != want or (e.get("kind") and e["kind"] != want_kind):
+            if e["season"] != want:
                 return
             if e["rel"] not in found or found[e["rel"]][0] < score:
                 found[e["rel"]] = (score, e)
@@ -134,8 +117,7 @@ class Index:
                 else:
                     add(e, 50)
         return [
-            {"rel": e["rel"], "title": e["title"], "year": e["year"], "season": e["season"], "score": s,
-             "remote": e["rel"].startswith("tpdb:")}
+            {"rel": e["rel"], "title": e["title"], "year": e["year"], "season": e["season"], "score": s}
             for s, e in sorted(found.values(), key=lambda x: (-x[0], x[1]["rel"]))
         ]
 

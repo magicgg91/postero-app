@@ -297,11 +297,22 @@ async function loadTpdb(refresh) {
   if (S.item.id !== id) return;
   if (!d.enabled) { $("#c-tpdb-h").hidden = true; msg.textContent = ""; return; }
   if (d.error) { msg.textContent = d.error; return; }
-  msg.textContent = d.results.length ? `${d.results.length} affiche(s) de ${d.user}${d.cached ? " (résultat gardé en mémoire)" : ""}`
-    : `Aucune affiche de ${d.user} trouvée pour « ${d.searched.join(" » / « ")} ».`;
+  if (!d.title) {
+    msg.textContent = `Aucun titre trouvé sur ThePosterDB pour « ${d.searched.join(" » / « ")} ».`;
+    return;
+  }
+  const mine = d.results.filter((r) => r.mine).length;
+  const name = `${d.title.name}${d.title.year ? ` (${d.title.year})` : ""}`;
+  msg.replaceChildren(
+    d.results.length ? `${d.results.length} affiche(s) les plus téléchargées` + (mine ? `, dont ${mine} de ${d.user}` : `, aucune de ${d.user}`) + " · "
+      : "Aucune affiche · ",
+    el("a", { href: d.title.url, target: "_blank", rel: "noopener noreferrer" }, `${name} sur ThePosterDB`),
+    d.cached ? " (résultat gardé en mémoire)" : "");
   box.replaceChildren(...d.results.map((r) => {
-    const pid = r.rel.slice(5);
-    return thumb("tpdb", pid, `/api/tpdb/image/${pid}?w=200`, `${r.title} ${r.year || ""}`);
+    const f = thumb("tpdb", String(r.id), r.thumb || "", r.user || "artiste inconnu");
+    f.querySelector("img").referrerPolicy = "no-referrer";
+    if (r.mine) f.classList.add("mine");
+    return f;
   }));
 }
 $("#c-tpdb-reload").addEventListener("click", guard(() => loadTpdb(true)));

@@ -1,14 +1,17 @@
 """Connecteur ThePosterDB à la demande (optionnel, désactivé par défaut).
 
 Aucune synchronisation en continu : l'outil ne contacte ThePosterDB que lorsque vous ouvrez un titre.
-- une recherche (une page du profil filtrée sur le titre), mise en cache 30 jours ;
-- le téléchargement d'une image seulement quand elle est affichée ou choisie, puis cache disque.
+- une recherche du titre (`/search?term=…`), puis la page de ce titre (`/posters/{ID}`, 24 affiches les plus
+  téléchargées, tous artistes, celles du profil réglé en tête) : deux requêtes à la première ouverture, chacune
+  gardée 30 jours, donc aucune aux ouvertures suivantes. Une recherche avec le second titre (titre affiché après
+  le titre original) n'a lieu que si la première ne trouve pas le film ;
+- les vignettes viennent du serveur d'images du site (fichiers réduits) et sont chargées par le navigateur ;
+- l'image en pleine résolution n'est téléchargée que lorsqu'une affiche est choisie, puis cache disque.
 Une seule requête à la fois, avec un délai. Sur 403/429 le connecteur se met en pause une heure.
 
 ATTENTION : les conditions de ThePosterDB interdisent le scraping et l'accès automatisé hors de leurs interfaces
 publiées. L'utilisateur a choisi d'activer ce connecteur pour un usage personnel ; il réduit la charge au minimum
 mais ne rend pas l'usage conforme."""
-import json
 import random
 import threading
 import time
@@ -17,15 +20,14 @@ from urllib.parse import quote
 import httpx
 
 from . import config, db
-from .importer import Index
-from .tpdb_parse import parse_page
+from .importer import norm
+from .tpdb_parse import parse_posters, parse_search
 
 BASE = "https://theposterdb.com"
 UA = "Postero/1.0 (usage personnel, a la demande)"  # en-tête HTTP : ASCII uniquement
 MAX_BYTES = 25 * 1024 * 1024
 CACHE_DAYS = 30
 PAUSE_SECONDS = 3600
-MAX_RESULTS = 8
 
 
 class Blocked(ValueError):
@@ -73,42 +75,78 @@ def _ensure_enabled(cfg: dict) -> None:
         raise ValueError("Le connecteur ThePosterDB est désactivé (Réglages).")
 
 
-def search(term: str, cfg: dict, refresh: bool = False, transport=None) -> tuple[list[dict], bool]:
-    """Affiches du profil dont le titre correspond au terme. Retourne (lignes, venait_du_cache)."""
-    _ensure_enabled(cfg)
-    user = cfg["tpdb_user"]
-    key = f"{user.lower()}|{term.lower()}"
+def _cached_get(key: str, url: str, parse, cfg: dict, refresh: bool, transport) -> tuple[list[dict], bool]:
+    """Une page du site, analysée et gardée 30 jours. Retourne (lignes, venait_du_cache)."""
     if not refresh:
         hit = db.tpdb_cache_get(key, CACHE_DAYS * 86400)
         if hit is not None:
             return hit, True
     with _client(cfg, transport) as c:
-        html = _get(c, f"{BASE}/user/{quote(user)}?term={quote(term)}", float(cfg["tpdb_delay"])).text
+        html = _get(c, url, float(cfg["tpdb_delay"])).text
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
     (config.DATA_DIR / "tpdb-last-page.html").write_text(html, "utf-8")  # diagnostic si la structure change
-    rows = parse_page(html, user)
+    rows = parse(html)
     db.tpdb_cache_put(key, rows)
     return rows, False
 
 
+def search(term: str, section: str, cfg: dict, refresh: bool = False, transport=None) -> tuple[list[dict], bool]:
+    """Titres ThePosterDB (films ou séries) qui répondent au terme : [{id, title, year}]."""
+    _ensure_enabled(cfg)
+    url = f"{BASE}/search?term={quote(term)}&section={section}"
+    return _cached_get(f"search|{section}|{term.lower()}", url, parse_search, cfg, refresh, transport)
+
+
+def posters(title_id: int, season: int | None, cfg: dict, refresh: bool = False, transport=None) -> tuple[list[dict], bool]:
+    """Affiches de la première page d'un titre (ou d'une de ses saisons) : [{id, kind, raw, user, thumb}]."""
+    _ensure_enabled(cfg)
+    url = f"{BASE}/posters/{int(title_id)}" + (f"?season={int(season)}" if season is not None else "")
+    return _cached_get(f"posters|{int(title_id)}|{season}", url, parse_posters, cfg, refresh, transport)
+
+
+def _pick(rows: list[dict], names: set[str], year: int | None) -> dict | None:
+    """Le titre trouvé qui correspond au nom et à l'année du titre Emby."""
+    same = [r for r in rows if norm(r["title"]) in names]
+    if year:
+        exact = [r for r in same if r["year"] == year]
+        if exact:
+            return exact[0]
+        near = [r for r in same if r["year"] and abs(r["year"] - year) == 1]  # sortie à cheval sur deux années
+        return near[0] if near else None
+    return same[0] if same else None
+
+
 def find_for_item(item: dict, series: dict | None, cfg: dict, refresh: bool = False, transport=None) -> dict:
-    """Cherche les affiches du profil pour un titre Emby (titre original d'abord, puis titre affiché)."""
+    """Affiches ThePosterDB d'un titre Emby : titre original d'abord, puis titre affiché."""
     base = series or item
+    section = "movies" if item["type"] == "Movie" else "shows"
+    season = item.get("idx") if item["type"] == "Season" else None
+    names = {norm(base.get("name")), norm(base.get("original"))} - {""}
     terms = []
     for t in (base.get("original"), base.get("name")):
         if t and t.strip() and t.strip().lower() not in [x.lower() for x in terms]:
             terms.append(t.strip())
-    cached, searched, matches = True, [], []
+    cached, searched, found = True, [], None
     for term in terms[:2]:
-        rows, was_cached = search(term, cfg, refresh, transport)
+        rows, was_cached = search(term, section, cfg, refresh, transport)
         cached = cached and was_cached
         searched.append(term)
-        idx = Index()
-        idx.set_remote(rows)
-        matches = idx.match(item, series)
-        if matches:
+        found = _pick(rows, names, base.get("year"))
+        if found:
             break
-    return {"results": matches[:MAX_RESULTS], "searched": searched, "cached": cached}
+    if not found:
+        return {"results": [], "searched": searched, "cached": cached, "title": None}
+    rows, was_cached = posters(found["id"], season, cfg, refresh, transport)
+    mine = cfg["tpdb_user"].lower()
+    results = [
+        {"rel": f"tpdb:{r['id']}", "id": r["id"], "user": r["user"], "mine": r["user"].lower() == mine,
+         "thumb": r["thumb"], "title": r["raw"]}
+        for r in rows
+    ]
+    results.sort(key=lambda r: not r["mine"])  # tri stable : l'ordre du site est gardé dans chaque groupe
+    page = f"{BASE}/posters/{found['id']}" + (f"?season={int(season)}" if season is not None else "")
+    return {"results": results, "searched": searched, "cached": cached and was_cached,
+            "title": {"name": found["title"], "year": found["year"], "url": page}}
 
 
 def fetch_image(pid: int, cfg: dict, transport=None) -> bytes:
