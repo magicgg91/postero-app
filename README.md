@@ -3,7 +3,7 @@
 Outil auto-hébergé (Docker) pour remplacer les affiches de vos films, séries, saisons et collections Emby :
 
 - affiches de ThePosterDB (recherche à la demande, artiste préféré au choix), de TMDB, de Fanart.tv, ou vos propres images ;
-- retouches : texte, logo du titre, cadre, dégradé, numéro de saison, badges de qualité (4K, HDR, Dolby Vision, Atmos), modèles de style ;
+- retouches : texte, logo du titre, cadre, dégradé, numéro de saison, badges de qualité (4K, HDR, Dolby Vision, Atmos), modèles de style ; chaque couche s'active ou se coupe d'un interrupteur sur sa ligne, sans perdre ses réglages ;
 - écriture au bon nom de fichier sur le disque et/ou envoi par l'API d'Emby ;
 - sauvegarde de l'ancienne affiche, restauration en un clic, mode simulation, journal avant / après ;
 - scan automatique d'Emby, notifications par Apprise, connexion par mot de passe ou OIDC.
@@ -78,7 +78,7 @@ Noms de fichiers reconnus à l'import :
 | Saison | `Severance (2022) - Season 1.jpg`, `... - S01.jpg`, `... - Specials.jpg` |
 | Avec identifiant TMDB (le plus fiable) | `Dune (2021) {tmdb-438631}.jpg` |
 | Sous-dossier du titre | `Dune (2021)/poster.jpg` |
- Chaque couche (cadre, dégradé, logo, textes, badges, numéro de saison) a un interrupteur sur sa ligne : coupée, elle garde ses réglages et son texte. Une croix vide le champ d'un texte.
+
 ## Où l'affiche est écrite
 
 | Cas | Fichier |
