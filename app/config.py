@@ -18,6 +18,9 @@ def defaults() -> dict:
         "emby_key": os.environ.get("EMBY_API_KEY", ""),
         "tmdb_key": os.environ.get("TMDB_API_KEY", ""),
         "fanart_key": os.environ.get("FANART_API_KEY", ""),  # clé personnelle Fanart.tv (facultative)
+        # Sources activées (Réglages > Sources) : coupée, une source garde sa clé mais n'est plus interrogée du tout.
+        "tmdb_enabled": True,
+        "fanart_enabled": True,
         "path_map": [],  # [{"emby": "/mnt/films", "local": "/media/films"}]
         "import_dir": os.environ.get("IMPORT_DIR", "/import"),
         "write_mode": "file",  # file | api | both
@@ -115,7 +118,7 @@ def _clean(key, value):
         return value if value in ("file", "api", "both") else "file"
     if key == "movie_naming":
         return value if value in ("auto", "poster", "name") else "auto"
-    if key in ("refresh_after", "dry_run", "tpdb_enabled", "notify_new", "notify_errors"):
+    if key in ("refresh_after", "dry_run", "tpdb_enabled", "tmdb_enabled", "fanart_enabled", "notify_new", "notify_errors"):
         return bool(value)
     if key == "tpdb_delay":
         try:

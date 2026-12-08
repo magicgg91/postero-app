@@ -671,7 +671,7 @@ function setCount(k, n) {
   if (S.tabTouched) return;
   const pick = ["import", "tpdb", "tmdb", "fanart"].find((t) => S.n[t] > 0 && (t !== "tpdb" || S.tpdbOn));
   if (pick) showTab(pick);
-  else if (!S.tpdbOn && S.tab === "tpdb") showTab("tmdb");
+  else if ($("#t-" + S.tab)?.hidden) showTab("import");  // onglet masqué (source coupée dans les Réglages)
 }
 $(".tabs").addEventListener("click", (e) => {
   const b = e.target.closest("[role=tab]");
@@ -774,6 +774,7 @@ async function loadCandidates() {
     ? d.redhead.map((r) => thumb("import", r.rel, `/api/import/image?rel=${encodeURIComponent(r.rel)}&w=200`, `${r.title} ${r.year || ""} · ${r.score}`))
     : [el("span", { class: "muted" }, "Aucune affiche importée ne correspond.")]));
   $("#c-tmdb-err").textContent = d.tmdb_error || (d.tmdb_guess ? "Identifiant TMDB deviné d'après le titre : à vérifier." : "");
+  $("#t-tmdb").hidden = d.tmdb_enabled === false;  // TMDB coupé dans les Réglages : pas d'onglet
   TM.all = d.tmdb; TM.min = d.tmdb_min_width || 0; TM.showSmall = false;
   renderTmdb();
   S.logos = d.logos || [];
@@ -781,7 +782,7 @@ async function loadCandidates() {
   renderLogos(); hints();
   S.nRedhead = d.redhead.length;
   setCount("import", S.nRedhead + S.nManual);
-  setCount("tmdb", d.tmdb.length);
+  setCount("tmdb", d.tmdb_enabled === false ? null : d.tmdb.length);
 }
 
 // Affiches ajoutées à la main dans la fiche : adresse, collage ou fichier. Gardées pour ce titre.
@@ -1599,6 +1600,7 @@ document.querySelectorAll(".theme-toggle").forEach((b) => b.addEventListener("cl
   const t = shownTheme() === "dark" ? "light" : "dark";
   try { localStorage.setItem("postero.theme", t); } catch { /* stockage indisponible */ }
   $("#theme").value = t;
+  syncSegs();
   applyTheme(t);
 }));
 {
@@ -1795,6 +1797,7 @@ async function loadSettings() {
     else el_.value = s[el_.name] ?? "";
   }
   renderLangs();
+  syncSegs(); srcBlocks();
   settingsSummaries(s);
   toolSummaries().catch(() => {});
   // État du scan : dernier passage, prochain passage automatique, dernière erreur du scan automatique.
@@ -2059,7 +2062,7 @@ $("#insp-layout").addEventListener("change", lookSummary);
 function settingsSummaries(s) {
   const every = { 0: "scan à la main", 1: "scan toutes les heures", 6: "scan toutes les 6 h", 12: "scan toutes les 12 h", 24: "scan chaque jour", 168: "scan chaque semaine" };
   sum("emby", [s.emby_url || "adresse à renseigner", every[s.scan_every] || ""].filter(Boolean).join(" · "));
-  const src = [s.tmdb_key_set && "TMDB", s.fanart_key_set && "Fanart.tv", s.tpdb_enabled && "ThePosterDB"].filter(Boolean);
+  const src = [s.tmdb_enabled && s.tmdb_key_set && "TMDB", s.fanart_enabled && s.fanart_key_set && "Fanart.tv", s.tpdb_enabled && "ThePosterDB"].filter(Boolean);
   sum("sources", src.length ? src.join(", ") : "aucune source configurée");
   const n = s.path_map.length, x = (s.exclude_dirs || []).length + (s.exclude_dirs_env || []).length;
   sum("files", `${plural(n, "correspondance")} · ${plural(x, "dossier")} exclu${x > 1 ? "s" : ""}`);
@@ -2232,3 +2235,30 @@ function renderLangs() {
   $("#lang-add").disabled = !$("#lang-pick").options.length;
 }
 $("#lang-add").addEventListener("click", () => { if ($("#lang-pick").value) setLangs([...langCodes(), $("#lang-pick").value], "#lang-pick"); });
+
+// Réglages (maquettes du 8 décembre 2026) : un menu de peu de choix courts devient une rangée de boutons
+// (data-seg="libellés courts|…" sur le <select>, qui reste la valeur du formulaire ; data-seg-note : le libellé
+// complet du choix en petit dessous). Les menus longs ou qui dépendent d'Emby restent des menus.
+function segmented(sel) {
+  const labels = sel.dataset.seg.split("|");
+  const note = sel.hasAttribute("data-seg-note") ? el("small", { class: "seg-note" }) : null;
+  const sync = () => {
+    btns.forEach((b, i) => { const on = sel.options[i].value === sel.value; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
+    if (note) note.textContent = sel.selectedOptions[0]?.textContent || "";
+  };
+  const btns = [...sel.options].map((o, i) => el("button", { type: "button", role: "radio", title: o.textContent,
+    onclick: () => { if (sel.value === o.value) return; sel.value = o.value; sel.dispatchEvent(new Event("change", { bubbles: true })); sync(); } }, labels[i] || o.textContent));
+  sel._segSync = sync;
+  sel.addEventListener("change", sync);
+  sel.classList.add("has-seg");
+  sel.after(el("div", { class: "seg", role: "radiogroup" }, ...btns), ...(note ? [note] : []));
+  sync();
+}
+function syncSegs() { document.querySelectorAll("select.has-seg").forEach((s) => s._segSync?.()); }
+document.querySelectorAll("select[data-seg]").forEach(segmented);
+// Sources d'affiches : l'interrupteur sur la ligne du bloc ne le replie pas ; source coupée, réglages grisés.
+function srcBlocks() { document.querySelectorAll(".src-blk").forEach((d) => d.classList.toggle("off", !d.querySelector("summary .sw").checked)); }
+document.querySelectorAll(".src-blk summary .sw").forEach((i) => {
+  i.addEventListener("click", (e) => e.stopPropagation());
+  i.addEventListener("change", srcBlocks);
+});

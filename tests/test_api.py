@@ -1061,6 +1061,36 @@ def test_disabled_text_is_not_drawn(env):
     assert red({"texts": [{**text, "enabled": False}]}) == 0
 
 
+def test_disabled_sources_are_never_queried(env, monkeypatch):
+    """TMDB ou Fanart.tv coupés dans les Réglages : la clé reste enregistrée, mais aucune requête n'est faite
+    (ni affiches, ni logos, ni test de clé) et la fiche sait qu'il faut masquer l'onglet."""
+    from app import fanart
+    from app.tmdb import Tmdb
+    client, tmp, imp, calls = env
+    _fresh_data(client, tmp, imp, monkeypatch)
+    client.post("/api/scan")
+    seen = []
+
+    def server(req):
+        seen.append(req.url.path)
+        return httpx.Response(200, json={"posters": [], "logos": []})
+    monkeypatch.setattr(main, "make_tmdb", lambda cfg=None: Tmdb("k", transport=httpx.MockTransport(server)))
+    monkeypatch.setattr(main, "make_fanart", lambda cfg=None: fanart.Fanart("fk", transport=httpx.MockTransport(server)))
+    client.put("/api/settings", json={"tmdb_key": "k", "fanart_key": "fk"})
+    s = client.get("/api/settings").json()
+    assert s["tmdb_enabled"] is True and s["fanart_enabled"] is True  # activées par défaut
+    assert client.get("/api/items/10/candidates").json()["tmdb_enabled"] is True and seen
+    seen.clear()
+    client.put("/api/settings", json={"tmdb_enabled": False, "fanart_enabled": False})
+    s = client.get("/api/settings").json()
+    assert s["tmdb_key_set"] is True and s["fanart_key_set"] is True  # les clés sont gardées
+    r = client.get("/api/items/10/candidates").json()
+    assert r["tmdb_enabled"] is False and r["tmdb"] == [] and r["logos"] == []
+    assert client.get("/api/items/10/fanart").json() == {"enabled": False, "results": []}
+    assert client.post("/api/settings/test?part=sources").json() == {}
+    assert seen == []
+
+
 def test_settings_test_by_part(env, monkeypatch):
     """« Tester la connexion » ne teste que la partie ouverte ; la cause d'un échec est dite en quelques mots."""
     client, *_ = env
