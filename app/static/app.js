@@ -491,7 +491,12 @@ $("#test").addEventListener("click", guard(async () => {
   try { S.fonts = await api("/api/fonts"); await loadPresets(); await loadItems(); } catch (e) { toast(e.message); }
   const item = new URLSearchParams(location.search).get("item");
   if (item) {
-    history.replaceState({ item }, "", location.href);
+    // Arrivée directe sur une fiche : la liste est placée juste avant dans l'historique,
+    // pour que fermer la fiche (ou Précédent) revienne aux titres au lieu de quitter Postero.
+    const full = location.href, u = new URLSearchParams(location.search);
+    u.delete("item");
+    history.replaceState(null, "", location.pathname + (u.toString() ? "?" + u : ""));
+    history.pushState({ item }, "", full);
     guard(openDrawer)(item, false);
   }
 })();
