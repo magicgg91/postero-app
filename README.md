@@ -24,6 +24,8 @@ Ouvrez `http://<serveur>:8099`, puis l'onglet **Réglages** :
 3. Si Emby et l'outil ne voient pas les médias au même chemin, une règle par ligne : `chemin vu par Emby=chemin vu par l'outil`, par exemple `/mnt/nas/films=/media/films`.
 4. Testez les connexions, puis cliquez sur **Scanner Emby** dans l'onglet Titres.
 
+Pour garder la liste à jour sans y penser, choisissez une fréquence dans **Réglages > Scan automatique d'Emby** (toutes les heures, 6 h, 12 h, une fois par jour ou par semaine ; « Jamais » par défaut). Le scan automatique ne lit qu'Emby, jamais ThePosterDB, et n'écrit rien. Les titres apparus depuis moins de 7 jours portent un badge « Nouveau » et se retrouvent avec le filtre **Nouveaux (7 jours)**. Si un scan automatique échoue, l'erreur s'affiche dans les réglages et un nouvel essai a lieu à l'échéance suivante.
+
 Aucun dossier n'est écarté d'office. Pour laisser de côté des dossiers (bonus, « Specials », une bibliothèque d'enfants…), indiquez-les dans **Réglages > Dossiers exclus**, une règle par ligne, ou dans la variable `EXCLUDE_DIRS` du compose, séparés par `;`. Ceux du compose s'appliquent toujours, en plus de ceux des réglages. Une règle est soit un nom de dossier, cherché à n'importe quel niveau du chemin (`Specials`), soit un chemin Emby complet, qui exclut le dossier et tout ce qu'il contient (`/mnt/nas/films/Enfants`). Les majuscules sont ignorées. Le changement prend effet tout de suite, sans nouveau scan.
 
 Le mode simulation est actif au premier lancement : il montre le fichier qui serait écrit sans rien modifier. Décochez-le quand le chemin affiché est le bon.

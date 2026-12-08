@@ -3,7 +3,9 @@ import base64
 import io
 import os
 import re
+import logging
 import secrets
+import threading
 import time
 from collections import OrderedDict
 from pathlib import Path
@@ -87,11 +89,20 @@ def check_data_dir() -> None:
         ) from None
 
 
+log = logging.getLogger("postero")
+
+
 @app.on_event("startup")
 def startup():
     check_data_dir()
     db.init()
     INDEX.build(config.load()["import_dir"])
+    AUTO.start()
+
+
+@app.on_event("shutdown")
+def shutdown():
+    AUTO.stop.set()
 
 
 @app.get("/api/health")
@@ -100,9 +111,18 @@ def health():
 
 
 # --- réglages -----------------------------------------------------------------
+def _public(cfg: dict | None = None) -> dict:
+    """Réglages pour le navigateur, avec l'état du scan (dernier passage, prochain passage automatique)."""
+    out = config.public(cfg)
+    last = db.meta_get("last_scan")
+    out["scan"] = {"last": last, "auto_error": db.meta_get("auto_scan_error"),
+                   "next": (last or time.time()) + out["scan_every"] * 3600 if out["scan_every"] else None}
+    return out
+
+
 @app.get("/api/settings")
 def get_settings():
-    return config.public()
+    return _public()
 
 
 @app.put("/api/settings")
@@ -110,7 +130,7 @@ def put_settings(patch: dict):
     cfg = config.save(patch)
     if "import_dir" in patch:
         INDEX.build(cfg["import_dir"])
-    return config.public(cfg)
+    return _public(cfg)
 
 
 @app.post("/api/settings/test")
@@ -155,8 +175,16 @@ def _row(it: dict, library: str) -> dict:
     }
 
 
+SCAN_LOCK = threading.Lock()
+
+
 @app.post("/api/scan")
 def scan():
+    with SCAN_LOCK:  # un seul scan à la fois (bouton et scan automatique)
+        return _scan()
+
+
+def _scan():
     emby = make_emby()
     rows: dict[str, dict] = {}
     for lib in emby.libraries():
@@ -173,6 +201,55 @@ def scan():
     for r in rows.values():
         counts[r["type"]] = counts.get(r["type"], 0) + 1
     return {"total": len(rows), "counts": counts}
+
+
+class AutoScan:
+    """Scan automatique d'Emby toutes les N heures (Réglages, désactivé par défaut). Vérifie chaque minute
+    si le dernier scan, automatique ou manuel, est assez ancien ; une erreur est gardée pour les Réglages."""
+
+    def __init__(self):
+        self.stop = threading.Event()
+        self.thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        if self.thread and self.thread.is_alive():
+            return
+        self.stop.clear()
+        self.thread = threading.Thread(target=self._loop, name="postero-auto-scan", daemon=True)
+        self.thread.start()
+
+    def due(self, now: float | None = None) -> bool:
+        every = config.load()["scan_every"]
+        if not every:
+            return False
+        last = max(db.meta_get("last_scan") or 0, db.meta_get("auto_scan_try") or 0)
+        return (now or time.time()) - last >= every * 3600
+
+    def run_once(self) -> bool:
+        """Lance le scan s'il est dû ; True si un scan a eu lieu."""
+        if not self.due() or not SCAN_LOCK.acquire(blocking=False):
+            return False
+        try:
+            _scan()
+            db.meta_set("auto_scan_error", None)
+            return True
+        except Exception as e:  # Emby injoignable, clé refusée… : on réessaiera au prochain passage
+            db.meta_set("auto_scan_error", {"at": time.time(), "message": str(e) or type(e).__name__})
+            db.meta_set("auto_scan_try", time.time())  # pas de nouvel essai avant la prochaine échéance
+            log.warning("Scan automatique d'Emby impossible : %s", e)
+            return False
+        finally:
+            SCAN_LOCK.release()
+
+    def _loop(self) -> None:
+        while not self.stop.wait(60):
+            try:
+                self.run_once()
+            except Exception:  # la boucle ne doit jamais s'arrêter
+                log.exception("Scan automatique")
+
+
+AUTO = AutoScan()
 
 
 # --- liste des titres ---------------------------------------------------------

@@ -104,6 +104,16 @@
       <label>URL d'Emby<input name="emby_url" placeholder="http://emby:8096"></label>
       <label>Clé API Emby<input name="emby_key" type="password" placeholder=""></label>
       <label>Clé API TMDB (v3 ou jeton v4)<input name="tmdb_key" type="password"></label>
+      <label>Scan automatique d'Emby
+        <select name="scan_every">
+          <option value="0">Jamais (bouton « Scanner » seulement)</option>
+          <option value="1">Toutes les heures</option>
+          <option value="6">Toutes les 6 heures</option>
+          <option value="12">Toutes les 12 heures</option>
+          <option value="24">Une fois par jour</option>
+          <option value="168">Une fois par semaine</option>
+        </select></label>
+      <p id="scan-info" class="muted note-tight"></p>
       <label>Dossier d'import (vu par l'outil)<input name="import_dir"></label>
       <label><span>Correspondance de chemins (une règle par ligne : <code>chemin Emby=chemin de l'outil</code>)</span>
         <textarea name="path_map" rows="3" placeholder="/mnt/nas/films=/media/films"></textarea></label>

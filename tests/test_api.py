@@ -322,6 +322,34 @@ def test_filters_missing_new_and_sorts(env):
     assert db.get_item("99") is None
 
 
+def test_auto_scan_runs_when_due_and_keeps_error(env, monkeypatch):
+    import time
+
+    from app import db
+    client, *_ = env
+    try:
+        assert client.put("/api/settings", json={"scan_every": 5}).json()["scan_every"] == 0  # valeur hors liste
+        main.AUTO.stop.set()  # la boucle de fond ne doit pas interférer avec le test
+        client.put("/api/settings", json={"scan_every": 6})
+        db.meta_set("last_scan", time.time() - 7 * 3600)
+        db.meta_set("auto_scan_try", None)
+        assert main.AUTO.run_once() is True  # dû : scan lancé
+        s = client.get("/api/settings").json()["scan"]
+        assert s["last"] > time.time() - 60 and s["auto_error"] is None and s["next"] > time.time() + 5 * 3600
+        assert main.AUTO.run_once() is False  # pas encore dû
+        db.meta_set("last_scan", time.time() - 7 * 3600)
+
+        def down(cfg=None):
+            raise ValueError("Emby injoignable")
+        monkeypatch.setattr(main, "make_emby", down)
+        assert main.AUTO.run_once() is False
+        assert client.get("/api/settings").json()["scan"]["auto_error"]["message"] == "Emby injoignable"
+        assert main.AUTO.run_once() is False  # pas de nouvel essai avant la prochaine échéance
+    finally:
+        client.put("/api/settings", json={"scan_every": 0})
+        db.meta_set("auto_scan_error", None)
+
+
 def test_unignore(env):
     client, *_ = env
     client.post("/api/scan")

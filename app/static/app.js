@@ -773,6 +773,14 @@ async function loadSettings() {
     else if (el_.name.endsWith("_key") || el_.name.endsWith("_cookie")) { el_.value = ""; el_.placeholder = s[el_.name + "_set"] ? "déjà enregistrée (laisser vide pour la conserver)" : "non renseignée"; }
     else el_.value = s[el_.name] ?? "";
   }
+  // État du scan : dernier passage, prochain passage automatique, dernière erreur du scan automatique.
+  const when = (t) => new Date(t * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+  const sc = s.scan || {};
+  $("#scan-info").replaceChildren(
+    sc.last ? `Dernier scan : ${when(sc.last)}` : "Aucun scan pour l'instant.",
+    sc.next ? ` · prochain vers ${when(Math.max(sc.next, Date.now() / 1000))}` : "",
+    ". Les titres apparus depuis moins de 7 jours sont marqués « Nouveau ».",
+    sc.auto_error ? el("span", { class: "err" }, ` Dernier scan automatique en échec (${when(sc.auto_error.at)}) : ${sc.auto_error.message}`) : "");
   const env = s.exclude_dirs_env || [];
   $("#exclude-env").hidden = !env.length;
   $("#exclude-env").textContent = env.length ? `Toujours exclus par la variable EXCLUDE_DIRS du compose : ${env.join(" ; ")}` : "";
