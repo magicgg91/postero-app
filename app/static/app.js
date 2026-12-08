@@ -347,7 +347,7 @@ async function openDrawer(id, push = true) {
   $("#before").src = `/api/emby-image/${d.id}?w=600&v=${Date.now()}`;
   setSplit(50);
   Object.assign(S, { tabTouched: false, n: {}, tpdbOn: true });
-  for (const k of ["tpdb", "import", "tmdb"]) $(`#t-${k} .n`).textContent = "";
+  for (const k of ["tpdb", "import", "tmdb"]) { $(`#t-${k} .n`).textContent = ""; $("#t-" + k).classList.remove("empty"); }
   $("#t-tpdb").hidden = false;
   showTab(d.status === "redhead" ? "import" : "tpdb");
   updateActions();
@@ -399,6 +399,7 @@ function showTab(k, byUser = false) {
 function setCount(k, n) {
   S.n[k] = n;
   $(`#t-${k} .n`).textContent = n == null ? "" : String(n);
+  $("#t-" + k).classList.toggle("empty", n === 0);
   if (S.tabTouched) return;
   const pick = ["import", "tpdb", "tmdb"].find((t) => S.n[t] > 0 && (t !== "tpdb" || S.tpdbOn));
   if (pick) showTab(pick);
