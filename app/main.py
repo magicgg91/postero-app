@@ -235,7 +235,8 @@ def item_detail(item_id: str):
         target = {"dir": str(t["dir"]), "file": t["base"] + ".jpg", "reason": t["reason"], "dir_exists": t["dir"].is_dir()}
     except ValueError as e:
         target = {"error": str(e)}
-    return {**it, "display": _display(it), "status": s, "redhead": matches, "target": target}
+    return {**it, "display": _display(it), "status": s, "redhead": matches, "target": target,
+            "applied_count": len(db.active_history(item_id))}
 
 
 class DecisionIn(BaseModel):
@@ -513,6 +514,26 @@ def get_history():
     return db.history()
 
 
+def _undo(h: dict, cfg: dict, emby: Emby | None) -> None:
+    """Annule une opération du journal : fichier écrit retiré, images d'avant remises, image Emby d'avant renvoyée."""
+    d = h["detail"]
+    if d.get("file"):
+        paths.undo_write(d["file"])
+    if d.get("emby_backup") and Path(d["emby_backup"]).exists():
+        p = Path(d["emby_backup"])
+        (emby or make_emby(cfg)).put_image(h["item_id"], p.read_bytes(), "image/png" if p.suffix == ".png" else "image/jpeg")
+    db.mark_restored(h["id"])
+
+
+def _refresh(item_id: str, cfg: dict, emby: Emby | None) -> None:
+    if not cfg["refresh_after"]:
+        return
+    try:
+        (emby or make_emby(cfg)).refresh(item_id)
+    except httpx.HTTPError:
+        pass
+
+
 @app.post("/api/history/{hid}/restore")
 def restore(hid: int):
     h = db.get_history(hid)
@@ -520,22 +541,25 @@ def restore(hid: int):
         raise HTTPException(404, "Entrée inconnue")
     if h["restored"]:
         raise ValueError("Déjà restaurée")
-    d, cfg = h["detail"], config.load()
-    if d.get("file"):
-        paths.undo_write(d["file"])
-    emby = None
-    if d.get("emby_backup") or cfg["refresh_after"]:
-        emby = make_emby(cfg)
-    if d.get("emby_backup") and Path(d["emby_backup"]).exists():
-        p = Path(d["emby_backup"])
-        emby.put_image(h["item_id"], p.read_bytes(), "image/png" if p.suffix == ".png" else "image/jpeg")
-    if cfg["refresh_after"] and emby:
-        try:
-            emby.refresh(h["item_id"])
-        except httpx.HTTPError:
-            pass
-    db.mark_restored(hid)
+    cfg = config.load()
+    emby = make_emby(cfg) if (h["detail"].get("emby_backup") or cfg["refresh_after"]) else None
+    _undo(h, cfg, emby)
+    _refresh(h["item_id"], cfg, emby)
     return {"ok": True}
+
+
+@app.post("/api/items/{item_id}/restore-original")
+def restore_original(item_id: str):
+    """Revient à l'affiche d'avant Postero : annule toutes les opérations non annulées, de la plus récente à la plus ancienne."""
+    entries = db.active_history(item_id)
+    if not entries:
+        raise ValueError("Aucune affiche posée par Postero à annuler pour ce titre")
+    cfg = config.load()
+    emby = make_emby(cfg) if (cfg["refresh_after"] or any(h["detail"].get("emby_backup") for h in entries)) else None
+    for h in entries:
+        _undo(h, cfg, emby)
+    _refresh(item_id, cfg, emby)
+    return {"ok": True, "restored": len(entries)}
 
 
 # --- interface ----------------------------------------------------------------

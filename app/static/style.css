@@ -24,10 +24,17 @@ input[type=search] { min-width:200px; }
 form { display:grid; gap:12px; max-width:640px; } form label { display:grid; gap:4px; } form label.check { display:flex; gap:8px; align-items:center; }
 form input:not([type=checkbox]), form textarea, form select { width:100%; }
 table { width:100%; border-collapse:collapse; } th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
-#drawer { position:fixed; top:0; right:0; bottom:0; width:min(920px, 100%); background:var(--bg); border-left:1px solid var(--line); overflow:auto; padding:16px 20px; z-index:10; box-shadow:-8px 0 24px #0008; }
-.drawer-head { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+/* Fiche d'un titre : remplace la liste sous le menu, qui reste visible. */
+body.modal-open main { display:none; }
+#drawer { max-width:1400px; margin:0 auto; padding:16px 20px 40px; animation:fiche-in .18s ease-out; }
+@keyframes fiche-in { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+.drawer-head { display:flex; align-items:center; gap:12px; position:sticky; top:var(--head-h, 57px); z-index:4; background:var(--bg); padding:10px 0; margin-bottom:6px; border-bottom:1px solid var(--line); }
+.drawer-head h2 { flex:0 1 auto; margin:0; font-size:20px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.drawer-head .back { white-space:nowrap; } #d-close { margin-left:auto; } .drawer-head h2 + .badge { margin-top:0; flex:none; }
+.badge.todo { background:var(--line); }
 .cols { display:grid; grid-template-columns:1fr 1fr; gap:20px; } @media (max-width:760px) { .cols { grid-template-columns:1fr; } }
 .thumbs { display:grid; grid-template-columns:repeat(auto-fill, minmax(96px, 1fr)); gap:8px; }
+.thumbs > span { grid-column:1 / -1; }
 .thumbs figure { margin:0; border:2px solid transparent; border-radius:6px; cursor:pointer; background:var(--card); }
 .thumbs figure.sel { border-color:var(--accent); } .thumbs img { width:100%; display:block; border-radius:4px; aspect-ratio:2/3; object-fit:cover; }
 .thumbs figcaption { font-size:11px; color:var(--muted); padding:2px 4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -53,3 +60,17 @@ label.inline { display:flex; gap:6px; align-items:center; }
   .pager { justify-content:center; } .pager .info { width:100%; text-align:center; }
   .pager .pages { gap:3px; justify-content:center; } .pager button { min-width:30px; padding:5px 4px; }
 }
+
+/* Plus grand sur ordinateur */
+@media (min-width:1000px) {
+  body { font-size:15px; }
+  main { max-width:1680px; padding:20px 32px; }
+  .grid { grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:16px; }
+  .card .meta { padding:10px 12px; font-size:13px; } .card .t { font-size:14px; }
+  .badge { font-size:12px; padding:2px 8px; }
+  .thumbs { grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); gap:10px; }
+  #preview { max-width:460px; }
+  #drawer { padding:16px 32px 48px; }
+  .cols { grid-template-columns:minmax(0, 1.1fr) minmax(0, 1fr); gap:32px; }
+}
+@media (min-width:1800px) { .grid { grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); } }

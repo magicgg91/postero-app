@@ -105,6 +105,16 @@ def mark_restored(hid: int) -> None:
         c.execute("UPDATE history SET restored=1 WHERE id=?", (hid,))
 
 
+def active_history(item_id: str) -> list[dict]:
+    """Opérations non annulées d'un titre, la plus récente d'abord."""
+    with conn() as c:
+        rows = [dict(r) for r in c.execute(
+            "SELECT * FROM history WHERE item_id=? AND restored=0 ORDER BY id DESC", (item_id,))]
+    for r in rows:
+        r["detail"] = json.loads(r["detail"] or "{}")
+    return rows
+
+
 def applied_item_ids() -> set[str]:
     """Titres dont la dernière opération n'a pas été annulée."""
     with conn() as c:
