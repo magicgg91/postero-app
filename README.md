@@ -9,7 +9,11 @@ Outil auto-hébergé (conteneur Docker) pour remplacer les affiches de vos films
 
 ## Démarrage
 
+Créez d'abord les dossiers de données et donnez-les à l'utilisateur indiqué par `user:` dans `docker-compose.yml` (`1000:1000` par défaut). Sinon Docker les crée au nom de root, le conteneur ne peut pas y écrire et redémarre en boucle (« Impossible d'écrire dans /data » dans `docker compose logs`).
+
 ```bash
+mkdir -p data import
+sudo chown -R 1000:1000 data import
 docker compose up -d --build
 ```
 

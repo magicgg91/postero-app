@@ -39,3 +39,17 @@ fieldset textarea { width:100%; }
 #toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#3a1d1d; border:1px solid #7a3030; padding:10px 16px; border-radius:8px; z-index:20; max-width:90%; }
 #toast.ok { background:#16301f; border-color:#2f7a4b; }
 pre { white-space:pre-wrap; word-break:break-word; }
+label.inline { display:flex; gap:6px; align-items:center; }
+.pager { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; justify-content:space-between; margin:12px 0; }
+.pager:empty { display:none; }
+.pager .pages { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
+.pager button { padding:5px 10px; min-width:36px; }
+.pager button:disabled { opacity:.4; cursor:default; } .pager button:disabled:hover { border-color:var(--line); }
+.pager button.num.on { background:var(--accent); border-color:var(--accent); color:#fff; opacity:1; }
+.pager .gap { padding:0 4px; } .pager .jump { width:76px; }
+.grid .empty { grid-column:1 / -1; }
+@media (max-width:600px) {
+  main { padding:16px 12px; }
+  .pager { justify-content:center; } .pager .info { width:100%; text-align:center; }
+  .pager .pages { gap:3px; justify-content:center; } .pager button { min-width:30px; padding:5px 4px; }
+}

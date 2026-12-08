@@ -70,8 +70,26 @@ async def http_error(_, exc: httpx.HTTPError):
     return JSONResponse({"detail": f"Connexion impossible ({type(exc).__name__})"}, status_code=502)
 
 
+def check_data_dir() -> None:
+    """Arrête le démarrage avec un message clair si le dossier de données n'est pas accessible en écriture."""
+    d = config.DATA_DIR
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        probe = d / ".ecriture-test"
+        probe.write_bytes(b"")
+        probe.unlink()
+    except OSError as e:
+        uid, gid = os.getuid(), os.getgid()
+        raise RuntimeError(
+            f"Impossible d'écrire dans {d} ({e.strerror or e}). Le conteneur tourne avec l'utilisateur {uid}:{gid} : "
+            f"donnez-lui le dossier monté sur {d}, par exemple avec « sudo chown -R {uid}:{gid} data import » "
+            "dans le dossier du docker-compose.yml, puis relancez le conteneur."
+        ) from None
+
+
 @app.on_event("startup")
 def startup():
+    check_data_dir()
     db.init()
     INDEX.build(config.load()["import_dir"])
 
