@@ -3,10 +3,11 @@
 Outil auto-hébergé (conteneur Docker) pour remplacer les affiches de vos films et séries Emby :
 
 - affiche importée d'un artiste (par exemple RedHeadJedi sur ThePosterDB) si elle existe pour le titre,
-- sinon affiche TMDB, personnalisable (texte avec contour, taille automatique et sous-titre à la ligne, police, couleur, cadre et son épaisseur, dégradé) ; les affiches sans texte passent d'abord, puis celles des langues choisies, dans l'ordre réglé dans **Réglages > Sources d'affiches** (flèches pour monter ou descendre une langue, croix pour la retirer). Dans chaque langue, elles sont rangées par note, par nombre de votes ou par taille, et celles de moins de 1000 px de large (réglable) sont masquées jusqu'à un clic,
+- sinon affiche TMDB, personnalisable (texte avec contour, taille automatique et sous-titre à la ligne, police, couleur, cadre et son épaisseur, dégradé, logo du titre à la place du texte, numéro de saison en grand) ; les affiches sans texte passent d'abord, puis celles des langues choisies, dans l'ordre réglé dans **Réglages > Sources d'affiches** (flèches pour monter ou descendre une langue, croix pour la retirer). Dans chaque langue, elles sont rangées par note, par nombre de votes ou par taille, et celles de moins de 1000 px de large (réglable) sont masquées jusqu'à un clic,
 - ou une image de votre choix, ajoutée dans la fiche du titre par son adresse, par un copier-coller ou depuis un fichier,
 - enregistrement au bon endroit du disque (nom de fichier attendu par Emby) et/ou envoi direct à Emby par l'API,
-- sauvegarde de l'ancienne affiche et restauration en un clic, mode simulation, journal avec miniatures avant / après.
+- sauvegarde de l'ancienne affiche et restauration en un clic (ou pour toute une bibliothèque), mode simulation, journal avec miniatures avant / après,
+- couverture par bibliothèque (titres remplacés, à traiter, ignorés, sans affiche) et historique des scans d'Emby, en tête du Journal.
 
 ## Démarrage
 
@@ -66,6 +67,13 @@ Noms de fichiers reconnus pour l'import manuel :
 
 La correspondance se fait par identifiant TMDB s'il figure dans le nom, sinon par titre et année, y compris le titre original d'Emby. Elle est toujours à confirmer par vous.
 
+## Retouches, logos et saisons
+
+Les retouches (cadre, dégradé, textes) sont retenues d'une affiche à l'autre sur l'appareil, et peuvent être enregistrées comme modèles de style. Le texte 1 prend le nom du titre suivant.
+
+- **Logo** : la couche « Logo » remplace le texte 1 par le logo détouré du titre fourni par TMDB (dans l'ordre des langues des Réglages ; les logos d'une saison sont ceux de la série). Largeur et hauteur maximales, position, ombre, et option « une seule couleur » (le logo garde sa forme et prend la couleur choisie). Retenue d'un titre à l'autre, la couche prend le premier logo du titre suivant ; sans logo TMDB, le texte 1 reste.
+- **Saisons** : une saison a son propre style retenu. Le texte 1 y prend le nom de la série, et la couche « Numéro de saison » écrit « SAISON 2 » en grand (`{n}` devient le numéro, `{nn}` le numéro sur deux chiffres ; la saison 0 prend le texte des spéciaux). « Prendre l'affiche de la série comme fond » choisit en un clic l'affiche actuelle de la série dans Emby : toutes les saisons gardent la même image, avec leur numéro.
+
 ## Où l'affiche est écrite
 
 | Cas | Fichier |
@@ -75,19 +83,23 @@ La correspondance se fait par identifiant TMDB s'il figure dans le nom, sinon pa
 | Série | `poster.jpg` dans le dossier de la série |
 | Saison | `season01-poster.jpg` (ou `season-specials-poster.jpg`) dans le dossier de la série |
 
-Avant d'écrire, l'outil copie dans `data/backups/` les images existantes qu'Emby pourrait lire à la place (`folder.jpg`, `cover.jpg`…), puis les retire du dossier. Le bouton **Restaurer** du journal remet tout en place. Les sauvegardes s'accumulent au fil des changements : **Réglages > Sauvegardes des anciennes affiches** affiche leur taille et supprime celles de plus de 3 mois, 6 mois, 1 an ou 2 ans, après confirmation. Pour chaque titre, celles qui permettent de revenir à l'affiche d'avant Postero sont toujours gardées ; les entrées nettoyées ne se restaurent plus une par une depuis le journal. Le journal montre pour chaque affiche posée une miniature de l'affiche d'avant et de celle d'après (gardées dans `data/thumbs/`, quelques ko chacune). Dans le même encadré, **Titres disparus d'Emby** liste ce que Postero garde encore pour des titres absents du dernier scan (journal, sauvegardes, images ajoutées), avec leur taille, et le supprime après confirmation. Un titre dont le nom existe encore dans Emby n'est pas coché d'office : il a peut-être seulement changé d'identifiant, et ses sauvegardes permettent alors encore de revenir à l'affiche d'origine.
+Avant d'écrire, l'outil copie dans `data/backups/` les images existantes qu'Emby pourrait lire à la place (`folder.jpg`, `cover.jpg`…), puis les retire du dossier. Le bouton **Restaurer** du journal remet tout en place. Les sauvegardes s'accumulent au fil des changements : **Réglages > Sauvegardes des anciennes affiches** affiche leur taille et supprime celles de plus de 3 mois, 6 mois, 1 an ou 2 ans, après confirmation. Pour chaque titre, celles qui permettent de revenir à l'affiche d'avant Postero sont toujours gardées ; les entrées nettoyées ne se restaurent plus une par une depuis le journal. Le journal montre pour chaque affiche posée une miniature de l'affiche d'avant et de celle d'après (gardées dans `data/thumbs/`, quelques ko chacune). Dans le même encadré, **Titres disparus d'Emby** liste ce que Postero garde encore pour des titres absents du dernier scan (journal, sauvegardes, images ajoutées), avec leur taille, et le supprime après confirmation. Un titre dont le nom existe encore dans Emby n'est pas coché d'office : il a peut-être seulement changé d'identifiant, et ses sauvegardes permettent alors encore de revenir à l'affiche d'origine. **Revenir aux affiches d'origine**, toujours dans cet encadré, fait « Revenir à l'origine » pour tous les titres d'une bibliothèque (ou de toutes) : le nombre de titres concernés est annoncé avant, une confirmation est demandée, la restauration avance en tâche de fond avec sa progression, et en mode simulation rien n'est écrit (la liste des titres concernés s'affiche seulement).
 
 Trois modes dans les réglages : **fichier** (écriture sur disque puis demande de rafraîchissement à Emby), **API** (envoi direct à Emby, à utiliser pour les collections ou si l'outil n'a pas accès aux dossiers), **les deux**.
 
 ## À valider sur votre serveur
 
-Ces points reposent sur la documentation d'Emby et sur des échanges de forum, pas sur un test contre votre serveur. Essayez-les d'abord sur un seul titre, avec la sauvegarde active :
+Déjà essayé sur une vraie installation (décembre 2026) : le conteneur Docker avec connexion OIDC, la lecture de la bibliothèque, l'envoi d'image à Emby par l'API (modes « API » et « les deux ») avec le rafraîchissement, le nommage des fichiers dans une vraie médiathèque, et la recherche ThePosterDB sur le vrai site. Les tests de bout en bout (`pytest`, contre un faux serveur Emby) passent.
 
-- Tout le code de l'API (FastAPI) : il n'a été vérifié que par relecture et compilation, faute de pouvoir installer les dépendances là où il a été écrit. `pytest` lance les tests de bout en bout contre un faux serveur Emby ; lancez-le avant la première utilisation.
-- La lecture de la bibliothèque par `GET /Items` avec une clé API (l'outil bascule sur `/Users/<id>/Items` si Emby la refuse).
-- L'envoi d'image par `POST /Items/{id}/Images/Primary` : corps encodé en base64 avec le type MIME de l'image.
-- Le rafraîchissement demandé après écriture d'un fichier : si Emby n'affiche pas la nouvelle affiche, lancez « Actualiser les métadonnées » sur le titre dans Emby, ou utilisez le mode API.
-- Pour les films à versions multiples, Emby n'utilise `poster.jpg` que si le nom du fichier avant le premier tiret correspond au nom du dossier.
+Pas encore essayé hors des tests : à faire d'abord sur un seul titre, avec la sauvegarde active.
+
+- **Safari sur iPhone** : l'interface n'a été essayée que dans Chromium, à la taille d'un iPhone 16.
+- **OIDC** : un seul fournisseur a été essayé ; un autre peut demander un réglage différent des groupes ou des scopes.
+- **Nommage particulier** : films à versions multiples (Emby n'utilise `poster.jpg` que si le nom du fichier avant le premier tiret correspond au nom du dossier), film dans un dossier partagé, saison des spéciaux, collections.
+- **Restauration et nettoyage des sauvegardes** sur une vraie médiathèque : « Restaurer », « Revenir à l'origine », « Revenir aux affiches d'origine » pour une bibliothèque, suppression des anciennes sauvegardes et des titres disparus.
+- **Mode « fichier » seul** : si Emby n'affiche pas la nouvelle affiche après le rafraîchissement demandé, lancez « Actualiser les métadonnées » sur le titre dans Emby, ou utilisez le mode API.
+- **Ajout d'une image par adresse** : essayé seulement avec des téléchargements simulés.
+- **Logos TMDB** : essayés avec de faux logos ; un logo très large ou très haut peut demander d'ajuster la largeur ou la hauteur maximale.
 
 ## Connexion
 

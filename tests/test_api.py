@@ -636,3 +636,151 @@ def test_orphans_listed_and_deleted(env):
     left = {o["item_id"] for o in client.get("/api/orphans").json()["orphans"]}
     assert "990" not in left and "991" in left
     client.post("/api/orphans/delete", json={"item_ids": ["991"]})
+
+
+def _logo_png():
+    im = Image.new("RGBA", (500, 200), (0, 0, 0, 0))
+    im.paste(Image.new("RGBA", (300, 80), (0, 220, 0, 255)), (100, 60))
+    b = io.BytesIO()
+    im.save(b, "PNG")
+    return b.getvalue()
+
+
+def test_logos_in_candidates_and_preview(env, monkeypatch):
+    """Logos TMDB : ceux du film dans la même réponse ; pour une saison, ceux de la série (une requête de plus).
+    Le logo choisi remplace le texte 1 à l'aperçu ; un logo SVG ou une référence étrange sont refusés."""
+    from app.tmdb import Tmdb
+    client, *_ = env
+    client.post("/api/scan")
+    seen = []
+    logos = [{"file_path": "/fr.png", "iso_639_1": "fr", "width": 500, "height": 200, "vote_average": 5},
+             {"file_path": "/en.png", "iso_639_1": "en", "width": 500, "height": 200, "vote_average": 9},
+             {"file_path": "/vec.svg", "iso_639_1": "fr", "width": 500, "height": 200, "vote_average": 9}]
+
+    def tmdb(req):
+        seen.append(req.url.path)
+        if req.url.path == "/3/search/tv":
+            return httpx.Response(200, json={"results": [{"id": 95396}]})
+        if req.url.path.endswith("/season/1/images"):
+            return httpx.Response(200, json={"posters": [{"file_path": "/s1.jpg", "width": 1000, "height": 1500}]})
+        return httpx.Response(200, json={"posters": [{"file_path": "/p.jpg", "width": 1000, "height": 1500}], "logos": logos})
+
+    monkeypatch.setattr(main, "make_tmdb", lambda cfg=None: Tmdb("k", transport=httpx.MockTransport(tmdb)))
+    client.put("/api/settings", json={"tmdb_languages": "null,fr,en"})
+    r = client.get("/api/items/10/candidates").json()
+    assert [l["file_path"] for l in r["logos"]] == ["/fr.png", "/en.png"]  # ordre des langues, pas de SVG
+    assert seen == ["/3/movie/438631/images"]
+    seen.clear()
+    r = client.get("/api/items/21/candidates").json()
+    assert [p["file_path"] for p in r["tmdb"]] == ["/s1.jpg"] and len(r["logos"]) == 2
+    assert seen == ["/3/search/tv", "/3/tv/95396/season/1/images", "/3/tv/95396/images"]
+
+    images = {"/t/p/original/fr.png": _logo_png()}
+    real_get = httpx.get
+    monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Response(200, content=images[httpx.URL(url).path],
+                                                                     request=httpx.Request("GET", url))
+                        if "image.tmdb.org" in str(url) else real_get(url, **kw))
+    style = {"texts": [{"text": "DUNE", "size": 200, "color": "#ff0000", "position": "middle", "shadow": False}],
+             "logo": {"enabled": True, "ref": "/fr.png", "width": 60, "height": 20, "position": "middle", "shadow": False}}
+    src = {"kind": "emby", "ref": "10"}
+    im = Image.open(io.BytesIO(client.post("/api/preview", json={"source": src, "style": style}).content))
+    px = list(im.getdata())
+    assert sum(1 for p in px if p[1] > 150 and p[0] < 80) > 200 and sum(1 for p in px if p[0] > 180 and p[1] < 90) == 0
+    for bad in ("/vec.svg", "../x.png", "http://evil/x.png"):
+        r = client.post("/api/preview", json={"source": src, "style": {**style, "logo": {**style["logo"], "ref": bad}}})
+        assert r.status_code == 400
+    assert client.post("/api/preview", json={"source": {"kind": "emby", "ref": "../Users"}, "style": {}}).status_code == 400
+
+
+def test_season_poster_from_series_with_number(env):
+    """Une saison prend l'affiche de sa série comme fond, avec le numéro de saison par-dessus."""
+    client, tmp, imp, calls = env
+    client.post("/api/scan")
+    style = {"season": {"enabled": True, "text": "SAISON {n}", "number": 1, "size": 200, "color": "#ff0000",
+                        "position": "middle", "shadow": False}}
+    r = client.post("/api/apply", json={"item_id": "21", "source": {"kind": "emby", "ref": "20"}, "style": style,
+                                        "mode": "file"}).json()
+    assert r["dry_run"] is False
+    written = Image.open(Path(r["detail"]["file"]["written"]))
+    assert sum(1 for p in written.resize((250, 375)).getdata() if p[0] > 180 and p[1] < 90) > 50
+    assert client.get("/api/history").json()[0]["source"] == "emby:20"
+
+
+def _fresh_data(client, tmp, imp, monkeypatch):
+    """Dossier de données vide pour ce test (le dossier partagé garde le journal des autres tests)."""
+    from app import db
+    monkeypatch.setattr(config, "DATA_DIR", tmp / "data-own")
+    db.init()
+    client.put("/api/settings", json={"dry_run": False, "write_mode": "both", "import_dir": str(imp),
+                                      "emby_url": "http://emby:8096", "emby_key": "key"})
+
+
+def test_coverage_by_library_and_scan_history(env, monkeypatch):
+    client, tmp, imp, calls = env
+    _fresh_data(client, tmp, imp, monkeypatch)
+    assert client.get("/api/coverage").json()["scans"] == []
+    client.post("/api/scan")
+    client.post("/api/apply", json={"item_id": "10", "source": {"kind": "emby", "ref": "10"}, "style": {}, "mode": "file"})
+    client.post("/api/items/20/decision", json={"status": "ignored"})
+    d = client.get("/api/coverage").json()
+    libs = {r["library"]: r for r in d["libraries"]}
+    assert libs["Films"] == {"library": "Films", "total": 1, "done": 1, "todo": 0, "redhead": 0, "ignored": 0, "missing": 0}
+    assert libs["Séries"] == {"library": "Séries", "total": 2, "done": 0, "todo": 1, "redhead": 0, "ignored": 1, "missing": 2}
+    assert d["total"]["total"] == 3 and d["total"]["done"] == 1 and d["total"]["missing"] == 2
+    s = d["scans"][0]
+    assert (s["total"], s["added"], s["removed"], s["error"], s["auto"]) == (3, 3, 0, None, False)
+
+    def down(cfg=None):
+        raise ValueError("URL d'Emby non renseignée")
+
+    real = main.make_emby
+    main.make_emby = down
+    try:
+        assert client.post("/api/scan").status_code == 400
+    finally:
+        main.make_emby = real
+    client.post("/api/scan")
+    scans = client.get("/api/coverage").json()["scans"]
+    assert scans[1]["error"] == "URL d'Emby non renseignée" and scans[1]["total"] is None
+    assert (scans[0]["added"], scans[0]["removed"], scans[0]["error"]) == (0, 0, None)
+
+
+def _wait_restore(client):
+    import time as _t
+    for _ in range(200):
+        st = client.get("/api/restore-all").json()["state"]
+        if not st["running"]:
+            return st
+        _t.sleep(0.02)
+    raise AssertionError("restauration jamais terminée")
+
+
+def test_restore_all_by_library(env, monkeypatch):
+    """Tout restaurer : simulation qui n'écrit rien, puis restauration d'une seule bibliothèque en tâche de fond."""
+    client, tmp, imp, calls = env
+    _fresh_data(client, tmp, imp, monkeypatch)
+    client.post("/api/scan")
+    dune = tmp / "films" / "Dune (2021)" / "poster.jpg"
+    season = tmp / "series" / "Severance" / "season01-poster.jpg"
+    for item in ("10", "21", "10"):
+        r = client.post("/api/apply", json={"item_id": item, "source": {"kind": "emby", "ref": "10"}, "style": {}, "mode": "file"})
+        assert r.json()["dry_run"] is False
+    assert dune.exists()
+    info = client.get("/api/restore-all").json()
+    assert (info["titles"], info["entries"], info["libraries"]) == (2, 3, ["Films", "Séries"])
+    films = client.get("/api/restore-all?library=Films").json()
+    assert (films["titles"], films["entries"]) == (1, 2)
+
+    # Simulation (réglage ou demande) : rien n'est écrit.
+    r = client.post("/api/restore-all", json={"library": "Films", "dry_run": True}).json()
+    assert r == {"dry_run": True, "titles": 1, "entries": 2, "names": ["Dune"]}
+    assert dune.exists() and client.get("/api/restore-all?library=Films").json()["titles"] == 1
+
+    r = client.post("/api/restore-all", json={"library": "Films", "dry_run": False}).json()
+    assert r == {"dry_run": False, "started": True, "titles": 1}
+    st = _wait_restore(client)
+    assert (st["total"], st["done"], st["entries"], st["errors"], st["library"]) == (1, 1, 2, [], "Films")
+    assert not dune.exists()  # pas d'affiche avant Postero : le fichier écrit est retiré
+    assert season.exists()  # l'autre bibliothèque n'est pas touchée
+    assert client.get("/api/restore-all").json()["titles"] == 1
+    assert client.post("/api/restore-all", json={"library": "Films", "dry_run": False}).status_code == 400

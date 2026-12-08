@@ -197,3 +197,65 @@ def test_render_text_stroke_changes_pixels():
     stroked = Image.open(io.BytesIO(render.render(b.getvalue(), {"texts": [{**t, "stroke": 8, "stroke_color": "#ff0000"}]})))
     reds = lambda im: sum(1 for p in im.resize((250, 375)).getdata() if p[0] > 180 and p[1] < 90)  # noqa: E731
     assert reds(plain) == 0 and reds(stroked) > 50
+
+
+def _blank(color=(255, 255, 255)):
+    b = io.BytesIO()
+    Image.new("RGB", (1000, 1500), color).save(b, "JPEG")
+    return b.getvalue()
+
+
+def test_season_text():
+    assert render.season_text({"text": "SAISON {n}", "number": 2}) == "SAISON 2"
+    assert render.season_text({"text": "S{nn}", "number": 3}) == "S03"
+    assert render.season_text({"text": "SAISON {n}", "number": 0}) == "Spéciaux"
+    assert render.season_text({"text": "SAISON {n}", "special": "BONUS", "number": 0}) == "BONUS"
+    assert render.season_text({"text": "SAISON {n}", "number": None}) == ""
+    assert render.season_text({"text": "SAISON {n}", "number": "x"}) == ""
+
+
+def test_render_season_layer_draws_only_when_enabled():
+    t = {"text": "SAISON {n}", "number": 2, "size": 200, "color": "#ff0000", "position": "middle", "shadow": False}
+    reds = lambda data: sum(1 for p in Image.open(io.BytesIO(data)).resize((250, 375)).getdata()  # noqa: E731
+                            if p[0] > 180 and p[1] < 90)
+    assert reds(render.render(_blank(), {"season": {**t, "enabled": False}})) == 0
+    assert reds(render.render(_blank(), {"season": {**t, "enabled": True}})) > 50
+    assert reds(render.render(_blank(), {"season": {**t, "enabled": True, "number": None}})) == 0
+
+
+def _logo_png(color=(0, 200, 0)):
+    """Logo 400×100 vert sur fond transparent, avec une marge transparente autour."""
+    im = Image.new("RGBA", (600, 300), (0, 0, 0, 0))
+    im.paste(Image.new("RGBA", (400, 100), color + (255,)), (100, 100))
+    b = io.BytesIO()
+    im.save(b, "PNG")
+    return b.getvalue()
+
+
+def test_render_logo_replaces_text_1():
+    style = {"texts": [{"text": "TITRE", "size": 200, "color": "#ff0000", "position": "bottom", "shadow": False}],
+             "logo": {"enabled": True, "width": 50, "height": 20, "position": "middle", "shadow": False}}
+    im = Image.open(io.BytesIO(render.render(_blank(), style, _logo_png())))
+    px = list(im.resize((250, 375)).getdata())
+    greens = sum(1 for p in px if p[1] > 150 and p[0] < 80 and p[2] < 80)
+    reds = sum(1 for p in px if p[0] > 180 and p[1] < 90)
+    assert greens > 500 and reds == 0  # logo posé, texte 1 retiré
+    # Marge transparente retirée : le logo prend 50 % de la largeur utile (900 px), soit 450 px, centré.
+    row = [im.getpixel((x, 750)) for x in range(1000)]
+    xs = [x for x, p in enumerate(row) if p[1] > 150 and p[0] < 80]
+    assert abs((xs[-1] - xs[0]) - 450) <= 4 and abs((xs[0] + xs[-1]) / 2 - 500) <= 3
+    # Sans logo (aucun trouvé) ou désactivé : le texte 1 reste.
+    for data, s in ((None, style), (_logo_png(), {**style, "logo": {**style["logo"], "enabled": False}}),
+                    (b"pas une image", style)):
+        im = Image.open(io.BytesIO(render.render(_blank(), s, data)))
+        assert sum(1 for p in im.resize((250, 375)).getdata() if p[0] > 180 and p[1] < 90) > 50
+
+
+def test_render_logo_single_color_and_shadow():
+    base = {"enabled": True, "width": 50, "height": 20, "position": "middle", "shadow": False}
+    mono = Image.open(io.BytesIO(render.render(_blank(), {"logo": {**base, "mono": "#0000ff"}}, _logo_png())))
+    assert mono.getpixel((500, 750))[2] > 200 and mono.getpixel((500, 750))[1] < 60
+    shadow = Image.open(io.BytesIO(render.render(_blank(), {"logo": {**base, "shadow": True}}, _logo_png())))
+    plain = Image.open(io.BytesIO(render.render(_blank(), {"logo": base}, _logo_png())))
+    # L'ombre assombrit le blanc juste à droite et sous le logo.
+    assert sum(shadow.getpixel((735, 790))) < sum(plain.getpixel((735, 790))) - 30

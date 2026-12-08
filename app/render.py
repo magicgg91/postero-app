@@ -2,7 +2,7 @@
 import io
 import re
 
-from PIL import Image, ImageDraw, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 from . import fonts
 
@@ -134,8 +134,63 @@ def _text(img: Image.Image, t: dict, frame_px: int) -> None:
         y += lh + gap
 
 
-def render(data: bytes, style: dict | None) -> bytes:
-    """Retourne un JPEG 1000x1500 (qualité 95)."""
+SPECIALS = "Spéciaux"
+
+
+def season_text(s: dict) -> str:
+    """Texte de la couche « numéro de saison » : « {n} » devient le numéro ; la saison 0 prend le texte des spéciaux."""
+    n = s.get("number")
+    if n is None or str(n).strip() == "" or not str(n).lstrip("-").isdigit():
+        return ""
+    if int(n) == 0:
+        return str(s.get("special") or SPECIALS)
+    return str(s.get("text") or "").replace("{n}", str(int(n))).replace("{nn}", f"{int(n):02d}")
+
+
+def open_logo(data: bytes) -> Image.Image:
+    """Logo en RGBA, sans les bords transparents."""
+    im = Image.open(io.BytesIO(data))
+    im.load()
+    im = im.convert("RGBA")
+    box = im.getchannel("A").getbbox()
+    if not box:
+        raise ValueError("Logo vide")
+    return im.crop(box)
+
+
+def _logo(img: Image.Image, logo: Image.Image, opts: dict, frame_px: int) -> None:
+    margin = max(50, frame_px + 30)
+    max_w = (W - 2 * margin) * _clamp(opts.get("width"), 10, 100, 70) / 100
+    max_h = H * _clamp(opts.get("height"), 5, 60, 25) / 100
+    ratio = min(max_w / logo.width, max_h / logo.height)
+    size = (max(1, round(logo.width * ratio)), max(1, round(logo.height * ratio)))
+    lg = logo.resize(size, Image.LANCZOS)
+    mono = opts.get("mono")
+    if mono:
+        solid = Image.new("RGBA", size, _rgb(mono) + (255,))
+        solid.putalpha(lg.getchannel("A"))
+        lg = solid
+    pos = opts.get("position", "bottom")
+    if pos == "top":
+        y = frame_px + 50
+    elif pos == "middle":
+        y = (H - size[1]) // 2
+    else:
+        y = H - frame_px - 60 - size[1]
+    y += _clamp(opts.get("offset"), -1500, 1500, 0)
+    align = opts.get("align", "center")
+    x = {"left": margin, "right": W - margin - size[0]}.get(align, (W - size[0]) // 2)
+    if opts.get("shadow", True):
+        pad = 30
+        alpha = Image.new("L", (size[0] + 2 * pad, size[1] + 2 * pad), 0)
+        alpha.paste(lg.getchannel("A"), (pad, pad))
+        alpha = alpha.filter(ImageFilter.GaussianBlur(10)).point(lambda v: v * 70 // 100)
+        img.paste(Image.new("RGB", alpha.size, (0, 0, 0)), (int(x) - pad + 6, int(y) - pad + 6), alpha)
+    img.paste(lg, (int(x), int(y)), lg)
+
+
+def render(data: bytes, style: dict | None, logo: bytes | None = None) -> bytes:
+    """Retourne un JPEG 1000x1500 (qualité 95). `logo` : le logo choisi (PNG), posé à la place du texte 1."""
     style = style or {}
     img = ImageOps.fit(open_source(data), (W, H), Image.LANCZOS)
     g = {**DEFAULT_STYLE["gradient"], **(style.get("gradient") or {})}
@@ -143,8 +198,21 @@ def render(data: bytes, style: dict | None) -> bytes:
     if g["enabled"]:
         _gradient(img, g)
     frame_px = _clamp(f.get("thickness"), 0, 200, 40) if f["enabled"] else 0
-    for t in style.get("texts") or []:
-        _text(img, t, frame_px)
+    lo = style.get("logo") or {}
+    logo_im = None
+    if lo.get("enabled") and logo:
+        try:
+            logo_im = open_logo(logo)
+        except (OSError, ValueError, Image.DecompressionBombError):
+            logo_im = None  # logo illisible : le texte 1 reste
+    if logo_im is not None:
+        _logo(img, logo_im, lo, frame_px)
+    for i, t in enumerate(style.get("texts") or []):
+        if not (i == 0 and logo_im is not None):  # le logo remplace le texte 1
+            _text(img, t, frame_px)
+    se = style.get("season") or {}
+    if se.get("enabled"):
+        _text(img, {**se, "text": season_text(se)}, frame_px)
     if frame_px:
         ImageDraw.Draw(img).rectangle([0, 0, W - 1, H - 1], outline=_rgb(f.get("color")), width=frame_px)
     out = io.BytesIO()

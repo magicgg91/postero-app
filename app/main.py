@@ -21,7 +21,7 @@ from . import auth, config, db, fonts, manual, paths, render, tpdb
 from .emby import Emby
 from .importer import EXT as IMPORT_EXT
 from .importer import INDEX
-from .tmdb import IMG, PATH_RE, Tmdb
+from .tmdb import IMG, PATH_RE, Tmdb, logos_from, posters_from
 
 STATIC = Path(__file__).parent / "static"
 app = FastAPI(title="Postero")
@@ -211,18 +211,26 @@ def scan():
         return _scan()
 
 
-def _scan():
-    emby = make_emby()
-    rows: dict[str, dict] = {}
-    for lib in emby.libraries():
-        ct = (lib.get("CollectionType") or "").lower()
-        types = {"movies": "Movie", "tvshows": "Series,Season", "": "Movie,Series,Season", "mixed": "Movie,Series,Season"}.get(ct)
-        if not types:
-            continue  # musique, livres, etc.
-        parent = lib.get("ItemId") or lib.get("Id")
-        for it in emby.items(types, parent_id=parent):
-            rows[str(it["Id"])] = _row(it, lib.get("Name", ""))
-    db.replace_items(list(rows.values()))
+def _scan(auto: bool = False):
+    """Relit les bibliothèques d'Emby. Chaque scan, réussi ou non, est noté (durée, titres ajoutés et retirés)."""
+    t0 = time.time()
+    try:
+        emby = make_emby()
+        rows: dict[str, dict] = {}
+        for lib in emby.libraries():
+            ct = (lib.get("CollectionType") or "").lower()
+            types = {"movies": "Movie", "tvshows": "Series,Season", "": "Movie,Series,Season", "mixed": "Movie,Series,Season"}.get(ct)
+            if not types:
+                continue  # musique, livres, etc.
+            parent = lib.get("ItemId") or lib.get("Id")
+            for it in emby.items(types, parent_id=parent):
+                rows[str(it["Id"])] = _row(it, lib.get("Name", ""))
+        before = {i["id"] for i in db.all_items()}
+        db.replace_items(list(rows.values()))
+    except Exception as e:
+        db.add_scan(t0, time.time() - t0, None, None, None, str(e) or type(e).__name__, auto)
+        raise
+    db.add_scan(t0, time.time() - t0, len(rows), len(rows.keys() - before), len(before - rows.keys()), None, auto)
     db.meta_set("last_scan", time.time())
     counts = {}
     for r in rows.values():
@@ -257,7 +265,7 @@ class AutoScan:
         if not self.due() or not SCAN_LOCK.acquire(blocking=False):
             return False
         try:
-            _scan()
+            _scan(auto=True)
             db.meta_set("auto_scan_error", None)
             return True
         except Exception as e:  # Emby injoignable, clé refusée… : on réessaiera au prochain passage
@@ -432,6 +440,28 @@ def item_neighbors(item_id: str, type: str = "", library: str = "", q: str = "",
     return {"prev": pack(i - 1), "next": pack(i + 1), "position": i + 1, "total": len(seq)}
 
 
+# --- couverture par bibliothèque ------------------------------------------------
+@app.get("/api/coverage")
+def coverage():
+    """Par bibliothèque : titres remplacés par Postero, à traiter (dont ceux qui ont une affiche importée),
+    ignorés, et sans affiche dans Emby. Avec les derniers scans d'Emby."""
+    by_id = _by_id()
+    applied, decided = db.applied_item_ids(), db.decisions()
+    keys = ("total", "done", "todo", "redhead", "ignored", "missing")
+    libs: dict[str, dict] = {}
+    total = dict.fromkeys(keys, 0)
+    for it in by_id.values():
+        s, _ = _status(it, by_id, applied, decided)
+        row = libs.setdefault(it["library"], {"library": it["library"], **dict.fromkeys(keys, 0)})
+        for r in (row, total):
+            r["total"] += 1
+            r[s] += 1
+            r["todo"] += s == "redhead"  # « À traiter » comprend les titres qui ont une affiche importée
+            r["missing"] += not it["has_primary"]
+    return {"libraries": sorted(libs.values(), key=lambda r: r["library"].casefold()), "total": total,
+            "last_scan": db.meta_get("last_scan"), "scans": db.scans()}
+
+
 class DecisionIn(BaseModel):
     status: Literal["ignored", "todo"]
 
@@ -450,7 +480,7 @@ def candidates(item_id: str, languages: str = ""):
         raise HTTPException(404, "Titre inconnu")
     cfg = config.load()
     series = by_id.get(it.get("parent_id") or "") if it["type"] == "Season" else None
-    res = {"redhead": INDEX.match(it, series), "tmdb": [], "tmdb_error": None, "tmdb_id": None}
+    res = {"redhead": INDEX.match(it, series), "tmdb": [], "logos": [], "tmdb_error": None, "tmdb_id": None}
     base = series or it
     kind = "movie" if it["type"] == "Movie" else "tv"
     try:
@@ -462,10 +492,15 @@ def candidates(item_id: str, languages: str = ""):
             res["tmdb_guess"] = bool(tid)
         res["tmdb_id"] = tid
         if tid:
-            res["tmdb"] = tm.posters(kind, tid, it.get("idx") if it["type"] == "Season" else None,
-                                     config.tmdb_languages(languages or cfg["tmdb_languages"]),
-                                     cfg["tmdb_min_width"], cfg["tmdb_sort"])
+            langs = config.tmdb_languages(languages or cfg["tmdb_languages"])
+            data = tm.images(kind, tid, it.get("idx") if it["type"] == "Season" else None, langs)
+            res["tmdb"] = posters_from(data, langs, cfg["tmdb_min_width"], cfg["tmdb_sort"])
             res["tmdb_min_width"] = cfg["tmdb_min_width"]
+            # Logos du titre (ceux de la série pour une saison : TMDB n'en a pas par saison, une requête de plus).
+            try:
+                res["logos"] = logos_from(tm.images(kind, tid, None, langs) if it["type"] == "Season" else data, langs)
+            except httpx.HTTPError:
+                res["logos"] = []
         else:
             res["tmdb_error"] = "Aucune correspondance TMDB"
     except (ValueError, httpx.HTTPError) as e:
@@ -670,6 +705,8 @@ def fetch_source(src: Source, cfg: dict) -> bytes:
             raise ValueError("Référence ThePosterDB invalide")
         data = tpdb.fetch_image(int(src.ref), cfg)
     else:
+        if not manual.ID_RE.match(src.ref):  # identifiant Emby : le titre lui-même ou sa série
+            raise ValueError("Référence Emby invalide")
         data, _ = make_emby(cfg).get_image(src.ref, "Primary")
     if src.kind != "emby":
         _cache[key] = data
@@ -683,10 +720,22 @@ class PreviewIn(BaseModel):
     style: dict = {}
 
 
+def _logo_bytes(style: dict | None, cfg: dict) -> bytes | None:
+    """Le logo TMDB choisi dans le style (couche « Logo »), s'il est activé."""
+    lo = (style or {}).get("logo") or {}
+    ref = lo.get("ref") or ""
+    if not lo.get("enabled") or not ref:
+        return None
+    if not PATH_RE.match(ref) or not ref.lower().endswith(".png"):
+        raise ValueError("Référence de logo invalide")
+    return fetch_source(Source(kind="tmdb", ref=ref), cfg)
+
+
 @app.post("/api/preview")
 def preview(body: PreviewIn):
-    data = fetch_source(body.source, config.load())
-    return Response(render.thumbnail(render.render(data, body.style)), media_type="image/jpeg")
+    cfg = config.load()
+    data = fetch_source(body.source, cfg)
+    return Response(render.thumbnail(render.render(data, body.style, _logo_bytes(body.style, cfg))), media_type="image/jpeg")
 
 
 class ApplyIn(BaseModel):
@@ -697,10 +746,10 @@ class ApplyIn(BaseModel):
     dry_run: bool | None = None
 
 
-def _prepare(data: bytes, style: dict | None):
+def _prepare(data: bytes, style: dict | None, cfg: dict | None = None):
     """Retourne (octets, extension, type MIME) à écrire."""
     if style is not None:
-        return render.render(data, style), ".jpg", "image/jpeg"
+        return render.render(data, style, _logo_bytes(style, cfg or config.load())), ".jpg", "image/jpeg"
     fmt = Image.open(io.BytesIO(data)).format
     if fmt == "JPEG":
         return data, ".jpg", "image/jpeg"
@@ -719,7 +768,7 @@ def apply(body: ApplyIn):
     mode = body.mode or cfg["write_mode"]
     dry = cfg["dry_run"] if body.dry_run is None else body.dry_run
     data = fetch_source(body.source, cfg)
-    out, ext, ctype = _prepare(data, body.style)
+    out, ext, ctype = _prepare(data, body.style, cfg)
     do_file, do_api = mode in ("file", "both"), mode in ("api", "both")
 
     target = None
@@ -893,18 +942,97 @@ def restore(hid: int):
     return {"ok": True}
 
 
-@app.post("/api/items/{item_id}/restore-original")
-def restore_original(item_id: str):
-    """Revient à l'affiche d'avant Postero : annule toutes les opérations non annulées, de la plus récente à la plus ancienne."""
+def _restore_item(item_id: str, cfg: dict, emby: Emby | None = None) -> int:
+    """Annule toutes les opérations non annulées d'un titre, de la plus récente à la plus ancienne."""
     entries = db.active_history(item_id)
     if not entries:
-        raise ValueError("Aucune affiche posée par Postero à annuler pour ce titre")
-    cfg = config.load()
-    emby = make_emby(cfg) if (cfg["refresh_after"] or any(h["detail"].get("emby_backup") for h in entries)) else None
+        return 0
+    if emby is None and (cfg["refresh_after"] or any(h["detail"].get("emby_backup") for h in entries)):
+        emby = make_emby(cfg)
     for h in entries:
         _undo(h, cfg, emby)
     _refresh(item_id, cfg, emby)
-    return {"ok": True, "restored": len(entries)}
+    return len(entries)
+
+
+@app.post("/api/items/{item_id}/restore-original")
+def restore_original(item_id: str):
+    """Revient à l'affiche d'avant Postero : annule toutes les opérations non annulées, de la plus récente à la plus ancienne."""
+    if not db.active_history(item_id):
+        raise ValueError("Aucune affiche posée par Postero à annuler pour ce titre")
+    return {"ok": True, "restored": _restore_item(item_id, config.load())}
+
+
+# --- tout restaurer, par bibliothèque ------------------------------------------------
+# Revient à l'affiche d'avant Postero pour tous les titres d'une bibliothèque (ou de toutes), en tâche de fond.
+# En mode simulation, rien n'est écrit : la réponse dit seulement ce qui serait fait.
+RESTORE_ALL = {"running": False, "library": "", "total": 0, "done": 0, "entries": 0, "errors": [],
+               "started": None, "finished": None}
+RESTORE_LOCK = threading.Lock()
+
+
+def _restorable(library: str) -> list[dict]:
+    """Titres de la bibliothèque (toutes si vide) qui ont au moins une affiche posée par Postero non annulée.
+    Les titres des dossiers exclus et ceux qui ont disparu d'Emby n'y sont pas."""
+    by_id = _by_id()
+    active: dict[str, int] = {}
+    for h in db.all_history():
+        if not h["restored"]:
+            active[h["item_id"]] = active.get(h["item_id"], 0) + 1
+    return [{"id": i, "name": _display(by_id[i]), "entries": n} for i, n in active.items()
+            if i in by_id and (not library or by_id[i]["library"] == library)]
+
+
+@app.get("/api/restore-all")
+def restore_all_info(library: str = ""):
+    todo = _restorable(library)
+    with RESTORE_LOCK:
+        state = dict(RESTORE_ALL, errors=list(RESTORE_ALL["errors"]))
+    return {"library": library, "titles": len(todo), "entries": sum(t["entries"] for t in todo),
+            "dry_run": config.load()["dry_run"], "state": state, "libraries": db.libraries()}
+
+
+class RestoreAllIn(BaseModel):
+    library: str = ""
+    dry_run: bool | None = None
+
+
+def _restore_all_run(todo: list[dict], cfg: dict) -> None:
+    emby = None
+    for t in todo:
+        try:
+            if emby is None and cfg["refresh_after"]:
+                emby = make_emby(cfg)
+            n = _restore_item(t["id"], cfg, emby)
+            with RESTORE_LOCK:
+                RESTORE_ALL["entries"] += n
+        except Exception as e:  # un titre en échec n'arrête pas les autres
+            log.warning("Restauration de %s impossible : %s", t["name"], e)
+            with RESTORE_LOCK:
+                RESTORE_ALL["errors"].append({"name": t["name"], "message": str(e) or type(e).__name__})
+        with RESTORE_LOCK:
+            RESTORE_ALL["done"] += 1
+    with RESTORE_LOCK:
+        RESTORE_ALL.update(running=False, finished=time.time())
+
+
+@app.post("/api/restore-all")
+def restore_all(body: RestoreAllIn):
+    cfg = config.load()
+    todo = _restorable(body.library)
+    dry = cfg["dry_run"] if body.dry_run is None else body.dry_run
+    if dry:
+        return {"dry_run": True, "titles": len(todo), "entries": sum(t["entries"] for t in todo),
+                "names": sorted(t["name"] for t in todo)[:50]}
+    if not todo:
+        raise ValueError("Aucune affiche posée par Postero à annuler dans cette bibliothèque")
+    with RESTORE_LOCK:
+        if RESTORE_ALL["running"]:
+            raise HTTPException(409, "Une restauration est déjà en cours")
+        RESTORE_ALL.update(running=True, library=body.library, total=len(todo), done=0, entries=0, errors=[],
+                           started=time.time(), finished=None)
+    threading.Thread(target=_restore_all_run, args=(todo, cfg), name="postero-restore-all", daemon=True).start()
+    return {"dry_run": False, "started": True, "titles": len(todo)}
 
 
 # --- nettoyage des sauvegardes --------------------------------------------------------
