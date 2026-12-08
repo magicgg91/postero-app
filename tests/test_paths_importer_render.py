@@ -259,3 +259,15 @@ def test_render_logo_single_color_and_shadow():
     plain = Image.open(io.BytesIO(render.render(_blank(), {"logo": base}, _logo_png())))
     # L'ombre assombrit le blanc juste à droite et sous le logo.
     assert sum(shadow.getpixel((735, 790))) < sum(plain.getpixel((735, 790))) - 30
+
+
+def test_render_badges_in_a_corner():
+    base = {"enabled": True, "items": ["4K", "DV"], "size": 40, "bg": "#ff0000", "opacity": 100, "corner": "top-right"}
+    red = lambda im, box: sum(1 for p in im.crop(box).getdata() if p[0] > 180 and p[1] < 90)  # noqa: E731
+    im = Image.open(io.BytesIO(render.render(_blank(), {"badges": base})))
+    assert red(im, (500, 0, 1000, 200)) > 2000 and red(im, (0, 0, 500, 1500)) == 0
+    im = Image.open(io.BytesIO(render.render(_blank(), {"badges": {**base, "corner": "bottom-left"}})))
+    assert red(im, (0, 1300, 500, 1500)) > 2000 and red(im, (0, 0, 1000, 1200)) == 0
+    for off in ({**base, "enabled": False}, {**base, "items": []}, {**base, "items": ["<script>", "8K"]}):
+        im = Image.open(io.BytesIO(render.render(_blank(), {"badges": off})))
+        assert red(im, (0, 0, 1000, 1500)) == 0

@@ -35,7 +35,7 @@ def init() -> None:
         )
         # Colonnes ajoutées après coup : date d'ajout dans Emby, première apparition dans Postero.
         cols = {r[1] for r in c.execute("PRAGMA table_info(items)")}
-        for col, kind in (("added", "TEXT"), ("first_seen", "REAL")):
+        for col, kind in (("added", "TEXT"), ("first_seen", "REAL"), ("quality", "TEXT"), ("tvdb", "INTEGER")):
             if col not in cols:
                 c.execute(f"ALTER TABLE items ADD COLUMN {col} {kind}")
 
@@ -72,7 +72,7 @@ def scans(limit: int = 20) -> list[dict]:
 
 # --- titres ---------------------------------------------------------------
 COLS = ("id", "type", "name", "original", "year", "path", "tmdb", "parent_id", "idx", "library",
-        "series_name", "has_primary", "added", "first_seen")
+        "series_name", "has_primary", "added", "first_seen", "quality", "tvdb")
 
 
 def replace_items(rows: list[dict]) -> None:
@@ -82,7 +82,7 @@ def replace_items(rows: list[dict]) -> None:
     with conn() as c:
         old = {r[0]: r[1] or 0 for r in c.execute("SELECT id, first_seen FROM items")}
         first_scan = not old and meta_get("last_scan") is None
-        rows = [{"added": "", **r, "first_seen": old[r["id"]] if r["id"] in old else (0 if first_scan else now)}
+        rows = [{"added": "", "quality": "", "tvdb": None, **r, "first_seen": old[r["id"]] if r["id"] in old else (0 if first_scan else now)}
                 for r in rows]
         c.execute("DELETE FROM items")
         c.executemany(

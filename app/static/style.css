@@ -540,3 +540,23 @@ label.inline { display:flex; gap:6px; align-items:center; }
 .ra-prog progress { flex:1 1 auto; max-width:320px; height:10px; accent-color:var(--accent); }
 .ra-err { margin:4px 0 0; padding-left:18px; color:var(--err); font-size:13px; }
 .ra-prog[hidden] { display:none; }
+.ib-plan { max-width:900px; font-size:13px; }
+.ib-list { margin:6px 0 12px; padding-left:18px; display:grid; gap:4px; }
+.ib-list code { font-size:12px; word-break:break-all; }
+.ib-list li.err { color:var(--err); }
+
+/* Série et saisons d'un coup : aperçus côte à côte. */
+#group { width:min(1100px, calc(100vw - 24px)); max-height:calc(100dvh - 24px); border:1px solid var(--line); border-radius:16px;
+  background:var(--card); color:var(--text); padding:16px 18px; }
+#group::backdrop { background:#0008; }
+.g-head { display:flex; justify-content:space-between; align-items:center; gap:10px; margin:0 0 6px; max-width:none; width:100%; }
+.g-head h2 { margin:0; font-size:18px; }
+.g-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:12px; margin:12px 0; }
+.g-grid figure { margin:0; display:grid; gap:6px; }
+.g-grid img { width:100%; aspect-ratio:2/3; object-fit:cover; border-radius:8px; background:var(--card2); display:block; }
+.g-grid figcaption { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px; align-items:center; font-size:13px; }
+.g-grid .chip { font-size:11px; }
+.g-foot { justify-content:flex-end; position:sticky; bottom:-16px; background:var(--card); padding:8px 0; margin-bottom:0; }
+@media (max-width:759px) { .g-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); } #group { padding:12px; } }
+/* Notifications : résultat du bouton « Tester » */
+#notify-out { font-size:13px; align-self:center; } #notify-out.ok { color:var(--ok); } #notify-out.err { color:var(--err); }

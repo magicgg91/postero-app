@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import BaseModel
 
-from . import auth, config, db, fonts, manual, paths, render, tpdb
+from . import auth, config, db, fanart, fonts, manual, notify, paths, render, tpdb
 from .emby import Emby
 from .importer import EXT as IMPORT_EXT
 from .importer import INDEX
@@ -180,9 +180,32 @@ def test_settings():
 
 
 # --- scan Emby ----------------------------------------------------------------
+def _quality(it: dict) -> list[str]:
+    """Badges de qualité d'un film, d'après ses flux dans Emby : 4K, HDR, DV (Dolby Vision), ATMOS."""
+    if it.get("Type") != "Movie":
+        return []
+    out = set()
+    for st in it.get("MediaStreams") or []:
+        kind = (st.get("Type") or "").lower()
+        text = " ".join(str(st.get(k) or "") for k in (
+            "DisplayTitle", "Title", "VideoRange", "VideoRangeType", "ExtendedVideoType", "ExtendedVideoSubType",
+            "ExtendedVideoSubTypeDescription", "Profile", "Codec")).lower()
+        if kind == "video":
+            if (st.get("Width") or 0) >= 3800 or (st.get("Height") or 0) >= 2100 or re.search(r"\b(4k|2160p|uhd)\b", text):
+                out.add("4K")
+            if re.search(r"dolby ?vision|\bdovi\b", text):
+                out.add("DV")
+            if re.search(r"\bhdr|\bhlg\b", text):
+                out.add("HDR")
+        elif kind == "audio" and "atmos" in text:
+            out.add("ATMOS")
+    return [q for q in ("4K", "HDR", "DV", "ATMOS") if q in out]
+
+
 def _row(it: dict, library: str) -> dict:
     pi = it.get("ProviderIds") or {}
     tmdb = next((v for k, v in pi.items() if k.lower() == "tmdb"), None)
+    tvdb = next((v for k, v in pi.items() if k.lower() == "tvdb"), None)
     is_season = it["Type"] == "Season"
     parent = (it.get("SeriesId") if is_season else None) or it.get("ParentId") or ""
     return {
@@ -193,22 +216,27 @@ def _row(it: dict, library: str) -> dict:
         "year": it.get("ProductionYear"),
         "path": it.get("Path") or "",
         "tmdb": int(tmdb) if str(tmdb or "").isdigit() else None,
+        "tvdb": int(tvdb) if str(tvdb or "").isdigit() else None,
         "parent_id": str(parent),
         "idx": it.get("IndexNumber"),
         "library": library,
         "series_name": it.get("SeriesName") or it.get("Name") or "",
         "has_primary": 1 if (it.get("ImageTags") or {}).get("Primary") else 0,
         "added": it.get("DateCreated") or "",
+        "quality": ",".join(_quality(it)),
     }
 
 
 SCAN_LOCK = threading.Lock()
+COLLECTIONS = "Collections"  # bibliothèque des collections d'Emby dans Postero
 
 
 @app.post("/api/scan")
 def scan():
     with SCAN_LOCK:  # un seul scan à la fois (bouton et scan automatique)
-        return _scan()
+        r = _scan()
+        r.pop("new", None)
+        return r
 
 
 def _scan(auto: bool = False):
@@ -223,8 +251,11 @@ def _scan(auto: bool = False):
             if not types:
                 continue  # musique, livres, etc.
             parent = lib.get("ItemId") or lib.get("Id")
-            for it in emby.items(types, parent_id=parent):
+            for it in emby.items(types, parent_id=parent, streams="Movie" in types):
                 rows[str(it["Id"])] = _row(it, lib.get("Name", ""))
+        # Collections d'Emby (sagas) : hors des bibliothèques, leur affiche ne s'écrit que par l'API.
+        for it in emby.items("BoxSet"):
+            rows[str(it["Id"])] = _row(it, COLLECTIONS)
         before = {i["id"] for i in db.all_items()}
         db.replace_items(list(rows.values()))
     except Exception as e:
@@ -235,7 +266,9 @@ def _scan(auto: bool = False):
     counts = {}
     for r in rows.values():
         counts[r["type"]] = counts.get(r["type"], 0) + 1
-    return {"total": len(rows), "counts": counts}
+    new = [{**rows[i], "display": _display(rows[i])} for i in rows.keys() - before] if before else []
+    new.sort(key=lambda r: r["display"].casefold())
+    return {"total": len(rows), "counts": counts, "new": new}
 
 
 class AutoScan:
@@ -265,11 +298,15 @@ class AutoScan:
         if not self.due() or not SCAN_LOCK.acquire(blocking=False):
             return False
         try:
-            _scan(auto=True)
+            r = _scan(auto=True)
             db.meta_set("auto_scan_error", None)
+            notify.new_titles(config.load(), r["new"])
             return True
         except Exception as e:  # Emby injoignable, clé refusée… : on réessaiera au prochain passage
-            db.meta_set("auto_scan_error", {"at": time.time(), "message": str(e) or type(e).__name__})
+            msg = str(e) or type(e).__name__
+            if not db.meta_get("auto_scan_error"):  # une seule notification jusqu'au prochain scan réussi
+                notify.error(config.load(), "scan automatique d'Emby raté", msg)
+            db.meta_set("auto_scan_error", {"at": time.time(), "message": msg})
             db.meta_set("auto_scan_try", time.time())  # pas de nouvel essai avant la prochaine échéance
             log.warning("Scan automatique d'Emby impossible : %s", e)
             return False
@@ -413,10 +450,15 @@ def item_detail(item_id: str):
     s, matches = _status(it, by_id, applied, decided)
     target = None
     try:
+        if it["type"] == "BoxSet":
+            raise LookupError("Collection Emby : l'affiche est envoyée par l'API d'Emby seulement (pas de fichier), "
+                              "avec une sauvegarde de l'affiche actuelle.")
         t = paths.target_for(it, by_id, cfg["path_map"], cfg["movie_naming"])
         target = {"dir": str(t["dir"]), "file": t["base"] + ".jpg", "reason": t["reason"], "dir_exists": t["dir"].is_dir()}
     except ValueError as e:
         target = {"error": str(e)}
+    except LookupError as e:
+        target = {"api_only": str(e)}
     return {**it, "display": _display(it), "status": s, "redhead": matches, "target": target,
             "applied_count": len(db.active_history(item_id))}
 
@@ -438,6 +480,20 @@ def item_neighbors(item_id: str, type: str = "", library: str = "", q: str = "",
         return {"id": seq[j]["id"], "display": _display(seq[j]), "year": seq[j]["year"]} if 0 <= j < len(seq) else None
 
     return {"prev": pack(i - 1), "next": pack(i + 1), "position": i + 1, "total": len(seq)}
+
+
+@app.get("/api/items/{item_id}/seasons")
+def item_seasons(item_id: str):
+    """Saisons d'une série, par numéro (pour poser la même affiche sur la série et toutes ses saisons)."""
+    by_id = _by_id()
+    it = by_id.get(item_id)
+    if not it or it["type"] != "Series":
+        raise HTTPException(404, "Série inconnue")
+    applied, decided = db.applied_item_ids(), db.decisions()
+    rows = [s for s in by_id.values() if s["type"] == "Season" and s["parent_id"] == item_id]
+    rows.sort(key=lambda s: (s["idx"] is None, s["idx"] if s["idx"] is not None else 0, s["name"]))
+    return [{"id": s["id"], "name": s["name"], "idx": s["idx"], "display": _display(s),
+             "status": _status(s, by_id, applied, decided)[0]} for s in rows]
 
 
 # --- couverture par bibliothèque ------------------------------------------------
@@ -482,12 +538,13 @@ def candidates(item_id: str, languages: str = ""):
     series = by_id.get(it.get("parent_id") or "") if it["type"] == "Season" else None
     res = {"redhead": INDEX.match(it, series), "tmdb": [], "logos": [], "tmdb_error": None, "tmdb_id": None}
     base = series or it
-    kind = "movie" if it["type"] == "Movie" else "tv"
+    kind = {"Movie": "movie", "BoxSet": "collection"}.get(it["type"], "tv")
     try:
         tm = make_tmdb(cfg)
         tid = base.get("tmdb")
         if not tid:
-            found = tm.search(kind, base["name"], base.get("year"))
+            found = tm.search(kind, _collection_query(base["name"]) if kind == "collection" else base["name"],
+                              None if kind == "collection" else base.get("year"))
             tid = found[0]["id"] if found else None
             res["tmdb_guess"] = bool(tid)
         res["tmdb_id"] = tid
@@ -506,6 +563,12 @@ def candidates(item_id: str, languages: str = ""):
     except (ValueError, httpx.HTTPError) as e:
         res["tmdb_error"] = str(e) or type(e).__name__
     return res
+
+
+def _collection_query(name: str) -> str:
+    """« Dune - Saga », « Alien Collection » : TMDB cherche mieux sans le mot « collection » ou « saga »."""
+    q = re.sub(r"(?i)[\s:–—-]*\b(collection|saga|la saga|trilogie|trilogy|anthologie)\b[\s:–—-]*", " ", name).strip()
+    return q or name
 
 
 @app.get("/api/emby-image/{item_id}")
@@ -635,12 +698,70 @@ def item_tpdb(item_id: str, refresh: bool = False, page: int = 1):
     it = by_id.get(item_id)
     if not it:
         raise HTTPException(404, "Titre inconnu")
+    if it["type"] == "BoxSet":  # aucune requête pour une collection : le comportement ThePosterDB reste celui des titres
+        return {"enabled": True, "user": cfg["tpdb_user"], "results": [], "unsupported": True,
+                "error": "ThePosterDB n'est pas interrogé pour les collections."}
     series = by_id.get(it.get("parent_id") or "") if it["type"] == "Season" else None
     try:
         return {"enabled": True, "user": cfg["tpdb_user"],
                 **tpdb.find_for_item(it, series, cfg, refresh, page=max(1, min(page, 50)))}
     except (ValueError, httpx.HTTPError) as e:
         return {"enabled": True, "user": cfg["tpdb_user"], "results": [], "error": str(e) or type(e).__name__}
+
+
+# --- notifications (Apprise) ------------------------------------------------------
+tpdb.ON_PAUSE.append(lambda code: notify.error(
+    config.load(), "ThePosterDB en pause", f"ThePosterDB a refusé une requête ({code}) : connecteur en pause une heure."))
+
+
+class NotifyTestIn(BaseModel):
+    urls: str = ""  # adresses tapées et pas encore enregistrées ; vide : celles des Réglages
+
+
+@app.post("/api/notify/test")
+def notify_test(body: NotifyTestIn):
+    targets = notify.urls({"notify_url": body.urls}) or notify.urls(config.load())
+    if not targets:
+        raise ValueError("Aucune adresse de notification")
+    ok, detail = notify._send(targets, "Postero : notification de test", "Les notifications de Postero arrivent bien ici.")
+    return {"ok": ok, "detail": detail}
+
+
+# --- Fanart.tv (clé facultative) ---------------------------------------------------
+def make_fanart(cfg: dict | None = None) -> fanart.Fanart:
+    return fanart.Fanart((cfg or config.load())["fanart_key"])
+
+
+@app.get("/api/items/{item_id}/fanart")
+def item_fanart(item_id: str, languages: str = "", refresh: bool = False):
+    """Affiches Fanart.tv d'un titre, à l'ouverture de sa fiche : une requête (gardée 7 jours).
+    Films par numéro TMDB, séries et saisons par numéro TVDB de la série ; ordre des langues des Réglages."""
+    cfg = config.load()
+    if not cfg["fanart_key"]:
+        return {"enabled": False, "results": []}
+    by_id = _by_id()
+    it = by_id.get(item_id)
+    if not it:
+        raise HTTPException(404, "Titre inconnu")
+    out = {"enabled": True, "results": [], "error": None, "cached": False}
+    if it["type"] == "BoxSet":
+        return {**out, "error": "Fanart.tv n'est pas interrogé pour les collections."}
+    series = by_id.get(it.get("parent_id") or "") if it["type"] == "Season" else None
+    base = series or it
+    kind, ident = ("movies", base.get("tmdb")) if it["type"] == "Movie" else ("tv", base.get("tvdb"))
+    if not ident:
+        return {**out, "error": "Numéro " + ("TMDB" if kind == "movies" else "TVDB") + " inconnu dans Emby : "
+                "Fanart.tv ne peut pas trouver ce titre."}
+    langs = config.tmdb_languages(languages or cfg["tmdb_languages"])
+    try:
+        data, cached = make_fanart(cfg).get(kind, int(ident), refresh)
+    except (ValueError, httpx.HTTPError) as e:
+        return {**out, "error": str(e) or type(e).__name__}
+    if it["type"] == "Season":
+        rows = fanart.posters(data, "seasonposter", langs, it.get("idx"))
+    else:
+        rows = fanart.posters(data, "movieposter" if kind == "movies" else "tvposter", langs)
+    return {**out, "results": rows, "cached": cached}
 
 
 @app.get("/api/tpdb/image/{pid}")
@@ -678,7 +799,7 @@ def del_preset(name: str):
 
 # --- sources, aperçu, application ------------------------------------------------
 class Source(BaseModel):
-    kind: Literal["tmdb", "import", "emby", "tpdb", "manual"]
+    kind: Literal["tmdb", "import", "emby", "tpdb", "manual", "fanart"]
     ref: str = ""
 
 
@@ -700,6 +821,8 @@ def fetch_source(src: Source, cfg: dict) -> bytes:
         data = _import_path(src.ref).read_bytes()
     elif src.kind == "manual":
         data = manual.path(src.ref).read_bytes()
+    elif src.kind == "fanart":
+        data = fanart.fetch_image(src.ref)  # adresse vérifiée : assets.fanart.tv seulement
     elif src.kind == "tpdb":
         if not src.ref.isdigit():
             raise ValueError("Référence ThePosterDB invalide")
@@ -765,10 +888,16 @@ def apply(body: ApplyIn):
     it = by_id.get(body.item_id)
     if not it:
         raise HTTPException(404, "Titre inconnu")
-    mode = body.mode or cfg["write_mode"]
     dry = cfg["dry_run"] if body.dry_run is None else body.dry_run
-    data = fetch_source(body.source, cfg)
-    out, ext, ctype = _prepare(data, body.style, cfg)
+    return _apply_item(it, by_id, body.source, body.style, body.mode or cfg["write_mode"], dry, cfg)
+
+
+def _apply_item(it: dict, by_id: dict, source: Source, style: dict | None, mode: str, dry: bool, cfg: dict) -> dict:
+    """Pose une affiche sur un titre (ou, en simulation, dit ce qui serait écrit)."""
+    data = fetch_source(source, cfg)
+    out, ext, ctype = _prepare(data, style, cfg)
+    if it["type"] == "BoxSet":
+        mode = "api"  # une collection n'a pas de dossier dans la médiathèque : seulement l'API, avec sauvegarde
     do_file, do_api = mode in ("file", "both"), mode in ("api", "both")
 
     target = None
@@ -819,7 +948,7 @@ def apply(body: ApplyIn):
         except httpx.HTTPError:
             pass
     detail["refreshed"] = refreshed
-    hid = db.add_history(it["id"], _display(it), f"{body.source.kind}:{body.source.ref}", mode, detail)
+    hid = db.add_history(it["id"], _display(it), f"{source.kind}:{source.ref}", mode, detail)
     h = db.get_history(hid)
     _save_thumb(h, "after", out)
     if before is not None:
@@ -963,12 +1092,49 @@ def restore_original(item_id: str):
     return {"ok": True, "restored": _restore_item(item_id, config.load())}
 
 
-# --- tout restaurer, par bibliothèque ------------------------------------------------
+# --- tâches de fond (tout restaurer, appliquer en lot) ------------------------------
+class BgJob:
+    """Une tâche de fond à la fois par sorte : progression lue par l'interface, un titre en échec n'arrête pas
+    les autres."""
+
+    def __init__(self, name: str):
+        self.name = name
+        self.lock = threading.Lock()
+        self.state = {"running": False, "library": "", "total": 0, "done": 0, "entries": 0, "errors": [],
+                      "started": None, "finished": None}
+
+    def snapshot(self) -> dict:
+        with self.lock:
+            return dict(self.state, errors=list(self.state["errors"]))
+
+    def start(self, library: str, todo: list[dict], work) -> None:
+        """work(t) traite un élément et rend un nombre (entrées annulées, affiches posées)."""
+        with self.lock:
+            if self.state["running"]:
+                raise HTTPException(409, "Une tâche de ce genre est déjà en cours")
+            self.state.update(running=True, library=library, total=len(todo), done=0, entries=0, errors=[],
+                              started=time.time(), finished=None)
+        threading.Thread(target=self._run, args=(todo, work), name=f"postero-{self.name}", daemon=True).start()
+
+    def _run(self, todo: list[dict], work) -> None:
+        for t in todo:
+            try:
+                n = work(t)
+                with self.lock:
+                    self.state["entries"] += n or 0
+            except Exception as e:
+                log.warning("%s : %s impossible : %s", self.name, t["name"], e)
+                with self.lock:
+                    self.state["errors"].append({"name": t["name"], "message": str(e) or type(e).__name__})
+            with self.lock:
+                self.state["done"] += 1
+        with self.lock:
+            self.state.update(running=False, finished=time.time())
+
+
 # Revient à l'affiche d'avant Postero pour tous les titres d'une bibliothèque (ou de toutes), en tâche de fond.
 # En mode simulation, rien n'est écrit : la réponse dit seulement ce qui serait fait.
-RESTORE_ALL = {"running": False, "library": "", "total": 0, "done": 0, "entries": 0, "errors": [],
-               "started": None, "finished": None}
-RESTORE_LOCK = threading.Lock()
+RESTORE_JOB = BgJob("restauration")
 
 
 def _restorable(library: str) -> list[dict]:
@@ -986,38 +1152,17 @@ def _restorable(library: str) -> list[dict]:
 @app.get("/api/restore-all")
 def restore_all_info(library: str = ""):
     todo = _restorable(library)
-    with RESTORE_LOCK:
-        state = dict(RESTORE_ALL, errors=list(RESTORE_ALL["errors"]))
     return {"library": library, "titles": len(todo), "entries": sum(t["entries"] for t in todo),
-            "dry_run": config.load()["dry_run"], "state": state, "libraries": db.libraries()}
+            "dry_run": config.load()["dry_run"], "state": RESTORE_JOB.snapshot(), "libraries": db.libraries()}
 
 
-class RestoreAllIn(BaseModel):
+class LibraryJobIn(BaseModel):
     library: str = ""
     dry_run: bool | None = None
 
 
-def _restore_all_run(todo: list[dict], cfg: dict) -> None:
-    emby = None
-    for t in todo:
-        try:
-            if emby is None and cfg["refresh_after"]:
-                emby = make_emby(cfg)
-            n = _restore_item(t["id"], cfg, emby)
-            with RESTORE_LOCK:
-                RESTORE_ALL["entries"] += n
-        except Exception as e:  # un titre en échec n'arrête pas les autres
-            log.warning("Restauration de %s impossible : %s", t["name"], e)
-            with RESTORE_LOCK:
-                RESTORE_ALL["errors"].append({"name": t["name"], "message": str(e) or type(e).__name__})
-        with RESTORE_LOCK:
-            RESTORE_ALL["done"] += 1
-    with RESTORE_LOCK:
-        RESTORE_ALL.update(running=False, finished=time.time())
-
-
 @app.post("/api/restore-all")
-def restore_all(body: RestoreAllIn):
+def restore_all(body: LibraryJobIn):
     cfg = config.load()
     todo = _restorable(body.library)
     dry = cfg["dry_run"] if body.dry_run is None else body.dry_run
@@ -1026,13 +1171,65 @@ def restore_all(body: RestoreAllIn):
                 "names": sorted(t["name"] for t in todo)[:50]}
     if not todo:
         raise ValueError("Aucune affiche posée par Postero à annuler dans cette bibliothèque")
-    with RESTORE_LOCK:
-        if RESTORE_ALL["running"]:
-            raise HTTPException(409, "Une restauration est déjà en cours")
-        RESTORE_ALL.update(running=True, library=body.library, total=len(todo), done=0, entries=0, errors=[],
-                           started=time.time(), finished=None)
-    threading.Thread(target=_restore_all_run, args=(todo, cfg), name="postero-restore-all", daemon=True).start()
+    emby = make_emby(cfg) if cfg["refresh_after"] else None
+    RESTORE_JOB.start(body.library, todo, lambda t: _restore_item(t["id"], cfg, emby))
     return {"dry_run": False, "started": True, "titles": len(todo)}
+
+
+# Applique d'un coup, telles quelles, les affiches importées qui correspondent à un seul fichier.
+IMPORT_JOB = BgJob("import en lot")
+
+
+def _batch_plan(library: str) -> tuple[list[dict], list[dict], dict]:
+    """(à poser, laissés de côté, titres) : titres « avec affiche importée » de la bibliothèque. Un titre qui a
+    plusieurs affiches importées possibles est laissé de côté, à choisir à la main."""
+    by_id = _by_id()
+    todo, skipped = [], []
+    for it, s, matches, lib_ok, _f, _st in _walk(by_id, Filters(library=library, status="redhead")):
+        if not lib_ok or s != "redhead":
+            continue
+        row = {"id": it["id"], "name": _display(it)}
+        if len(matches) == 1:
+            todo.append({**row, "rel": matches[0]["rel"]})
+        else:
+            skipped.append({**row, "count": len(matches), "files": [m["rel"] for m in matches][:5]})
+    return todo, skipped, by_id
+
+
+@app.get("/api/import/batch")
+def import_batch_info(library: str = ""):
+    todo, skipped, _ = _batch_plan(library)
+    return {"library": library, "titles": len(todo), "skipped": len(skipped), "dry_run": config.load()["dry_run"],
+            "state": IMPORT_JOB.snapshot(), "libraries": db.libraries()}
+
+
+@app.post("/api/import/batch")
+def import_batch(body: LibraryJobIn):
+    cfg = config.load()
+    todo, skipped, by_id = _batch_plan(body.library)
+    dry = cfg["dry_run"] if body.dry_run is None else body.dry_run
+    mode = cfg["write_mode"]
+    if dry:
+        plan = []
+        for t in todo:
+            row = {"name": t["name"], "file": t["rel"]}
+            if mode in ("file", "both"):
+                try:
+                    tg = paths.target_for(by_id[t["id"]], by_id, cfg["path_map"], cfg["movie_naming"])
+                    row["target"] = str(tg["dir"] / tg["base"]) + ".*"
+                except ValueError as e:
+                    row["error"] = str(e)
+            plan.append(row)
+        return {"dry_run": True, "mode": mode, "titles": len(todo), "plan": plan, "skipped": skipped}
+    if not todo:
+        raise ValueError("Aucune affiche importée à poser dans cette bibliothèque")
+
+    def work(t):
+        _apply_item(by_id[t["id"]], by_id, Source(kind="import", ref=t["rel"]), None, mode, False, cfg)
+        return 1
+
+    IMPORT_JOB.start(body.library, todo, work)
+    return {"dry_run": False, "started": True, "titles": len(todo), "skipped": len(skipped)}
 
 
 # --- nettoyage des sauvegardes --------------------------------------------------------

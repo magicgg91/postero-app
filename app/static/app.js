@@ -67,7 +67,7 @@ const LIMITS = [30, 60, 120, 240];
 const STATUS = { todo: "à traiter", redhead: "affiche importée", done: "remplacée", ignored: "ignorée" };
 // Statuts de la barre latérale : libellé du filtre et titre de la liste.
 const STATUS_LIST = [["todo", "À traiter"], ["redhead", "Affiche importée"], ["done", "Remplacés"], ["ignored", "Ignorés"], ["all", "Tous"]];
-const KIND = { Movie: "film", Series: "série", Season: "saison" };
+const KIND = { Movie: "film", Series: "série", Season: "saison", BoxSet: "collection" };
 const F = { type: "", lib: "", status: "todo", q: "", page: 1, n: 60, sort: "alpha", missing: false, new: false };
 const SORTS = ["alpha", "added", "year", "year_asc"];
 let lastTotal = 0;
@@ -357,6 +357,9 @@ const defaultStyle = (item) => ({
     align: "center", shadow: true, mono_on: false, mono_color: "#ffffff" },
   // Numéro de saison en grand (saisons seulement) : « {n} » devient le numéro, la saison 0 prend le texte des spéciaux.
   season: textLayer({ enabled: isSeason(item), text: "SAISON {n}", special: "SPÉCIAUX", size: 110 }),
+  // Badges de qualité lus dans Emby au scan (films) : ceux cochés ici sont posés dans le coin choisi.
+  badges: { enabled: false, corner: "top-right", size: 34, color: "#ffffff", bg: "#000000", opacity: 70,
+    show_4k: true, show_hdr: true, show_dv: true, show_atmos: true },
 });
 
 // Réglages de style retenus sur l'appareil d'une affiche à l'autre (et dans les modèles de style). Le texte 1,
@@ -379,7 +382,8 @@ function styleIn(saved, item) {
   const s = { frame: { ...d.frame, ...saved.frame }, gradient: { ...d.gradient, ...saved.gradient },
     texts: d.texts.map((t, i) => ({ ...t, ...(saved.texts || [])[i] })),
     logo: { ...d.logo, ...saved.logo, ref: "" },
-    season: { ...d.season, ...saved.season, ...(isSeason(item) && !saved.season ? { enabled: true } : {}) } };
+    season: { ...d.season, ...saved.season, ...(isSeason(item) && !saved.season ? { enabled: true } : {}) },
+    badges: { ...d.badges, ...saved.badges } };
   s.texts.forEach((t) => { t.text = String(t.text ?? "").split(TITLE).join(titleOf(item)); });
   return s;
 }
@@ -388,7 +392,15 @@ function styleSend() {
   const s = clone(S.style);
   s.season = isSeason(S.item) && s.season.enabled ? { ...s.season, number: S.item.idx ?? null } : { enabled: false };
   s.logo = { ...s.logo, enabled: s.logo.enabled && !!s.logo.ref, mono: s.logo.mono_on ? s.logo.mono_color : "" };
+  s.badges = { ...s.badges, items: qualityBadges(S.item, s.badges) };
   return s;
+}
+// Badges posés pour ce titre : sa qualité dans Emby, limitée aux badges cochés ; Dolby Vision remplace HDR.
+const quality = (item) => String(item?.quality || "").split(",").filter(Boolean);
+function qualityBadges(item, b) {
+  const on = { "4K": b.show_4k, HDR: b.show_hdr, DV: b.show_dv, ATMOS: b.show_atmos };
+  const q = quality(item).filter((k) => on[k]);
+  return q.includes("DV") ? q.filter((k) => k !== "HDR") : q;
 }
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
@@ -444,10 +456,10 @@ async function openDrawer(id, push = true) {
   const d = await api("/api/items/" + id);
   S.item = d; S.source = null; S.logos = null; S.style = styleIn(store.get(styleKey(d)), d);
   $("#d-title").textContent = d.display;
-  $("#d-meta").textContent = [d.year, KIND[d.type]].filter(Boolean).join(" · ");
+  $("#d-meta").textContent = [d.year, KIND[d.type], quality(d).join(" ").replace("DV", "Dolby Vision").replace("ATMOS", "Atmos")].filter(Boolean).join(" · ");
   const t = d.target;
-  $("#d-target").textContent = t.error ? "Écriture impossible : " + t.error
-    : `Fichier visé : ${t.dir}/${t.file}${t.dir_exists ? "" : " (dossier introuvable pour l'outil)"}`;
+  $("#d-target").textContent = t.api_only || (t.error ? "Écriture impossible : " + t.error
+    : `Fichier visé : ${t.dir}/${t.file}${t.dir_exists ? "" : " (dossier introuvable pour l'outil)"}`);
   $("#d-target").title = t.reason || "";
   $("#p-hint").hidden = true; showResult("");
   $("#c-lang").value = "";
@@ -456,7 +468,8 @@ async function openDrawer(id, push = true) {
   $("#before").src = `/api/emby-image/${d.id}?w=600&v=${Date.now()}`;
   setSplit(50);
   Object.assign(S, { tabTouched: false, n: {}, tpdbOn: true, nManual: 0, nRedhead: null });
-  for (const k of ["tpdb", "import", "tmdb"]) { $(`#t-${k} .n`).textContent = ""; $("#t-" + k).classList.remove("empty"); }
+  for (const k of ["tpdb", "import", "tmdb", "fanart"]) { $(`#t-${k} .n`).textContent = ""; $("#t-" + k).classList.remove("empty"); }
+  $("#c-fanart").replaceChildren(); $("#c-fanart-msg").textContent = "";
   $("#t-tpdb").hidden = false;
   showTab(d.status === "redhead" ? "import" : "tpdb");
   updateActions();
@@ -471,6 +484,7 @@ async function openDrawer(id, push = true) {
   buildStyle();
   selectSource("emby", d.id, "", cur); // l'affiche actuelle d'Emby s'affiche en premier, dans l'aperçu
   guard(loadTpdb)(false);
+  guard(loadFanart)();
   await loadCandidates();
 }
 
@@ -504,7 +518,7 @@ $("#d-prev").addEventListener("click", () => goNeighbor("prev"));
 
 // Onglets des sources. Tant qu'on n'a pas cliqué un onglet, le premier qui a des affiches s'ouvre :
 // importées, puis ThePosterDB, puis TMDB.
-const SOURCES = ["tpdb", "import", "tmdb", "emby"];
+const SOURCES = ["tpdb", "import", "tmdb", "fanart", "emby"];
 function showTab(k, byUser = false) {
   if (byUser) S.tabTouched = true;
   S.tab = k;
@@ -518,7 +532,7 @@ function setCount(k, n) {
   $(`#t-${k} .n`).textContent = n == null ? "" : String(n);
   $("#t-" + k).classList.toggle("empty", n === 0);
   if (S.tabTouched) return;
-  const pick = ["import", "tpdb", "tmdb"].find((t) => S.n[t] > 0 && (t !== "tpdb" || S.tpdbOn));
+  const pick = ["import", "tpdb", "tmdb", "fanart"].find((t) => S.n[t] > 0 && (t !== "tpdb" || S.tpdbOn));
   if (pick) showTab(pick);
   else if (!S.tpdbOn && S.tab === "tpdb") showTab("tmdb");
 }
@@ -571,7 +585,7 @@ async function loadTpdb(refresh, page = 1) {
     more.disabled = false; more.textContent = "Voir plus";
   }
   if (S.item.id !== id) return;
-  if (!d.enabled) {
+  if (!d.enabled || d.unsupported) {  // désactivé, ou collection (ThePosterDB n'est pas interrogé)
     S.tpdbOn = false; $("#t-tpdb").hidden = true; msg.textContent = "";
     setCount("tpdb", null); return;
   }
@@ -597,6 +611,19 @@ async function loadTpdb(refresh, page = 1) {
 }
 $("#c-tpdb-more").addEventListener("click", guard(() => loadTpdb(false, TP.page + 1)));
 $("#c-tpdb-reload").addEventListener("click", guard(() => loadTpdb(true)));
+
+// Fanart.tv : une requête à l'ouverture de la fiche (réponse gardée 7 jours), seulement si une clé est enregistrée.
+async function loadFanart() {
+  const id = S.item.id;
+  const d = await api(`/api/items/${id}/fanart?languages=${encodeURIComponent($("#c-lang").value)}`);
+  if (S.item.id !== id) return;
+  $("#t-fanart").hidden = !d.enabled;
+  if (!d.enabled) { setCount("fanart", null); return; }
+  $("#c-fanart-msg").textContent = d.error || (d.results.length ? "" : "Aucune affiche sur Fanart.tv pour ce titre.");
+  $("#c-fanart").replaceChildren(...d.results.map((p) =>
+    thumb("fanart", p.url, p.thumb, `${(LANG_NAMES[p.lang] || p.lang).toLowerCase()} · ${p.likes} j'aime`)));
+  setCount("fanart", d.results.length);
+}
 
 async function loadCandidates() {
   const id = S.item.id;
@@ -698,7 +725,7 @@ function renderTmdb() {
     : `Masquer les affiches de moins de ${TM.min} px`;
 }
 $("#c-tmdb-small button").addEventListener("click", () => { TM.showSmall = !TM.showSmall; renderTmdb(); });
-$("#c-lang").addEventListener("change", guard(loadCandidates));
+$("#c-lang").addEventListener("change", guard(() => Promise.all([loadCandidates(), loadFanart()])));
 $("#d-close").addEventListener("click", () => closeDrawer());
 $("#d-back").addEventListener("click", () => closeDrawer());
 
@@ -841,6 +868,20 @@ function buildStyle() {
       () => i === 0 && logoOn() ? "remplacé par le logo" : short(t.text),
       field("Texte", bind(t, "text", el("textarea", { rows: 2 }, t.text)), "wide"), ...textFields(t)));
   });
+  const ba = st.badges;
+  const qs = quality(S.item);
+  parts.push(section("Badges de qualité", ba.enabled, () => !ba.enabled ? "désactivé"
+    : qualityBadges(S.item, ba).join(" · ").replace("DV", "Dolby Vision").replace("ATMOS", "Atmos") || "aucun pour ce titre",
+    el("label", { class: "toggle wide" }, check(ba, "enabled"), "Badges 4K, HDR, Dolby Vision, Atmos (lus dans Emby)"),
+    el("p", { class: "note wide" }, qs.length ? `Ce titre : ${qs.join(", ").replace("DV", "Dolby Vision").replace("ATMOS", "Atmos")}.`
+      : S.item.type === "Movie" ? "Aucune qualité particulière connue pour ce film (relancez un scan si besoin)." : "Les badges ne concernent que les films."),
+    el("div", { class: "f checks" },
+      el("label", { class: "toggle" }, check(ba, "show_4k"), "4K"), el("label", { class: "toggle" }, check(ba, "show_hdr"), "HDR"),
+      el("label", { class: "toggle" }, check(ba, "show_dv"), "Dolby Vision"), el("label", { class: "toggle" }, check(ba, "show_atmos"), "Atmos")),
+    field("Coin", select(ba, "corner", [["top-right", "En haut à droite"], ["top-left", "En haut à gauche"],
+      ["bottom-right", "En bas à droite"], ["bottom-left", "En bas à gauche"]]), "wide"),
+    field("Taille", num(ba, "size", 16, 120)), field("Opacité du fond (%)", num(ba, "opacity", 0, 100)),
+    field("Couleur du texte", color(ba, "color")), field("Couleur du fond", color(ba, "bg"))));
   if (isSeason(S.item)) {
     const se = st.season;
     const bg = el("button", { type: "button", class: "small wide", disabled: !S.seriesFig,
@@ -904,12 +945,102 @@ function updateActions() {
   $("#d-status").replaceChildren(el("span", { class: "dot" }), st[0].toUpperCase() + st.slice(1));
   $("#a-ignore").textContent = d.status === "ignored" ? "Ne plus ignorer" : "Ignorer";
   $("#a-original").hidden = !d.applied_count;
+  $("#a-group").hidden = d.type !== "Series";
+  // Une collection n'a pas de dossier : son affiche part toujours par l'API d'Emby.
+  const box = d.type === "BoxSet", m = $("#a-mode");
+  if (box !== m.disabled) m.value = box ? "api" : "";
+  m.disabled = box;
 }
 async function refreshItem() {
   const d = await api("/api/items/" + S.item.id);
   Object.assign(S.item, { status: d.status, applied_count: d.applied_count });
   updateActions();
 }
+
+// --- série et saisons d'un coup ----------------------------------------------------
+// Même source et même style que la série ; chaque saison reçoit son numéro (réglages retenus pour les saisons).
+const G = { rows: [], req: 0 };
+function groupStyle(row) {
+  const raw = $("#raw").checked;
+  if (row.type === "Series") return raw ? null : styleSend();
+  const saved = store.get("postero.style.season")?.season;
+  const layer = { ...defaultStyle({ type: "Season", display: "" }).season, ...saved, enabled: $("#g-num").checked, number: row.idx ?? null };
+  if (raw) return layer.enabled ? { season: layer } : null;
+  const st = { ...styleSend(), season: layer };
+  if (layer.enabled) {  // titre (ou logo) de la série au même endroit que le numéro : il passe au-dessus, comme dans la fiche d'une saison
+    const shift = (Number(layer.size) || 110) + 40;
+    const lift = (o) => o.position === layer.position && Number(o.offset || 0) === Number(layer.offset || 0)
+      ? { ...o, offset: Number(o.offset || 0) + (layer.position === "top" ? shift : -shift) } : o;
+    st.texts = [lift(st.texts[0]), ...st.texts.slice(1)];
+    st.logo = lift(st.logo);
+  }
+  return st;
+}
+async function groupPreviews() {
+  const n = ++G.req;
+  for (const row of G.rows) {
+    if (n !== G.req) return;
+    const st = groupStyle(row);
+    const img = row.fig.querySelector("img");
+    if (!st) { img.src = S.thumb; continue; }
+    const r = await api("/api/preview", { json: { source: S.source, style: st } });
+    const url = URL.createObjectURL(await r.blob());
+    if (n === G.req) img.src = url;
+  }
+}
+$("#a-group").addEventListener("click", guard(async () => {
+  if (!S.source) throw new Error("Choisissez d'abord une affiche (et ses retouches) pour la série");
+  const seasons = await api(`/api/items/${S.item.id}/seasons`);
+  G.rows = [{ id: S.item.id, type: "Series", display: S.item.display, status: S.item.status },
+    ...seasons.map((x) => ({ ...x, type: "Season" }))];
+  $("#g-title").textContent = `${S.item.display} : série et ${plural(seasons.length, "saison")}`;
+  $("#g-grid").replaceChildren(...G.rows.map((row) => {
+    const box = el("input", { type: "checkbox", checked: row.status !== "ignored" });
+    box.addEventListener("change", groupCount);
+    row.box = box;
+    row.fig = el("figure", {}, el("img", { alt: "" }),
+      el("figcaption", {}, el("label", { class: "toggle" }, box, row.type === "Series" ? "Série" : row.name),
+        el("span", { class: "chip st-" + row.status }, el("span", { class: "dot" }), STATUS[row.status])));
+    return row.fig;
+  }));
+  $("#g-out").replaceChildren();
+  groupCount();
+  $("#group").showModal();
+  await groupPreviews();
+}));
+function groupCount() {
+  const n = G.rows.filter((r) => r.box.checked).length;
+  $("#g-go").textContent = `Enregistrer tout (${n})`;
+  $("#g-go").disabled = $("#g-sim").disabled = !n;
+}
+$("#g-num").addEventListener("change", guard(groupPreviews));
+$("#group").addEventListener("close", () => { G.req++; });
+async function groupApply(dry) {
+  const rows = G.rows.filter((r) => r.box.checked);
+  if (!dry && !confirm(`Enregistrer ${plural(rows.length, "affiche")} (la série et ses saisons) ?\n\nLes anciennes affiches sont sauvegardées et chaque pose va au journal.`)) return;
+  $("#g-go").disabled = $("#g-sim").disabled = true;
+  const out = [], errs = [];
+  let real = 0;
+  for (const [i, row] of rows.entries()) {
+    $("#g-out").className = "msg";
+    $("#g-out").replaceChildren(el("p", {}, `${dry ? "Simulation" : "Enregistrement"} : ${i + 1} / ${rows.length}…`));
+    const body = { item_id: row.id, source: S.source, style: groupStyle(row), dry_run: dry };
+    if ($("#a-mode").value) body.mode = $("#a-mode").value;
+    try {
+      const r = await api("/api/apply", { json: body });
+      if (r.dry_run) out.push(`${row.type === "Series" ? "Série" : row.name} : ` + (planLines(r.plan).join(" ") || "rien à écrire"));
+      else real++;
+    } catch (e) { errs.push(`${row.display} : ${e.message}`); }
+  }
+  groupCount();
+  const kind = errs.length ? "err" : dry || !real ? "sim" : "ok";
+  const head = real ? `${plural(real, "affiche")} enregistrée${real > 1 ? "s" : ""}.` : "Simulation : rien n'a été écrit.";
+  $("#g-out").className = "msg " + kind;
+  $("#g-out").replaceChildren(...[head, ...out, ...errs].map((l) => el("p", {}, l)));
+  if (real) { loadItems().catch(() => {}); refreshItem().catch(() => {}); toast(head, !errs.length); }
+}
+$("#g-sim").addEventListener("click", guard(() => groupApply(true)));
+$("#g-go").addEventListener("click", guard(() => groupApply(false)));
 
 // Résultat sous les boutons : une phrase, pas le détail technique (il reste dans le Journal).
 const PHONE = window.matchMedia("(max-width: 759px)");
@@ -991,11 +1122,12 @@ $("#a-original").addEventListener("click", guard(async () => {
 async function loadImportInfo() {
   const s = await api("/api/import/stats");
   $("#import-info").textContent = `${s.count} fichier(s) indexé(s) dans ${s.dir}`;
+  IB.refresh().catch(() => {});
 }
 
 // --- journal ------------------------------------------------------------------
 // Une ligne par affiche posée : miniature d'avant → miniature d'après, titre (ouvre sa page), date, source, mode.
-const SRC_LABEL = { tpdb: "ThePosterDB", tmdb: "TMDB", import: "Import", manual: "Image ajoutée", emby: "Image d'Emby retouchée" };
+const SRC_LABEL = { tpdb: "ThePosterDB", tmdb: "TMDB", fanart: "Fanart.tv", import: "Import", manual: "Image ajoutée", emby: "Image d'Emby retouchée" };
 const MODE_LABEL = { file: "fichier à côté du média", api: "envoyée à Emby", both: "fichier et envoi à Emby" };
 function histThumb(h, which) {
   const label = which === "before" ? "Avant" : "Après";
@@ -1133,57 +1265,102 @@ async function loadBackups() {
   loadRestoreAll().catch(() => {});
 }
 
-// Tout restaurer par bibliothèque : nombre de titres concernés, simulation, progression en tâche de fond.
-const RA = { info: null, timer: null };
-async function loadRestoreAll() {
-  const lib = $("#ra-lib").value;
-  const d = await api("/api/restore-all?library=" + encodeURIComponent(lib));
-  RA.info = d;
-  const keep = $("#ra-lib").value;
-  $("#ra-lib").replaceChildren(el("option", { value: "" }, "Toutes"), ...d.libraries.map((l) => el("option", { value: l }, l)));
-  $("#ra-lib").value = d.libraries.includes(keep) ? keep : "";
+// Tâches de fond par bibliothèque (tout restaurer, appliquer en lot) : nombre de titres, simulation, progression.
+const plural = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
+function makeJob(p, url, doneText) {
+  const J = { info: null, timer: null };
+  J.show = (st) => {
+    const on = st.running || st.finished;
+    $(`#${p}-prog`).hidden = !on;
+    if (!on) { $(`#${p}-err`).replaceChildren(); return; }
+    $(`#${p}-bar`).max = st.total || 1; $(`#${p}-bar`).value = st.done;
+    $(`#${p}-txt`).textContent = st.running ? ` ${st.done} / ${st.total} titres…`
+      : ` Terminé : ${doneText(st.done - st.errors.length)}${st.errors.length ? `, ${st.errors.length} en échec` : ""}.`;
+    $(`#${p}-err`).replaceChildren(...st.errors.map((e) => el("li", {}, `${e.name} : ${e.message}`)));
+  };
+  J.load = async () => {
+    const lib = $(`#${p}-lib`).value;
+    const d = await api(url + "?library=" + encodeURIComponent(lib));
+    J.info = d;
+    $(`#${p}-lib`).replaceChildren(el("option", { value: "" }, "Toutes"), ...d.libraries.map((l) => el("option", { value: l }, l)));
+    $(`#${p}-lib`).value = d.libraries.includes(lib) ? lib : "";
+    J.show(d.state);
+    if (d.state.running) J.poll();
+    return d;
+  };
+  J.poll = () => {
+    clearTimeout(J.timer);
+    J.timer = setTimeout(guard(async () => {
+      const d = await api(url + "?library=" + encodeURIComponent($(`#${p}-lib`).value));
+      J.show(d.state);
+      if (d.state.running) J.poll();
+      else { toast("Tâche terminée", !d.state.errors.length); await J.refresh(); }
+    }), 1000);
+  };
+  J.run = async (body) => {
+    const r = await api(url, { json: { library: $(`#${p}-lib`).value, ...body } });
+    if (!r.dry_run) { J.show({ running: true, total: r.titles, done: 0, errors: [] }); J.poll(); }
+    return r;
+  };
+  return J;
+}
+
+// Tout restaurer par bibliothèque.
+const RA = makeJob("ra", "/api/restore-all", (n) => `${plural(n, "titre")} revenu${n > 1 ? "s" : ""} à l'origine`);
+RA.refresh = async () => {
+  const d = await RA.load();
   $("#ra-info").textContent = (d.titles
-    ? `${d.titles} titre${d.titles > 1 ? "s" : ""} concerné${d.titles > 1 ? "s" : ""} (${d.entries} affiche${d.entries > 1 ? "s" : ""} posée${d.entries > 1 ? "s" : ""} à annuler).`
+    ? `${plural(d.titles, "titre")} concerné${d.titles > 1 ? "s" : ""} (${plural(d.entries, "affiche")} posée${d.entries > 1 ? "s" : ""} à annuler).`
     : "Aucune affiche posée par Postero dans cette bibliothèque.")
     + (d.dry_run ? " Mode simulation activé : rien ne sera écrit." : "");
   $("#ra-go").disabled = !d.titles || d.state.running;
-  showRestoreState(d.state);
-  if (d.state.running) pollRestoreAll();
-}
-function showRestoreState(st) {
-  const on = st.running || st.finished;
-  $("#ra-prog").hidden = !on;
-  if (!on) { $("#ra-err").replaceChildren(); return; }
-  $("#ra-bar").max = st.total || 1; $("#ra-bar").value = st.done;
-  $("#ra-txt").textContent = st.running ? ` ${st.done} / ${st.total} titres…`
-    : ` Terminé : ${st.done - st.errors.length} titre${st.done > 1 ? "s" : ""} revenu${st.done > 1 ? "s" : ""} à l'origine${st.errors.length ? `, ${st.errors.length} en échec` : ""}.`;
-  $("#ra-err").replaceChildren(...st.errors.map((e) => el("li", {}, `${e.name} : ${e.message}`)));
-}
-function pollRestoreAll() {
-  clearTimeout(RA.timer);
-  RA.timer = setTimeout(guard(async () => {
-    const d = await api("/api/restore-all?library=" + encodeURIComponent($("#ra-lib").value));
-    showRestoreState(d.state);
-    if (d.state.running) pollRestoreAll();
-    else { toast("Restauration terminée", !d.state.errors.length); await loadRestoreAll(); }
-  }), 1000);
-}
+};
+const loadRestoreAll = () => RA.refresh();
 $("#ra-lib").addEventListener("change", guard(loadRestoreAll));
 $("#ra-go").addEventListener("click", guard(async () => {
   const d = RA.info;
   if (!d?.titles) return;
   const where = $("#ra-lib").value ? `de « ${$("#ra-lib").value} »` : "de toutes les bibliothèques";
-  if (!d.dry_run && !confirm(`Revenir aux affiches d'avant Postero pour ${d.titles} titre${d.titles > 1 ? "s" : ""} ${where} ?\n\nLes affiches posées par Postero seront retirées (les sauvegardes d'origine sont remises).`)) return;
-  const r = await api("/api/restore-all", { json: { library: $("#ra-lib").value } });
-  if (r.dry_run) {
-    $("#ra-info").textContent = `Simulation : ${r.titles} titre${r.titles > 1 ? "s" : ""} reviendrai${r.titles > 1 ? "en" : ""}t à l'origine (${r.entries} affiche${r.entries > 1 ? "s" : ""} annulée${r.entries > 1 ? "s" : ""}) : `
-      + r.names.join(", ") + (r.titles > r.names.length ? "…" : "") + ". Rien n'a été écrit.";
-    return;
-  }
+  if (!d.dry_run && !confirm(`Revenir aux affiches d'avant Postero pour ${plural(d.titles, "titre")} ${where} ?\n\nLes affiches posées par Postero seront retirées (les sauvegardes d'origine sont remises).`)) return;
   $("#ra-go").disabled = true;
-  showRestoreState({ running: true, total: r.titles, done: 0, errors: [] });
-  pollRestoreAll();
+  const r = await RA.run({});
+  if (r.dry_run) {
+    $("#ra-go").disabled = false;
+    $("#ra-info").textContent = `Simulation : ${plural(r.titles, "titre")} reviendrai${r.titles > 1 ? "en" : ""}t à l'origine (${plural(r.entries, "affiche")} annulée${r.entries > 1 ? "s" : ""}) : `
+      + r.names.join(", ") + (r.titles > r.names.length ? "…" : "") + ". Rien n'a été écrit.";
+  }
 }));
+
+// Appliquer en lot les affiches importées (onglet Import).
+const IB = makeJob("ib", "/api/import/batch", (n) => `${plural(n, "affiche")} posée${n > 1 ? "s" : ""}`);
+IB.refresh = async () => {
+  const d = await IB.load();
+  $("#ib-info").textContent = (d.titles
+    ? `${plural(d.titles, "titre")} à poser`
+    : "Aucune affiche importée à poser") + (d.skipped ? `, ${d.skipped} laissé${d.skipped > 1 ? "s" : ""} de côté (plusieurs affiches possibles).` : ".")
+    + (d.dry_run ? " Mode simulation activé : « Appliquer » ne fera qu'une simulation." : "");
+  $("#ib-go").disabled = $("#ib-sim").disabled = !d.titles || d.state.running;
+};
+function showBatchPlan(r) {
+  const rows = r.plan.map((x) => el("li", { class: x.error ? "err" : "" }, el("b", {}, x.name), " ← ", el("code", {}, x.file),
+    x.target ? el("div", { class: "muted" }, "→ " + x.target) : "", x.error ? el("div", {}, "Écriture impossible : " + x.error) : ""));
+  const skip = r.skipped.map((x) => el("li", {}, el("b", {}, x.name), ` : ${x.count} affiches possibles (${x.files.join(", ")})`));
+  $("#ib-plan").replaceChildren(
+    el("p", {}, `Simulation (${{ file: "fichier", api: "API Emby", both: "fichier et API" }[r.mode] || r.mode}) : ${plural(r.titles, "affiche")} serai${r.titles > 1 ? "en" : ""}t posée${r.titles > 1 ? "s" : ""}. Rien n'a été écrit.`),
+    el("ul", { class: "ib-list" }, ...rows),
+    ...(skip.length ? [el("p", {}, "Laissés de côté, à choisir dans la fiche :"), el("ul", { class: "ib-list" }, ...skip)] : []));
+}
+$("#ib-lib").addEventListener("change", guard(() => { $("#ib-plan").replaceChildren(); return IB.refresh(); }));
+$("#ib-sim").addEventListener("click", guard(async () => showBatchPlan(await IB.run({ dry_run: true }))));
+$("#ib-go").addEventListener("click", guard(async () => {
+  const d = IB.info;
+  if (!d?.titles) return;
+  if (!d.dry_run && !confirm(`Poser telles quelles ${plural(d.titles, "affiche importée")} ?\n\nLes anciennes affiches sont sauvegardées et chaque pose va au journal.`)) return;
+  $("#ib-plan").replaceChildren();
+  const r = await IB.run({});
+  if (r.dry_run) showBatchPlan(r); else $("#ib-go").disabled = $("#ib-sim").disabled = true;
+}));
+
 
 // Titres disparus d'Emby : journal, sauvegardes et images ajoutées qui ne servent plus.
 // Un titre du même nom encore présent n'est pas coché d'office (il a peut-être changé d'identifiant dans Emby).
@@ -1251,7 +1428,7 @@ async function loadSettings() {
     if (el_.name === "path_map") el_.value = s.path_map.map((r) => `${r.emby}=${r.local}`).join("\n");
     else if (el_.name === "exclude_dirs") el_.value = (s.exclude_dirs || []).join("\n");
     else if (el_.type === "checkbox") el_.checked = !!s[el_.name];
-    else if (el_.name.endsWith("_key") || el_.name.endsWith("_cookie")) { el_.value = ""; el_.placeholder = s[el_.name + "_set"] ? "déjà enregistrée (laisser vide pour la conserver)" : "non renseignée"; }
+    else if (el_.name.endsWith("_key") || el_.name.endsWith("_cookie") || el_.name === "notify_url") { el_.value = ""; el_.placeholder = s[el_.name + "_set"] ? "déjà enregistrée (laisser vide pour la conserver)" : "non renseignée"; }
     else el_.value = s[el_.name] ?? "";
   }
   renderLangs();
@@ -1282,6 +1459,14 @@ form.addEventListener("submit", guard(async (e) => {
   await api("/api/settings", { method: "PUT", json: patch });
   toast("Réglages enregistrés", true);
   await loadSettings();
+}));
+// Notification de test : avec les adresses tapées, ou celles enregistrées si le champ est vide.
+$("#notify-test").addEventListener("click", guard(async () => {
+  const out = $("#notify-out");
+  out.textContent = "Envoi…"; out.className = "muted";
+  const r = await api("/api/notify/test", { json: { urls: form.elements.notify_url.value } }).catch((e) => ({ ok: false, detail: e.message }));
+  out.textContent = r.ok ? "Notification envoyée." : r.detail;
+  out.className = r.ok ? "ok" : "err";
 }));
 $("#test").addEventListener("click", guard(async () => {
   const r = await api("/api/settings/test", { method: "POST" });
