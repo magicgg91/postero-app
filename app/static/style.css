@@ -36,7 +36,9 @@ header { display:flex; align-items:center; gap:16px; padding:calc(10px + env(saf
 #nav button:hover { color:var(--text); }
 
 /* Filtres : rangées de pastilles qui défilent sur mobile, listes verticales dans la barre latérale sur ordinateur. */
-#filters { padding:10px 14px 0; display:grid; gap:8px; }
+/* minmax(0, 1fr) et min-width:0 : une rangée trop longue défile seule au lieu d'élargir toute la page. */
+#filters { padding:10px 14px 0; display:grid; grid-template-columns:minmax(0, 1fr); gap:8px; }
+.fgroup { min-width:0; }
 body:not([data-tab="items"]) #filters, body.modal-open #filters { display:none; }
 .fgroup h2 { display:none; }
 .flist { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; } .flist::-webkit-scrollbar { display:none; }
