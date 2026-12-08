@@ -740,6 +740,11 @@ def test_coverage_by_library_and_scan_history(env, monkeypatch):
     assert d["total"]["total"] == 3 and d["total"]["done"] == 1 and d["total"]["missing"] == 2
     s = d["scans"][0]
     assert (s["total"], s["added"], s["removed"], s["error"], s["auto"]) == (3, 3, 0, None, False)
+    assert d["next_scan"] is None  # scan automatique coupé par défaut
+    client.put("/api/settings", json={"scan_every": 6})
+    nxt = client.get("/api/coverage").json()["next_scan"]
+    assert abs(nxt - (d["last_scan"] + 6 * 3600)) < 1
+    client.put("/api/settings", json={"scan_every": 0})
 
     def down(cfg=None):
         raise ValueError("URL d'Emby non renseignée")

@@ -545,8 +545,8 @@ label.inline { display:flex; gap:6px; align-items:center; }
   #sub-save[hidden] { display:none; }
   .m-back { display:inline-flex; margin:0 0 4px -4px; }
   /* Dans une sous-page, la barre du site laisse la place au retour. */
-  body:is([data-tab="import"], [data-tab="history"], [data-tab="settings"]:has(#tab-settings[data-sub])):not(.modal-open) header { display:contents; }
-  body:is([data-tab="import"], [data-tab="history"], [data-tab="settings"]:has(#tab-settings[data-sub])):not(.modal-open) header > :not(#nav) { display:none; }
+  body:is([data-tab="import"], [data-tab="history"], [data-tab="settings"][data-setsub]):not(.modal-open) header { display:contents; }
+  body:is([data-tab="import"], [data-tab="history"], [data-tab="settings"][data-setsub]):not(.modal-open) header > :not(#nav) { display:none; }
   /* Liste : la barre du site laisse la place à la ligne de recherche. */
   body[data-tab="items"]:not(.modal-open) header { display:contents; }
   body[data-tab="items"]:not(.modal-open) header > :not(#nav) { display:none; }
