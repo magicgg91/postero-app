@@ -44,7 +44,9 @@ def replace_items(rows: list[dict]) -> None:
 
 def all_items() -> list[dict]:
     with conn() as c:
-        return [dict(r) for r in c.execute("SELECT * FROM items ORDER BY series_name, name COLLATE NOCASE, idx")]
+        # Ordre de la grille : alphabétique ; une série juste avant ses saisons, rangées par numéro.
+        order = "series_name COLLATE NOCASE, CASE type WHEN 'Season' THEN 1 ELSE 0 END, idx, name COLLATE NOCASE"
+        return [dict(r) for r in c.execute(f"SELECT * FROM items ORDER BY {order}")]
 
 
 def get_item(item_id: str) -> dict | None:

@@ -239,6 +239,11 @@ window.matchMedia("(max-width: 600px)").addEventListener("change", () => guard(l
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !$("#drawer").hidden) { closeDrawer(); return; }
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (!$("#drawer").hidden && !e.target.closest("input, select, textarea, [contenteditable]")) {
+    if (e.key === "ArrowLeft") goNeighbor("prev");
+    if (e.key === "ArrowRight") goNeighbor("next");
+    return;
+  }
   if ($("#tab-items").hidden || !$("#drawer").hidden) return;
   if (e.target.closest("input, select, textarea, [contenteditable]")) return;
   const pages = Math.max(1, Math.ceil(lastTotal / F.n));
@@ -303,12 +308,15 @@ function closeDrawer(useHistory = true) {
   showDrawer(false);
 }
 
+// push : true ajoute une entrée d'historique (ouverture depuis la grille) ; "replace" la remplace
+// (passage au titre voisin : Précédent du navigateur et Échap ramènent toujours à la grille).
 async function openDrawer(id, push = true) {
   if (push) {
     const u = new URLSearchParams(location.search);
     u.set("item", id);
-    history.pushState({ item: id }, "", location.pathname + "?" + u);
+    history[push === "replace" ? "replaceState" : "pushState"]({ item: id }, "", location.pathname + "?" + u);
   }
+  loadNeighbors(id).catch(() => {});
   if ($("#tab-items").hidden) $('#nav button[data-tab="items"]').click();
   const d = await api("/api/items/" + id);
   S.item = d; S.source = null; S.style = defaultStyle(d);
@@ -327,6 +335,32 @@ async function openDrawer(id, push = true) {
   guard(loadTpdb)(false);
   await loadCandidates();
 }
+
+// Titres précédent et suivant dans la liste filtrée de la grille (toutes pages confondues).
+const NB = { prev: null, next: null, req: 0 };
+async function loadNeighbors(id) {
+  const req = ++NB.req; // une réponse lente d'un titre quitté entre-temps est ignorée
+  NB.prev = NB.next = null;
+  for (const k of ["prev", "next"]) { $("#d-" + k).disabled = true; $("#d-" + k).title = ""; }
+  $("#d-pos").textContent = "";
+  const p = new URLSearchParams({ type: F.type, library: F.lib, q: F.q, status: F.status });
+  const d = await api(`/api/items/${id}/neighbors?` + p);
+  if (req !== NB.req) return;
+  Object.assign(NB, { prev: d.prev, next: d.next });
+  for (const k of ["prev", "next"]) {
+    const n = d[k], b = $("#d-" + k);
+    b.disabled = !n;
+    b.title = n ? `${k === "prev" ? "Précédent" : "Suivant"} : ${n.display}${n.year ? ` (${n.year})` : ""} (${k === "prev" ? "←" : "→"})` : "";
+  }
+  $("#d-pos").textContent = `${d.position} / ${d.total}`;
+}
+function goNeighbor(k) {
+  if (!NB[k]) return;
+  window.scrollTo(0, 0);
+  guard(openDrawer)(NB[k].id, "replace");
+}
+$("#d-prev").addEventListener("click", () => goNeighbor("prev"));
+$("#d-next").addEventListener("click", () => goNeighbor("next"));
 
 async function loadTpdb(refresh) {
   const id = S.item.id, box = $("#c-tpdb"), msg = $("#c-tpdb-msg");
