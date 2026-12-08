@@ -59,6 +59,7 @@ function setTab(tab) {
   if (tab === "history") { guard(loadCoverage)(); guard(loadHistory)(); }
   if (tab === "settings") { openSub(null, false); guard(loadSettings)(); }
   if (tab === "import") guard(loadImportInfo)();
+  syncFiltersBtn();
 }
 $(".side").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-tab]");
@@ -265,6 +266,8 @@ async function loadItems() {
   renderFilters(d);
   const title = (STATUS_LIST.find(([v]) => v === F.status) || [, "Titres"])[1];
   $("#list-title").replaceChildren(title, " ", el("span", { class: "n" }, fmt(d.total)));
+  lastScan = d.last_scan || 0;
+  showScanAgo();
   $("#grid").replaceChildren(...d.items.map(tile));
   if (!d.total) {
     $("#grid").replaceChildren(el("p", { class: "muted empty" }, F.q || F.type || F.lib || F.missing || F.new
@@ -358,9 +361,10 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft" && F.page > 1) goPage(F.page - 1);
   if (e.key === "ArrowRight" && F.page < pages) goPage(F.page + 1);
 });
+const scanLabel = [...$("#scan").childNodes];
 $("#scan").addEventListener("click", guard(async () => {
   $("#scan").disabled = true;
-  $("#scan").replaceChildren("Scan en cours…");
+  $("#scan").replaceChildren(scanLabel[0], "Scan en cours…");
   try {
     const r = await api("/api/scan", { method: "POST" });
     toast(`${r.total} titre(s) lus dans Emby`, true);
@@ -369,9 +373,25 @@ $("#scan").addEventListener("click", guard(async () => {
     await loadItems();
   } finally {
     $("#scan").disabled = false;
-    $("#scan").replaceChildren("Scanner", el("span", { class: "opt" }, " Emby"));
+    $("#scan").replaceChildren(...scanLabel);
   }
 }));
+
+// Ordinateur : « Dernier scan il y a 2 h » à côté du bouton Scanner, au-dessus de la grille.
+let lastScan = 0;
+function ago(t) {
+  const m = Math.max(0, Math.round((Date.now() / 1000 - t) / 60));
+  if (m < 1) return "à l'instant";
+  if (m < 60) return `il y a ${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `il y a ${h} h`;
+  return `il y a ${Math.round(h / 24)} jours`;
+}
+function showScanAgo() {
+  $("#scan-ago").textContent = lastScan ? `Dernier scan ${ago(lastScan)}` : "Aucun scan pour l'instant";
+  if (lastScan) $("#scan-ago").title = new Date(lastScan * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+}
+setInterval(() => { if (!$("#tab-items").hidden) showScanAgo(); }, 60000);
 
 // --- éditeur ------------------------------------------------------------------
 const S = { item: null, source: null, thumb: "", style: null, fonts: [], presets: {}, req: 0,
@@ -1647,15 +1667,23 @@ handle.addEventListener("keydown", (e) => {
   setSideW(to);
 });
 
-// Panneau masqué : le bouton Filtres de la barre du haut (avec le nombre de filtres actifs) le rouvre.
+// Ordinateur : le bouton Filtres du rail affiche ou masque le panneau ; allumé quand le panneau est ouvert,
+// avec, panneau masqué, le nombre de filtres actifs. Depuis un autre onglet, il ramène aux titres, panneau ouvert.
 function setMini(on) {
   if (on) root.dataset.mini = ""; else delete root.dataset.mini;
-  $("#side-toggle").setAttribute("aria-expanded", String(!on));
-  $("#filters-open").setAttribute("aria-expanded", String(!on));
   try { if (on) localStorage.setItem("postero.sideMini", "1"); else localStorage.removeItem("postero.sideMini"); } catch { /* stockage indisponible */ }
+  syncFiltersBtn();
   hideTip();
 }
-$("#side-toggle").addEventListener("click", () => { setMini(true); $("#filters-open").focus({ preventScroll: true }); });
+function syncFiltersBtn() {
+  const open = document.body.dataset.tab === "items" && !("mini" in root.dataset);
+  $("#nav-filters").classList.toggle("on", open);
+  $("#nav-filters").setAttribute("aria-expanded", String(open));
+}
+$("#nav-filters").addEventListener("click", () => {
+  if (document.body.dataset.tab !== "items" || !$("#drawer").hidden) { setTab("items"); setMini(false); }
+  else setMini(!("mini" in root.dataset));
+});
 
 // Bulle au survol (ou au clavier) des boutons sans texte du menu (thème, compte, masquer les filtres).
 const tip = el("div", { id: "tip", role: "tooltip", hidden: true });
@@ -1678,7 +1706,7 @@ $(".side").addEventListener("pointerleave", hideTip);
 $(".side").addEventListener("focusin", (e) => { const t = tipTarget(e); if (t && t.matches(":focus-visible")) showTip(t); });
 $(".side").addEventListener("focusout", hideTip);
 $(".side-scroll").addEventListener("scroll", hideTip, { passive: true });
-if ("mini" in root.dataset) setMini(true);  // état des boutons selon le choix retenu
+syncFiltersBtn();  // état du bouton Filtres selon le choix retenu
 
 // Taille des vignettes de la grille.
 $("#f-tiles").value = root.dataset.tiles || "m";
@@ -1787,7 +1815,7 @@ function placeListControls() {
     $("#slot-scan").append($("#scan"));
   } else {
     $("#slot-type").append($("#f-type"));
-    $(".tools .search").after($("#scan"));
+    $("#scan-ago").before($("#scan"));
     $(".list-head").append($(".list-opts"));
     closeSheet();
   }
@@ -1811,8 +1839,8 @@ function renderQuick(total, pages) {
     chip(sort, "g-opts", F.sort !== "alpha"));
   // Pastille du bouton Filtres : les filtres actifs qu'on ne voit pas (le type a ses onglets sur petit écran).
   const n = (F.status !== "todo") + !!F.lib + F.missing + F.new + (!small.matches && !!F.type);
-  const c = $("#filters-open .count");
-  c.hidden = !n; c.textContent = String(n);
+  for (const c of document.querySelectorAll("#filters-open .count, #nav-filters .count")) { c.hidden = !n; c.textContent = String(n); }
+  $("#nav-filters").setAttribute("aria-label", n ? `Filtres (${n} actif${n > 1 ? "s" : ""})` : "Filtres");
   $("#filters-open").setAttribute("aria-label", n ? `Filtres (${n} actif${n > 1 ? "s" : ""})` : "Filtres");
   $("#sheet-done").textContent = total ? `Voir ${fmt(total)} titre${total > 1 ? "s" : ""}` : "Aucun titre";
   const pill = $("#page-pill");
@@ -1850,7 +1878,7 @@ function closeSheet() {
   $("#filters").style.removeProperty("--drag");
   if (sheetReturn && small.matches) sheetReturn.focus({ preventScroll: true });
 }
-$("#filters-open").addEventListener("click", () => { if (small.matches) openSheet(); else { setMini(false); $("#side-toggle").focus({ preventScroll: true }); } });
+$("#filters-open").addEventListener("click", () => openSheet());
 $("#sheet-done").addEventListener("click", closeSheet);
 $("#sheet-bg").addEventListener("click", closeSheet);
 addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("sheet-open")) closeSheet(); });

@@ -77,6 +77,7 @@ main { padding:14px 14px 32px; max-width:1680px; margin:0 auto; }
 .seg button { border:0; background:transparent; color:var(--muted); border-radius:9px; padding:7px 12px; }
 .seg button[aria-pressed="true"] { background:var(--text); color:var(--bg); font-weight:600; }
 #scan { height:44px; border-radius:12px; padding:0 18px; }
+#scan svg { display:none; }
 .list-head { display:flex; justify-content:space-between; align-items:baseline; gap:12px; flex-wrap:wrap; margin:20px 0 4px; }
 #list-title { font-family:var(--title); font-size:26px; letter-spacing:-.5px; margin:0; }
 #list-title .n { color:var(--muted); font-family:Inter, system-ui, sans-serif; font-weight:500; font-size:16px; margin-left:4px; }
@@ -390,7 +391,7 @@ label.inline { display:flex; gap:6px; align-items:center; }
 
 /* Téléphone et tablette (maquette A) : onglets en bas ; en haut, une ligne collante (recherche, Filtres, thème) ;
    les filtres dans une feuille qui monte du bas ; la page en cours toujours sous le pouce. */
-#quick, #filters-open, .theme-t, .page-pill, #sheet-bg, .sheet-head, .sheet-more, .sheet-foot, #side-toggle { display:none; }
+#quick, #filters-open, .theme-t, .page-pill, #sheet-bg, .sheet-head, .sheet-more, .sheet-foot, #nav #nav-filters, #scan-ago { display:none; }
 @media (max-width:999px) {
   :root { --tabbar:calc(58px + env(safe-area-inset-bottom)); }
   /* Onglets en bas (le menu #nav, déplacé par la mise en page) */
@@ -544,7 +545,6 @@ label.inline { display:flex; gap:6px; align-items:center; }
   .sheet-head .grab { display:none; } .sheet-head b { font-size:16px; margin-right:auto; }
   .sheet-head .link { background:none; border:0; padding:4px 0; color:var(--muted); font-size:13px; text-decoration:underline; text-underline-offset:3px; }
   .sheet-head .link:hover { color:var(--accent); }
-  #side-toggle { display:flex; padding:7px; } #side-toggle .chev { transform-box:fill-box; transform-origin:center; }
   .fgroup h2 { display:block; margin:0 0 8px 12px; font-size:12px; text-transform:uppercase; letter-spacing:1px; color:var(--muted); font-weight:600; }
   /* Type en pastilles qui passent à la ligne */
   #f-type { display:flex; flex-wrap:wrap; gap:6px; padding:0 0 0 8px; background:none; border:0; border-radius:0; }
@@ -560,12 +560,22 @@ label.inline { display:flex; gap:6px; align-items:center; }
   #tip { display:block; position:fixed; z-index:60; transform:translateY(-50%); pointer-events:none; padding:5px 10px; border-radius:8px; white-space:nowrap;
     background:var(--text); color:var(--bg); font-size:13px; font-weight:600; box-shadow:0 6px 20px #0005; }
   #tip[hidden] { display:none; } #tip .n { opacity:.65; font-weight:500; margin-left:8px; }
-  /* Panneau masqué : le bouton Filtres de la barre du haut le rouvre, avec le nombre de filtres actifs. */
-  :root[data-mini] #filters-open { display:grid; }
-  #filters-open { position:relative; flex:none; width:44px; height:44px; padding:0; place-items:center; border-radius:12px; color:var(--text); }
-  #filters-open .count { position:absolute; top:-6px; right:-6px; min-width:19px; height:19px; padding:0 5px; border-radius:10px;
-    background:var(--accent); color:var(--accent-ink); font-size:11px; font-weight:700; display:grid; place-items:center; }
-  #filters-open .count[hidden] { display:none; }
+  /* Bouton Filtres du rail : allumé panneau ouvert ; panneau masqué, pastille du nombre de filtres actifs. */
+  #nav #nav-filters { display:flex; position:relative; }
+  body.modal-open #nav-filters.on { color:var(--muted); background:none; font-weight:500; } body.modal-open #nav-filters.on svg { color:inherit; }
+  #nav-filters .count { position:absolute; top:3px; right:9px; min-width:17px; height:17px; padding:0 4px; border-radius:9px;
+    background:var(--accent); color:var(--accent-ink); font-size:10.5px; font-style:normal; font-weight:700; display:grid; place-items:center; }
+  #nav-filters .count[hidden], #nav-filters.on .count { display:none; }
+  /* Scanner Emby : bouton secondaire à droite du titre de la liste, avec l'heure du dernier scan. */
+  .lh-title { display:flex; align-items:center; gap:14px; flex-wrap:wrap; min-width:0; }
+  .list-head { align-items:center; }
+  .lh-title #scan { height:34px; padding:0 12px; gap:0; display:inline-flex; align-items:center; border-radius:10px; font-size:13.5px; font-weight:600;
+    background:var(--card); color:var(--text); border:1px solid var(--line); }
+  .lh-title #scan:hover:not(:disabled) { border-color:var(--muted); }
+  .lh-title #scan svg { display:block; width:16px; height:16px; margin-right:7px; color:var(--accent); }
+  .lh-title #scan .opt { white-space:pre; }
+  .lh-title #scan:disabled svg { animation:spin 1s linear infinite; }
+  #scan-ago { display:inline; font-size:13px; }
   .flist { flex-direction:column; gap:2px; overflow:visible; }
   .fbtn { border:0; background:transparent; border-radius:10px; height:38px; padding:0 12px; width:100%; }
   .fbtn .lbl { flex:1; overflow:hidden; text-overflow:ellipsis; }
@@ -642,3 +652,5 @@ label.inline { display:flex; gap:6px; align-items:center; }
 @media (max-width:759px) { .g-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); } #group { padding:12px; } }
 /* Notifications : résultat du bouton « Tester » */
 #notify-out { font-size:13px; align-self:center; } #notify-out.ok { color:var(--ok); } #notify-out.err { color:var(--err); }
+
+@keyframes spin { to { transform:rotate(360deg); } }

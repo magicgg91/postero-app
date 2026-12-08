@@ -70,8 +70,11 @@ def env(tmp_path, monkeypatch):
 
 def test_full_flow(env):
     client, tmp, imp, calls = env
+    assert client.get("/api/items?status=all").json()["last_scan"] is None
     assert client.post("/api/scan").json()["total"] == 3
-    assert client.get("/api/items?status=all").json()["total"] == 3
+    items = client.get("/api/items?status=all").json()
+    assert items["total"] == 3
+    assert items["last_scan"] > 0  # « Dernier scan il y a … » à côté du bouton Scanner
 
     d = client.get("/api/items/10").json()
     assert d["target"]["file"] == "poster.jpg" and d["target"]["dir_exists"]

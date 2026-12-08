@@ -436,7 +436,7 @@ def list_items(type: str = "", library: str = "", q: str = "", status: str = "al
         if status_ok:
             out.append({**it, "display": _display(it), "status": s, "redhead": len(matches), "new": _is_new(it)})
     return {"total": len(out), "items": out[offset: offset + limit], "libraries": db.libraries(),
-            "counts": counts, "lib_counts": lib_counts, "new_days": NEW_DAYS}
+            "counts": counts, "lib_counts": lib_counts, "new_days": NEW_DAYS, "last_scan": db.meta_get("last_scan")}
 
 
 @app.get("/api/items/{item_id}")
