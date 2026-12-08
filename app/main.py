@@ -273,7 +273,6 @@ SCAN_LOCK = threading.Lock()
 # Types de titres dont Postero sait poser l'affiche, dans l'ordre des filtres. Tout le reste (médiathèques, leurs noms,
 # leur contenu, les types présents) vient d'Emby à chaque scan.
 TYPES = ("Movie", "Series", "Season", "BoxSet")
-COLLECTIONS = "Collections"  # seulement si Emby range des collections hors de toute médiathèque
 
 
 @app.post("/api/scan")
@@ -303,10 +302,7 @@ def _scan(auto: bool = False):
                 continue
             for it in emby.items(",".join(TYPES), parent_id=parent, streams=True):
                 rows.setdefault(str(it["Id"]), _row(it, name))
-        # Collections (sagas) : toujours dans la médiathèque des collections d'Emby, même vues ailleurs ;
-        # celles qu'aucune médiathèque ne renvoie sont lues à part.
-        for it in emby.items("BoxSet"):
-            rows.setdefault(str(it["Id"]), _row(it, boxsets or COLLECTIONS))
+        # Collections (sagas) : toujours dans la médiathèque des collections d'Emby, même vues dans une autre.
         for r in rows.values():
             if r["type"] == "BoxSet" and boxsets:
                 r["library"] = boxsets

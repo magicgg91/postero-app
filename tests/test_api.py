@@ -38,7 +38,6 @@ def env(tmp_path, monkeypatch):
             {"Id": "21", "Type": "Season", "Name": "Season 1", "IndexNumber": 1, "SeriesId": "20", "ParentId": "20",
              "SeriesName": "Severance", "Path": str(series / "Season 1")},
         ],
-        "BoxSet": [],
     }
     libs = [{"Name": "Films", "CollectionType": "movies", "ItemId": "L1"},
             {"Name": "Séries", "CollectionType": "tvshows", "ItemId": "L2"}]
@@ -876,8 +875,9 @@ def test_collections_scanned_and_written_by_api_only(env, monkeypatch):
     (même en mode fichier), avec sauvegarde de l'affiche actuelle ; ThePosterDB n'est pas interrogé."""
     client, tmp, imp, calls = env
     _fresh_data(client, tmp, imp, monkeypatch)
-    calls["items"]["BoxSet"] = [{"Id": "90", "Type": "BoxSet", "Name": "Dune - Saga", "Path": "/config/collections/Dune [boxset]",
-                                 "ImageTags": {"Primary": "t"}}]
+    calls["libs"].append({"Name": "Collections", "CollectionType": "boxsets", "ItemId": "L9"})
+    calls["items"]["L9"] = [{"Id": "90", "Type": "BoxSet", "Name": "Dune - Saga", "Path": "/config/collections/Dune [boxset]",
+                             "ImageTags": {"Primary": "t"}}]
     assert client.post("/api/scan").json()["counts"]["BoxSet"] == 1
     r = client.get("/api/items?type=BoxSet").json()
     assert [i["id"] for i in r["items"]] == ["90"] and "Collections" in r["libraries"]
