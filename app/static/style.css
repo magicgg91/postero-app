@@ -91,7 +91,7 @@ body.modal-open main { display:none; }
   justify-content:flex-end; background:var(--bg); padding:14px 0; border-bottom:1px solid var(--line); }
 .drawer-head button { height:40px; border-radius:10px; padding:0 14px; white-space:nowrap; }
 .drawer-head .back { padding:0 12px; color:var(--muted); } .drawer-head .back:hover { color:var(--text); }
-.d-name { flex:1 1 220px; min-width:0; }
+.d-name { flex:1 1 140px; min-width:0; }
 .d-name h2 { font-family:var(--title); font-size:24px; letter-spacing:-.4px; line-height:1.15; margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .d-meta { display:flex; align-items:center; gap:10px; margin:4px 0 0; font-size:13px; }
 .d-meta > span:empty { display:none; }
@@ -99,6 +99,10 @@ body.modal-open main { display:none; }
 .chip .dot { width:8px; height:8px; border-radius:50%; }
 .d-actions, .d-bar, .d-nav { display:flex; align-items:center; gap:8px; }
 .d-bar button.primary { padding:0 18px; }
+.d-bar button.next { display:inline-flex; align-items:center; gap:2px; padding:0 12px; }
+.d-bar button.next:disabled { opacity:.4; cursor:default; }
+.d-bar button.next span { display:none; }
+@media (min-width:1280px) { .d-bar button.next span { display:inline; } .d-name { flex-basis:0; } }
 .d-nav { margin-left:4px; }
 .d-nav button, #d-close { width:40px; padding:0; font-size:18px; line-height:1; }
 .d-nav button:disabled { opacity:.35; cursor:default; } .d-nav button:disabled:hover { border-color:var(--line); }
@@ -176,7 +180,8 @@ button.small { height:34px; padding:0 12px; font-size:13px; margin-top:12px; }
   .d-actions { order:9; width:100%; margin:0; } .d-actions button { flex:1; height:38px; }
   .d-bar { position:fixed; left:0; right:0; bottom:0; z-index:8; padding:10px 12px calc(10px + env(safe-area-inset-bottom));
     background:color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter:blur(10px); border-top:1px solid var(--line); }
-  .d-bar > button { flex:1; height:46px; }
+  .d-bar > button { flex:1; height:46px; padding:0 8px; }
+  .d-bar > button.next { flex:none; width:46px; justify-content:center; padding:0; }
   .d-nav { display:contents; }
   #d-prev { order:-1; } #d-prev, #d-next { width:46px; height:46px; flex:none; }
   body.modal-open #toast { bottom:86px; }

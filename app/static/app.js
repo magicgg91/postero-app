@@ -251,6 +251,11 @@ window.matchMedia("(max-width: 600px)").addEventListener("change", () => guard(l
 // Flèches gauche et droite : page précédente ou suivante (hors saisie, tiroir fermé).
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !$("#drawer").hidden) { closeDrawer(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !$("#drawer").hidden) {
+    e.preventDefault();
+    if (!$("#a-go-next").disabled) $("#a-go-next").click();
+    return;
+  }
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   if (!$("#drawer").hidden && !e.target.closest("input, select, textarea, [contenteditable]")) {
     if (e.key === "ArrowLeft") goNeighbor("prev");
@@ -367,6 +372,7 @@ async function loadNeighbors(id) {
   NB.prev = NB.next = null;
   for (const k of ["prev", "next"]) { $("#d-" + k).disabled = true; $("#d-" + k).title = ""; }
   $("#d-pos").textContent = "";
+  $("#a-go-next").disabled = true;
   const p = new URLSearchParams({ type: F.type, library: F.lib, q: F.q, status: F.status });
   const d = await api(`/api/items/${id}/neighbors?` + p);
   if (req !== NB.req) return;
@@ -377,6 +383,8 @@ async function loadNeighbors(id) {
     b.title = n ? `${k === "prev" ? "Précédent" : "Suivant"} : ${n.display}${n.year ? ` (${n.year})` : ""} (${k === "prev" ? "←" : "→"})` : "";
   }
   $("#d-pos").textContent = `${d.position} / ${d.total}`;
+  $("#a-go-next").disabled = !d.next;
+  $("#a-go-next").title = d.next ? `Enregistrer, puis ouvrir ${d.next.display} (Ctrl + Entrée)` : "Dernier titre de la liste";
 }
 function goNeighbor(k) {
   if (!NB[k]) return;
@@ -635,20 +643,31 @@ async function doApply(dry) {
     r = await api("/api/apply", { json: body });
   } catch (e) {
     showResult("err", `Erreur : ${e.message}`);
-    return;
+    return false;
   }
   if (r.dry_run) {
     showResult("sim", "Simulation : rien n'a été écrit.", ...planLines(r.plan));
-    return;
+    return false;
   }
   showResult("ok", "Enregistré.");
   loadItems().catch(() => {}); refreshItem().catch(() => {});
+  return true;
+}
+async function confirmWrite() {
+  const cfg = await api("/api/settings");
+  return !cfg.dry_run || confirm("Le mode simulation est activé dans les réglages. Écrire quand même ?");
 }
 $("#a-sim").addEventListener("click", guard(() => doApply(true)));
 $("#a-go").addEventListener("click", guard(async () => {
-  const cfg = await api("/api/settings");
-  if (cfg.dry_run && !confirm("Le mode simulation est activé dans les réglages. Écrire quand même ?")) return;
-  await doApply(false);
+  if (await confirmWrite()) await doApply(false);
+}));
+// Enregistrer et passer au suivant : enchaîner les titres sans revenir à la grille.
+$("#a-go-next").addEventListener("click", guard(async () => {
+  const next = NB.next, name = S.item.display;
+  if (!next || !(await confirmWrite())) return;
+  if (!(await doApply(false))) return; // erreur : on reste sur le titre pour la voir
+  toast(`${name} : enregistré`, true);
+  goNeighbor("next");
 }));
 $("#a-ignore").addEventListener("click", guard(async () => {
   if (S.item.status === "ignored") {
