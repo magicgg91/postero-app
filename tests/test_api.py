@@ -384,3 +384,19 @@ def test_restore_original_undoes_every_write(env):
     assert d["applied_count"] == 0 and d["status"] != "done"
     assert all(h["restored"] for h in client.get("/api/history").json() if h["item_id"] == "10")
     assert client.post("/api/items/10/restore-original").status_code == 400
+
+
+def test_manifest_and_icons_for_home_screen(env):
+    client, *_ = env
+    r = client.get("/manifest.webmanifest")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/manifest+json")
+    m = r.json()
+    assert m["display"] == "standalone" and m["start_url"] == "/"
+    for icon in m["icons"]:
+        img = client.get(icon["src"])
+        assert img.status_code == 200
+        w, h = Image.open(io.BytesIO(img.content)).size
+        assert f"{w}x{h}" == icon["sizes"]
+    assert client.get("/static/icons/apple-touch-icon.png").status_code == 200
+    page = client.get("/").text
+    assert 'rel="manifest"' in page and 'rel="apple-touch-icon"' in page

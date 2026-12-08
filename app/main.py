@@ -740,3 +740,9 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")
+
+
+@app.get("/manifest.webmanifest")
+def manifest():
+    # À la racine pour que l'application installée couvre tout le site.
+    return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")
