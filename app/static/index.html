@@ -278,6 +278,11 @@
         <option value="dark">Sombre</option>
         <option value="light">Clair</option>
       </select></label>
+        <label class="field">Retouches dans la fiche d'un titre
+          <select id="insp-layout">
+            <option value="cards">Blocs repliables, un seul ouvert à la fois</option>
+            <option value="tabs">Onglets</option>
+          </select></label>
       </section>
       <section class="set-card" id="account" hidden>
         <h3>Compte</h3>
@@ -404,14 +409,14 @@
     </section>
 
     <section class="panel insp" aria-label="Retouches">
+      <div class="insp-preset">
+        <select id="preset" aria-label="Modèle de style"><option value="">Modèle de style…</option></select>
+        <button id="preset-save" type="button" title="Enregistrer les réglages actuels comme modèle">Enregistrer</button>
+        <button id="preset-del" type="button" aria-label="Supprimer le modèle" title="Supprimer le modèle choisi">✕</button>
+      </div>
       <label class="raw"><input type="checkbox" id="raw"> Telle quelle, sans retouche</label>
       <div id="style"></div>
       <div class="insp-foot">
-        <div class="row">
-          <select id="preset" aria-label="Modèle de style"><option value="">Modèle de style…</option></select>
-          <button id="preset-save" type="button" title="Enregistrer les réglages actuels comme modèle">Enregistrer</button>
-          <button id="preset-del" type="button" aria-label="Supprimer le modèle" title="Supprimer le modèle choisi">✕</button>
-        </div>
         <button id="style-reset" type="button" class="link" title="Les réglages de style sont retenus d'une affiche à l'autre, sur cet appareil">Revenir aux réglages par défaut</button>
         <label class="note">Écriture pour ce titre
           <select id="a-mode"><option value="">comme dans les réglages</option><option value="file">fichier</option><option value="api">API Emby</option><option value="both">les deux</option></select>

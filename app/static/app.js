@@ -797,7 +797,10 @@ async function preview() {
   if (n === S.req) img.src = url;
 }
 
-function field(label, input, cls = "") { return el("label", { class: "f " + cls }, el("span", {}, label), input); }
+// Le libellé court tient dans une colonne ; le libellé complet s'affiche au survol.
+function field(label, input, cls = "", full = "") {
+  return el("label", { class: "f " + cls, title: full || null }, el("span", {}, label), input);
+}
 function bind(obj, key, input, kind) {
   input.addEventListener("input", () => {
     obj[key] = kind === "check" ? input.checked : kind === "num" ? Number(input.value) : input.value;
@@ -816,25 +819,66 @@ function select(obj, key, options) {
 }
 const toggle = (obj, label) => el("label", { class: "toggle" }, check(obj, "enabled"), label);
 
-// Retouches en accordéons ; le résumé de chacun dit son état (désactivé, réglages principaux, texte).
+// Retouches par blocs : en cartes (un seul ouvert à la fois) ou en onglets, au choix dans les réglages
+// (sur l'appareil). Le résumé de chaque bloc dit son état ; un point vert marque les couches actives.
 const POS = { top: "haut", middle: "milieu", bottom: "bas" };
+const TAB_NAMES = { "Badges de qualité": "Badges", "Numéro de saison": "Saison" };
+const inspLayout = () => (store.get("postero.inspLayout") === "tabs" ? "tabs" : "cards");
 const short = (t) => { t = String(t || "").replace(/\s+/g, " ").trim(); return t ? (t.length > 22 ? t.slice(0, 21) + "…" : t) : "vide"; };
 const logoOn = () => S.style.logo.enabled && !!S.style.logo.ref;
-let HINTS = [];
-function hints() { document.querySelectorAll("#style summary .hint").forEach((h, i) => { h.textContent = HINTS[i] ? HINTS[i]() : ""; }); }
-function section(title, open, hint, ...body) {
+let HINTS = [], ACTIVE = [];
+function hints() {
+  document.querySelectorAll("#style summary .hint").forEach((h, i) => { h.textContent = HINTS[i] ? HINTS[i]() : ""; });
+  for (const box of ["#style > details > summary", "#style .insp-tabs button"]) {
+    document.querySelectorAll(box).forEach((b, i) => b.querySelector(".dot")?.classList.toggle("lit", !!ACTIVE[i]?.()));
+  }
+}
+function section(title, active, hint, ...body) {
   HINTS.push(hint);
-  return el("details", { open }, el("summary", {}, el("span", {}, title), el("span", { class: "hint" })),
+  ACTIVE.push(active);
+  const d = el("details", { "data-sec": title },
+    el("summary", {}, el("span", { class: "name" }, el("i", { class: "dot", "aria-hidden": "true" }), title), el("span", { class: "hint" })),
     el("div", { class: "fields" }, ...body));
+  d.addEventListener("toggle", () => {
+    if (d.open) openSec(title);
+    else if (d.classList.contains("on")) {
+      if (inspLayout() === "tabs") d.open = true; // en onglets, le bloc choisi reste ouvert
+      else openSec(null);
+    }
+  });
+  return d;
+}
+// Ouvre un bloc et referme les autres ; null : tous fermés (en cartes seulement). Le bloc choisi est
+// retenu d'un titre à l'autre.
+function openSec(name) {
+  const secs = [...document.querySelectorAll("#style > details")];
+  if (!secs.length) return;
+  if (name == null && inspLayout() === "tabs") name = secs[0].dataset.sec;
+  if (name != null && !secs.some((d) => d.dataset.sec === name)) name = secs[0].dataset.sec;
+  for (const d of secs) {
+    const on = d.dataset.sec === name;
+    d.classList.toggle("on", on);
+    if (d.open !== on) d.open = on;
+  }
+  document.querySelectorAll("#style .insp-tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.sec === name)));
+  S.sec = name;
+  if (name) store.set("postero.inspSec", name);
+}
+function applyInspLayout() {
+  const tabs = inspLayout() === "tabs";
+  $(".insp").classList.toggle("as-tabs", tabs);
+  const nav = $("#style .insp-tabs");
+  if (nav) nav.hidden = !tabs;
+  if (tabs && !document.querySelector("#style > details.on")) openSec(S.sec);
 }
 // Réglages communs d'une couche de texte (textes 1 et 2, numéro de saison).
 function textFields(t) {
   return [
-    field("Police", select(t, "font", [["", "Par défaut"], ...S.fonts.map((f) => [f, f])]), "wide"),
+    field("Police", select(t, "font", [["", "Par défaut"], ...S.fonts.map((f) => [f, f])]), "w4"),
     field("Taille", num(t, "size", 10, 400)), field("Couleur", color(t, "color")),
-    field("Contour (px)", num(t, "stroke", 0, 30)), field("Couleur du contour", color(t, "stroke_color")),
+    field("Contour", num(t, "stroke", 0, 30), "", "Contour (px)"), field("Coul. contour", color(t, "stroke_color"), "", "Couleur du contour"),
     field("Position", select(t, "position", [["top", "Haut"], ["middle", "Milieu"], ["bottom", "Bas"]])),
-    field("Décalage (px)", num(t, "offset", -1500, 1500)),
+    field("Décalage", num(t, "offset", -1500, 1500), "", "Décalage (px)"),
     field("Alignement", select(t, "align", [["center", "Centré"], ["left", "Gauche"], ["right", "Droite"]])),
     el("div", { class: "f checks" },
       el("label", { class: "toggle" }, check(t, "upper"), "Majuscules"),
@@ -870,39 +914,40 @@ function pickLogo() {
 }
 function buildStyle() {
   const st = S.style;
-  HINTS = [];
+  HINTS = []; ACTIVE = [];
   const parts = [
-    section("Cadre", st.frame.enabled, () => st.frame.enabled ? `${st.frame.thickness} px` : "désactivé",
+    section("Cadre", () => st.frame.enabled, () => st.frame.enabled ? `${st.frame.thickness} px` : "désactivé",
       toggle(st.frame, "Cadre autour de l'affiche"),
-      field("Épaisseur (px)", num(st.frame, "thickness", 0, 200)), field("Couleur", color(st.frame, "color"))),
-    section("Dégradé", true, () => st.gradient.enabled ? `${POS[st.gradient.position]} · ${st.gradient.opacity} %` : "désactivé",
+      field("Épaisseur", num(st.frame, "thickness", 0, 200), "half", "Épaisseur (px)"), field("Couleur", color(st.frame, "color"), "half")),
+    section("Dégradé", () => st.gradient.enabled, () => st.gradient.enabled ? `${POS[st.gradient.position]} · ${st.gradient.opacity} %` : "désactivé",
       toggle(st.gradient, "Dégradé derrière le texte"),
-      field("Opacité (%)", num(st.gradient, "opacity", 0, 100)), field("Hauteur (%)", num(st.gradient, "height", 5, 100)),
-      field("Position", select(st.gradient, "position", [["bottom", "Bas"], ["top", "Haut"]])), field("Couleur", color(st.gradient, "color"))),
+      field("Opacité %", num(st.gradient, "opacity", 0, 100), "half", "Opacité (%)"),
+      field("Hauteur %", num(st.gradient, "height", 5, 100), "half", "Hauteur (%)"),
+      field("Position", select(st.gradient, "position", [["bottom", "Bas"], ["top", "Haut"]]), "half"), field("Couleur", color(st.gradient, "color"), "half")),
   ];
   const lo = st.logo;
   const logoToggle = check(lo, "enabled");
   logoToggle.id = "logo-on";
   logoToggle.addEventListener("input", () => { pickLogo(); renderLogos(); hints(); });
-  parts.push(section("Logo", lo.enabled, () => !lo.enabled ? "désactivé" : S.logos && !S.logos.length ? "aucun logo" : "à la place du texte 1",
+  parts.push(section("Logo", logoOn, () => !lo.enabled ? "désactivé" : S.logos && !S.logos.length ? "aucun logo" : "à la place du texte 1",
     el("label", { class: "toggle wide" }, logoToggle, "Logo du titre (TMDB) à la place du texte 1"),
     el("div", { id: "logo-pick", class: "thumbs logo-pick wide" }),
-    field("Largeur max (%)", num(lo, "width", 10, 100)), field("Hauteur max (%)", num(lo, "height", 5, 60)),
+    field("Largeur %", num(lo, "width", 10, 100), "", "Largeur max (%)"), field("Hauteur %", num(lo, "height", 5, 60), "", "Hauteur max (%)"),
+    field("Couleur", color(lo, "mono_color"), "", "Couleur unique (case « Une seule couleur »)"),
     field("Position", select(lo, "position", [["top", "Haut"], ["middle", "Milieu"], ["bottom", "Bas"]])),
-    field("Décalage (px)", num(lo, "offset", -1500, 1500)),
+    field("Décalage", num(lo, "offset", -1500, 1500), "", "Décalage (px)"),
     field("Alignement", select(lo, "align", [["center", "Centré"], ["left", "Gauche"], ["right", "Droite"]])),
-    field("Couleur unique", color(lo, "mono_color")),
     el("div", { class: "f checks" },
       el("label", { class: "toggle" }, check(lo, "shadow"), "Ombre"),
       el("label", { class: "toggle", title: "Le logo prend la couleur choisie (sa forme est gardée)" }, check(lo, "mono_on"), "Une seule couleur"))));
   st.texts.forEach((t, i) => {
-    parts.push(section(`Texte ${i + 1}`, i === 0 && !logoOn(),
+    parts.push(section(`Texte ${i + 1}`, () => !!String(t.text || "").trim() && !(i === 0 && logoOn()),
       () => i === 0 && logoOn() ? "remplacé par le logo" : short(t.text),
       field("Texte", bind(t, "text", el("textarea", { rows: 2 }, t.text)), "wide"), ...textFields(t)));
   });
   const ba = st.badges;
   const qs = quality(S.item);
-  parts.push(section("Badges de qualité", ba.enabled, () => !ba.enabled ? "désactivé"
+  parts.push(section("Badges de qualité", () => ba.enabled, () => !ba.enabled ? "désactivé"
     : qualityBadges(S.item, ba).join(" · ").replace("DV", "Dolby Vision").replace("ATMOS", "Atmos") || "aucun pour ce titre",
     el("label", { class: "toggle wide" }, check(ba, "enabled"), "Badges 4K, HDR, Dolby Vision, Atmos (lus dans Emby)"),
     el("p", { class: "note wide" }, qs.length ? `Ce titre : ${qs.join(", ").replace("DV", "Dolby Vision").replace("ATMOS", "Atmos")}.`
@@ -911,22 +956,32 @@ function buildStyle() {
       el("label", { class: "toggle" }, check(ba, "show_4k"), "4K"), el("label", { class: "toggle" }, check(ba, "show_hdr"), "HDR"),
       el("label", { class: "toggle" }, check(ba, "show_dv"), "Dolby Vision"), el("label", { class: "toggle" }, check(ba, "show_atmos"), "Atmos")),
     field("Coin", select(ba, "corner", [["top-right", "En haut à droite"], ["top-left", "En haut à gauche"],
-      ["bottom-right", "En bas à droite"], ["bottom-left", "En bas à gauche"]]), "wide"),
-    field("Taille", num(ba, "size", 16, 120)), field("Opacité du fond (%)", num(ba, "opacity", 0, 100)),
-    field("Couleur du texte", color(ba, "color")), field("Couleur du fond", color(ba, "bg"))));
+      ["bottom-right", "En bas à droite"], ["bottom-left", "En bas à gauche"]]), "w4"),
+    field("Taille", num(ba, "size", 16, 120)), field("Fond %", num(ba, "opacity", 0, 100), "", "Opacité du fond (%)"),
+    field("Coul. texte", color(ba, "color"), "", "Couleur du texte"), field("Coul. fond", color(ba, "bg"), "", "Couleur du fond")));
   if (isSeason(S.item)) {
     const se = st.season;
     const bg = el("button", { type: "button", class: "small wide", disabled: !S.seriesFig,
       title: "L'affiche actuelle de la série, avec le numéro de saison par-dessus" }, "Prendre l'affiche de la série comme fond");
     bg.addEventListener("click", () => { if (S.seriesFig) { showTab("emby", true); S.seriesFig.click(); } });
-    parts.push(section("Numéro de saison", se.enabled, () => se.enabled
+    parts.push(section("Numéro de saison", () => se.enabled, () => se.enabled
       ? short(S.item.idx === 0 ? se.special : String(se.text).replaceAll("{n}", S.item.idx ?? "?")) : "désactivé",
       el("label", { class: "toggle wide" }, check(se, "enabled"), "Numéro de saison en grand"),
-      field("Texte (« {n} » devient le numéro)", bind(se, "text", el("input", { value: se.text })), "wide"),
-      field("Texte de la saison 0 (spéciaux)", bind(se, "special", el("input", { value: se.special })), "wide"),
+      field("Texte ({n} = numéro)", bind(se, "text", el("input", { value: se.text })), "half", "Texte (« {n} » devient le numéro)"),
+      field("Saison 0 (spéciaux)", bind(se, "special", el("input", { value: se.special })), "half", "Texte de la saison 0 (spéciaux)"),
       ...textFields(se), bg));
   }
-  $("#style").replaceChildren(...parts);
+  const nav = el("nav", { class: "insp-tabs", role: "tablist", "aria-label": "Retouches" }, ...parts.map((d) => {
+    const name = d.dataset.sec;
+    const b = el("button", { type: "button", role: "tab", "data-sec": name },
+      el("i", { class: "dot", "aria-hidden": "true" }), TAB_NAMES[name] || name);
+    b.addEventListener("click", () => openSec(name));
+    return b;
+  }));
+  $("#style").replaceChildren(nav, ...parts);
+  // Bloc ouvert : celui choisi en dernier s'il existe pour ce titre, sinon le texte 1 (ou le logo).
+  openSec(S.sec ?? store.get("postero.inspSec") ?? (logoOn() ? "Logo" : "Texte 1"));
+  applyInspLayout();
   renderLogos();
   hints();
   rawState();
@@ -1285,6 +1340,9 @@ document.querySelectorAll(".theme-toggle").forEach((b) => b.addEventListener("cl
     try { localStorage.setItem("postero.theme", e.target.value); } catch { /* stockage indisponible */ }
     applyTheme(e.target.value);
   });
+  $("#insp-layout").value = inspLayout();
+  $("#insp-layout").addEventListener("change", (e) => { store.set("postero.inspLayout", e.target.value); applyInspLayout(); });
+  applyInspLayout();
 }
 
 // --- sauvegardes : taille, nettoyage des anciennes ----------------------------

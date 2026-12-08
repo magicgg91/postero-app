@@ -82,7 +82,7 @@ Les collections d'Emby (sagas) apparaissent dans la bibliothèque **Collections*
 
 ## Retouches, logos et saisons
 
-Les retouches (cadre, dégradé, textes) sont retenues d'une affiche à l'autre sur l'appareil, et peuvent être enregistrées comme modèles de style. Le texte 1 prend le nom du titre suivant.
+Les retouches (cadre, dégradé, textes) sont retenues d'une affiche à l'autre sur l'appareil, et peuvent être enregistrées comme modèles de style. Le texte 1 prend le nom du titre suivant. Dans la fiche, les retouches sont rangées par blocs (cadre, dégradé, logo, textes, badges, numéro de saison), un point vert marquant ceux qui sont actifs : au choix dans **Réglages > Apparence**, des blocs repliables (un seul ouvert à la fois) ou des onglets. Le bloc ouvert reste le même d'un titre à l'autre ; la liste des modèles de style est en haut de la colonne.
 
 - **Logo** : la couche « Logo » remplace le texte 1 par le logo détouré du titre fourni par TMDB (dans l'ordre des langues des Réglages ; les logos d'une saison sont ceux de la série). Largeur et hauteur maximales, position, ombre, et option « une seule couleur » (le logo garde sa forme et prend la couleur choisie). Retenue d'un titre à l'autre, la couche prend le premier logo du titre suivant ; sans logo TMDB, le texte 1 reste.
 - **Saisons** : une saison a son propre style retenu. Le texte 1 y prend le nom de la série, et la couche « Numéro de saison » écrit « SAISON 2 » en grand (`{n}` devient le numéro, `{nn}` le numéro sur deux chiffres ; la saison 0 prend le texte des spéciaux). « Prendre l'affiche de la série comme fond » choisit en un clic l'affiche actuelle de la série dans Emby : toutes les saisons gardent la même image, avec leur numéro.
