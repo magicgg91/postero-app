@@ -63,18 +63,21 @@ $(".side").addEventListener("click", (e) => {
 // --- liste des titres ---------------------------------------------------------
 // L'état de la liste vit dans l'adresse (?type=&lib=&status=&q=&page=&n=) : le bouton Précédent
 // du navigateur, le rechargement et les liens gardent filtres et page.
-const LIMITS = [30, 60, 120, 240];
+// « Par page » se compte en lignes de vignettes : titres par page = lignes × vignettes par ligne,
+// pour que la dernière ligne soit toujours complète, quels que soient l'écran et la taille des vignettes.
+const ROWS = [5, 10, 20, 40];
+const OLD_LIMITS = { 30: 5, 60: 10, 120: 20, 240: 40 }; // ancien réglage en nombre de titres
 const STATUS = { todo: "à traiter", redhead: "affiche importée", done: "remplacée", ignored: "ignorée" };
 // Statuts de la barre latérale : libellé du filtre et titre de la liste.
 const STATUS_LIST = [["todo", "À traiter"], ["redhead", "Affiche importée"], ["done", "Remplacés"], ["ignored", "Ignorés"], ["all", "Tous"]];
 const KIND = { Movie: "film", Series: "série", Season: "saison", BoxSet: "collection" };
-const F = { type: "", lib: "", status: "todo", q: "", page: 1, n: 60, sort: "alpha", missing: false, new: false };
+const F = { type: "", lib: "", status: "todo", q: "", page: 1, rows: 10, cols: 6, n: 60, sort: "alpha", missing: false, new: false };
 const SORTS = ["alpha", "added", "year", "year_asc"];
 let lastTotal = 0;
 
 function readUrl() {
   const u = new URLSearchParams(location.search);
-  const stored = Number(localStorage.getItem("postero.n"));
+  const stored = Number(localStorage.getItem("postero.rows")) || OLD_LIMITS[localStorage.getItem("postero.n")];
   F.type = u.get("type") || "";
   F.lib = u.get("lib") || "";
   F.status = u.get("status") || "todo";
@@ -85,12 +88,40 @@ function readUrl() {
   F.new = u.get("new") === "1";
   $("#f-sort").value = F.sort;
   F.page = Math.max(1, parseInt(u.get("page"), 10) || 1);
-  const n = Number(u.get("n")) || stored;
-  F.n = LIMITS.includes(n) ? n : 60;
+  const rows = Number(u.get("rows")) || stored;
+  F.rows = ROWS.includes(rows) ? rows : 10;
+  F.cols = gridCols() || Number(localStorage.getItem("postero.cols")) || 6;
+  F.n = F.rows * F.cols;
   document.querySelectorAll("#f-type button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === F.type)));
   $("#f-q").value = F.q;
   $("#f-q-clear").hidden = !F.q;
-  $("#f-limit").value = String(F.n);
+  $("#f-limit").value = String(F.rows);
+  limitLabels();
+}
+
+// Vignettes par ligne, lues sur la grille affichée (0 si elle est cachée).
+function gridCols() {
+  const g = $("#grid");
+  if (!g || !g.offsetParent) return 0;
+  const cols = getComputedStyle(g).gridTemplateColumns.split(" ").filter((x) => x && x !== "none").length;
+  return cols > 0 && cols < 50 ? cols : 0;
+}
+function limitLabels() {
+  for (const o of $("#f-limit").options) o.textContent = `${o.value} lignes (${Number(o.value) * F.cols})`;
+}
+// Largeur de la fenêtre, du menu ou taille des vignettes changée : nouveau nombre par ligne,
+// même premier titre en haut de la page.
+function syncCols() {
+  const cols = gridCols();
+  if (!cols || cols === F.cols) return;
+  const firstIndex = (F.page - 1) * F.n;
+  F.cols = cols;
+  F.n = F.rows * F.cols;
+  try { localStorage.setItem("postero.cols", cols); } catch { /* stockage indisponible */ }
+  limitLabels();
+  F.page = Math.floor(firstIndex / F.n) + 1;
+  writeUrl(false);
+  guard(loadItems)();
 }
 
 function writeUrl(push) {
@@ -103,7 +134,7 @@ function writeUrl(push) {
   if (F.new) u.set("new", "1");
   if (F.sort !== "alpha") u.set("sort", F.sort);
   if (F.page > 1) u.set("page", F.page);
-  if (F.n !== 60) u.set("n", F.n);
+  if (F.rows !== 10) u.set("rows", F.rows);
   const url = location.pathname + (u.toString() ? "?" + u : "");
   if (url !== location.pathname + location.search) history[push ? "pushState" : "replaceState"](null, "", url);
   listSearch = listPart(location.search);
@@ -268,8 +299,9 @@ $("#f-sort").addEventListener("change", (e) => {
 $("#f-limit").addEventListener("change", (e) => {
   // Garde en vue le premier titre affiché en changeant le nombre par page.
   const firstIndex = (F.page - 1) * F.n;
-  F.n = Number(e.target.value);
-  localStorage.setItem("postero.n", F.n);
+  F.rows = Number(e.target.value);
+  F.n = F.rows * F.cols;
+  localStorage.setItem("postero.rows", F.rows);
   F.page = Math.floor(firstIndex / F.n) + 1;
   writeUrl(true);
   guard(loadItems)();
@@ -1577,7 +1609,9 @@ $("#f-tiles").value = root.dataset.tiles || "m";
 $("#f-tiles").addEventListener("change", (e) => {
   root.dataset.tiles = e.target.value;
   try { localStorage.setItem("postero.tiles", e.target.value); } catch { /* stockage indisponible */ }
+  syncCols();
 });
+{ let t; new ResizeObserver(() => { clearTimeout(t); t = setTimeout(syncCols, 150); }).observe($("#grid")); }
 
 // --- réglages : sommaire ------------------------------------------------------
 // Un clic mène à la partie ; la partie en haut de l'écran est mise en avant dans le sommaire.
