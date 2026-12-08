@@ -116,10 +116,6 @@ Les deux méthodes peuvent cohabiter.
 - La clé Emby est une clé d'administrateur : n'exposez pas Postero sur Internet sans connexion et sans HTTPS.
 - Polices personnalisées : fichiers `.ttf` ou `.otf` dans `data/fonts`.
 
-## À valider sur votre serveur
-
-Déjà essayé sur une vraie installation : Docker avec OIDC, lecture de la bibliothèque, envoi par l'API, nommage des fichiers, recherche ThePosterDB. Pas encore hors des tests : Safari sur iPhone, autres fournisseurs OIDC, nommages particuliers (versions multiples, dossier partagé, spéciaux), collections, Fanart.tv, badges Dolby Vision / Atmos, notifications, pose en lot. Commencez par un seul titre, en simulation.
-
 ## Développement
 
 ```bash
