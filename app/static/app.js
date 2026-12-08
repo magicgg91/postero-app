@@ -1579,10 +1579,11 @@ $("#test").addEventListener("click", guard(async () => {
   }
 })();
 
-// --- menu de gauche (ordinateur) : largeur, repli, bulles --------------------------
-// Réglages gardés sur l'appareil ; la page les pose déjà avant l'affichage (script en tête de index.html).
+// --- menu de gauche (ordinateur) : rail d'icônes + panneau des filtres -------------------
+// Le panneau (type, statut, bibliothèques, affiner) se masque et s'élargit ; réglages gardés sur
+// l'appareil, posés avant l'affichage (script en tête de index.html).
 const root = document.documentElement;
-const SIDE = { min: 200, max: 420, def: 260 };
+const SIDE = { min: 200, max: 360, def: 250 };
 const handle = $(".side-resize");
 const sideW = () => parseInt(getComputedStyle(root).getPropertyValue("--side-w"), 10) || SIDE.def;
 function setSideW(w, save = true) {
@@ -1607,7 +1608,7 @@ handle.addEventListener("pointerdown", (e) => {
     handle.removeEventListener("pointercancel", up);
     handle.classList.remove("drag");
     document.body.classList.remove("resizing");
-    if (raw < SIDE.min - 60) { setSideW(w0); setMini(true); }  // tiré bien en deçà du minimum : le menu se replie
+    if (raw < SIDE.min - 60) { setSideW(w0); setMini(true); }  // tiré bien en deçà du minimum : le panneau se masque
     else setSideW(raw);
   };
   handle.addEventListener("pointermove", move);
@@ -1627,24 +1628,22 @@ handle.addEventListener("keydown", (e) => {
   setSideW(to);
 });
 
+// Panneau masqué : le bouton Filtres de la barre du haut (avec le nombre de filtres actifs) le rouvre.
 function setMini(on) {
   if (on) root.dataset.mini = ""; else delete root.dataset.mini;
-  const t = $("#side-toggle");
-  t.setAttribute("aria-expanded", String(!on));
-  t.querySelector(".txt").textContent = on ? "Déplier le menu" : "Replier le menu";
-  t.dataset.tip = on ? "Déplier le menu" : "";
+  $("#side-toggle").setAttribute("aria-expanded", String(!on));
+  $("#filters-open").setAttribute("aria-expanded", String(!on));
   try { if (on) localStorage.setItem("postero.sideMini", "1"); else localStorage.removeItem("postero.sideMini"); } catch { /* stockage indisponible */ }
   hideTip();
 }
-$("#side-toggle").addEventListener("click", () => setMini(!("mini" in root.dataset)));
+$("#side-toggle").addEventListener("click", () => { setMini(true); $("#filters-open").focus({ preventScroll: true }); });
 
-// Bulle au survol (ou au clavier) quand le menu est replié : nom, et nombre de titres pour un filtre.
+// Bulle au survol (ou au clavier) des boutons sans texte du menu (thème, compte, masquer les filtres).
 const tip = el("div", { id: "tip", role: "tooltip", hidden: true });
 document.body.append(tip);
 function hideTip() { tip.hidden = true; }
 function showTip(target) {
-  // Bulle : menu replié, ou bouton sans texte (thème, déconnexion).
-  if (!("mini" in root.dataset || target.classList.contains("tip-always")) || !matchMedia("(min-width:1000px)").matches) return hideTip();
+  if (!target.classList.contains("tip-always") || !matchMedia("(min-width:1000px)").matches) return hideTip();
   const label = target.dataset.tip || target.querySelector(".lbl")?.textContent || target.getAttribute("aria-label");
   if (!label) return hideTip();
   const n = target.querySelector(".n")?.textContent;
@@ -1660,7 +1659,7 @@ $(".side").addEventListener("pointerleave", hideTip);
 $(".side").addEventListener("focusin", (e) => { const t = tipTarget(e); if (t && t.matches(":focus-visible")) showTip(t); });
 $(".side").addEventListener("focusout", hideTip);
 $(".side-scroll").addEventListener("scroll", hideTip, { passive: true });
-if ("mini" in root.dataset) setMini(true);  // libellés du bouton selon l'état retenu
+if ("mini" in root.dataset) setMini(true);  // état des boutons selon le choix retenu
 
 // Taille des vignettes de la grille.
 $("#f-tiles").value = root.dataset.tiles || "m";
@@ -1697,17 +1696,18 @@ addEventListener("scroll", markToc, { passive: true });
 $(".side").addEventListener("click", (e) => { if (e.target.closest('button[data-tab="settings"]')) requestAnimationFrame(markToc); });
 
 // --- téléphone et tablette : feuille de filtres, raccourcis, page en cours -------------
-// Les réglages de la liste (type, tri, nombre, taille, scan) vont dans la feuille sur petit écran,
-// et reviennent dans la barre au-dessus de la grille sur ordinateur : un seul exemplaire de chaque.
+// Un seul exemplaire de chaque réglage de la liste. Le type : onglets sous la recherche sur petit écran,
+// en tête du panneau des filtres sur ordinateur. Tri, nombre, taille et scan : dans la feuille sur petit
+// écran, dans la barre au-dessus de la grille sur ordinateur.
 const small = matchMedia("(max-width:999px)");
 function placeListControls() {
   if (small.matches) {
-    $("#slot-type").append($("#f-type"));
+    $(".tools").after($("#f-type"));
     $("#slot-opts").append($(".list-opts"));
     $("#slot-scan").append($("#scan"));
   } else {
-    $(".tools .search").after($("#f-type"));
-    $("#f-type").after($("#scan"));
+    $("#slot-type").append($("#f-type"));
+    $(".tools .search").after($("#scan"));
     $(".list-head").append($(".list-opts"));
     closeSheet();
   }
@@ -1715,22 +1715,22 @@ function placeListControls() {
 small.addEventListener("change", placeListControls);
 placeListControls();
 
-const TYPE_LABEL = { "": "Tous types", Movie: "Films", Series: "Séries", Season: "Saisons" };
 const chevron = () => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.innerHTML = '<path d="m6 9 6 6 6-6"></path>'; return s; };
 const cross = () => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.innerHTML = '<path d="M6 6l12 12M18 6L6 18"></path>'; return s; };
 function renderQuick(total, pages) {
   const status = (STATUS_LIST.find(([v]) => v === F.status) || [, "Titres"])[1];
   const sort = $('#f-sort option[value="' + F.sort + '"]')?.textContent || "";
   const chip = (label, go, set) => el("button", { type: "button", class: set ? "set" : "", onclick: () => openSheet(go) }, label, chevron());
-  const off = (label, k) => el("button", { type: "button", class: "set", "aria-label": `Retirer le filtre ${label}`, onclick: () => setFilter(k, false) }, label, cross());
+  // Cases « Sans affiche » et « Nouveaux » : cochées ou décochées d'un toucher, sans ouvrir la feuille.
+  const box = (label, k) => el("button", { type: "button", class: "box" + (F[k] ? " set" : ""), "aria-pressed": String(!!F[k]),
+    onclick: () => setFilter(k, !F[k]) }, el("span", { class: "tick", "aria-hidden": "true" }), label);
   $("#quick").replaceChildren(
     chip(status, "f-status", F.status !== "todo"),
     chip(F.lib || "Toutes bibliothèques", "f-lib", !!F.lib),
-    chip(TYPE_LABEL[F.type] ?? "Tous types", "g-type", !!F.type),
-    chip(sort, "g-opts", F.sort !== "alpha"),
-    ...(F.missing ? [off("Sans affiche dans Emby", "missing")] : []),
-    ...(F.new ? [off("Nouveaux", "new")] : []));
-  const n = (F.status !== "todo") + !!F.lib + !!F.type + F.missing + F.new;
+    box("Sans affiche", "missing"), box("Nouveaux", "new"),
+    chip(sort, "g-opts", F.sort !== "alpha"));
+  // Pastille du bouton Filtres : les filtres actifs qu'on ne voit pas (le type a ses onglets sur petit écran).
+  const n = (F.status !== "todo") + !!F.lib + F.missing + F.new + (!small.matches && !!F.type);
   const c = $("#filters-open .count");
   c.hidden = !n; c.textContent = String(n);
   $("#filters-open").setAttribute("aria-label", n ? `Filtres (${n} actif${n > 1 ? "s" : ""})` : "Filtres");
@@ -1770,7 +1770,7 @@ function closeSheet() {
   $("#filters").style.removeProperty("--drag");
   if (sheetReturn && small.matches) sheetReturn.focus({ preventScroll: true });
 }
-$("#filters-open").addEventListener("click", () => openSheet());
+$("#filters-open").addEventListener("click", () => { if (small.matches) openSheet(); else { setMini(false); $("#side-toggle").focus({ preventScroll: true }); } });
 $("#sheet-done").addEventListener("click", closeSheet);
 $("#sheet-bg").addEventListener("click", closeSheet);
 addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("sheet-open")) closeSheet(); });
