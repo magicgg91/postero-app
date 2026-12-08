@@ -204,20 +204,30 @@ def list_items(type: str = "", library: str = "", q: str = "", status: str = "al
     applied, decided = db.applied_item_ids(), db.decisions()
     qn = q.lower().strip()
     out = []
+    # Compteurs de la barre latérale : par statut (avec les autres filtres) et par bibliothèque (avec les autres filtres).
+    counts = {"todo": 0, "redhead": 0, "done": 0, "ignored": 0, "all": 0}
+    lib_counts: dict[str, int] = {}
+
+    def keep(s: str, want: str) -> bool:
+        return want == "all" or s == want or (want == "todo" and s == "redhead")
+
     for it in by_id.values():
         if type and it["type"] != type:
-            continue
-        if library and it["library"] != library:
             continue
         if qn and qn not in _display(it).lower() and qn not in (it["original"] or "").lower():
             continue
         s, matches = _status(it, by_id, applied, decided)
-        if status == "todo" and s not in ("todo", "redhead"):
+        if keep(s, status):
+            lib_counts[it["library"]] = lib_counts.get(it["library"], 0) + 1
+        if library and it["library"] != library:
             continue
-        if status not in ("all", "todo") and s != status:
+        for k in counts:
+            counts[k] += keep(s, k)
+        if not keep(s, status):
             continue
         out.append({**it, "display": _display(it), "status": s, "redhead": len(matches)})
-    return {"total": len(out), "items": out[offset: offset + limit], "libraries": db.libraries()}
+    return {"total": len(out), "items": out[offset: offset + limit], "libraries": db.libraries(),
+            "counts": counts, "lib_counts": lib_counts}
 
 
 @app.get("/api/items/{item_id}")

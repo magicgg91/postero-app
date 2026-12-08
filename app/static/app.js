@@ -41,11 +41,14 @@ function toast(msg, ok = false) {
 const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message); } };
 
 // --- onglets ------------------------------------------------------------------
+document.body.dataset.tab = "items";
 $("#nav").addEventListener("click", (e) => {
-  const tab = e.target.dataset.tab;
-  if (!tab) return;
+  const b = e.target.closest("button[data-tab]");
+  if (!b) return;
+  const tab = b.dataset.tab;
   if (!$("#drawer").hidden) closeDrawer(false);
-  document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("on", b === e.target));
+  document.body.dataset.tab = tab;
+  document.querySelectorAll("#nav button").forEach((x) => x.classList.toggle("on", x === b));
   document.querySelectorAll("main > section").forEach((s) => (s.hidden = s.id !== "tab-" + tab));
   if (tab === "history") guard(loadHistory)();
   if (tab === "settings") guard(loadSettings)();
@@ -57,6 +60,9 @@ $("#nav").addEventListener("click", (e) => {
 // du navigateur, le rechargement et les liens gardent filtres et page.
 const LIMITS = [30, 60, 120, 240];
 const STATUS = { todo: "à traiter", redhead: "affiche importée", done: "remplacée", ignored: "ignorée" };
+// Statuts de la barre latérale : libellé du filtre et titre de la liste.
+const STATUS_LIST = [["todo", "À traiter"], ["redhead", "Affiche importée"], ["done", "Remplacés"], ["ignored", "Ignorés"], ["all", "Tous"]];
+const KIND = { Movie: "film", Series: "série", Season: "saison" };
 const F = { type: "", lib: "", status: "todo", q: "", page: 1, n: 60 };
 let lastTotal = 0;
 
@@ -70,8 +76,7 @@ function readUrl() {
   F.page = Math.max(1, parseInt(u.get("page"), 10) || 1);
   const n = Number(u.get("n")) || stored;
   F.n = LIMITS.includes(n) ? n : 60;
-  $("#f-type").value = F.type;
-  $("#f-status").value = F.status;
+  document.querySelectorAll("#f-type button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === F.type)));
   $("#f-q").value = F.q;
   $("#f-limit").value = String(F.n);
 }
@@ -125,26 +130,57 @@ function renderPager(box, total, pages) {
       !small && pages > size ? jump : ""));
 }
 
+const fmt = (n) => n.toLocaleString("fr-FR");
+
+// Barre latérale : statuts et bibliothèques avec leur nombre de titres.
+function renderFilters(d) {
+  $("#f-status").replaceChildren(...STATUS_LIST.map(([v, label]) =>
+    el("button", { type: "button", class: "fbtn st-" + v, "aria-pressed": String(F.status === v), onclick: () => setFilter("status", v) },
+      el("span", { class: "dot", "aria-hidden": "true" }), el("span", { class: "lbl" }, label),
+      el("span", { class: "n" }, fmt(d.counts[v] || 0)))));
+  const libs = [["", "Toutes", Object.values(d.lib_counts).reduce((a, b) => a + b, 0)],
+    ...d.libraries.map((l) => [l, l, d.lib_counts[l] || 0])];
+  $("#f-lib").replaceChildren(...libs.map(([v, label, n]) =>
+    el("button", { type: "button", class: "fbtn", "aria-pressed": String(F.lib === v), onclick: () => setFilter("lib", v) },
+      el("span", { class: "lbl" }, label), el("span", { class: "n" }, fmt(n)))));
+}
+
+// Cases animées le temps du chargement (seulement si la grille est vide : sinon on garde l'ancienne page en place).
+function skeletons(n) {
+  if ($("#grid").children.length && !$("#grid .empty")) return;
+  $("#grid").replaceChildren(...Array.from({ length: Math.min(n, 18) }, () => el("div", { class: "tile skel", "aria-hidden": "true" })));
+}
+
+function tile(it) {
+  const kind = KIND[it.type] || "";
+  const label = STATUS[it.status] + (it.status === "redhead" && it.redhead > 1 ? ` (${it.redhead})` : "");
+  const t = el("button", { type: "button", class: "tile skel", onclick: () => openDrawer(it.id),
+    "aria-label": `${it.display}${it.year ? ` (${it.year})` : ""}, ${kind}, ${label}` },
+    el("img", { loading: "lazy", alt: "", src: `/api/emby-image/${it.id}?w=300`,
+      onload: () => t.classList.remove("skel"),
+      onerror: (e) => { e.target.remove(); t.classList.remove("skel"); t.classList.add("noimg"); } }),
+    el("span", { class: "fallback", "aria-hidden": "true" }, it.display),
+    el("span", { class: "dot st-" + it.status, title: label, "aria-hidden": "true" }),
+    el("span", { class: "over", "aria-hidden": "true" },
+      el("span", { class: "t" }, it.display),
+      el("span", { class: "m" }, [it.year, kind, label].filter(Boolean).join(" · ")),
+      el("span", { class: "cta" }, "Choisir une affiche")));
+  return t;
+}
+
 async function loadItems() {
   const p = new URLSearchParams({
     type: F.type, library: F.lib, q: F.q, status: F.status, limit: F.n, offset: (F.page - 1) * F.n,
   });
+  skeletons(F.n);
   const d = await api("/api/items?" + p);
   const pages = Math.max(1, Math.ceil(d.total / F.n));
   if (F.page > pages) { F.page = pages; writeUrl(false); return loadItems(); }
   lastTotal = d.total;
-  const sel = $("#f-lib");
-  sel.replaceChildren(el("option", { value: "" }, "Toutes bibliothèques"),
-    ...d.libraries.map((l) => el("option", { value: l, selected: l === F.lib }, l)));
-  $("#grid").replaceChildren(...d.items.map((it) =>
-    el("div", { class: "card", onclick: () => openDrawer(it.id) },
-      el("img", { class: "img", loading: "lazy", src: `/api/emby-image/${it.id}?w=240`, alt: "", onerror: (e) => (e.target.style.visibility = "hidden") }),
-      el("div", { class: "meta" },
-        el("span", { class: "t", title: it.display }, it.display),
-        el("span", { class: "muted" }, [it.year || "", it.type === "Movie" ? "film" : it.type === "Series" ? "série" : "saison"].filter(Boolean).join(" · ")),
-        el("br"),
-        el("span", { class: "badge " + it.status }, STATUS[it.status] + (it.status === "redhead" && it.redhead > 1 ? ` (${it.redhead})` : "")),
-      ))));
+  renderFilters(d);
+  const title = (STATUS_LIST.find(([v]) => v === F.status) || [, "Titres"])[1];
+  $("#list-title").replaceChildren(title, " ", el("span", { class: "n" }, fmt(d.total)));
+  $("#grid").replaceChildren(...d.items.map(tile));
   if (!d.total) {
     $("#grid").replaceChildren(el("p", { class: "muted empty" }, F.q || F.type || F.lib
       ? "Aucun titre pour ces filtres."
@@ -163,14 +199,18 @@ function goPage(page) {
 }
 
 function setFilter(key, value, push = true) {
+  if (!$("#drawer").hidden) closeDrawer(false); // filtre choisi dans la barre latérale pendant qu'une fiche est ouverte
   F[key] = value;
   F.page = 1;
   writeUrl(push);
   guard(loadItems)();
 }
-$("#f-type").addEventListener("change", (e) => setFilter("type", e.target.value));
-$("#f-lib").addEventListener("change", (e) => setFilter("lib", e.target.value));
-$("#f-status").addEventListener("change", (e) => setFilter("status", e.target.value));
+$("#f-type").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-v]");
+  if (!b || b.dataset.v === F.type) return;
+  document.querySelectorAll("#f-type button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  setFilter("type", b.dataset.v);
+});
 $("#f-limit").addEventListener("change", (e) => {
   // Garde en vue le premier titre affiché en changeant le nombre par page.
   const firstIndex = (F.page - 1) * F.n;
@@ -207,7 +247,7 @@ document.addEventListener("keydown", (e) => {
 });
 $("#scan").addEventListener("click", guard(async () => {
   $("#scan").disabled = true;
-  $("#scan").textContent = "Scan en cours…";
+  $("#scan").replaceChildren("Scan en cours…");
   try {
     const r = await api("/api/scan", { method: "POST" });
     toast(`${r.total} titre(s) lus dans Emby`, true);
@@ -216,7 +256,7 @@ $("#scan").addEventListener("click", guard(async () => {
     await loadItems();
   } finally {
     $("#scan").disabled = false;
-    $("#scan").textContent = "Scanner Emby";
+    $("#scan").replaceChildren("Scanner", el("span", { class: "opt" }, " Emby"));
   }
 }));
 

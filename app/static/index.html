@@ -4,38 +4,51 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Postero</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;display=swap">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
+<div class="side">
 <header>
-  <h1>Postero</h1>
-  <nav id="nav">
-    <button data-tab="items" class="on">Titres</button>
-    <button data-tab="import">Import</button>
-    <button data-tab="history">Journal</button>
-    <button data-tab="settings">Réglages</button>
+  <h1 class="brand">postero<span>.</span></h1>
+  <nav id="nav" aria-label="Sections">
+    <button type="button" data-tab="items" aria-label="Titres" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"></rect><rect x="14" y="3" width="7" height="9" rx="1"></rect><rect x="3" y="15" width="7" height="6" rx="1"></rect><rect x="14" y="15" width="7" height="6" rx="1"></rect></svg><span>Titres</span></button>
+    <button type="button" data-tab="import" aria-label="Import"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"></path></svg><span>Import</span></button>
+    <button type="button" data-tab="history" aria-label="Journal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg><span>Journal</span></button>
+    <button type="button" data-tab="settings" aria-label="Réglages"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"></path></svg><span>Réglages</span></button>
   </nav>
 </header>
+<div id="filters">
+  <div class="fgroup">
+    <h2 id="f-status-h">Statut</h2>
+    <div id="f-status" class="flist" role="group" aria-labelledby="f-status-h"></div>
+  </div>
+  <div class="fgroup">
+    <h2 id="f-lib-h">Bibliothèques</h2>
+    <div id="f-lib" class="flist" role="group" aria-labelledby="f-lib-h"></div>
+  </div>
+</div>
+</div>
 <div id="toast" hidden></div>
 
 <main>
   <section id="tab-items">
-    <div class="bar">
-      <select id="f-type">
-        <option value="">Tous types</option>
-        <option value="Movie">Films</option>
-        <option value="Series">Séries</option>
-        <option value="Season">Saisons</option>
-      </select>
-      <select id="f-lib"><option value="">Toutes bibliothèques</option></select>
-      <select id="f-status">
-        <option value="todo">À traiter</option>
-        <option value="redhead">Affiche importée disponible</option>
-        <option value="done">Remplacés</option>
-        <option value="ignored">Ignorés</option>
-        <option value="all">Tous</option>
-      </select>
-      <input id="f-q" type="search" placeholder="Rechercher un titre">
+    <div class="tools">
+      <label class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <input id="f-q" type="search" placeholder="Rechercher un titre" aria-label="Rechercher un titre">
+      </label>
+      <div id="f-type" class="seg" role="group" aria-label="Type">
+        <button type="button" data-v="">Tous</button>
+        <button type="button" data-v="Movie">Films</button>
+        <button type="button" data-v="Series">Séries</button>
+        <button type="button" data-v="Season">Saisons</button>
+      </div>
+      <button id="scan" type="button" class="primary">Scanner<span class="opt"> Emby</span></button>
+    </div>
+    <div class="list-head">
+      <h2 id="list-title">À traiter</h2>
       <label class="inline muted">Par page
         <select id="f-limit">
           <option value="30">30</option>
@@ -44,7 +57,6 @@
           <option value="240">240</option>
         </select>
       </label>
-      <button id="scan" class="primary">Scanner Emby</button>
     </div>
     <nav class="pager" id="pager-top" aria-label="Pages"></nav>
     <div id="grid" class="grid"></div>
@@ -76,7 +88,7 @@
       <label>Clé API Emby<input name="emby_key" type="password" placeholder=""></label>
       <label>Clé API TMDB (v3 ou jeton v4)<input name="tmdb_key" type="password"></label>
       <label>Dossier d'import (vu par l'outil)<input name="import_dir"></label>
-      <label>Correspondance de chemins (une règle par ligne : <code>chemin Emby=chemin de l'outil</code>)
+      <label><span>Correspondance de chemins (une règle par ligne : <code>chemin Emby=chemin de l'outil</code>)</span>
         <textarea name="path_map" rows="3" placeholder="/mnt/nas/films=/media/films"></textarea></label>
       <label>Mode d'écriture
         <select name="write_mode">

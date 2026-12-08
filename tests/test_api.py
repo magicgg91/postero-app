@@ -198,6 +198,26 @@ def test_tpdb_season_uses_season_filter(env, monkeypatch):
     assert r["results"] == [] and r["title"]["url"].endswith("/posters/77?season=1")
 
 
+def test_items_counts_for_sidebar(env):
+    client, *_ = env
+    client.post("/api/scan")
+    client.post("/api/items/20/decision", json={"status": "ignored"})
+    try:
+        d = client.get("/api/items?status=todo").json()
+        c = d["counts"]
+        # par statut, avec les autres filtres (aucun ici) ; « à traiter » compte aussi les affiches importées
+        assert c["all"] == 3 and c["ignored"] >= 1 and c["todo"] + c["done"] + c["ignored"] == 3
+        assert c["redhead"] <= c["todo"] and d["total"] == c["todo"]
+        # par bibliothèque, avec le statut choisi : Severance (ignorée) ne compte pas dans « à traiter »
+        assert sum(d["lib_counts"].values()) == c["todo"] and d["lib_counts"].get("Séries", 0) <= 1
+        d = client.get("/api/items?status=all&library=Films").json()
+        assert d["counts"]["all"] == 1 and d["lib_counts"] == {"Films": 1, "Séries": 2}
+        d = client.get("/api/items?status=all&type=Series").json()
+        assert d["counts"]["all"] == 1 and d["lib_counts"] == {"Séries": 1}
+    finally:
+        client.post("/api/items/20/decision", json={"status": "todo"})
+
+
 def test_unignore(env):
     client, *_ = env
     client.post("/api/scan")
