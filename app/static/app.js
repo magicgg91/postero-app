@@ -316,7 +316,7 @@ async function openDrawer(id, push = true) {
   const t = d.target;
   $("#d-target").textContent = t.error ? "Écriture impossible : " + t.error
     : `Fichier visé : ${t.dir}/${t.file} (${t.reason})${t.dir_exists ? "" : " — dossier introuvable pour l'outil"}`;
-  $("#preview").hidden = true; $("#p-hint").hidden = false; $("#a-out").textContent = "";
+  $("#preview").hidden = true; $("#p-hint").hidden = false; showResult("");
   $("#c-lang").value = "";
   updateActions();
   showDrawer(true);
@@ -482,15 +482,40 @@ async function refreshItem() {
   updateActions();
 }
 
+// Résultat sous les boutons : une phrase, pas le détail technique (il reste dans le Journal).
+function showResult(kind, ...lines) {
+  $("#a-out").className = "msg " + kind;
+  $("#a-out").replaceChildren(...lines.map((l) => el("p", {}, l)));
+}
+
+function planLines(plan) {
+  const out = [];
+  if (plan.file) {
+    out.push(`Fichier : ${plan.file}` + (plan.dir_exists ? "" : " — dossier introuvable pour l'outil"));
+    if (plan.conflicts?.length) out.push(`${plan.conflicts.length} fichier(s) existant(s) remplacé(s), sauvegardé(s) avant.`);
+  }
+  if (plan.api) out.push("Emby : l'image sera envoyée par l'API.");
+  return out;
+}
+
 async function doApply(dry) {
   if (!S.source) throw new Error("Choisissez d'abord une affiche");
   const body = { item_id: S.item.id, source: S.source, style: $("#raw").checked ? null : S.style, dry_run: dry };
   if ($("#a-mode").value) body.mode = $("#a-mode").value;
-  const r = await api("/api/apply", { json: body });
-  $("#a-out").textContent = r.dry_run
-    ? "Simulation — rien n'a été écrit :\n" + JSON.stringify(r.plan, null, 2)
-    : "Enregistré :\n" + JSON.stringify(r.detail, null, 2);
-  if (!r.dry_run) { toast("Affiche enregistrée", true); loadItems().catch(() => {}); refreshItem().catch(() => {}); }
+  showResult("", dry ? "Simulation…" : "Enregistrement…");
+  let r;
+  try {
+    r = await api("/api/apply", { json: body });
+  } catch (e) {
+    showResult("err", `Erreur : ${e.message}`);
+    return;
+  }
+  if (r.dry_run) {
+    showResult("", "Simulation : rien n'a été écrit.", ...planLines(r.plan));
+    return;
+  }
+  showResult("ok", "Enregistré.");
+  loadItems().catch(() => {}); refreshItem().catch(() => {});
 }
 $("#a-sim").addEventListener("click", guard(() => doApply(true)));
 $("#a-go").addEventListener("click", guard(async () => {
