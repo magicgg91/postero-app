@@ -126,47 +126,84 @@
 
 <aside id="drawer" role="dialog" aria-modal="true" aria-labelledby="d-title" hidden>
   <div class="drawer-head">
-    <button id="d-back" type="button" class="back" title="Retour aux titres (Échap)">‹ Titres</button>
-    <h2 id="d-title"></h2>
-    <span id="d-status" class="badge"></span>
-    <span class="d-nav" role="group" aria-label="Titre voisin">
-      <button id="d-prev" type="button" aria-label="Titre précédent" disabled>‹</button>
-      <span id="d-pos" class="muted"></span>
-      <button id="d-next" type="button" aria-label="Titre suivant" disabled>›</button>
-    </span>
+    <button id="d-back" type="button" class="back" title="Retour aux titres (Échap)" aria-label="Retour aux titres">‹<span> Titres</span></button>
+    <div class="d-name">
+      <h2 id="d-title"></h2>
+      <p class="d-meta"><span id="d-meta" class="muted"></span><span id="d-status" class="chip"></span></p>
+    </div>
+    <div class="d-actions">
+      <button id="a-original" type="button" hidden title="Annule tout ce que Postero a écrit pour ce titre, de la plus récente à la plus ancienne opération">Revenir à l'origine</button>
+      <button id="a-ignore" type="button">Ignorer</button>
+    </div>
+    <div class="d-bar">
+      <button id="a-sim" type="button" title="Montre le fichier qui serait écrit, sans rien modifier">Simuler</button>
+      <button id="a-go" type="button" class="primary">Enregistrer</button>
+      <span class="d-nav" role="group" aria-label="Titre voisin">
+        <button id="d-prev" type="button" aria-label="Titre précédent" disabled>‹</button>
+        <span id="d-pos" class="muted"></span>
+        <button id="d-next" type="button" aria-label="Titre suivant" disabled>›</button>
+      </span>
+    </div>
     <button id="d-close" type="button" aria-label="Fermer" title="Fermer (Échap)">✕</button>
   </div>
-  <p id="d-target" class="muted"></p>
-  <div class="cols">
-    <div class="col">
-      <h3>Affiches disponibles</h3>
-      <div id="c-current"></div>
-      <h4 id="c-tpdb-h">ThePosterDB <button id="c-tpdb-reload" type="button">Relancer la recherche</button></h4>
-      <p id="c-tpdb-msg" class="muted"></p><div id="c-tpdb" class="thumbs"></div>
-      <h4>Importées</h4><div id="c-redhead" class="thumbs"></div>
-      <h4>TMDB <select id="c-lang"><option value="">langues par défaut</option><option value="fr,null">fr + sans texte</option><option value="en,null">en + sans texte</option><option value="null">sans texte</option><option value="fr">fr</option><option value="en">en</option></select></h4>
-      <p id="c-tmdb-err" class="muted"></p><div id="c-tmdb" class="thumbs"></div>
-    </div>
-    <div class="col">
-      <h3>Aperçu</h3>
-      <img id="preview" alt="Aperçu" hidden>
-      <p id="p-hint" class="muted">Choisissez une affiche à gauche.</p>
-      <label class="check"><input type="checkbox" id="raw"> Appliquer l'affiche telle quelle, sans retouche</label>
-      <div id="style"></div>
-      <div class="bar">
-        <select id="preset"><option value="">Modèle de style…</option></select>
-        <button id="preset-save">Enregistrer le modèle</button>
-        <button id="preset-del">Supprimer</button>
+
+  <div class="fiche">
+    <section class="panel src" aria-label="Sources">
+      <div class="tabs" role="tablist" aria-label="Sources des affiches">
+        <button type="button" role="tab" id="t-tpdb" data-src="tpdb" aria-controls="p-tpdb">ThePosterDB <span class="n"></span></button>
+        <button type="button" role="tab" id="t-import" data-src="import" aria-controls="p-import">Importées <span class="n"></span></button>
+        <button type="button" role="tab" id="t-tmdb" data-src="tmdb" aria-controls="p-tmdb">TMDB <span class="n"></span></button>
+        <button type="button" role="tab" id="t-emby" data-src="emby" aria-controls="p-emby">Actuelle</button>
       </div>
-      <div class="bar">
-        <select id="a-mode"><option value="">Mode des réglages</option><option value="file">Fichier</option><option value="api">API</option><option value="both">Les deux</option></select>
-        <button id="a-sim">Simuler</button>
-        <button id="a-go" class="primary">Enregistrer</button>
-        <button id="a-ignore">Ignorer ce titre</button>
-        <button id="a-original" hidden title="Annule tout ce que Postero a écrit pour ce titre, de la plus récente à la plus ancienne opération">Revenir à l'affiche d'origine</button>
+      <div id="p-tpdb" class="tabpanel" role="tabpanel" aria-labelledby="t-tpdb">
+        <p id="c-tpdb-msg" class="note"></p>
+        <div id="c-tpdb" class="thumbs"></div>
+        <button id="c-tpdb-reload" type="button" class="small">Relancer la recherche</button>
       </div>
+      <div id="p-import" class="tabpanel" role="tabpanel" aria-labelledby="t-import" hidden>
+        <p class="note">Affiches de votre dossier d'import qui correspondent à ce titre.</p>
+        <div id="c-redhead" class="thumbs"></div>
+      </div>
+      <div id="p-tmdb" class="tabpanel" role="tabpanel" aria-labelledby="t-tmdb" hidden>
+        <label class="note lang">Langues
+          <select id="c-lang"><option value="">par défaut</option><option value="fr,null">fr + sans texte</option><option value="en,null">en + sans texte</option><option value="null">sans texte</option><option value="fr">fr</option><option value="en">en</option></select>
+        </label>
+        <p id="c-tmdb-err" class="note"></p>
+        <div id="c-tmdb" class="thumbs"></div>
+      </div>
+      <div id="p-emby" class="tabpanel" role="tabpanel" aria-labelledby="t-emby" hidden>
+        <p class="note">L'affiche actuelle d'Emby, pour la retoucher (titre, cadre, dégradé).</p>
+        <div id="c-current"></div>
+      </div>
+    </section>
+
+    <section class="panel cmp" aria-label="Comparaison avant et après">
+      <div class="cmp-labels" aria-hidden="true"><span>Avant</span><span>Après</span></div>
+      <div id="cmp" class="cmp-box">
+        <img id="before" alt="Affiche actuelle">
+        <img id="preview" alt="Aperçu de la nouvelle affiche">
+        <div class="cmp-line" aria-hidden="true"></div>
+      </div>
+      <label class="cmp-range">Glisser pour comparer <input id="split" type="range" min="0" max="100" value="50"></label>
+      <p id="p-hint" class="note center" hidden>Choisissez une affiche dans les sources.</p>
       <div id="a-out" class="msg" role="status" aria-live="polite"></div>
-    </div>
+      <p id="d-target" class="note center"></p>
+    </section>
+
+    <section class="panel insp" aria-label="Retouches">
+      <label class="raw"><input type="checkbox" id="raw"> Telle quelle, sans retouche</label>
+      <div id="style"></div>
+      <div class="insp-foot">
+        <div class="row">
+          <select id="preset" aria-label="Modèle de style"><option value="">Modèle de style…</option></select>
+          <button id="preset-save" type="button" title="Enregistrer les réglages actuels comme modèle">Enregistrer</button>
+          <button id="preset-del" type="button" aria-label="Supprimer le modèle" title="Supprimer le modèle choisi">✕</button>
+        </div>
+        <label class="note">Écriture pour ce titre
+          <select id="a-mode"><option value="">comme dans les réglages</option><option value="file">fichier</option><option value="api">API Emby</option><option value="both">les deux</option></select>
+        </label>
+      </div>
+    </section>
   </div>
 </aside>
 <script src="/static/app.js"></script>

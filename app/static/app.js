@@ -279,7 +279,8 @@ $("#scan").addEventListener("click", guard(async () => {
 }));
 
 // --- éditeur ------------------------------------------------------------------
-const S = { item: null, source: null, thumb: "", style: null, fonts: [], presets: {}, req: 0 };
+const S = { item: null, source: null, thumb: "", style: null, fonts: [], presets: {}, req: 0,
+  tab: "tpdb", tabTouched: false, n: {}, tpdbOn: true };
 
 const defaultStyle = (item) => ({
   frame: { enabled: false, thickness: 40, color: "#ffffff" },
@@ -334,11 +335,21 @@ async function openDrawer(id, push = true) {
   const d = await api("/api/items/" + id);
   S.item = d; S.source = null; S.style = defaultStyle(d);
   $("#d-title").textContent = d.display;
+  $("#d-meta").textContent = [d.year, KIND[d.type]].filter(Boolean).join(" · ");
   const t = d.target;
   $("#d-target").textContent = t.error ? "Écriture impossible : " + t.error
-    : `Fichier visé : ${t.dir}/${t.file} (${t.reason})${t.dir_exists ? "" : " — dossier introuvable pour l'outil"}`;
-  $("#preview").hidden = true; $("#p-hint").hidden = false; showResult("");
+    : `Fichier visé : ${t.dir}/${t.file}${t.dir_exists ? "" : " (dossier introuvable pour l'outil)"}`;
+  $("#d-target").title = t.reason || "";
+  $("#p-hint").hidden = true; showResult("");
   $("#c-lang").value = "";
+  // Avant / après : l'affiche actuelle d'Emby à gauche du curseur, l'aperçu à droite.
+  $("#cmp").classList.remove("no-before");
+  $("#before").src = `/api/emby-image/${d.id}?w=600&v=${Date.now()}`;
+  setSplit(50);
+  Object.assign(S, { tabTouched: false, n: {}, tpdbOn: true });
+  for (const k of ["tpdb", "import", "tmdb"]) $(`#t-${k} .n`).textContent = "";
+  $("#t-tpdb").hidden = false;
+  showTab(d.status === "redhead" ? "import" : "tpdb");
   updateActions();
   showDrawer(true);
   buildStyle();
@@ -373,20 +384,61 @@ function goNeighbor(k) {
   guard(openDrawer)(NB[k].id, "replace");
 }
 $("#d-prev").addEventListener("click", () => goNeighbor("prev"));
+
+// Onglets des sources. Tant qu'on n'a pas cliqué un onglet, le premier qui a des affiches s'ouvre :
+// importées, puis ThePosterDB, puis TMDB.
+const SOURCES = ["tpdb", "import", "tmdb", "emby"];
+function showTab(k, byUser = false) {
+  if (byUser) S.tabTouched = true;
+  S.tab = k;
+  for (const t of SOURCES) {
+    $("#t-" + t).setAttribute("aria-selected", String(t === k));
+    $("#p-" + t).hidden = t !== k;
+  }
+}
+function setCount(k, n) {
+  S.n[k] = n;
+  $(`#t-${k} .n`).textContent = n == null ? "" : String(n);
+  if (S.tabTouched) return;
+  const pick = ["import", "tpdb", "tmdb"].find((t) => S.n[t] > 0 && (t !== "tpdb" || S.tpdbOn));
+  if (pick) showTab(pick);
+  else if (!S.tpdbOn && S.tab === "tpdb") showTab("tmdb");
+}
+$(".tabs").addEventListener("click", (e) => {
+  const b = e.target.closest("[role=tab]");
+  if (b) showTab(b.dataset.src, true);
+});
+
+// Curseur avant / après : le champ « range », ou un glisser directement sur l'image.
+function setSplit(v) {
+  v = Math.max(0, Math.min(100, Math.round(v)));
+  $("#cmp").style.setProperty("--split", v + "%");
+  $("#split").value = v;
+}
+$("#split").addEventListener("input", (e) => setSplit(Number(e.target.value)));
+$("#before").addEventListener("error", () => $("#cmp").classList.add("no-before"));
+{
+  const box = $("#cmp");
+  const at = (e) => { const r = box.getBoundingClientRect(); setSplit(((e.clientX - r.left) / r.width) * 100); };
+  box.addEventListener("pointerdown", (e) => { box.setPointerCapture(e.pointerId); at(e); });
+  box.addEventListener("pointermove", (e) => { if (box.hasPointerCapture(e.pointerId)) at(e); });
+}
 $("#d-next").addEventListener("click", () => goNeighbor("next"));
 
 async function loadTpdb(refresh) {
   const id = S.item.id, box = $("#c-tpdb"), msg = $("#c-tpdb-msg");
   box.replaceChildren();
-  $("#c-tpdb-h").hidden = false;
   msg.textContent = "Recherche sur ThePosterDB…";
   const d = await api(`/api/items/${id}/tpdb?refresh=${refresh ? "true" : "false"}`);
   if (S.item.id !== id) return;
-  if (!d.enabled) { $("#c-tpdb-h").hidden = true; msg.textContent = ""; return; }
-  if (d.error) { msg.textContent = d.error; return; }
+  if (!d.enabled) {
+    S.tpdbOn = false; $("#t-tpdb").hidden = true; msg.textContent = "";
+    setCount("tpdb", null); return;
+  }
+  if (d.error) { msg.textContent = d.error; setCount("tpdb", 0); return; }
   if (!d.title) {
     msg.textContent = `Aucun titre trouvé sur ThePosterDB pour « ${d.searched.join(" » / « ")} ».`;
-    return;
+    setCount("tpdb", 0); return;
   }
   const mine = d.results.filter((r) => r.mine).length;
   const name = `${d.title.name}${d.title.year ? ` (${d.title.year})` : ""}`;
@@ -401,6 +453,7 @@ async function loadTpdb(refresh) {
     if (r.mine) f.classList.add("mine");
     return f;
   }));
+  setCount("tpdb", d.results.length);
 }
 $("#c-tpdb-reload").addEventListener("click", guard(() => loadTpdb(true)));
 
@@ -416,6 +469,8 @@ async function loadCandidates() {
     : [el("span", { class: "muted" }, "Aucune affiche importée ne correspond.")]));
   $("#c-tmdb-err").textContent = d.tmdb_error || (d.tmdb_guess ? "Identifiant TMDB deviné d'après le titre : à vérifier." : "");
   $("#c-tmdb").replaceChildren(...d.tmdb.map((p) => thumb("tmdb", p.file_path, p.thumb, `${p.lang} · ${p.width}×${p.height}`)));
+  setCount("import", d.redhead.length);
+  setCount("tmdb", d.tmdb.length);
 }
 $("#c-lang").addEventListener("change", guard(loadCandidates));
 $("#d-close").addEventListener("click", () => closeDrawer());
@@ -430,9 +485,12 @@ function selectSource(kind, ref, src, fig) {
     : kind === "emby" ? `/api/emby-image/${ref}?w=600` : src.replace("/w342/", "/w500/");
   $("#raw").checked = kind !== "tmdb"; // actuelle, import, ThePosterDB : telles quelles par défaut (retouche = à décocher)
   $("#p-hint").hidden = true;
+  rawState();
   schedulePreview(0);
 }
-$("#raw").addEventListener("change", () => schedulePreview(0));
+// « Telle quelle » : les retouches restent visibles mais grisées.
+function rawState() { $("#style").classList.toggle("off", $("#raw").checked); }
+$("#raw").addEventListener("change", () => { rawState(); schedulePreview(0); });
 
 let pvTimer;
 function schedulePreview(delay = 300) {
@@ -442,17 +500,17 @@ function schedulePreview(delay = 300) {
 async function preview() {
   if (!S.source) return;
   const n = ++S.req, img = $("#preview");
-  img.hidden = false;
   if ($("#raw").checked) { img.src = S.thumb; return; }
   const r = await api("/api/preview", { json: { source: S.source, style: S.style } });
   const url = URL.createObjectURL(await r.blob());
   if (n === S.req) img.src = url;
 }
 
-function field(label, input) { return el("label", {}, label, input); }
+function field(label, input, cls = "") { return el("label", { class: "f " + cls }, el("span", {}, label), input); }
 function bind(obj, key, input, kind) {
   input.addEventListener("input", () => {
     obj[key] = kind === "check" ? input.checked : kind === "num" ? Number(input.value) : input.value;
+    hints();
     schedulePreview();
   });
   return input;
@@ -464,30 +522,47 @@ function select(obj, key, options) {
   const s = el("select", {}, ...options.map(([v, t]) => el("option", { value: v, selected: obj[key] === v }, t)));
   return bind(obj, key, s);
 }
+const toggle = (obj, label) => el("label", { class: "toggle" }, check(obj, "enabled"), label);
 
+// Retouches en accordéons ; le résumé de chacun dit son état (désactivé, réglages principaux, texte).
+const POS = { top: "haut", middle: "milieu", bottom: "bas" };
+const HINTS = [
+  () => S.style.frame.enabled ? `${S.style.frame.thickness} px` : "désactivé",
+  () => S.style.gradient.enabled ? `${POS[S.style.gradient.position]} · ${S.style.gradient.opacity} %` : "désactivé",
+  ...[0, 1].map((i) => () => {
+    const t = S.style.texts[i].text.replace(/\s+/g, " ").trim();
+    return t ? (t.length > 22 ? t.slice(0, 21) + "…" : t) : "vide";
+  }),
+];
+function hints() { document.querySelectorAll("#style summary .hint").forEach((h, i) => { h.textContent = HINTS[i](); }); }
+function section(title, open, ...body) {
+  return el("details", { open }, el("summary", {}, el("span", {}, title), el("span", { class: "hint" })),
+    el("div", { class: "fields" }, ...body));
+}
 function buildStyle() {
-  const st = S.style, box = $("#style");
+  const st = S.style;
   const parts = [
-    el("fieldset", {}, el("legend", {}, "Cadre"),
-      el("div", { class: "row" }, field("Actif", check(st.frame, "enabled")), field("Épaisseur (px)", num(st.frame, "thickness", 0, 200)), field("Couleur", color(st.frame, "color")))),
-    el("fieldset", {}, el("legend", {}, "Dégradé"),
-      el("div", { class: "row" }, field("Actif", check(st.gradient, "enabled")), field("Couleur", color(st.gradient, "color")),
-        field("Opacité (%)", num(st.gradient, "opacity", 0, 100)), field("Hauteur (%)", num(st.gradient, "height", 5, 100)),
-        field("Position", select(st.gradient, "position", [["bottom", "Bas"], ["top", "Haut"]])))),
+    section("Cadre", st.frame.enabled, toggle(st.frame, "Cadre autour de l'affiche"),
+      field("Épaisseur (px)", num(st.frame, "thickness", 0, 200)), field("Couleur", color(st.frame, "color"))),
+    section("Dégradé", true, toggle(st.gradient, "Dégradé derrière le texte"),
+      field("Opacité (%)", num(st.gradient, "opacity", 0, 100)), field("Hauteur (%)", num(st.gradient, "height", 5, 100)),
+      field("Position", select(st.gradient, "position", [["bottom", "Bas"], ["top", "Haut"]])), field("Couleur", color(st.gradient, "color"))),
   ];
   st.texts.forEach((t, i) => {
-    const ta = bind(t, "text", el("textarea", { rows: 2 }, t.text));
-    parts.push(el("fieldset", {}, el("legend", {}, `Texte ${i + 1}`), ta,
-      el("div", { class: "row" },
-        field("Police", select(t, "font", [["", "Par défaut"], ...S.fonts.map((f) => [f, f])])),
-        field("Taille", num(t, "size", 10, 400)), field("Couleur", color(t, "color"))),
-      el("div", { class: "row" },
-        field("Position", select(t, "position", [["top", "Haut"], ["middle", "Milieu"], ["bottom", "Bas"]])),
-        field("Décalage (px)", num(t, "offset", -1500, 1500)),
-        field("Alignement", select(t, "align", [["center", "Centré"], ["left", "Gauche"], ["right", "Droite"]])),
-        field("Majuscules", check(t, "upper")), field("Ombre", check(t, "shadow")))));
+    parts.push(section(`Texte ${i + 1}`, i === 0,
+      field("Texte", bind(t, "text", el("textarea", { rows: 2 }, t.text)), "wide"),
+      field("Police", select(t, "font", [["", "Par défaut"], ...S.fonts.map((f) => [f, f])]), "wide"),
+      field("Taille", num(t, "size", 10, 400)), field("Couleur", color(t, "color")),
+      field("Position", select(t, "position", [["top", "Haut"], ["middle", "Milieu"], ["bottom", "Bas"]])),
+      field("Décalage (px)", num(t, "offset", -1500, 1500)),
+      field("Alignement", select(t, "align", [["center", "Centré"], ["left", "Gauche"], ["right", "Droite"]])),
+      el("div", { class: "f checks" },
+        el("label", { class: "toggle" }, check(t, "upper"), "Majuscules"),
+        el("label", { class: "toggle" }, check(t, "shadow"), "Ombre"))));
   });
-  box.replaceChildren(...parts);
+  $("#style").replaceChildren(...parts);
+  hints();
+  rawState();
 }
 
 // modèles de style
@@ -518,9 +593,10 @@ $("#preset-del").addEventListener("click", guard(async () => {
 // Statut du titre et boutons qui en dépendent (ignorer ou non, retour à l'affiche d'origine).
 function updateActions() {
   const d = S.item;
-  $("#d-status").className = "badge " + d.status;
-  $("#d-status").textContent = STATUS[d.status];
-  $("#a-ignore").textContent = d.status === "ignored" ? "Ne plus ignorer" : "Ignorer ce titre";
+  const st = STATUS[d.status];
+  $("#d-status").className = "chip st-" + d.status;
+  $("#d-status").replaceChildren(el("span", { class: "dot" }), st[0].toUpperCase() + st.slice(1));
+  $("#a-ignore").textContent = d.status === "ignored" ? "Ne plus ignorer" : "Ignorer";
   $("#a-original").hidden = !d.applied_count;
 }
 async function refreshItem() {
@@ -530,9 +606,12 @@ async function refreshItem() {
 }
 
 // Résultat sous les boutons : une phrase, pas le détail technique (il reste dans le Journal).
+const PHONE = window.matchMedia("(max-width: 759px)");
 function showResult(kind, ...lines) {
   $("#a-out").className = "msg " + kind;
   $("#a-out").replaceChildren(...lines.map((l) => el("p", {}, l)));
+  // Sur téléphone, les boutons sont en bas de l'écran, loin du message : il s'affiche aussi en bulle.
+  if (PHONE.matches && kind) toast(lines.join(" "), kind !== "err");
 }
 
 function planLines(plan) {
@@ -558,7 +637,7 @@ async function doApply(dry) {
     return;
   }
   if (r.dry_run) {
-    showResult("", "Simulation : rien n'a été écrit.", ...planLines(r.plan));
+    showResult("sim", "Simulation : rien n'a été écrit.", ...planLines(r.plan));
     return;
   }
   showResult("ok", "Enregistré.");
