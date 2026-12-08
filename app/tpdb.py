@@ -21,7 +21,7 @@ from .importer import Index
 from .tpdb_parse import parse_page
 
 BASE = "https://theposterdb.com"
-UA = "Postero/1.0 (usage personnel, à la demande)"
+UA = "Postero/1.0 (usage personnel, a la demande)"  # en-tête HTTP : ASCII uniquement
 MAX_BYTES = 25 * 1024 * 1024
 CACHE_DAYS = 30
 PAUSE_SECONDS = 3600
