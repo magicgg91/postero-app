@@ -55,7 +55,7 @@ $(".side").addEventListener("click", (e) => {
   document.body.dataset.tab = tab;
   document.querySelectorAll(".side button[data-tab]").forEach((x) => x.classList.toggle("on", x.dataset.tab === tab));
   document.querySelectorAll("main > section").forEach((s) => (s.hidden = s.id !== "tab-" + tab));
-  if (tab === "history") guard(loadHistory)();
+  if (tab === "history") { guard(loadCoverage)(); guard(loadHistory)(); }
   if (tab === "settings") guard(loadSettings)();
   if (tab === "import") guard(loadImportInfo)();
 });
@@ -338,17 +338,25 @@ $("#scan").addEventListener("click", guard(async () => {
 
 // --- éditeur ------------------------------------------------------------------
 const S = { item: null, source: null, thumb: "", style: null, fonts: [], presets: {}, req: 0,
-  tab: "tpdb", tabTouched: false, n: {}, tpdbOn: true, nManual: 0, nRedhead: null };
+  tab: "tpdb", tabTouched: false, n: {}, tpdbOn: true, nManual: 0, nRedhead: null, logos: null };
 
+// Une saison a son propre style retenu (numéro de saison en grand, nom de la série en texte 1).
+const isSeason = (item) => item?.type === "Season";
+const titleOf = (item) => (isSeason(item) && item.series_name) || item.display;
+const textLayer = (o) => ({ text: "", font: "", size: 90, color: "#ffffff", position: "bottom", offset: 0, align: "center",
+  upper: false, shadow: true, stroke: 0, stroke_color: "#000000", fit: true, split: false, ...o });
 const defaultStyle = (item) => ({
   frame: { enabled: true, thickness: 20, color: "#ffffff" },
   gradient: { enabled: true, color: "#000000", opacity: 85, height: 40, position: "bottom" },
   texts: [
-    { text: item.display, font: "", size: 90, color: "#ffffff", position: "bottom", offset: 0, align: "center", upper: false, shadow: true,
-      stroke: 0, stroke_color: "#000000", fit: true, split: false },
-    { text: "", font: "", size: 50, color: "#ffffff", position: "top", offset: 0, align: "center", upper: false, shadow: true,
-      stroke: 0, stroke_color: "#000000", fit: true, split: false },
+    textLayer({ text: titleOf(item), offset: isSeason(item) ? -150 : 0 }),
+    textLayer({ size: 50, position: "top" }),
   ],
+  // Logo TMDB à la place du texte 1 (ref : le logo choisi pour ce titre, jamais retenu d'un titre à l'autre).
+  logo: { enabled: false, ref: "", width: 70, height: 22, position: "bottom", offset: isSeason(item) ? -150 : 0,
+    align: "center", shadow: true, mono_on: false, mono_color: "#ffffff" },
+  // Numéro de saison en grand (saisons seulement) : « {n} » devient le numéro, la saison 0 prend le texte des spéciaux.
+  season: textLayer({ enabled: isSeason(item), text: "SAISON {n}", special: "SPÉCIAUX", size: 110 }),
 });
 
 // Réglages de style retenus sur l'appareil d'une affiche à l'autre (et dans les modèles de style). Le texte 1,
@@ -358,24 +366,39 @@ const TITLE = "{titre}";
 const clone = (o) => JSON.parse(JSON.stringify(o));
 function styleOut(style, item) {
   const s = clone(style);
-  s.texts.forEach((t, i) => { if (item && (t.text === item.display || (i === 0 && t.text.trim()))) t.text = TITLE; });
+  s.texts.forEach((t, i) => {
+    if (item && (t.text === item.display || t.text === titleOf(item) || (i === 0 && t.text.trim()))) t.text = TITLE;
+  });
+  if (s.logo) s.logo.ref = "";
+  if (s.season) delete s.season.number;
   return s;
 }
 function styleIn(saved, item) {
   const d = defaultStyle(item);
   if (!saved || typeof saved !== "object") return d;
   const s = { frame: { ...d.frame, ...saved.frame }, gradient: { ...d.gradient, ...saved.gradient },
-    texts: d.texts.map((t, i) => ({ ...t, ...(saved.texts || [])[i] })) };
-  s.texts.forEach((t) => { t.text = String(t.text ?? "").split(TITLE).join(item.display); });
+    texts: d.texts.map((t, i) => ({ ...t, ...(saved.texts || [])[i] })),
+    logo: { ...d.logo, ...saved.logo, ref: "" },
+    season: { ...d.season, ...saved.season, ...(isSeason(item) && !saved.season ? { enabled: true } : {}) } };
+  s.texts.forEach((t) => { t.text = String(t.text ?? "").split(TITLE).join(titleOf(item)); });
+  return s;
+}
+// Style envoyé au serveur : numéro de la saison, couleur unique du logo ; pas de couche saison hors des saisons.
+function styleSend() {
+  const s = clone(S.style);
+  s.season = isSeason(S.item) && s.season.enabled ? { ...s.season, number: S.item.idx ?? null } : { enabled: false };
+  s.logo = { ...s.logo, enabled: s.logo.enabled && !!s.logo.ref, mono: s.logo.mono_on ? s.logo.mono_color : "" };
   return s;
 }
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
   set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* plein ou bloqué */ } },
 };
-const rememberStyle = () => { if (S.item && S.style) store.set("postero.style", styleOut(S.style, S.item)); };
-// « Telle quelle » retenu par type de source (TMDB est retouchée par défaut, les autres non).
-const rawPref = (kind) => store.get("postero.raw")?.[kind] ?? (kind !== "tmdb");
+const styleKey = (item) => isSeason(item) ? "postero.style.season" : "postero.style";
+const rememberStyle = () => { if (S.item && S.style) store.set(styleKey(S.item), styleOut(S.style, S.item)); };
+// « Telle quelle » retenu par type de source (TMDB et l'affiche de la série, fond d'une saison, sont retouchées
+// par défaut, les autres non).
+const rawPref = (kind) => store.get("postero.raw")?.[kind] ?? (kind !== "tmdb" && kind !== "series");
 
 function thumb(kind, ref, src, caption) {
   const f = el("figure", { onclick: () => selectSource(kind, ref, src, f) },
@@ -419,7 +442,7 @@ async function openDrawer(id, push = true) {
   loadNeighbors(id).catch(() => {});
   if ($("#tab-items").hidden) $('#nav button[data-tab="items"]').click();
   const d = await api("/api/items/" + id);
-  S.item = d; S.source = null; S.style = styleIn(store.get("postero.style"), d);
+  S.item = d; S.source = null; S.logos = null; S.style = styleIn(store.get(styleKey(d)), d);
   $("#d-title").textContent = d.display;
   $("#d-meta").textContent = [d.year, KIND[d.type]].filter(Boolean).join(" · ");
   const t = d.target;
@@ -438,9 +461,14 @@ async function openDrawer(id, push = true) {
   showTab(d.status === "redhead" ? "import" : "tpdb");
   updateActions();
   showDrawer(true);
-  buildStyle();
   const cur = thumb("emby", d.id, `/api/emby-image/${d.id}?w=200&v=${Date.now()}`, "Affiche actuelle");
-  $("#c-current").replaceChildren(el("div", { class: "thumbs" }, cur));
+  const box = el("div", { class: "thumbs" }, cur);
+  if (isSeason(d) && d.parent_id) { // fond d'une saison : l'affiche de la série, retouchée avec le numéro
+    S.seriesFig = thumb("emby", d.parent_id, `/api/emby-image/${d.parent_id}?w=200&v=${Date.now()}`, "Affiche de la série");
+    box.append(S.seriesFig);
+  } else S.seriesFig = null;
+  $("#c-current").replaceChildren(box);
+  buildStyle();
   selectSource("emby", d.id, "", cur); // l'affiche actuelle d'Emby s'affiche en premier, dans l'aperçu
   guard(loadTpdb)(false);
   await loadCandidates();
@@ -584,6 +612,9 @@ async function loadCandidates() {
   $("#c-tmdb-err").textContent = d.tmdb_error || (d.tmdb_guess ? "Identifiant TMDB deviné d'après le titre : à vérifier." : "");
   TM.all = d.tmdb; TM.min = d.tmdb_min_width || 0; TM.showSmall = false;
   renderTmdb();
+  S.logos = d.logos || [];
+  if (S.style.logo.enabled && !S.style.logo.ref && S.logos.length) { pickLogo(); schedulePreview(0); }
+  renderLogos(); hints();
   S.nRedhead = d.redhead.length;
   setCount("import", S.nRedhead + S.nManual);
   setCount("tmdb", d.tmdb.length);
@@ -672,22 +703,24 @@ $("#d-close").addEventListener("click", () => closeDrawer());
 $("#d-back").addEventListener("click", () => closeDrawer());
 
 function selectSource(kind, ref, src, fig) {
-  document.querySelectorAll("#drawer figure").forEach((f) => f.classList.remove("sel"));
+  document.querySelectorAll("#drawer .src figure").forEach((f) => f.classList.remove("sel"));
   fig.classList.add("sel");
   S.source = { kind, ref };
   S.thumb = kind === "import" ? `/api/import/image?rel=${encodeURIComponent(ref)}&w=600`
     : kind === "manual" ? `/api/manual/image?ref=${encodeURIComponent(ref)}&w=600`
     : kind === "tpdb" ? `/api/tpdb/image/${ref}?w=600`
     : kind === "emby" ? `/api/emby-image/${ref}?w=600` : src.replace("/w342/", "/w500/");
-  $("#raw").checked = rawPref(kind); // actuelle, import, ThePosterDB : telles quelles par défaut, puis le dernier choix
+  $("#raw").checked = rawPref(prefKind()); // actuelle, import, ThePosterDB : telles quelles par défaut, puis le dernier choix
   $("#p-hint").hidden = true;
   rawState();
   schedulePreview(0);
 }
+// L'affiche de la série dans la fiche d'une saison a son propre choix « telle quelle ».
+const prefKind = () => S.source?.kind === "emby" && S.source.ref !== S.item.id ? "series" : S.source?.kind;
 // « Telle quelle » : les retouches restent visibles mais grisées.
 function rawState() { $("#style").classList.toggle("off", $("#raw").checked); }
 $("#raw").addEventListener("change", () => {
-  if (S.source) store.set("postero.raw", { ...store.get("postero.raw"), [S.source.kind]: $("#raw").checked });
+  if (S.source) store.set("postero.raw", { ...store.get("postero.raw"), [prefKind()]: $("#raw").checked });
   rawState(); schedulePreview(0);
 });
 
@@ -700,7 +733,7 @@ async function preview() {
   if (!S.source) return;
   const n = ++S.req, img = $("#preview");
   if ($("#raw").checked) { img.src = S.thumb; return; }
-  const r = await api("/api/preview", { json: { source: S.source, style: S.style } });
+  const r = await api("/api/preview", { json: { source: S.source, style: styleSend() } });
   const url = URL.createObjectURL(await r.blob());
   if (n === S.req) img.src = url;
 }
@@ -726,44 +759,102 @@ const toggle = (obj, label) => el("label", { class: "toggle" }, check(obj, "enab
 
 // Retouches en accordéons ; le résumé de chacun dit son état (désactivé, réglages principaux, texte).
 const POS = { top: "haut", middle: "milieu", bottom: "bas" };
-const HINTS = [
-  () => S.style.frame.enabled ? `${S.style.frame.thickness} px` : "désactivé",
-  () => S.style.gradient.enabled ? `${POS[S.style.gradient.position]} · ${S.style.gradient.opacity} %` : "désactivé",
-  ...[0, 1].map((i) => () => {
-    const t = S.style.texts[i].text.replace(/\s+/g, " ").trim();
-    return t ? (t.length > 22 ? t.slice(0, 21) + "…" : t) : "vide";
-  }),
-];
-function hints() { document.querySelectorAll("#style summary .hint").forEach((h, i) => { h.textContent = HINTS[i](); }); }
-function section(title, open, ...body) {
+const short = (t) => { t = String(t || "").replace(/\s+/g, " ").trim(); return t ? (t.length > 22 ? t.slice(0, 21) + "…" : t) : "vide"; };
+const logoOn = () => S.style.logo.enabled && !!S.style.logo.ref;
+let HINTS = [];
+function hints() { document.querySelectorAll("#style summary .hint").forEach((h, i) => { h.textContent = HINTS[i] ? HINTS[i]() : ""; }); }
+function section(title, open, hint, ...body) {
+  HINTS.push(hint);
   return el("details", { open }, el("summary", {}, el("span", {}, title), el("span", { class: "hint" })),
     el("div", { class: "fields" }, ...body));
 }
+// Réglages communs d'une couche de texte (textes 1 et 2, numéro de saison).
+function textFields(t) {
+  return [
+    field("Police", select(t, "font", [["", "Par défaut"], ...S.fonts.map((f) => [f, f])]), "wide"),
+    field("Taille", num(t, "size", 10, 400)), field("Couleur", color(t, "color")),
+    field("Contour (px)", num(t, "stroke", 0, 30)), field("Couleur du contour", color(t, "stroke_color")),
+    field("Position", select(t, "position", [["top", "Haut"], ["middle", "Milieu"], ["bottom", "Bas"]])),
+    field("Décalage (px)", num(t, "offset", -1500, 1500)),
+    field("Alignement", select(t, "align", [["center", "Centré"], ["left", "Gauche"], ["right", "Droite"]])),
+    el("div", { class: "f checks" },
+      el("label", { class: "toggle" }, check(t, "upper"), "Majuscules"),
+      el("label", { class: "toggle" }, check(t, "shadow"), "Ombre"),
+      el("label", { class: "toggle", title: "Le texte rétrécit pour tenir en deux lignes au plus" }, check(t, "fit"), "Taille automatique"),
+      el("label", { class: "toggle", title: "« Titre : sous-titre » ou « Titre - sous-titre » : le sous-titre passe à la ligne, plus petit" }, check(t, "split"), "Sous-titre à la ligne")),
+  ];
+}
+// Choix du logo TMDB (couche « Logo ») : vignettes sur un damier, la transparence se voit.
+function renderLogos() {
+  const box = $("#logo-pick");
+  if (!box) return;
+  const lo = S.style.logo;
+  if (S.logos == null) { box.replaceChildren(el("span", { class: "muted" }, "Chargement des logos…")); return; }
+  if (!S.logos.length) {
+    box.replaceChildren(el("span", { class: "muted" }, "Aucun logo TMDB pour ce titre : le texte 1 reste."));
+    return;
+  }
+  box.replaceChildren(...S.logos.map((l) => {
+    const f = el("figure", { class: l.file_path === lo.ref ? "sel" : "", title: `${l.lang} · ${l.width}×${l.height}` },
+      el("img", { src: l.thumb, loading: "lazy", alt: "" }), el("figcaption", {}, l.lang));
+    f.addEventListener("click", () => {
+      lo.ref = l.file_path; lo.enabled = true;
+      box.querySelectorAll("figure").forEach((x) => x.classList.toggle("sel", x === f));
+      const tg = $("#logo-on"); if (tg) tg.checked = true;
+      rememberStyle(); hints(); schedulePreview(0);
+    });
+    return f;
+  }));
+}
+function pickLogo() {
+  if (S.style.logo.enabled && !S.style.logo.ref && S.logos?.length) S.style.logo.ref = S.logos[0].file_path;
+}
 function buildStyle() {
   const st = S.style;
+  HINTS = [];
   const parts = [
-    section("Cadre", st.frame.enabled, toggle(st.frame, "Cadre autour de l'affiche"),
+    section("Cadre", st.frame.enabled, () => st.frame.enabled ? `${st.frame.thickness} px` : "désactivé",
+      toggle(st.frame, "Cadre autour de l'affiche"),
       field("Épaisseur (px)", num(st.frame, "thickness", 0, 200)), field("Couleur", color(st.frame, "color"))),
-    section("Dégradé", true, toggle(st.gradient, "Dégradé derrière le texte"),
+    section("Dégradé", true, () => st.gradient.enabled ? `${POS[st.gradient.position]} · ${st.gradient.opacity} %` : "désactivé",
+      toggle(st.gradient, "Dégradé derrière le texte"),
       field("Opacité (%)", num(st.gradient, "opacity", 0, 100)), field("Hauteur (%)", num(st.gradient, "height", 5, 100)),
       field("Position", select(st.gradient, "position", [["bottom", "Bas"], ["top", "Haut"]])), field("Couleur", color(st.gradient, "color"))),
   ];
+  const lo = st.logo;
+  const logoToggle = check(lo, "enabled");
+  logoToggle.id = "logo-on";
+  logoToggle.addEventListener("input", () => { pickLogo(); renderLogos(); hints(); });
+  parts.push(section("Logo", lo.enabled, () => !lo.enabled ? "désactivé" : S.logos && !S.logos.length ? "aucun logo" : "à la place du texte 1",
+    el("label", { class: "toggle wide" }, logoToggle, "Logo du titre (TMDB) à la place du texte 1"),
+    el("div", { id: "logo-pick", class: "thumbs logo-pick wide" }),
+    field("Largeur max (%)", num(lo, "width", 10, 100)), field("Hauteur max (%)", num(lo, "height", 5, 60)),
+    field("Position", select(lo, "position", [["top", "Haut"], ["middle", "Milieu"], ["bottom", "Bas"]])),
+    field("Décalage (px)", num(lo, "offset", -1500, 1500)),
+    field("Alignement", select(lo, "align", [["center", "Centré"], ["left", "Gauche"], ["right", "Droite"]])),
+    field("Couleur unique", color(lo, "mono_color")),
+    el("div", { class: "f checks" },
+      el("label", { class: "toggle" }, check(lo, "shadow"), "Ombre"),
+      el("label", { class: "toggle", title: "Le logo prend la couleur choisie (sa forme est gardée)" }, check(lo, "mono_on"), "Une seule couleur"))));
   st.texts.forEach((t, i) => {
-    parts.push(section(`Texte ${i + 1}`, i === 0,
-      field("Texte", bind(t, "text", el("textarea", { rows: 2 }, t.text)), "wide"),
-      field("Police", select(t, "font", [["", "Par défaut"], ...S.fonts.map((f) => [f, f])]), "wide"),
-      field("Taille", num(t, "size", 10, 400)), field("Couleur", color(t, "color")),
-      field("Contour (px)", num(t, "stroke", 0, 30)), field("Couleur du contour", color(t, "stroke_color")),
-      field("Position", select(t, "position", [["top", "Haut"], ["middle", "Milieu"], ["bottom", "Bas"]])),
-      field("Décalage (px)", num(t, "offset", -1500, 1500)),
-      field("Alignement", select(t, "align", [["center", "Centré"], ["left", "Gauche"], ["right", "Droite"]])),
-      el("div", { class: "f checks" },
-        el("label", { class: "toggle" }, check(t, "upper"), "Majuscules"),
-        el("label", { class: "toggle" }, check(t, "shadow"), "Ombre"),
-        el("label", { class: "toggle", title: "Le texte rétrécit pour tenir en deux lignes au plus" }, check(t, "fit"), "Taille automatique"),
-        el("label", { class: "toggle", title: "« Titre : sous-titre » ou « Titre - sous-titre » : le sous-titre passe à la ligne, plus petit" }, check(t, "split"), "Sous-titre à la ligne"))));
+    parts.push(section(`Texte ${i + 1}`, i === 0 && !logoOn(),
+      () => i === 0 && logoOn() ? "remplacé par le logo" : short(t.text),
+      field("Texte", bind(t, "text", el("textarea", { rows: 2 }, t.text)), "wide"), ...textFields(t)));
   });
+  if (isSeason(S.item)) {
+    const se = st.season;
+    const bg = el("button", { type: "button", class: "small wide", disabled: !S.seriesFig,
+      title: "L'affiche actuelle de la série, avec le numéro de saison par-dessus" }, "Prendre l'affiche de la série comme fond");
+    bg.addEventListener("click", () => { if (S.seriesFig) { showTab("emby", true); S.seriesFig.click(); } });
+    parts.push(section("Numéro de saison", se.enabled, () => se.enabled
+      ? short(S.item.idx === 0 ? se.special : String(se.text).replaceAll("{n}", S.item.idx ?? "?")) : "désactivé",
+      el("label", { class: "toggle wide" }, check(se, "enabled"), "Numéro de saison en grand"),
+      field("Texte (« {n} » devient le numéro)", bind(se, "text", el("input", { value: se.text })), "wide"),
+      field("Texte de la saison 0 (spéciaux)", bind(se, "special", el("input", { value: se.special })), "wide"),
+      ...textFields(se), bg));
+  }
   $("#style").replaceChildren(...parts);
+  renderLogos();
   hints();
   rawState();
 }
@@ -777,14 +868,16 @@ $("#preset").addEventListener("change", () => {
   const p = S.presets[$("#preset").value];
   if (!p) return;
   S.style = styleIn(p, S.item);
+  pickLogo();
   rememberStyle();
   buildStyle(); schedulePreview(0);
 });
 $("#style-reset").addEventListener("click", () => {
   S.style = defaultStyle(S.item);
-  store.set("postero.style", null);
+  pickLogo();
+  store.set(styleKey(S.item), null);
   store.set("postero.raw", null);
-  if (S.source) $("#raw").checked = rawPref(S.source.kind);
+  if (S.source) $("#raw").checked = rawPref(prefKind());
   $("#preset").value = "";
   buildStyle(); schedulePreview(0);
   toast("Réglages par défaut remis", true);
@@ -839,7 +932,7 @@ function planLines(plan) {
 
 async function doApply(dry) {
   if (!S.source) throw new Error("Choisissez d'abord une affiche");
-  const body = { item_id: S.item.id, source: S.source, style: $("#raw").checked ? null : S.style, dry_run: dry };
+  const body = { item_id: S.item.id, source: S.source, style: $("#raw").checked ? null : styleSend(), dry_run: dry };
   if ($("#a-mode").value) body.mode = $("#a-mode").value;
   showResult("", dry ? "Simulation…" : "Enregistrement…");
   let r;
@@ -916,6 +1009,51 @@ function histThumb(h, which) {
     el("figcaption", {}, label));
   return fig;
 }
+// --- couverture par bibliothèque (en tête du Journal) ------------------------------
+const pct = (n, t) => t ? Math.round((100 * n) / t) : 0;
+const nf = (n) => n.toLocaleString("fr-FR");
+// Ouvre la grille sur une bibliothèque et un statut (un clic sur un chiffre de la couverture).
+function goList(lib, status, missing = false) {
+  $('#nav button[data-tab="items"]').click();
+  Object.assign(F, { lib, status, missing, new: false, q: "", type: "", page: 1 });
+  $("#f-q").value = ""; $("#f-q-clear").hidden = true;
+  document.querySelectorAll("#f-type button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === "")));
+  writeUrl(true);
+  guard(loadItems)();
+}
+function covRow(r, lib) {
+  const done = pct(r.done, r.total);
+  const chip = (label, n, status, missing, title) => el("button", { type: "button", class: "chip cov-chip", title,
+    onclick: () => goList(lib, status, missing) }, el("b", {}, nf(n)), " " + label);
+  return el("li", { class: "cov-row" + (lib ? "" : " cov-all") },
+    el("div", { class: "cov-head" }, el("span", { class: "cov-name" }, lib || "Toutes les bibliothèques"),
+      el("span", { class: "muted" }, `${nf(r.total)} titre${r.total > 1 ? "s" : ""}`)),
+    el("div", { class: "cov-bar", role: "img", "aria-label": `${done} % remplacés` },
+      el("span", { class: "c-done", style: `width:${pct(r.done, r.total)}%` }),
+      el("span", { class: "c-ign", style: `width:${pct(r.ignored, r.total)}%` })),
+    el("div", { class: "cov-chips" },
+      chip(`remplacé${r.done > 1 ? "s" : ""} (${done} %)`, r.done, "done", false, "Affiche posée par Postero"),
+      chip("à traiter", r.todo, "todo", false, "Dont les titres qui ont une affiche importée"),
+      r.redhead ? chip(`avec affiche importée`, r.redhead, "redhead", false, "À traiter, une affiche importée correspond") : "",
+      chip(`ignoré${r.ignored > 1 ? "s" : ""}`, r.ignored, "ignored", false, "Titres que vous avez choisi d'ignorer"),
+      chip("sans affiche dans Emby", r.missing, "all", true, "Emby n'a aucune affiche pour ces titres")));
+}
+async function loadCoverage() {
+  const d = await api("/api/coverage");
+  const when = (ts) => new Date(ts * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+  $("#cov-info").textContent = d.last_scan ? `D'après le dernier scan d'Emby, le ${when(d.last_scan)}. Un clic sur un chiffre ouvre la liste.`
+    : "Aucun scan d'Emby pour l'instant : lancez « Scanner » dans la liste des titres.";
+  $("#cov").replaceChildren(...d.libraries.map((r) => covRow(r, r.library)),
+    ...(d.libraries.length > 1 ? [covRow(d.total, "")] : []));
+  $("#scans").replaceChildren(...(d.scans.length ? d.scans.map((s) => el("li", { class: s.error ? "err" : "" },
+    el("span", {}, when(s.ts)),
+    el("span", { class: "muted" }, [s.auto ? "automatique" : "manuel", `${s.duration.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} s`].join(" · ")),
+    s.error ? el("span", { class: "s-err" }, "Échec : " + s.error)
+      : el("span", {}, `${nf(s.total)} titres`, s.added ? el("span", { class: "s-add" }, ` · +${nf(s.added)}`) : "",
+        s.removed ? el("span", { class: "s-del" }, ` · −${nf(s.removed)}`) : "")))
+    : [el("li", { class: "muted" }, "Aucun scan noté pour l'instant.")]));
+}
+
 async function loadHistory() {
   const rows = await api("/api/history");
   if (!rows.length) {
@@ -992,7 +1130,60 @@ async function loadBackups() {
   const s = await api("/api/backups");
   $("#bk-info").textContent = s.files ? `${s.files} fichier(s), ${mo(s.bytes)} dans data/backups.` : "Aucune sauvegarde pour l'instant.";
   loadOrphans().catch(() => {});
+  loadRestoreAll().catch(() => {});
 }
+
+// Tout restaurer par bibliothèque : nombre de titres concernés, simulation, progression en tâche de fond.
+const RA = { info: null, timer: null };
+async function loadRestoreAll() {
+  const lib = $("#ra-lib").value;
+  const d = await api("/api/restore-all?library=" + encodeURIComponent(lib));
+  RA.info = d;
+  const keep = $("#ra-lib").value;
+  $("#ra-lib").replaceChildren(el("option", { value: "" }, "Toutes"), ...d.libraries.map((l) => el("option", { value: l }, l)));
+  $("#ra-lib").value = d.libraries.includes(keep) ? keep : "";
+  $("#ra-info").textContent = (d.titles
+    ? `${d.titles} titre${d.titles > 1 ? "s" : ""} concerné${d.titles > 1 ? "s" : ""} (${d.entries} affiche${d.entries > 1 ? "s" : ""} posée${d.entries > 1 ? "s" : ""} à annuler).`
+    : "Aucune affiche posée par Postero dans cette bibliothèque.")
+    + (d.dry_run ? " Mode simulation activé : rien ne sera écrit." : "");
+  $("#ra-go").disabled = !d.titles || d.state.running;
+  showRestoreState(d.state);
+  if (d.state.running) pollRestoreAll();
+}
+function showRestoreState(st) {
+  const on = st.running || st.finished;
+  $("#ra-prog").hidden = !on;
+  if (!on) { $("#ra-err").replaceChildren(); return; }
+  $("#ra-bar").max = st.total || 1; $("#ra-bar").value = st.done;
+  $("#ra-txt").textContent = st.running ? ` ${st.done} / ${st.total} titres…`
+    : ` Terminé : ${st.done - st.errors.length} titre${st.done > 1 ? "s" : ""} revenu${st.done > 1 ? "s" : ""} à l'origine${st.errors.length ? `, ${st.errors.length} en échec` : ""}.`;
+  $("#ra-err").replaceChildren(...st.errors.map((e) => el("li", {}, `${e.name} : ${e.message}`)));
+}
+function pollRestoreAll() {
+  clearTimeout(RA.timer);
+  RA.timer = setTimeout(guard(async () => {
+    const d = await api("/api/restore-all?library=" + encodeURIComponent($("#ra-lib").value));
+    showRestoreState(d.state);
+    if (d.state.running) pollRestoreAll();
+    else { toast("Restauration terminée", !d.state.errors.length); await loadRestoreAll(); }
+  }), 1000);
+}
+$("#ra-lib").addEventListener("change", guard(loadRestoreAll));
+$("#ra-go").addEventListener("click", guard(async () => {
+  const d = RA.info;
+  if (!d?.titles) return;
+  const where = $("#ra-lib").value ? `de « ${$("#ra-lib").value} »` : "de toutes les bibliothèques";
+  if (!d.dry_run && !confirm(`Revenir aux affiches d'avant Postero pour ${d.titles} titre${d.titles > 1 ? "s" : ""} ${where} ?\n\nLes affiches posées par Postero seront retirées (les sauvegardes d'origine sont remises).`)) return;
+  const r = await api("/api/restore-all", { json: { library: $("#ra-lib").value } });
+  if (r.dry_run) {
+    $("#ra-info").textContent = `Simulation : ${r.titles} titre${r.titles > 1 ? "s" : ""} reviendrai${r.titles > 1 ? "en" : ""}t à l'origine (${r.entries} affiche${r.entries > 1 ? "s" : ""} annulée${r.entries > 1 ? "s" : ""}) : `
+      + r.names.join(", ") + (r.titles > r.names.length ? "…" : "") + ". Rien n'a été écrit.";
+    return;
+  }
+  $("#ra-go").disabled = true;
+  showRestoreState({ running: true, total: r.titles, done: 0, errors: [] });
+  pollRestoreAll();
+}));
 
 // Titres disparus d'Emby : journal, sauvegardes et images ajoutées qui ne servent plus.
 // Un titre du même nom encore présent n'est pas coché d'office (il a peut-être changé d'identifiant dans Emby).

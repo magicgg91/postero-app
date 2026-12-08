@@ -510,3 +510,33 @@ label.inline { display:flex; gap:6px; align-items:center; }
 .or-list label input { margin-top:3px; flex:none; }
 .or-list span { display:grid; gap:2px; min-width:0; }
 .or-list small { font-size:12px; } .or-list .warn { color:#c98a1a; }
+
+/* Couche « Logo » : vignettes des logos TMDB sur un damier (la transparence se voit). */
+.fields .wide { grid-column:1 / -1; }
+.logo-pick { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+.logo-pick img { aspect-ratio:5/2; object-fit:contain; padding:6px; box-sizing:border-box;
+  background:repeating-conic-gradient(#6b6b6b 0 25%, #3d3d3d 0 50%) 0 0 / 14px 14px; }
+
+/* Couverture par bibliothèque (en tête du Journal) et derniers scans d'Emby. */
+.cov { list-style:none; margin:0 0 14px; padding:0; display:grid; gap:10px; max-width:900px; }
+.cov-row { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; display:grid; gap:8px; }
+.cov-row.cov-all { background:var(--card2); }
+.cov-head { display:flex; justify-content:space-between; gap:10px; align-items:baseline; }
+.cov-name { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cov-bar { display:flex; height:8px; border-radius:999px; overflow:hidden; background:var(--card2); border:1px solid var(--line); }
+.cov-all .cov-bar { background:var(--bg); }
+.cov-bar .c-done { background:var(--ok); } .cov-bar .c-ign { background:var(--ignored); }
+.cov-chips { display:flex; flex-wrap:wrap; gap:6px; }
+.cov-chip { cursor:pointer; font-weight:500; color:var(--text); }
+.cov-chip b { font-weight:700; }
+.cov-chip:hover { border-color:var(--accent); }
+.scans { max-width:900px; margin:0 0 8px; }
+.scans summary { cursor:pointer; color:var(--muted); font-size:14px; padding:4px 0; }
+.scans-list { list-style:none; margin:6px 0 0; padding:0; display:grid; gap:4px; font-size:13px; }
+.scans-list li { display:flex; flex-wrap:wrap; gap:4px 12px; padding:6px 10px; border-radius:8px; background:var(--card); }
+.scans-list .s-add { color:var(--ok); } .scans-list .s-del, .scans-list .s-err { color:var(--err); }
+.h-journal { margin-top:24px; }
+.ra-prog { display:flex; align-items:center; gap:8px; margin:6px 0; font-size:13px; }
+.ra-prog progress { flex:1 1 auto; max-width:320px; height:10px; accent-color:var(--accent); }
+.ra-err { margin:4px 0 0; padding-left:18px; color:var(--err); font-size:13px; }
+.ra-prog[hidden] { display:none; }

@@ -149,7 +149,14 @@
   </section>
 
   <section id="tab-history" hidden>
-    <h2>Journal</h2>
+    <h2>Couverture</h2>
+    <p id="cov-info" class="muted"></p>
+    <ul id="cov" class="cov"></ul>
+    <details class="scans">
+      <summary>Derniers scans d'Emby</summary>
+      <ul id="scans" class="scans-list"></ul>
+    </details>
+    <h2 class="h-journal">Journal</h2>
     <p class="muted">Chaque affiche posée, avec l'affiche d'avant et celle d'après. « Restaurer » remet l'affiche d'avant.</p>
     <ul id="hist" class="hist"></ul>
   </section>
@@ -266,6 +273,15 @@
         <button type="button" id="bk-prune">Supprimer…</button>
       </div>
       <p class="muted note-tight">Toujours gardé : pour chaque titre, de quoi revenir à l'affiche d'avant Postero (« Revenir à l'origine »). Les entrées nettoyées ne peuvent plus être restaurées une par une depuis le journal.</p>
+        <h4>Revenir aux affiches d'origine</h4>
+        <p class="muted note-tight">Annule tout ce que Postero a posé dans une bibliothèque, titre par titre, comme « Revenir à l'origine » sur la page d'un titre.</p>
+        <div class="bar">
+          <label class="inline">Bibliothèque <select id="ra-lib"><option value="">Toutes</option></select></label>
+          <button type="button" id="ra-go">Tout restaurer…</button>
+        </div>
+        <p id="ra-info" class="muted"></p>
+        <div id="ra-prog" class="ra-prog" hidden><progress id="ra-bar" max="1" value="0"></progress><span id="ra-txt" class="muted"></span></div>
+        <ul id="ra-err" class="ra-err"></ul>
         <h4>Titres disparus d'Emby</h4>
         <p id="or-info" class="muted"></p>
         <ul id="or-list" class="or-list"></ul>

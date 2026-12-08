@@ -28,6 +28,9 @@ def init() -> None:
             CREATE TABLE IF NOT EXISTS presets(name TEXT PRIMARY KEY, style TEXT);
             CREATE TABLE IF NOT EXISTS tpdb_cache(key TEXT PRIMARY KEY, ts REAL, rows TEXT);
             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
+            CREATE TABLE IF NOT EXISTS scans(
+              id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, duration REAL, total INTEGER,
+              added INTEGER, removed INTEGER, error TEXT, auto INTEGER);
             """
         )
         # Colonnes ajoutées après coup : date d'ajout dans Emby, première apparition dans Postero.
@@ -46,6 +49,25 @@ def meta_get(key: str, default=None):
 def meta_set(key: str, value) -> None:
     with conn() as c:
         c.execute("INSERT OR REPLACE INTO meta VALUES(?,?)", (key, json.dumps(value)))
+
+
+# --- scans d'Emby -----------------------------------------------------------
+SCANS_KEPT = 100
+
+
+def add_scan(ts: float, duration: float, total, added, removed, error: str | None, auto: bool) -> None:
+    with conn() as c:
+        c.execute("INSERT INTO scans(ts,duration,total,added,removed,error,auto) VALUES(?,?,?,?,?,?,?)",
+                  (ts, duration, total, added, removed, error, int(auto)))
+        c.execute("DELETE FROM scans WHERE id NOT IN (SELECT id FROM scans ORDER BY id DESC LIMIT ?)", (SCANS_KEPT,))
+
+
+def scans(limit: int = 20) -> list[dict]:
+    with conn() as c:
+        rows = [dict(r) for r in c.execute("SELECT * FROM scans ORDER BY id DESC LIMIT ?", (limit,))]
+    for r in rows:
+        r["auto"] = bool(r["auto"])
+    return rows
 
 
 # --- titres ---------------------------------------------------------------
