@@ -408,6 +408,12 @@ function styleOut(style, item) {
   if (s.season) delete s.season.number;
   return s;
 }
+// Style d'un modèle : sans le contenu des textes.
+function presetOut(style) {
+  const s = clone(style);
+  (s.texts || []).forEach((t) => { if (t && typeof t === "object") delete t.text; });
+  return s;
+}
 function styleIn(saved, item) {
   const d = defaultStyle(item);
   if (!saved || typeof saved !== "object") return d;
@@ -995,7 +1001,10 @@ async function loadPresets() {
 $("#preset").addEventListener("change", () => {
   const p = S.presets[$("#preset").value];
   if (!p) return;
-  S.style = styleIn(p, S.item);
+  // Un modèle n'apporte que les réglages : les textes du titre restent ceux de la fiche.
+  const keep = S.style.texts.map((t) => t.text);
+  S.style = styleIn(presetOut(p), S.item);
+  S.style.texts.forEach((t, i) => { if (keep[i] !== undefined) t.text = keep[i]; });
   pickLogo();
   rememberStyle();
   buildStyle(); schedulePreview(0);
@@ -1013,7 +1022,7 @@ $("#style-reset").addEventListener("click", () => {
 $("#preset-save").addEventListener("click", guard(async () => {
   const name = prompt("Nom du modèle de style :");
   if (!name) return;
-  await api("/api/presets/" + encodeURIComponent(name), { method: "PUT", json: styleOut(S.style, S.item) });
+  await api("/api/presets/" + encodeURIComponent(name), { method: "PUT", json: presetOut(styleOut(S.style, S.item)) });
   await loadPresets(); $("#preset").value = name;
 }));
 $("#preset-del").addEventListener("click", guard(async () => {

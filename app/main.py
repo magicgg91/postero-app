@@ -780,14 +780,23 @@ def list_fonts():
     return sorted(fonts.available())
 
 
+def _preset_style(style: dict) -> dict:
+    """Un modèle garde les réglages des textes (police, taille, couleur…), jamais leur contenu."""
+    if isinstance(style, dict) and isinstance(style.get("texts"), list):
+        style = {**style, "texts": [{k: v for k, v in t.items() if k != "text"} if isinstance(t, dict) else t
+                                    for t in style["texts"]]}
+    return style
+
+
 @app.get("/api/presets")
 def list_presets():
-    return db.presets()
+    # Les modèles enregistrés avant cette règle peuvent encore contenir un texte : il n'est pas renvoyé.
+    return {n: _preset_style(s) for n, s in db.presets().items()}
 
 
 @app.put("/api/presets/{name}")
 def put_preset(name: str, style: dict):
-    db.save_preset(name.strip()[:60], style)
+    db.save_preset(name.strip()[:60], _preset_style(style))
     return {"ok": True}
 
 

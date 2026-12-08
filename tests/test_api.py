@@ -1012,3 +1012,16 @@ def test_apprise_rejects_unknown_address():
     from app import notify
     ok, detail = notify._send(["pas-une-adresse"], "t", "b")
     assert ok is False and "non reconnue" in detail
+
+
+def test_preset_never_keeps_text(env):
+    """Un modèle de style garde les réglages des textes, jamais leur contenu (même pour un ancien modèle)."""
+    client, *_ = env
+    style = {"frame": {"enabled": True, "width": 20},
+             "texts": [{"text": "12 Monkeys", "size": 90, "color": "#ffffff"}, {"text": "SAISON UNE", "size": 40}]}
+    assert client.put("/api/presets/Neon", json=style).json()["ok"]
+    got = client.get("/api/presets").json()["Neon"]
+    assert got["texts"] == [{"size": 90, "color": "#ffffff"}, {"size": 40}]
+    assert got["frame"] == {"enabled": True, "width": 20}
+    main.db.save_preset("Ancien", style)  # enregistré avant la règle, texte compris
+    assert all("text" not in t for t in client.get("/api/presets").json()["Ancien"]["texts"])
