@@ -278,9 +278,10 @@ async function openDrawer(id, push = true) {
     : `Fichier visé : ${t.dir}/${t.file} (${t.reason})${t.dir_exists ? "" : " — dossier introuvable pour l'outil"}`;
   $("#preview").hidden = true; $("#p-hint").hidden = false; $("#a-out").textContent = "";
   $("#c-lang").value = "";
+  updateActions();
   showDrawer(true);
   buildStyle();
-  const cur = thumb("emby", d.id, `/api/emby-image/${d.id}?w=200`, "Affiche actuelle");
+  const cur = thumb("emby", d.id, `/api/emby-image/${d.id}?w=200&v=${Date.now()}`, "Affiche actuelle");
   $("#c-current").replaceChildren(el("div", { class: "thumbs" }, cur));
   selectSource("emby", d.id, "", cur); // l'affiche actuelle d'Emby s'affiche en premier, dans l'aperçu
   guard(loadTpdb)(false);
@@ -416,6 +417,20 @@ $("#preset-del").addEventListener("click", guard(async () => {
 }));
 
 // application
+// Statut du titre et boutons qui en dépendent (ignorer ou non, retour à l'affiche d'origine).
+function updateActions() {
+  const d = S.item;
+  $("#d-status").className = "badge " + d.status;
+  $("#d-status").textContent = STATUS[d.status];
+  $("#a-ignore").textContent = d.status === "ignored" ? "Ne plus ignorer" : "Ignorer ce titre";
+  $("#a-original").hidden = !d.applied_count;
+}
+async function refreshItem() {
+  const d = await api("/api/items/" + S.item.id);
+  Object.assign(S.item, { status: d.status, applied_count: d.applied_count });
+  updateActions();
+}
+
 async function doApply(dry) {
   if (!S.source) throw new Error("Choisissez d'abord une affiche");
   const body = { item_id: S.item.id, source: S.source, style: $("#raw").checked ? null : S.style, dry_run: dry };
@@ -424,7 +439,7 @@ async function doApply(dry) {
   $("#a-out").textContent = r.dry_run
     ? "Simulation — rien n'a été écrit :\n" + JSON.stringify(r.plan, null, 2)
     : "Enregistré :\n" + JSON.stringify(r.detail, null, 2);
-  if (!r.dry_run) { toast("Affiche enregistrée", true); loadItems().catch(() => {}); }
+  if (!r.dry_run) { toast("Affiche enregistrée", true); loadItems().catch(() => {}); refreshItem().catch(() => {}); }
 }
 $("#a-sim").addEventListener("click", guard(() => doApply(true)));
 $("#a-go").addEventListener("click", guard(async () => {
@@ -433,8 +448,24 @@ $("#a-go").addEventListener("click", guard(async () => {
   await doApply(false);
 }));
 $("#a-ignore").addEventListener("click", guard(async () => {
+  if (S.item.status === "ignored") {
+    await api(`/api/items/${S.item.id}/decision`, { json: { status: "todo" } });
+    toast("Ce titre n'est plus ignoré", true);
+    await refreshItem();
+    await loadItems();
+    return;
+  }
   await api(`/api/items/${S.item.id}/decision`, { json: { status: "ignored" } });
+  toast("Titre ignoré : retrouvez-le avec le statut « Ignorés »", true);
   closeDrawer(); await loadItems();
+}));
+$("#a-original").addEventListener("click", guard(async () => {
+  const n = S.item.applied_count;
+  if (!confirm(`Revenir à l'affiche d'avant Postero ? ${n > 1 ? `Les ${n} affiches posées` : "L'affiche posée"} pour ce titre ${n > 1 ? "seront retirées" : "sera retirée"} et les images d'origine remises en place.`)) return;
+  const r = await api(`/api/items/${S.item.id}/restore-original`, { method: "POST" });
+  toast(r.restored > 1 ? `${r.restored} opérations annulées : affiche d'origine remise` : "Affiche d'origine remise", true);
+  await loadItems();
+  await openDrawer(S.item.id, false);
 }));
 
 // --- import -------------------------------------------------------------------

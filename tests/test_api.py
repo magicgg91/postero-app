@@ -164,3 +164,39 @@ def test_tpdb_on_demand_search_cache_and_pause(env, monkeypatch):
     n = len(seen)
     assert "pause" in client.get("/api/items/10/tpdb?refresh=true").json()["error"] and len(seen) == n
     tpdb.PAUSE["until"] = 0
+
+
+def test_unignore(env):
+    client, *_ = env
+    client.post("/api/scan")
+    client.post("/api/items/10/decision", json={"status": "ignored"})
+    assert client.get("/api/items/10").json()["status"] == "ignored"
+    assert [i["id"] for i in client.get("/api/items?status=ignored").json()["items"]] == ["10"]
+    client.post("/api/items/10/decision", json={"status": "todo"})
+    assert client.get("/api/items/10").json()["status"] != "ignored"
+    assert client.get("/api/items?status=ignored").json()["total"] == 0
+
+
+def test_restore_original_undoes_every_write(env):
+    client, tmp, imp, calls = env
+    client.post("/api/scan")
+    folder = tmp / "films" / "Dune (2021)"
+    original = _jpeg()
+    (folder / "folder.jpg").write_bytes(original)  # affiche d'avant Postero
+    (imp / "Dune (2021).jpg").write_bytes(_jpeg())
+    client.post("/api/import/rescan")
+    body = {"item_id": "10", "source": {"kind": "import", "ref": "Dune (2021).jpg"}, "style": None, "dry_run": False}
+    client.post("/api/apply", json=body)
+    client.post("/api/apply", json={**body, "style": {"frame": {"enabled": True, "thickness": 10, "color": "#ff0000"}}})
+    assert client.get("/api/items/10").json()["applied_count"] == 2
+    assert not (folder / "folder.jpg").exists() and (folder / "poster.jpg").exists()
+
+    n_posts = len(calls["posts"])
+    r = client.post("/api/items/10/restore-original").json()
+    assert r == {"ok": True, "restored": 2}
+    assert (folder / "folder.jpg").read_bytes() == original and not (folder / "poster.jpg").exists()
+    assert len(calls["posts"]) == n_posts + 2  # images Emby d'avant renvoyées, la plus ancienne en dernier
+    d = client.get("/api/items/10").json()
+    assert d["applied_count"] == 0 and d["status"] != "done"
+    assert all(h["restored"] for h in client.get("/api/history").json() if h["item_id"] == "10")
+    assert client.post("/api/items/10/restore-original").status_code == 400
