@@ -1045,6 +1045,20 @@ def test_history_rows_tell_library_type_and_retouches(env):
                             "texts": [{"text": "Dune"}, {"text": " "}]}) == ["cadre", "texte"]
     # le logo remplace le texte 1 : sans autre texte, pas de « texte »
     assert main._retouches({"logo": {"enabled": True}, "texts": [{"text": "Dune"}], "badges": {"enabled": True}}) == ["logo", "badges"]
+    # texte coupé par son interrupteur : gardé dans le style, pas compté
+    assert main._retouches({"texts": [{"text": "Dune", "enabled": False}]}) == []
+
+
+def test_disabled_text_is_not_drawn(env):
+    """Un texte coupé (interrupteur) garde son contenu mais n'est pas posé sur l'affiche."""
+    client, tmp, imp, calls = env
+    client.post("/api/scan")
+    src = {"kind": "emby", "ref": "10"}
+    red = lambda style: sum(1 for p in Image.open(io.BytesIO(client.post(  # noqa: E731
+        "/api/preview", json={"source": src, "style": style}).content)).getdata() if p[0] > 180 and p[1] < 90 and p[2] < 90)
+    text = {"text": "DUNE", "size": 200, "color": "#ff0000", "position": "middle", "shadow": False}
+    assert red({"texts": [text]}) > 200
+    assert red({"texts": [{**text, "enabled": False}]}) == 0
 
 
 def test_settings_test_by_part(env, monkeypatch):

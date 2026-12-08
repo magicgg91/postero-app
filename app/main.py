@@ -940,7 +940,8 @@ def _retouches(style: dict | None) -> list[str]:
     if not style:
         return []
     on = lambda k: bool({**render.DEFAULT_STYLE.get(k, {}), **(style.get(k) or {})}.get("enabled"))  # noqa: E731
-    texts = [t for t in style.get("texts") or [] if isinstance(t, dict) and str(t.get("text") or "").strip()]
+    texts = [t for t in style.get("texts") or [] if isinstance(t, dict) and t.get("enabled") is not False
+             and str(t.get("text") or "").strip()]
     out = [label for k, label in (("frame", "cadre"), ("gradient", "dégradé"), ("logo", "logo")) if on(k)]
     if texts[1 if on("logo") and texts else 0:]:
         out.append("texte")

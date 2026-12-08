@@ -463,7 +463,7 @@ const S = { item: null, source: null, thumb: "", style: null, fonts: [], presets
 // Une saison a son propre style retenu (numéro de saison en grand, nom de la série en texte 1).
 const isSeason = (item) => item?.type === "Season";
 const titleOf = (item) => (isSeason(item) && item.series_name) || item.display;
-const textLayer = (o) => ({ text: "", font: "", size: 90, color: "#ffffff", position: "bottom", offset: 0, align: "center",
+const textLayer = (o) => ({ enabled: true, text: "", font: "", size: 90, color: "#ffffff", position: "bottom", offset: 0, align: "center",
   upper: false, shadow: true, stroke: 0, stroke_color: "#000000", fit: true, split: false, ...o });
 const defaultStyle = (item) => ({
   frame: { enabled: true, thickness: 20, color: "#ffffff" },
@@ -911,10 +911,16 @@ function select(obj, key, options) {
   const s = el("select", {}, ...options.map(([v, t]) => el("option", { value: v, selected: obj[key] === v }, t)));
   return bind(obj, key, s);
 }
-const toggle = (obj, label) => el("label", { class: "toggle" }, check(obj, "enabled"), label);
+// Interrupteur d'une couche, sur la ligne de son bloc (choix C du 8 décembre 2026) : activer ou couper sans ouvrir.
+const sw = (obj, label) => {
+  const i = check(obj, "enabled");
+  i.classList.add("sw"); i.setAttribute("role", "switch"); i.setAttribute("aria-label", label); i.title = label;
+  return i;
+};
+const textOn = (t) => t.enabled !== false;
 
 // Retouches par blocs : en cartes (un seul ouvert à la fois) ou en onglets, au choix dans les réglages
-// (sur l'appareil). Le résumé de chaque bloc dit son état ; un point vert marque les couches actives.
+// (sur l'appareil). Le résumé de chaque bloc dit son état ; un interrupteur active ou coupe la couche.
 const POS = { top: "haut", middle: "milieu", bottom: "bas" };
 const TAB_NAMES = { "Badges de qualité": "Badges", "Numéro de saison": "Saison" };
 const inspLayout = () => (store.get("postero.inspLayout") === "tabs" ? "tabs" : "cards");
@@ -926,12 +932,16 @@ function hints() {
   for (const box of ["#style > details > summary", "#style .insp-tabs button"]) {
     document.querySelectorAll(box).forEach((b, i) => b.querySelector(".dot")?.classList.toggle("lit", !!ACTIVE[i]?.()));
   }
+  // Couche coupée : ses réglages restent modifiables, grisés.
+  document.querySelectorAll("#style > details").forEach((d) => { const i = d.querySelector("summary .sw"); d.classList.toggle("off", !!i && !i.checked); });
 }
-function section(title, active, hint, ...body) {
+function section(title, active, hint, toggle, ...body) {
   HINTS.push(hint);
   ACTIVE.push(active);
+  // Toucher l'interrupteur ne replie ni ne déplie le bloc.
+  if (toggle) toggle.addEventListener("click", (e) => e.stopPropagation());
   const d = el("details", { "data-sec": title },
-    el("summary", {}, el("span", { class: "name" }, el("i", { class: "dot", "aria-hidden": "true" }), title), el("span", { class: "hint" })),
+    el("summary", {}, el("span", { class: "name" }, el("i", { class: "dot", "aria-hidden": "true" }), title), el("span", { class: "hint" }), toggle || ""),
     el("div", { class: "fields" }, ...body));
   d.addEventListener("toggle", () => {
     if (d.open) openSec(title);
@@ -1011,20 +1021,20 @@ function buildStyle() {
   HINTS = []; ACTIVE = [];
   const parts = [
     section("Cadre", () => st.frame.enabled, () => st.frame.enabled ? `${st.frame.thickness} px` : "désactivé",
-      toggle(st.frame, "Cadre autour de l'affiche"),
+      sw(st.frame, "Cadre autour de l'affiche"),
       field("Épaisseur", num(st.frame, "thickness", 0, 200), "half", "Épaisseur (px)"), field("Couleur", color(st.frame, "color"), "half")),
     section("Dégradé", () => st.gradient.enabled, () => st.gradient.enabled ? `${POS[st.gradient.position]} · ${st.gradient.opacity} %` : "désactivé",
-      toggle(st.gradient, "Dégradé derrière le texte"),
+      sw(st.gradient, "Dégradé derrière le texte"),
       field("Opacité %", num(st.gradient, "opacity", 0, 100), "half", "Opacité (%)"),
       field("Hauteur %", num(st.gradient, "height", 5, 100), "half", "Hauteur (%)"),
       field("Position", select(st.gradient, "position", [["bottom", "Bas"], ["top", "Haut"]]), "half"), field("Couleur", color(st.gradient, "color"), "half")),
   ];
   const lo = st.logo;
-  const logoToggle = check(lo, "enabled");
+  const logoToggle = sw(lo, "Logo du titre (TMDB) à la place du texte 1");
   logoToggle.id = "logo-on";
   logoToggle.addEventListener("input", () => { pickLogo(); renderLogos(); hints(); });
-  parts.push(section("Logo", logoOn, () => !lo.enabled ? "désactivé" : S.logos && !S.logos.length ? "aucun logo" : "à la place du texte 1",
-    el("label", { class: "toggle wide" }, logoToggle, "Logo du titre (TMDB) à la place du texte 1"),
+  parts.push(section("Logo", logoOn, () => !lo.enabled ? "désactivé" : S.logos && !S.logos.length ? "aucun logo" : "à la place du texte 1", logoToggle,
+    el("p", { class: "note wide" }, "Logo du titre (TMDB), à la place du texte 1 : choisir un logo l'active."),
     el("div", { id: "logo-pick", class: "thumbs logo-pick wide" }),
     field("Largeur %", num(lo, "width", 10, 100), "", "Largeur max (%)"), field("Hauteur %", num(lo, "height", 5, 60), "", "Hauteur max (%)"),
     field("Couleur", color(lo, "mono_color"), "", "Couleur unique (case « Une seule couleur »)"),
@@ -1035,15 +1045,24 @@ function buildStyle() {
       el("label", { class: "toggle" }, check(lo, "shadow"), "Ombre"),
       el("label", { class: "toggle", title: "Le logo prend la couleur choisie (sa forme est gardée)" }, check(lo, "mono_on"), "Une seule couleur"))));
   st.texts.forEach((t, i) => {
-    parts.push(section(`Texte ${i + 1}`, () => !!String(t.text || "").trim() && !(i === 0 && logoOn()),
-      () => i === 0 && logoOn() ? "remplacé par le logo" : short(t.text),
-      field("Texte", bind(t, "text", el("textarea", { rows: 2 }, t.text)), "wide"), ...textFields(t)));
+    // Croix : vide le texte d'un geste ; le texte 1 vidé propose de remettre le nom du titre.
+    const ta = bind(t, "text", el("textarea", { rows: 2 }, t.text));
+    const clear = el("button", { type: "button", class: "clear", "aria-label": "Vider le texte", title: "Vider le texte" }, "✕");
+    const back = el("button", { type: "button", class: "link back-title" }, "Remettre le titre");
+    const put = (v) => { ta.value = v; ta.dispatchEvent(new Event("input", { bubbles: true })); ta.focus(); };
+    clear.addEventListener("click", () => put(""));
+    back.addEventListener("click", () => put(titleOf(S.item)));
+    const sync = () => { clear.hidden = !ta.value; back.hidden = i !== 0 || !!ta.value.trim(); };
+    ta.addEventListener("input", sync); sync();
+    parts.push(section(`Texte ${i + 1}`, () => textOn(t) && !!String(t.text || "").trim() && !(i === 0 && logoOn()),
+      () => !textOn(t) ? "désactivé" : i === 0 && logoOn() ? "remplacé par le logo" : short(t.text), sw(t, `Texte ${i + 1} sur l'affiche`),
+      field("Texte", el("span", { class: "ta-wrap" }, ta, clear), "wide"), back, ...textFields(t)));
   });
   const ba = st.badges;
   const qs = quality(S.item);
   parts.push(section("Badges de qualité", () => ba.enabled, () => !ba.enabled ? "désactivé"
     : qualityBadges(S.item, ba).join(" · ").replace("DV", "Dolby Vision").replace("ATMOS", "Atmos") || "aucun pour ce titre",
-    el("label", { class: "toggle wide" }, check(ba, "enabled"), "Badges 4K, HDR, Dolby Vision, Atmos (lus dans Emby)"),
+    sw(ba, "Badges 4K, HDR, Dolby Vision, Atmos (lus dans Emby)"),
     el("p", { class: "note wide" }, qs.length ? `Ce titre : ${qs.join(", ").replace("DV", "Dolby Vision").replace("ATMOS", "Atmos")}.`
       : S.item.type === "Movie" ? "Aucune qualité particulière connue pour ce film (relancez un scan si besoin)." : "Les badges ne concernent que les films."),
     el("div", { class: "f checks" },
@@ -1060,7 +1079,7 @@ function buildStyle() {
     bg.addEventListener("click", () => { if (S.seriesFig) { showTab("emby", true); S.seriesFig.click(); } });
     parts.push(section("Numéro de saison", () => se.enabled, () => se.enabled
       ? short(S.item.idx === 0 ? se.special : String(se.text).replaceAll("{n}", S.item.idx ?? "?")) : "désactivé",
-      el("label", { class: "toggle wide" }, check(se, "enabled"), "Numéro de saison en grand"),
+      sw(se, "Numéro de saison en grand"),
       field("Texte ({n} = numéro)", bind(se, "text", el("input", { value: se.text })), "half", "Texte (« {n} » devient le numéro)"),
       field("Saison 0 (spéciaux)", bind(se, "special", el("input", { value: se.special })), "half", "Texte de la saison 0 (spéciaux)"),
       ...textFields(se), bg));
@@ -1116,7 +1135,7 @@ function presetChips(st) {
   if (st.gradient?.enabled) out.push(`Dégradé ${pos[st.gradient.position] || st.gradient.position} ${st.gradient.opacity} %`);
   if (st.logo?.enabled) out.push("Logo");
   st.texts.forEach((t, i) => {
-    if (!String(t.text || "").trim() || (i === 0 && st.logo?.enabled)) return;
+    if (t.enabled === false || !String(t.text || "").trim() || (i === 0 && st.logo?.enabled)) return;
     out.push(`Texte ${i + 1} : ${(t.font || "police par défaut").replace(/\.(ttf|otf)$/i, "")}, ${t.size} px`);
   });
   if (st.season?.enabled) out.push("Numéro de saison");

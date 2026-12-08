@@ -78,7 +78,7 @@ Noms de fichiers reconnus à l'import :
 | Saison | `Severance (2022) - Season 1.jpg`, `... - S01.jpg`, `... - Specials.jpg` |
 | Avec identifiant TMDB (le plus fiable) | `Dune (2021) {tmdb-438631}.jpg` |
 | Sous-dossier du titre | `Dune (2021)/poster.jpg` |
-
+ Chaque couche (cadre, dégradé, logo, textes, badges, numéro de saison) a un interrupteur sur sa ligne : coupée, elle garde ses réglages et son texte. Une croix vide le champ d'un texte.
 ## Où l'affiche est écrite
 
 | Cas | Fichier |
