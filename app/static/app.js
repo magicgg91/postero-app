@@ -81,9 +81,9 @@ $("#home").addEventListener("click", (e) => {
 // pour que la dernière ligne soit toujours complète, quels que soient l'écran et la taille des vignettes.
 const ROWS = [5, 10, 20, 40];
 const OLD_LIMITS = { 30: 5, 60: 10, 120: 20, 240: 40 }; // ancien réglage en nombre de titres
-const STATUS = { todo: "à traiter", redhead: "affiche importée", done: "remplacée", ignored: "ignorée" };
+const STATUS = { todo: "à traiter", redhead: "importée", done: "remplacée", ignored: "ignorée" };
 // Statuts de la barre latérale : libellé du filtre et titre de la liste.
-const STATUS_LIST = [["todo", "À traiter"], ["redhead", "Affiche importée"], ["done", "Remplacés"], ["ignored", "Ignorés"], ["all", "Tous"]];
+const STATUS_LIST = [["todo", "À traiter"], ["redhead", "Importée"], ["done", "Remplacés"], ["ignored", "Ignorés"], ["all", "Tous"]];
 const KIND = { Movie: "film", Series: "série", Season: "saison", BoxSet: "collection" };
 // Libellés des types et catégories de médiathèques ; les types affichés sont ceux qu'Emby renvoie.
 const KINDS = { Movie: "Films", Series: "Séries", Season: "Saisons", BoxSet: "Collections" };
