@@ -143,14 +143,16 @@ main { padding:14px 14px 32px; max-width:1680px; margin:0 auto; }
 .tile.noimg .fallback { display:block; }
 .tile .dot { position:absolute; top:10px; right:10px; width:12px; height:12px; border-radius:4px; box-shadow:0 0 0 3px var(--ring); }
 /* Texte posé sur le dégradé sombre : toujours clair, en mode clair aussi. */
-.tile .over { color:#f4f4f6; position:absolute; inset:0; display:flex; flex-direction:column; justify-content:flex-end; gap:4px; padding:14px; background:linear-gradient(180deg, #0c0c1000 30%, #0c0c10e6 75%); opacity:0; transition:opacity .2s ease; }
+/* Au survol : titre et année en bas, sur un dégradé assez sombre pour une affiche claire ; un clic sur l'affiche
+   ouvre la fiche (plus de bouton « Choisir une affiche », demande du 9 décembre 2026). */
+.tile .over { color:#f4f4f6; position:absolute; inset:0; display:flex; flex-direction:column; justify-content:flex-end; gap:4px; padding:14px; background:linear-gradient(180deg, #0c0c1000 40%, #0c0c10b3 68%, #0c0c10f2 100%); opacity:0; transition:opacity .2s ease; }
+.tile .over .t, .tile .over .m { text-shadow:0 1px 3px #000c; }
 .tile:hover .over, .tile:focus-visible .over { opacity:1; }
 .tile .over .t { font-weight:600; font-size:15px; line-height:1.2; }
 .tile .over .m { color:#c4c4cf; font-size:12px; }
-.tile .over .cta { margin-top:8px; align-self:flex-start; background:var(--accent); color:var(--accent-ink); font-weight:700; font-size:12px; padding:6px 10px; border-radius:8px; }
 @media (hover: none) {
   .tile .over { opacity:1; background:linear-gradient(180deg, #0c0c1000 55%, #0c0c10e0 100%); padding:10px; }
-  .tile .over .m, .tile .over .cta { display:none; } .tile .over .t { font-size:13px; }
+  .tile .over .m { display:none; } .tile .over .t { font-size:13px; }
   .tile.noimg .over { display:none; }
 }
 .skel { background:linear-gradient(90deg, var(--skel1) 0%, var(--skel2) 50%, var(--skel1) 100%); background-size:200% 100%; animation:shim 1.4s linear infinite; }
