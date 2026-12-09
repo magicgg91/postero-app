@@ -198,8 +198,13 @@ def test_settings(part: str = ""):
     out = {}
     if part in ("", "emby"):
         try:
-            info = make_emby(cfg).ping()
+            emby = make_emby(cfg)
+            info = emby.ping()
             out["emby"] = {"ok": True, "detail": f"{info.get('ServerName', 'Emby')} {info.get('Version', '')}".strip()}
+            try:  # médiathèques et types lus dès le test, pour Réglages > Emby (un échec ici ne change pas le test)
+                _read_libraries(emby)
+            except (ValueError, httpx.HTTPError):
+                pass
         except (ValueError, httpx.HTTPError) as e:
             out["emby"] = {"ok": False, "detail": _why(e)}
     if part in ("", "sources"):
@@ -283,6 +288,17 @@ def scan():
         return r
 
 
+def _read_libraries(emby) -> list[dict]:
+    """Médiathèques d'Emby et leur type (movies, tvshows, boxsets, playlists…), gardés pour Réglages > Emby :
+    lus à chaque scan et dès le test de la connexion, avant tout scan."""
+    libs = emby.libraries()
+    if not isinstance(libs, list):
+        raise ValueError("Réponse inattendue d'Emby pour les médiathèques")
+    db.meta_set("libraries", [lib.get("Name", "") for lib in libs])
+    db.meta_set("library_kinds", {lib.get("Name", ""): (lib.get("CollectionType") or "").lower() for lib in libs})
+    return libs
+
+
 def _scan(auto: bool = False):
     """Relit les bibliothèques d'Emby. Chaque scan, réussi ou non, est noté (durée, titres ajoutés et retirés)."""
     t0 = time.time()
@@ -294,7 +310,7 @@ def _scan(auto: bool = False):
         boxsets = None  # médiathèque des collections d'Emby
         # Chaque médiathèque est interrogée sur tous les types connus : son contenu dit ce qu'elle est.
         # Celles qui n'en ont aucun (vidéos perso, listes de lecture, musique…) sont signalées « non gérées ».
-        for lib in emby.libraries():
+        for lib in _read_libraries(emby):
             name, parent = lib.get("Name", ""), lib.get("ItemId") or lib.get("Id")
             names.append(name)
             kinds[name] = (lib.get("CollectionType") or "").lower()
@@ -308,8 +324,6 @@ def _scan(auto: bool = False):
         for r in rows.values():
             if r["type"] == "BoxSet" and boxsets:
                 r["library"] = boxsets
-        db.meta_set("libraries", names)
-        db.meta_set("library_kinds", kinds)
         before = {i["id"] for i in db.all_items()}
         db.replace_items(list(rows.values()))
     except Exception as e:
@@ -535,6 +549,9 @@ def _libraries(by_id: dict) -> dict:
             "types": [t for t in TYPES if t in present and t != "Season"]}
 
 
+VIDEO_KINDS = ("movies", "tvshows", "boxsets", "mixed", "")  # types d'Emby qui peuvent contenir films ou séries
+
+
 @app.get("/api/emby/libraries")
 def emby_libraries():
     """Médiathèques d'Emby vues au dernier scan (ordre d'Emby) : type dans Emby, titres par type, gérée
@@ -544,11 +561,19 @@ def emby_libraries():
     for it in _by_id(skipped=True).values():
         c = counts.setdefault(it["library"], {})
         c[it["type"]] = c.get(it["type"], 0) + 1
+    if db.meta_get("library_kinds") is None:  # types jamais lus (version précédente) : on les lit une fois
+        try:
+            _read_libraries(make_emby())
+        except (ValueError, httpx.HTTPError):
+            pass
     kinds = db.meta_get("library_kinds") or {}
     order = db.meta_get("libraries") or []
     names = order + sorted((n for n in counts if n not in order), key=str.casefold)
-    return [{"name": n, "kind": kinds.get(n, ""), "counts": {t: counts[n][t] for t in TYPES if t in counts.get(n, {})},
-             "managed": n in counts, "enabled": n not in skip} for n in names]
+    # Gérée : d'après son contenu au dernier scan ; avant tout scan, d'après son type dans Emby.
+    scanned = db.meta_get("last_scan") is not None
+    return [{"name": n, "kind": kinds.get(n), "counts": {t: counts[n][t] for t in TYPES if t in counts.get(n, {})},
+             "managed": n in counts or (not scanned and kinds.get(n) in VIDEO_KINDS), "scanned": scanned,
+             "enabled": n not in skip} for n in names]
 
 
 @app.get("/api/items/{item_id}")
