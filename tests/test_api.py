@@ -1149,8 +1149,21 @@ def test_libraries_and_types_come_from_emby(env, monkeypatch):
         assert r["libraries"] == ["Animation", "Films", "Séries", "Mes sagas"]
         assert r["lib_types"] == {"Animation": ["Movie"], "Films": ["Movie"], "Séries": ["Series", "Season"], "Mes sagas": ["BoxSet"]}
         assert r["types"] == ["Movie", "Series", "Season", "BoxSet"]
-        assert r["ignored"] == ["Special", "Listes de lecture"]
+        assert "ignored" not in r  # les non gérées ne sont plus dans les filtres, mais dans Réglages > Emby
         assert {i["id"]: i["library"] for i in r["items"]}["90"] == "Mes sagas"
+        el = {l["name"]: l for l in client.get("/api/emby/libraries").json()}
+        assert list(el) == ["Animation", "Films", "Séries", "Mes sagas", "Special", "Listes de lecture"]
+        assert el["Special"] == {"name": "Special", "kind": "homevideos", "counts": {}, "managed": False, "enabled": True}
+        assert el["Animation"]["counts"] == {"Movie": 1} and el["Animation"]["kind"] == "movies"
+        assert el["Séries"]["managed"] and set(el["Séries"]["counts"]) == {"Series", "Season"}
+        # Une médiathèque coupée disparaît des filtres et des titres, mais reste listée dans Réglages > Emby
+        client.put("/api/settings", json={"skip_libraries": ["Animation", "  ", "Animation"]})
+        assert client.get("/api/settings").json()["skip_libraries"] == ["Animation"]
+        r = client.get("/api/items?status=all").json()
+        assert "Animation" not in r["libraries"] and "50" not in {i["id"] for i in r["items"]}
+        assert client.get("/api/items/50").status_code == 404
+        assert {l["name"]: l["enabled"] for l in client.get("/api/emby/libraries").json()}["Animation"] is False
+        client.put("/api/settings", json={"skip_libraries": []})
         # Sans film ni série, le type « Films » disparaît des filtres
         items["L1"], items["L5"] = [], [dict(saga)]
         client.post("/api/scan")

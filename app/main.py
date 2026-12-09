@@ -290,12 +290,14 @@ def _scan(auto: bool = False):
         emby = make_emby()
         rows: dict[str, dict] = {}
         names: list[str] = []  # médiathèques d'Emby, dans son ordre
+        kinds: dict[str, str] = {}  # leur type dans Emby (movies, tvshows, boxsets, playlists…)
         boxsets = None  # médiathèque des collections d'Emby
         # Chaque médiathèque est interrogée sur tous les types connus : son contenu dit ce qu'elle est.
         # Celles qui n'en ont aucun (vidéos perso, listes de lecture, musique…) sont signalées « non gérées ».
         for lib in emby.libraries():
             name, parent = lib.get("Name", ""), lib.get("ItemId") or lib.get("Id")
             names.append(name)
+            kinds[name] = (lib.get("CollectionType") or "").lower()
             if (lib.get("CollectionType") or "").lower() == "boxsets":
                 boxsets = name
             if not parent:
@@ -307,6 +309,7 @@ def _scan(auto: bool = False):
             if r["type"] == "BoxSet" and boxsets:
                 r["library"] = boxsets
         db.meta_set("libraries", names)
+        db.meta_set("library_kinds", kinds)
         before = {i["id"] for i in db.all_items()}
         db.replace_items(list(rows.values()))
     except Exception as e:
@@ -351,7 +354,8 @@ class AutoScan:
         try:
             r = _scan(auto=True)
             db.meta_set("auto_scan_error", None)
-            notify.new_titles(config.load(), r["new"])
+            cfg = config.load()  # pas de notification pour une médiathèque coupée
+            notify.new_titles(cfg, [n for n in r["new"] if n["library"] not in set(cfg.get("skip_libraries") or [])])
             return True
         except Exception as e:  # Emby injoignable, clé refusée… : on réessaiera au prochain passage
             msg = str(e) or type(e).__name__
@@ -376,11 +380,15 @@ AUTO = AutoScan()
 
 
 # --- liste des titres ---------------------------------------------------------
-def _by_id():
-    """Titres connus, sans ceux des dossiers exclus (variable EXCLUDE_DIRS et réglages) : appliqué à la lecture,
-    un changement de règle prend effet tout de suite, sans nouveau scan."""
-    rules = config.exclude_rules()
-    return {i["id"]: i for i in db.all_items() if not (rules and config.excluded(i["path"], rules))}
+def _by_id(skipped: bool = False):
+    """Titres connus, sans ceux des dossiers exclus (variable EXCLUDE_DIRS et réglages) ni des médiathèques
+    coupées dans Réglages > Emby (skipped=True les garde) : appliqué à la lecture, un changement de règle
+    prend effet tout de suite, sans nouveau scan."""
+    cfg = config.load()
+    rules = config.exclude_rules(cfg)
+    skip = set() if skipped else set(cfg.get("skip_libraries") or [])
+    return {i["id"]: i for i in db.all_items()
+            if i["library"] not in skip and not (rules and config.excluded(i["path"], rules))}
 
 
 def _display(it: dict) -> str:
@@ -491,7 +499,8 @@ def list_items(type: str = "", library: str = "", q: str = "", status: str = "al
 
 
 def _libraries(by_id: dict) -> dict:
-    """Médiathèques d'Emby (ordre d'Emby) avec les types qu'elles contiennent, types présents, médiathèques non gérées."""
+    """Médiathèques d'Emby (ordre d'Emby) avec les types qu'elles contiennent, et types présents. Les médiathèques
+    non gérées ou coupées n'y sont pas : elles sont listées dans Réglages > Emby (/api/emby/libraries)."""
     kinds: dict[str, set] = {}
     for it in by_id.values():
         kinds.setdefault(it["library"], set()).add(it["type"])
@@ -499,7 +508,23 @@ def _libraries(by_id: dict) -> dict:
     names = [n for n in order if n in kinds] + sorted((n for n in kinds if n not in order), key=str.casefold)
     present = set().union(*kinds.values()) if kinds else set()
     return {"libraries": names, "lib_types": {n: [t for t in TYPES if t in kinds[n]] for n in names},
-            "types": [t for t in TYPES if t in present], "ignored": [n for n in order if n not in kinds]}
+            "types": [t for t in TYPES if t in present]}
+
+
+@app.get("/api/emby/libraries")
+def emby_libraries():
+    """Médiathèques d'Emby vues au dernier scan (ordre d'Emby) : type dans Emby, titres par type, gérée
+    (au moins un film, une série, une saison ou une collection) et coupée ou non dans Réglages > Emby."""
+    skip = set(config.load().get("skip_libraries") or [])
+    counts: dict[str, dict] = {}
+    for it in _by_id(skipped=True).values():
+        c = counts.setdefault(it["library"], {})
+        c[it["type"]] = c.get(it["type"], 0) + 1
+    kinds = db.meta_get("library_kinds") or {}
+    order = db.meta_get("libraries") or []
+    names = order + sorted((n for n in counts if n not in order), key=str.casefold)
+    return [{"name": n, "kind": kinds.get(n, ""), "counts": {t: counts[n][t] for t in TYPES if t in counts.get(n, {})},
+             "managed": n in counts, "enabled": n not in skip} for n in names]
 
 
 @app.get("/api/items/{item_id}")

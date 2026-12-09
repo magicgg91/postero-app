@@ -282,9 +282,7 @@ function renderFilters(d) {
       el("span", { class: "lbl" }, label), el("span", { class: "n" }, fmt(n)));
   $("#f-lib").replaceChildren(btn(libs[0]),
     ...(cats.length > 1 ? cats.flatMap((c) => [el("h3", { class: "fsub" }, c), ...libs.slice(1).filter(([v]) => cat(v) === c).map(btn)])
-      : libs.slice(1).map(btn)),
-    ...(d.ignored?.length ? [el("p", { class: "fnote muted", title: "Médiathèques d'Emby sans film ni série : Postero ne s'en occupe pas" },
-      `Non gérées : ${d.ignored.join(", ")}`)] : []));
+      : libs.slice(1).map(btn)));
   // Téléphone : la médiathèque choisie sur une ligne, avec son nombre de titres ; la liste par catégorie.
   const opt = ([v, label, n]) => el("option", { value: v }, `${label} (${fmt(n)})`);
   $("#f-lib-sel").replaceChildren(opt(libs[0]), ...(cats.length > 1
@@ -1831,9 +1829,36 @@ async function loadSettings() {
     sc.next ? ` · prochain vers ${when(Math.max(sc.next, Date.now() / 1000))}` : "",
     ". Les titres apparus depuis moins de 7 jours sont marqués « Nouveau ».",
     sc.auto_error ? el("span", { class: "err" }, ` Dernier scan automatique en échec (${when(sc.auto_error.at)}) : ${sc.auto_error.message}`) : "");
+  renderEmbyLibs(s).catch(() => {});
   const env = s.exclude_dirs_env || [];
   $("#exclude-env").hidden = !env.length;
   $("#exclude-env").textContent = env.length ? `Toujours exclus par la variable EXCLUDE_DIRS du compose : ${env.join(" ; ")}` : "";
+}
+// Réglages > Emby : les médiathèques vues au dernier scan (choix E2 du 9 décembre 2026). Une médiathèque gérée
+// a un interrupteur : coupée, Postero l'ignore partout (filtres, compteurs, lots, notifications).
+const EMBY_KINDS = { movies: "Films", tvshows: "Séries", boxsets: "Collections", playlists: "Listes de lecture",
+  homevideos: "Vidéos personnelles", music: "Musique", musicvideos: "Clips", photos: "Photos", books: "Livres",
+  audiobooks: "Livres audio", livetv: "TV en direct", mixed: "Mixte" };
+const COUNT_WORDS = { Movie: "film", Series: "série", Season: "saison", BoxSet: "collection" };
+async function renderEmbyLibs() {
+  const box = $("#emby-libs");
+  const libs = await api("/api/emby/libraries");
+  box.hidden = !libs.length;
+  delete box.dataset.ready;
+  if (!libs.length) return box.replaceChildren();
+  const row = (l) => el("div", { class: "elib" + (l.managed ? "" : " off") },
+    el("b", {}, l.name),
+    l.managed ? el("input", { type: "checkbox", class: "sw", role: "switch", checked: l.enabled, "data-lib": l.name,
+      "aria-label": `Gérer ${l.name}`, title: l.enabled ? "Gérée : la couper pour que Postero l'ignore" : "Coupée : Postero l'ignore" })
+      : el("span", { class: "st" }, "Non gérée"),
+    el("span", { class: "t" }, [EMBY_KINDS[l.kind] || "Type inconnu",
+      ...(l.managed ? Object.entries(l.counts).map(([t, n]) => plural(n, COUNT_WORDS[t])) : ["type non pris en charge"])].join(" · ")));
+  const on = libs.filter((l) => l.managed), off = libs.filter((l) => !l.managed);
+  box.replaceChildren(el("h4", {}, "Médiathèques d'Emby"),
+    el("p", { class: "muted sub" }, "Relues à chaque scan. Coupez une médiathèque pour que Postero l'ignore (elle disparaît des filtres)."),
+    ...(off.length ? [el("p", { class: "egrp" }, "Gérées")] : []), ...on.map(row),
+    ...(off.length ? [el("p", { class: "egrp" }, "Non gérées"), ...off.map(row)] : []));
+  box.dataset.ready = "";
 }
 form.addEventListener("submit", guard(async (e) => {
   e.preventDefault();
@@ -1847,8 +1872,12 @@ form.addEventListener("submit", guard(async (e) => {
       });
     } else patch[el_.name] = el_.type === "checkbox" ? el_.checked : el_.value;
   }
+  if ($("#emby-libs").dataset.ready !== undefined)  // liste lue : les médiathèques gérées coupées
+    patch.skip_libraries = [...document.querySelectorAll("#emby-libs input[data-lib]")].filter((x) => !x.checked).map((x) => x.dataset.lib);
   await api("/api/settings", { method: "PUT", json: patch });
   toast("Réglages enregistrés", true);
+  // Médiathèques coupées ou rétablies : la grille et les filtres suivent tout de suite.
+  if (patch.skip_libraries?.includes(F.lib)) setFilter("lib", ""); else guard(loadItems)();
   await loadSettings();
 }));
 // Résultat d'un test (choix A du 8 décembre 2026) : une pastille verte « ✓ … » ou rouge « ✕ … · cause »
