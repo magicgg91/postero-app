@@ -267,26 +267,41 @@ function renderFilters(d) {
   $("#f-type").replaceChildren(...[["", "Tous"], ...types.map((t) => [t, KINDS[t] || t])].map(([v, label]) =>
     el("button", { type: "button", "data-v": v, "aria-pressed": String(F.type === v) }, label)));
   // Médiathèques d'Emby, dans son ordre, rangées par catégorie d'après leur contenu (films, séries, collections,
-  // ou mixtes) ; avec un type choisi, seules celles qui en contiennent restent.
-  const cat = (n) => {
-    const t = (d.lib_types?.[n] || []).map((x) => (x === "Season" ? "Series" : x));
-    return new Set(t).size === 1 ? KINDS[t[0]] : "Mixtes";
+  // ou mixtes). Sur ordinateur (choix du 9 décembre 2026), chaque intertitre de catégorie est cliquable et remplace
+  // les pastilles de type : « Tout », une catégorie ou une médiathèque, un seul choix à la fois. Les saisons ne
+  // sont pas une catégorie : comptées à côté des séries (« 310 · 1 599 saisons », choix S1).
+  const catOf = (n) => {
+    const t = new Set((d.lib_types?.[n] || []).map((x) => (x === "Season" ? "Series" : x)));
+    return t.size === 1 ? [...t][0] : "";
   };
-  const shown = d.libraries.filter((l) => !F.type || d.lib_counts[l] || l === F.lib);
-  const cats = [...new Set(shown.map(cat))];
-  const libs = [["", "Toutes", Object.values(d.lib_counts).reduce((a, b) => a + b, 0)],
-    ...shown.map((l) => [l, l, d.lib_counts[l] || 0])];
-  const btn = ([v, label, n]) =>
-    el("button", { type: "button", class: "fbtn", "aria-pressed": String(F.lib === v), onclick: () => setFilter("lib", v) },
-      el("span", { class: "ini", "aria-hidden": "true" }, v ? initials(label) : stackIcon()),
-      el("span", { class: "lbl" }, label), el("span", { class: "n" }, fmt(n)));
-  $("#f-lib").replaceChildren(btn(libs[0]),
-    ...(cats.length > 1 ? cats.flatMap((c) => [el("h3", { class: "fsub" }, c), ...libs.slice(1).filter(([v]) => cat(v) === c).map(btn)])
-      : libs.slice(1).map(btn)));
-  // Téléphone : la médiathèque choisie sur une ligne, avec son nombre de titres ; la liste par catégorie.
-  const opt = ([v, label, n]) => el("option", { value: v }, `${label} (${fmt(n)})`);
-  $("#f-lib-sel").replaceChildren(opt(libs[0]), ...(cats.length > 1
-    ? cats.map((c) => el("optgroup", { label: c }, ...libs.slice(1).filter(([v]) => cat(v) === c).map(opt))) : libs.slice(1).map(opt)));
+  const seasons = d.lib_seasons || {};
+  const all = d.libraries;
+  const cats = [...new Set(all.map(catOf))];
+  const sum = (ls, o) => ls.reduce((a, l) => a + (o[l] || 0), 0);
+  const count = (n, s) => [fmt(n), ...(s ? [el("small", {}, ` · ${fmt(s)} saison${s > 1 ? "s" : ""}`)] : [])];
+  const pick = (type, lib) => () => { if (F.type === type && F.lib === lib) return; F.type = type; setFilter("lib", lib); };
+  const btn = (l) =>
+    el("button", { type: "button", class: "fbtn", "aria-pressed": String(F.lib === l), onclick: pick("", l) },
+      el("span", { class: "ini", "aria-hidden": "true" }, initials(l)),
+      el("span", { class: "lbl" }, l), el("span", { class: "n" }, ...count(d.lib_counts[l] || 0, seasons[l])));
+  const head = (c) => {
+    const ls = all.filter((l) => catOf(l) === c);
+    if (!c) return el("h3", { class: "fsub" }, "Mixtes");
+    return el("button", { type: "button", class: "fcat", "aria-pressed": String(F.type === c && !F.lib), onclick: pick(c, "") },
+      el("span", { class: "lbl" }, KINDS[c] || c), el("span", { class: "n" }, ...count(sum(ls, d.lib_counts), sum(ls, seasons))));
+  };
+  const total = Object.values(d.lib_counts).reduce((a, b) => a + b, 0);
+  $("#f-lib").replaceChildren(
+    el("button", { type: "button", class: "fbtn", "aria-pressed": String(!F.lib && !F.type), onclick: pick("", "") },
+      el("span", { class: "ini", "aria-hidden": "true" }, stackIcon()), el("span", { class: "lbl" }, "Tout"), el("span", { class: "n" }, fmt(total))),
+    ...cats.flatMap((c) => [head(c), ...all.filter((l) => catOf(l) === c).map(btn)]));
+  // Téléphone : le type en onglets en haut, la médiathèque sur une ligne de la feuille (celles du type choisi).
+  const shown = all.filter((l) => !F.type || (d.lib_types?.[l] || []).includes(F.type) || l === F.lib);
+  const libs = [["", "Toutes", total], ...shown.map((l) => [l, l, d.lib_counts[l] || 0])];
+  const opt = ([v, label, n]) => el("option", { value: v }, `${label} (${fmt(n)}${seasons[v] ? ` · ${fmt(seasons[v])} saisons` : ""})`);
+  const shownCats = [...new Set(shown.map(catOf))];
+  $("#f-lib-sel").replaceChildren(opt(libs[0]), ...(shownCats.length > 1
+    ? shownCats.map((c) => el("optgroup", { label: KINDS[c] || "Mixtes" }, ...libs.slice(1).filter(([v]) => catOf(v) === c).map(opt))) : libs.slice(1).map(opt)));
   $("#f-lib-sel").value = F.lib;
   const cur = libs.find(([v]) => v === F.lib) || libs[0];
   $(".lib-pick .lbl").textContent = cur[1];
@@ -311,13 +326,19 @@ function tile(it) {
   const kind = KIND[it.type] || "";
   const label = STATUS[it.status] + (it.status === "redhead" && it.redhead > 1 ? ` (${it.redhead})` : "");
   const t = el("button", { type: "button", class: "tile skel", onclick: () => openDrawer(it.id),
-    "aria-label": `${it.display}${it.year ? ` (${it.year})` : ""}, ${kind}, ${label}${it.new ? ", nouveau" : ""}` },
+    "aria-label": `${it.display}${it.year ? ` (${it.year})` : ""}, ${kind}, ${label}${it.new ? ", nouveau" : ""}`
+      + (it.seasons ? `, ${it.seasons_todo ? `${plural(it.seasons_todo, "saison")} à traiter` : "saisons à jour"}` : "") },
     el("img", { loading: "lazy", alt: "", src: `/api/emby-image/${it.id}?w=300`,
       onload: () => t.classList.remove("skel"),
       onerror: (e) => { e.target.remove(); t.classList.remove("skel"); t.classList.add("noimg"); } }),
     el("span", { class: "fallback", "aria-hidden": "true" }, it.display),
     el("span", { class: "dot st-" + it.status, title: label, "aria-hidden": "true" }),
     it.new ? el("span", { class: "new-badge", "aria-hidden": "true" }, "Nouveau") : "",
+    // Série : ses saisons qui restent à traiter (elles ne sont plus dans la grille, choix du 9 décembre 2026).
+    // « 2 à traiter », « ✓ à jour » ; le mot « saisons » s'ajoute en grandes vignettes sur ordinateur.
+    it.seasons ? el("span", { class: "sbadge" + (it.seasons_todo ? "" : " ok"), "aria-hidden": "true" },
+      ...(it.seasons_todo ? [`${it.seasons_todo}`, el("span", { class: "w" }, ` saison${it.seasons_todo > 1 ? "s" : ""}`), " à traiter"]
+        : ["✓", el("span", { class: "w" }, ` saison${it.seasons > 1 ? "s" : ""}`), " à jour"])) : "",
     el("span", { class: "over", "aria-hidden": "true" },
       el("span", { class: "t" }, it.display),
       el("span", { class: "m" }, [it.year, kind, label].filter(Boolean).join(" · ")),
@@ -636,6 +657,7 @@ async function openDrawer(id, push = true) {
     box.append(S.seriesFig);
   } else S.seriesFig = null;
   $("#c-current").replaceChildren(box);
+  guard(renderFamily)(d);
   buildStyle();
   selectSource("emby", d.id, "", cur); // l'affiche actuelle d'Emby s'affiche en premier, dans l'aperçu
   guard(loadTpdb)(false);
@@ -1246,11 +1268,37 @@ $("#preset-del").addEventListener("click", guard(async () => {
   await loadPresets();
 }));
 
+// Fiche d'une série ou d'une saison : la série d'abord, puis ses saisons ; un clic ouvre la fiche, celle qui est
+// ouverte est encadrée (maquette du 9 décembre 2026). Les saisons ne sont plus dans la grille : on y vient d'ici.
+const famLabel = (st, kind) => { const s = STATUS[st] || ""; return kind ? `${kind} · ${s}` : s[0]?.toUpperCase() + s.slice(1); };
+function famItem(x, kind) {
+  return el("button", { type: "button", class: "fam", "data-id": x.id, "aria-current": String(x.id === S.item?.id),
+    onclick: () => x.id !== S.item?.id && openDrawer(x.id) },
+    el("img", { alt: "", loading: "lazy", src: `/api/emby-image/${x.id}?w=120`, onerror: (e) => e.target.classList.add("noimg") }),
+    el("span", { class: "fam-t" }, el("b", {}, x.name),
+      el("span", { class: "fam-s" }, el("span", { class: "dot st-" + x.status, "aria-hidden": "true" }), famLabel(x.status, kind))));
+}
+async function renderFamily(d) {
+  const box = $("#d-family");
+  const sid = d.type === "Series" ? d.id : isSeason(d) ? d.parent_id : null;
+  if (!sid) { box.hidden = true; return box.replaceChildren(); }
+  const [series, seasons] = await Promise.all([d.id === sid ? d : api("/api/items/" + sid), api(`/api/items/${sid}/seasons`)]);
+  if (S.item?.id !== d.id) return;  // une autre fiche a été ouverte entre-temps
+  if (!seasons.length) { box.hidden = true; return box.replaceChildren(); }
+  box.replaceChildren(famItem({ id: series.id, name: series.display, status: series.status }, "Série"),
+    el("span", { class: "fam-sep", "aria-hidden": "true" }), ...seasons.map((x) => famItem(x)));
+  box.hidden = false;
+  box.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
 // application
 // Statut du titre et boutons qui en dépendent (ignorer ou non, retour à l'affiche d'origine).
 function updateActions() {
   const d = S.item;
   const st = STATUS[d.status];
+  const fam = document.querySelector(`#d-family .fam[data-id="${d.id}"]`);  // même statut dans la rangée série et saisons
+  if (fam) fam.querySelector(".fam-s").replaceChildren(el("span", { class: "dot st-" + d.status, "aria-hidden": "true" }),
+    famLabel(d.status, d.type === "Series" ? "Série" : ""));
   $("#d-status").className = "chip st-" + d.status;
   $("#d-status").replaceChildren(el("span", { class: "dot" }), st[0].toUpperCase() + st.slice(1));
   $("#a-ignore").textContent = d.status === "ignored" ? "Ne plus ignorer" : "Ignorer";

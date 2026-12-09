@@ -474,16 +474,23 @@ def _walk(by_id: dict, f: Filters, keep_id: str | None = None):
 def list_items(type: str = "", library: str = "", q: str = "", status: str = "all", missing: bool = False,
                new: bool = False, sort: str = "alpha", limit: int = 60, offset: int = 0):
     by_id = _by_id()
-    f = Filters(type=type, library=library, q=q, status=status, missing=missing, new=new, sort=sort)
+    # Les saisons ne sont pas une catégorie (choix du 9 décembre 2026) : la grille d'une médiathèque de séries
+    # ne montre que les séries, les saisons sont comptées à côté (« 310 · 1 599 saisons ») et s'ouvrent depuis
+    # la fiche de leur série. type=Season les liste encore (ancien lien, API).
+    f = Filters(type="" if type != "Season" else type, library=library, q=q, status=status, missing=missing, new=new, sort=sort)
     out = []
-    # Compteurs de la barre latérale, chacun avec les autres filtres : par statut, par bibliothèque,
-    # et pour les cases « sans affiche » et « nouveaux » (sans compter ces deux cases elles-mêmes).
+    # Compteurs de la barre latérale, chacun avec les autres filtres : par statut, par médiathèque (sans le type :
+    # toutes les catégories restent dans le panneau), saisons par médiathèque, et pour les cases « sans affiche »
+    # et « nouveaux » (sans compter ces deux cases elles-mêmes).
     counts = {"todo": 0, "redhead": 0, "done": 0, "ignored": 0, "all": 0, "missing": 0, "new": 0}
     lib_counts: dict[str, int] = {}
+    lib_seasons: dict[str, int] = {}
     for it, s, matches, lib_ok, flags_ok, status_ok in _walk(by_id, f):
+        season = it["type"] == "Season" and type != "Season"
         if flags_ok and status_ok:
-            lib_counts[it["library"]] = lib_counts.get(it["library"], 0) + 1
-        if not lib_ok:
+            c = lib_seasons if season else lib_counts
+            c[it["library"]] = c.get(it["library"], 0) + 1
+        if season or not lib_ok or (type and it["type"] != type):
             continue
         if status_ok:
             counts["missing"] += not it["has_primary"]
@@ -494,8 +501,25 @@ def list_items(type: str = "", library: str = "", q: str = "", status: str = "al
             counts[k] += _keep(s, k)
         if status_ok:
             out.append({**it, "display": _display(it), "status": s, "redhead": len(matches), "new": _is_new(it)})
-    return {"total": len(out), "items": out[offset: offset + limit], **_libraries(by_id),
-            "counts": counts, "lib_counts": lib_counts, "new_days": NEW_DAYS, "last_scan": db.meta_get("last_scan")}
+    page = out[offset: offset + limit]
+    _season_badges(page, by_id)
+    return {"total": len(out), "items": page, **_libraries(by_id), "counts": counts, "lib_counts": lib_counts,
+            "lib_seasons": lib_seasons, "new_days": NEW_DAYS, "last_scan": db.meta_get("last_scan")}
+
+
+def _season_badges(page: list[dict], by_id: dict):
+    """Pour chaque série de la page : ses saisons et celles qui restent à traiter (badge de la vignette)."""
+    series = {it["id"]: it for it in page if it["type"] == "Series"}
+    if not series:
+        return
+    applied, decided = db.applied_item_ids(), db.decisions()
+    for it in series.values():
+        it["seasons"], it["seasons_todo"] = 0, 0
+    for s in by_id.values():
+        if s["type"] == "Season" and s["parent_id"] in series:
+            it = series[s["parent_id"]]
+            it["seasons"] += 1
+            it["seasons_todo"] += _keep(_status(s, by_id, applied, decided)[0], "todo")
 
 
 def _libraries(by_id: dict) -> dict:
@@ -508,7 +532,7 @@ def _libraries(by_id: dict) -> dict:
     names = [n for n in order if n in kinds] + sorted((n for n in kinds if n not in order), key=str.casefold)
     present = set().union(*kinds.values()) if kinds else set()
     return {"libraries": names, "lib_types": {n: [t for t in TYPES if t in kinds[n]] for n in names},
-            "types": [t for t in TYPES if t in present]}
+            "types": [t for t in TYPES if t in present and t != "Season"]}
 
 
 @app.get("/api/emby/libraries")
@@ -560,8 +584,9 @@ def item_neighbors(item_id: str, type: str = "", library: str = "", q: str = "",
     if item_id not in by_id:
         raise HTTPException(404, "Titre inconnu")
     f = Filters(type=type, library=library, q=q, status=status, missing=missing, new=new, sort=sort)
+    # Comme la grille : sans les saisons (sauf type=Season), mais la saison ouverte depuis sa série y reste.
     seq = [it for it, _s, _m, lib_ok, flags_ok, status_ok in _walk(by_id, f, keep_id=item_id)
-           if lib_ok and flags_ok and status_ok]
+           if lib_ok and flags_ok and status_ok and (it["type"] != "Season" or type == "Season" or it["id"] == item_id)]
     i = next(n for n, it in enumerate(seq) if it["id"] == item_id)
 
     def pack(j: int):
