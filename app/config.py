@@ -37,6 +37,8 @@ def defaults() -> dict:
         "tpdb_delay": 3.0,  # secondes entre deux requêtes
         # Dossiers à laisser de côté, en plus de ceux de la variable EXCLUDE_DIRS (voir excluded())
         "exclude_dirs": [],
+        # Médiathèques d'Emby coupées dans Réglages > Emby (par leur nom) : Postero les ignore partout
+        "skip_libraries": [],
         "scan_every": 0,  # scan automatique d'Emby toutes les N heures (0 : jamais)
         # Notifications Apprise : une adresse par ligne (secrète : elle contient souvent un jeton)
         "notify_url": os.environ.get("NOTIFY_URL", ""),
@@ -152,6 +154,13 @@ def _clean(key, value):
         if isinstance(value, str):
             value = value.splitlines()
         return _rules(value or [])
+    if key == "skip_libraries":
+        out = []
+        for v in value if isinstance(value, list) else []:
+            v = str(v).strip()
+            if v and v not in out:
+                out.append(v)
+        return out
     if key == "path_map":
         out = []
         for row in value or []:

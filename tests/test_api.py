@@ -74,7 +74,8 @@ def test_full_flow(env):
     assert client.get("/api/items?status=all").json()["last_scan"] is None
     assert client.post("/api/scan").json()["total"] == 3
     items = client.get("/api/items?status=all").json()
-    assert items["total"] == 3
+    assert items["total"] == 2  # le film et la série : les saisons ne sont pas dans la grille
+    assert client.get("/api/items?status=all&type=Season").json()["total"] == 1
     assert items["last_scan"] > 0  # « Dernier scan il y a … » à côté du bouton Scanner
 
     d = client.get("/api/items/10").json()
@@ -245,14 +246,17 @@ def test_items_counts_for_sidebar(env):
         d = client.get("/api/items?status=todo").json()
         c = d["counts"]
         # par statut, avec les autres filtres (aucun ici) ; « à traiter » compte aussi les affiches importées
-        assert c["all"] == 3 and c["ignored"] >= 1 and c["todo"] + c["done"] + c["ignored"] == 3
+        assert c["all"] == 2 and c["ignored"] >= 1 and c["todo"] + c["done"] + c["ignored"] == 2
         assert c["redhead"] <= c["todo"] and d["total"] == c["todo"]
         # par bibliothèque, avec le statut choisi : Severance (ignorée) ne compte pas dans « à traiter »
         assert sum(d["lib_counts"].values()) == c["todo"] and d["lib_counts"].get("Séries", 0) <= 1
         d = client.get("/api/items?status=all&library=Films").json()
-        assert d["counts"]["all"] == 1 and d["lib_counts"] == {"Films": 1, "Séries": 2}
+        assert d["counts"]["all"] == 1 and d["lib_counts"] == {"Films": 1, "Séries": 1} and d["lib_seasons"] == {"Séries": 1}
+        # avec un type : les compteurs du statut le suivent, ceux des médiathèques non (toutes restent au panneau)
         d = client.get("/api/items?status=all&type=Series").json()
-        assert d["counts"]["all"] == 1 and d["lib_counts"] == {"Séries": 1}
+        assert d["counts"]["all"] == 1 and d["lib_counts"] == {"Films": 1, "Séries": 1}
+        s = d["items"][0]
+        assert s["id"] == "20" and s["seasons"] == 1 and s["seasons_todo"] == 0  # sa saison n'est pas à traiter
     finally:
         client.post("/api/items/20/decision", json={"status": "todo"})
 
@@ -260,9 +264,9 @@ def test_items_counts_for_sidebar(env):
 def test_item_neighbors_follow_filters_and_keep_current(env):
     client, *_ = env
     client.post("/api/scan")
-    # ordre de la grille : Dune (film), puis Severance et sa saison
+    # ordre de la grille : Dune (film), puis Severance (sa saison n'est pas dans la grille)
     d = client.get("/api/items/20/neighbors?status=all").json()
-    assert (d["prev"]["id"], d["next"]["id"], d["position"], d["total"]) == ("10", "21", 2, 3)
+    assert (d["prev"]["id"], d["next"], d["position"], d["total"]) == ("10", None, 2, 2)
     assert d["prev"]["display"] == "Dune"
     first = client.get("/api/items/10/neighbors?status=all").json()
     assert first["prev"] is None and first["next"]["id"] == "20"
@@ -281,7 +285,7 @@ def test_item_neighbors_follow_filters_and_keep_current(env):
 def test_exclude_dirs_from_settings_and_env(env, monkeypatch):
     client, tmp, *_ = env
     client.post("/api/scan")
-    ids = lambda: [i["id"] for i in client.get("/api/items?status=all").json()["items"]]
+    ids = lambda: [i["id"] for t in ("", "Season") for i in client.get("/api/items?status=all&type=" + t).json()["items"]]
     assert ids() == ["10", "20", "21"]  # rien n'est exclu par défaut
     try:
         # un nom de dossier, à n'importe quel niveau, sans tenir compte des majuscules
@@ -308,23 +312,25 @@ def test_filters_missing_new_and_sorts(env):
     client, *_ = env
     client.post("/api/scan")
     ids = lambda qs: [i["id"] for i in client.get("/api/items?status=all&" + qs).json()["items"]]
-    # sans affiche dans Emby : Severance et sa saison (Dune a une image principale)
-    assert ids("missing=true") == ["20", "21"]
-    assert client.get("/api/items?status=all").json()["counts"]["missing"] == 2
+    # sans affiche dans Emby : Severance (et sa saison, hors de la grille ; Dune a une image principale)
+    assert ids("missing=true") == ["20"] and ids("missing=true&type=Season") == ["21"]
+    assert client.get("/api/items?status=all").json()["counts"]["missing"] == 1
     # tris : année récente (la saison prend l'année de sa série), année ancienne, ajout récent
-    assert ids("sort=year") == ["20", "21", "10"]
-    assert ids("sort=year_asc") == ["10", "20", "21"]
+    assert ids("sort=year") == ["20", "10"]
+    assert ids("sort=year_asc") == ["10", "20"]
     with db.conn() as c:
         c.execute("UPDATE items SET added = CASE id WHEN '10' THEN '2026-12-01T10:00:00Z' WHEN '21' THEN '2026-11-01T10:00:00Z' ELSE '2020-01-01T00:00:00Z' END")
-    assert ids("sort=added") == ["10", "21", "20"]
+    assert ids("sort=added") == ["10", "20"]
+    # une saison ouverte depuis sa série garde sa place dans l'ordre de la grille
     assert client.get("/api/items/21/neighbors?status=all&sort=added").json()["prev"]["id"] == "10"
+    assert client.get("/api/items/10/neighbors?status=all&sort=added").json()["next"]["id"] == "20"
     # nouveaux : apparus depuis moins de 7 jours ; un titre déjà connu garde sa date au scan suivant
     with db.conn() as c:
         c.execute("UPDATE items SET first_seen = 0")
         c.execute("UPDATE items SET first_seen = ? WHERE id = '20'", (time.time() - 3600,))
     assert ids("new=true") == ["20"]
     d = client.get("/api/items?status=all").json()
-    assert d["counts"]["new"] == 1 and [i["new"] for i in d["items"]] == [False, True, False]
+    assert d["counts"]["new"] == 1 and [i["new"] for i in d["items"]] == [False, True]
     client.post("/api/scan")
     assert ids("new=true") == ["20"]
     rows = [dict(r) for r in db.all_items()] + [{**dict(db.get_item("10")), "id": "99", "first_seen": None}]
@@ -1148,13 +1154,26 @@ def test_libraries_and_types_come_from_emby(env, monkeypatch):
         r = client.get("/api/items?status=all").json()
         assert r["libraries"] == ["Animation", "Films", "Séries", "Mes sagas"]
         assert r["lib_types"] == {"Animation": ["Movie"], "Films": ["Movie"], "Séries": ["Series", "Season"], "Mes sagas": ["BoxSet"]}
-        assert r["types"] == ["Movie", "Series", "Season", "BoxSet"]
-        assert r["ignored"] == ["Special", "Listes de lecture"]
+        assert r["types"] == ["Movie", "Series", "BoxSet"]  # les saisons ne sont pas un type des filtres
+        assert "ignored" not in r  # les non gérées ne sont plus dans les filtres, mais dans Réglages > Emby
         assert {i["id"]: i["library"] for i in r["items"]}["90"] == "Mes sagas"
+        el = {l["name"]: l for l in client.get("/api/emby/libraries").json()}
+        assert list(el) == ["Animation", "Films", "Séries", "Mes sagas", "Special", "Listes de lecture"]
+        assert el["Special"] == {"name": "Special", "kind": "homevideos", "counts": {}, "managed": False, "enabled": True}
+        assert el["Animation"]["counts"] == {"Movie": 1} and el["Animation"]["kind"] == "movies"
+        assert el["Séries"]["managed"] and set(el["Séries"]["counts"]) == {"Series", "Season"}
+        # Une médiathèque coupée disparaît des filtres et des titres, mais reste listée dans Réglages > Emby
+        client.put("/api/settings", json={"skip_libraries": ["Animation", "  ", "Animation"]})
+        assert client.get("/api/settings").json()["skip_libraries"] == ["Animation"]
+        r = client.get("/api/items?status=all").json()
+        assert "Animation" not in r["libraries"] and "50" not in {i["id"] for i in r["items"]}
+        assert client.get("/api/items/50").status_code == 404
+        assert {l["name"]: l["enabled"] for l in client.get("/api/emby/libraries").json()}["Animation"] is False
+        client.put("/api/settings", json={"skip_libraries": []})
         # Sans film ni série, le type « Films » disparaît des filtres
         items["L1"], items["L5"] = [], [dict(saga)]
         client.post("/api/scan")
-        assert client.get("/api/items?status=all").json()["types"] == ["Series", "Season", "BoxSet"]
+        assert client.get("/api/items?status=all").json()["types"] == ["Series", "BoxSet"]
     finally:
         for k in ("L3", "L4", "L5", "L6"):
             items.pop(k, None)

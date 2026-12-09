@@ -156,7 +156,7 @@
     <h2 style="margin-top:28px">Appliquer en lot</h2>
     <p>Pose d'un coup, telles quelles, les affiches importées des titres « Affiche importée ». Un titre qui a plusieurs affiches importées possibles est laissé de côté : il reste à choisir dans sa fiche. Comme pour une affiche seule, l'ancienne est sauvegardée et chaque pose va au journal.</p>
     <div class="bar">
-      <label class="inline">Bibliothèque <select id="ib-lib"><option value="">Toutes</option></select></label>
+      <label class="inline">Médiathèque <select id="ib-lib"><option value="">Toutes</option></select></label>
       <button type="button" id="ib-sim">Simuler</button>
       <button type="button" id="ib-go" class="primary">Appliquer…</button>
     </div>
@@ -164,15 +164,11 @@
     <div id="ib-prog" class="ra-prog" hidden><progress id="ib-bar" max="1" value="0"></progress><span id="ib-txt" class="muted"></span></div>
     <ul id="ib-err" class="ra-err"></ul>
     <div id="ib-plan" class="ib-plan"></div>
-
-    <h2 style="margin-top:28px">ThePosterDB</h2>
-    <p>Quand le connecteur est activé (Réglages), l'ouverture d'un titre cherche ce titre sur ThePosterDB et affiche ses affiches, tous artistes confondus, celles du profil configuré en tête. Rien n'est synchronisé en continu : deux requêtes à la première ouverture d'un titre (la recherche, puis la page du titre), une de plus à chaque clic sur « Voir plus » (page suivante), résultats gardés 30 jours, image en pleine résolution téléchargée seulement pour l'affiche choisie.</p>
-    <p class="muted">Les conditions de ThePosterDB interdisent l'accès automatisé : c'est un choix personnel, pour un usage privé. Si le site refuse une requête (403, 429), le connecteur se met en pause une heure.</p>
   </section>
 
   <section id="tab-history" hidden>
     <button type="button" class="sub-back m-back link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>Réglages</button>
-    <!-- Journal en trois onglets : affiches posées (par défaut), couverture par bibliothèque, scans d'Emby. -->
+    <!-- Journal en trois onglets : affiches posées (par défaut), couverture par médiathèque, scans d'Emby. -->
     <div class="j-top">
       <h2>Journal</h2>
       <div class="j-tabs" role="tablist" aria-label="Journal">
@@ -188,7 +184,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
           <input id="j-q" type="search" placeholder="Rechercher un titre" aria-label="Rechercher dans le journal">
         </label>
-        <select id="j-lib" aria-label="Bibliothèque"><option value="">Toutes bibliothèques</option></select>
+        <select id="j-lib" aria-label="Médiathèque"><option value="">Toutes médiathèques</option></select>
         <select id="j-src" aria-label="Source"><option value="">Toutes sources</option></select>
       </div>
       <ul id="hist" class="hist"></ul>
@@ -255,6 +251,7 @@
           <option value="168">Une fois par semaine</option>
         </select></label>
           <p id="scan-info" class="muted note-tight"></p>
+          <div id="emby-libs" class="elibs" hidden></div>
         </section>
         <section class="set-card" id="set-sources">
           <h3>Sources d'affiches</h3>
@@ -281,7 +278,7 @@
           <details class="src-blk">
             <summary><span class="name">ThePosterDB</span><input type="checkbox" name="tpdb_enabled" class="sw" role="switch" aria-label="Utiliser ThePosterDB" title="Utiliser ThePosterDB"></summary>
             <div class="blk-body">
-          <p class="muted note-tight">Une recherche à l'ouverture d'un titre, rien d'autre (voir l'avertissement dans l'onglet Import).</p>
+          <p class="muted note-tight">Une recherche à l'ouverture d'un titre, rien d'autre ; pause d'une heure si le site refuse (403, 429).</p>
           <label>Artiste préféré, facultatif (ses affiches passent en tête)<input name="tpdb_user" placeholder="Nom d'un artiste ThePosterDB"></label>
           <label>Cookie de session (facultatif, à copier depuis votre navigateur connecté)<input name="tpdb_cookie" type="password"></label>
           <label>Délai entre deux requêtes (secondes, minimum 1)<input name="tpdb_delay" type="number" min="1" max="30" step="0.5"></label>
@@ -369,9 +366,9 @@
       </div>
       <p class="muted note-tight">Toujours gardé : pour chaque titre, de quoi revenir à l'affiche d'avant Postero (« Revenir à l'origine »). Les entrées nettoyées ne peuvent plus être restaurées une par une depuis le journal.</p>
         <h4>Revenir aux affiches d'origine</h4>
-        <p class="muted note-tight">Annule tout ce que Postero a posé dans une bibliothèque, titre par titre, comme « Revenir à l'origine » sur la page d'un titre.</p>
+        <p class="muted note-tight">Annule tout ce que Postero a posé dans une médiathèque, titre par titre, comme « Revenir à l'origine » sur la page d'un titre.</p>
         <div class="bar">
-          <label class="inline">Bibliothèque <select id="ra-lib"><option value="">Toutes</option></select></label>
+          <label class="inline">Médiathèque <select id="ra-lib"><option value="">Toutes</option></select></label>
           <button type="button" id="ra-go">Tout restaurer…</button>
         </div>
         <p id="ra-info" class="muted"></p>
@@ -414,6 +411,7 @@
     <button id="d-close" type="button" aria-label="Fermer" title="Fermer (Échap)">✕</button>
   </div>
 
+  <nav id="d-family" class="family" aria-label="La série et ses saisons" hidden></nav>
   <div class="fiche">
     <section class="panel src" aria-label="Sources">
       <div class="src-head"><h2>Choix de l'affiche</h2><button id="src-fold" type="button" class="link" aria-expanded="true">Replier <span aria-hidden="true">˄</span></button></div>
