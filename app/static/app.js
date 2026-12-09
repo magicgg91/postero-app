@@ -341,7 +341,8 @@ function tile(it) {
         : ["✓", el("span", { class: "w" }, ` saison${it.seasons > 1 ? "s" : ""}`), " à jour"])) : "",
     el("span", { class: "over", "aria-hidden": "true" },
       el("span", { class: "t" }, it.display),
-      el("span", { class: "m" }, [it.year, kind, label].filter(Boolean).join(" · "))));
+      // Catégorie puis année (choix B du 9 décembre 2026) ; le statut est la pastille de couleur.
+      el("span", { class: "m" }, [kind && kind[0].toUpperCase() + kind.slice(1), it.year].filter(Boolean).join(" · "))));
   return t;
 }
 
