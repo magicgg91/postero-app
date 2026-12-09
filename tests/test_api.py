@@ -1114,9 +1114,19 @@ def test_settings_test_by_part(env, monkeypatch):
     assert list(r) == ["emby"] and r["emby"] == {"ok": False, "detail": "adresse introuvable (404)"}
 
     def emby_ok(req):
+        if req.url.path.endswith("/Library/VirtualFolders"):
+            return httpx.Response(200, json=[{"Name": "Films", "CollectionType": "movies", "ItemId": "L1"},
+                                             {"Name": "Musique", "CollectionType": "music", "ItemId": "L7"}])
         return httpx.Response(200, json={"ServerName": "GuiguiFlix", "Version": "4.10.2.0"})
     monkeypatch.setattr(main, "make_emby", lambda cfg=None: Emby("http://emby:8096", "key", transport=httpx.MockTransport(emby_ok)))
+    from app import db
+    db.meta_set("library_kinds", None)
+    db.meta_set("last_scan", None)
     assert client.post("/api/settings/test?part=emby").json()["emby"] == {"ok": True, "detail": "GuiguiFlix 4.10.2.0"}
+    # Le test lit aussi les médiathèques et leur type : avant tout scan, « gérée » d'après le type d'Emby
+    libs = {l["name"]: l for l in client.get("/api/emby/libraries").json()}
+    assert libs["Films"]["kind"] == "movies" and libs["Films"]["managed"] and not libs["Films"]["scanned"]
+    assert libs["Musique"]["kind"] == "music" and not libs["Musique"]["managed"]
 
     # Sources : TMDB sans clé ; Fanart.tv seulement si sa clé est renseignée
     client.put("/api/settings", json={"tmdb_key": "", "fanart_key": ""})
@@ -1159,7 +1169,7 @@ def test_libraries_and_types_come_from_emby(env, monkeypatch):
         assert {i["id"]: i["library"] for i in r["items"]}["90"] == "Mes sagas"
         el = {l["name"]: l for l in client.get("/api/emby/libraries").json()}
         assert list(el) == ["Animation", "Films", "Séries", "Mes sagas", "Special", "Listes de lecture"]
-        assert el["Special"] == {"name": "Special", "kind": "homevideos", "counts": {}, "managed": False, "enabled": True}
+        assert el["Special"] == {"name": "Special", "kind": "homevideos", "counts": {}, "managed": False, "scanned": True, "enabled": True}
         assert el["Animation"]["counts"] == {"Movie": 1} and el["Animation"]["kind"] == "movies"
         assert el["Séries"]["managed"] and set(el["Séries"]["counts"]) == {"Series", "Season"}
         # Une médiathèque coupée disparaît des filtres et des titres, mais reste listée dans Réglages > Emby

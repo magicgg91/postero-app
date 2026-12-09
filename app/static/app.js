@@ -1899,8 +1899,9 @@ async function renderEmbyLibs() {
     l.managed ? el("input", { type: "checkbox", class: "sw", role: "switch", checked: l.enabled, "data-lib": l.name,
       "aria-label": `Gérer ${l.name}`, title: l.enabled ? "Gérée : la couper pour que Postero l'ignore" : "Coupée : Postero l'ignore" })
       : el("span", { class: "st" }, "Non gérée"),
-    el("span", { class: "t" }, [EMBY_KINDS[l.kind] || "Type inconnu",
-      ...(l.managed ? Object.entries(l.counts).map(([t, n]) => plural(n, COUNT_WORDS[t])) : ["type non pris en charge"])].join(" · ")));
+    el("span", { class: "t" }, [...(l.kind == null ? [] : [EMBY_KINDS[l.kind] || (l.kind ? l.kind : "Mixte")]),
+      ...(!l.managed ? ["type non pris en charge"] : !l.scanned ? ["pas encore scannée"]
+        : Object.entries(l.counts).map(([t, n]) => plural(n, COUNT_WORDS[t])))].join(" · ")));
   const on = libs.filter((l) => l.managed), off = libs.filter((l) => !l.managed);
   box.replaceChildren(el("h4", {}, "Médiathèques d'Emby"),
     el("p", { class: "muted sub" }, "Relues à chaque scan. Coupez une médiathèque pour que Postero l'ignore (elle disparaît des filtres)."),
@@ -1954,6 +1955,7 @@ $("#test").addEventListener("click", guard(async () => {
     const r = await api("/api/settings/test?part=" + part, { method: "POST" });
     const one = part === "emby";
     showTest(Object.entries(r).map(([k, v]) => pill(v.ok, one ? (v.ok ? "Connexion OK" : "Échec") : TEST_NAMES[k] || k, v.detail)));
+    if (r.emby?.ok) guard(renderEmbyLibs)();  // médiathèques et types lus pendant le test
   } catch (e) { showTest([pill(false, "Échec", e.message)]); }
   finally { btns.forEach((b) => (b.disabled = false)); }
 }));
