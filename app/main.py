@@ -226,10 +226,13 @@ def _why(e: Exception) -> str:
 
 
 @app.post("/api/settings/test")
-def test_settings(part: str = ""):
+def test_settings(part: str = "", kind: str = ""):
     """Teste les connexions de la partie ouverte des Réglages : « emby », « sources » (TMDB, et Fanart.tv si
-    sa clé est renseignée) ; sans partie, tout, avec le dossier d'import."""
+    sa clé est renseignée) ; sans partie, tout, avec le dossier d'import. kind : type de serveur affiché dans
+    Réglages › Serveur, choisi mais peut-être pas encore enregistré (c'est lui qui est vérifié)."""
     cfg = config.load()
+    if kind:
+        cfg = {**cfg, "server_kind": config.server_kind(kind)}
     out = {}
     if part in ("", "emby"):
         try:
@@ -240,6 +243,9 @@ def test_settings(part: str = ""):
             if found and found != emby.kind:
                 raise ValueError(f"Ce serveur est un {config.SERVERS[found][0]}, pas un {config.server_name(cfg)}")
             info = emby.ping()
+            # Page publique muette : Jellyfin se nomme aussi dans /System/Info (Emby y répond sans nom de produit).
+            if not found and emby.kind == "emby" and "jellyfin" in str(info.get("ProductName") or "").lower():
+                raise ValueError(f"Ce serveur est un Jellyfin, pas un {config.server_name(cfg)}")
             out["emby"] = {"ok": True, "detail": f"{info.get('ServerName', config.server_name(cfg))} {info.get('Version', '')}".strip()}
             try:  # médiathèques et types lus dès le test, pour Réglages > Emby (un échec ici ne change pas le test)
                 _read_libraries(emby)

@@ -1,4 +1,8 @@
 {"entries": [
+ {"version": 42, "date": "2026-12-10", "items": [
+  {"kind": "fix", "text": "Le test de connexion vérifie le serveur choisi à l'écran, même avant d'enregistrer."},
+  {"kind": "fix", "text": "Un choix de serveur non enregistré ne reste plus affiché en quittant les Réglages."}
+ ]},
  {"version": 41, "date": "2026-12-10", "items": [
   {"kind": "better", "text": "Les tests automatiques ne tournent plus deux fois : seulement sur les propositions de modification."}
  ]},
