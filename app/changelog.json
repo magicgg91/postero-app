@@ -1,4 +1,7 @@
 {"entries": [
+ {"version": 41, "date": "2026-12-10", "items": [
+  {"kind": "better", "text": "Les tests automatiques ne tournent plus deux fois : seulement sur les propositions de modification."}
+ ]},
  {"version": 40, "date": "2026-12-10", "items": [
   {"kind": "new", "text": "L'image Docker est publiée sur GitHub : plus besoin de cloner le dépôt pour installer Postero."},
   {"kind": "better", "text": "Mise à jour en deux commandes : docker compose pull, puis docker compose up -d."},

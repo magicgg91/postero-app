@@ -1,11 +1,10 @@
-# Tests automatiques : à l'ouverture et à chaque mise à jour d'une PR vers main, et sur main.
+# Tests automatiques : à l'ouverture et à chaque mise à jour d'une PR vers main. Pas de second passage à la
+# fusion : c'est le code déjà testé sur la PR. Lancement à la main possible (onglet Actions).
 # Aucun secret : les tests n'appellent ni Emby, ni Jellyfin, ni TMDB, ni Fanart.tv, ni ThePosterDB (faux serveurs).
 name: Tests
 
 on:
   pull_request:
-    branches: [main]
-  push:
     branches: [main]
   workflow_dispatch:
 
