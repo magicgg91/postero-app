@@ -1418,3 +1418,33 @@ def test_server_kind_setting_and_type_check(env, monkeypatch):
     assert real().kind == "jellyfin" and real().prefix == ""
     client.put("/api/settings", json={"server_kind": "emby"})
     assert real().kind == "emby" and real().prefix == "/emby"
+
+
+def test_settings_test_checks_type_shown_on_screen(env, monkeypatch):
+    """Jellyfin choisi à l'écran mais pas enregistré, sur un Emby : le test vérifie le type affiché (kind)."""
+    client, *_ = env
+
+    def emby_srv(req):  # Emby répond aussi sans /emby et accepte l'en-tête de Jellyfin
+        p = req.url.path.removeprefix("/emby")
+        if p == "/System/Info/Public":
+            return httpx.Response(200, json={"ServerName": "GuiguiFlix", "Version": "4.10.2.0", "Id": "e1"})
+        return httpx.Response(200, json={"ServerName": "GuiguiFlix", "Version": "4.10.2.0"})
+
+    def make(cfg=None):
+        cfg = cfg or config.load()
+        return Emby("http://emby:8096", "key", transport=httpx.MockTransport(emby_srv), kind=cfg["server_kind"])
+    monkeypatch.setattr(main, "make_emby", make)
+    assert config.load()["server_kind"] == "emby"
+    assert client.post("/api/settings/test?part=emby").json()["emby"]["ok"]
+    r = client.post("/api/settings/test?part=emby&kind=jellyfin").json()["emby"]
+    assert r == {"ok": False, "detail": "Ce serveur est un Emby, pas un Jellyfin"}
+    assert config.load()["server_kind"] == "emby"  # le test n'enregistre rien
+
+    # Page publique muette : Jellyfin reconnu par le nom de produit de /System/Info
+    def jelly_quiet(req):
+        if req.url.path.endswith("/System/Info/Public"):
+            return httpx.Response(404)
+        return httpx.Response(200, json={"ServerName": "Jelly", "Version": "10.10.3", "ProductName": "Jellyfin Server"})
+    monkeypatch.setattr(main, "make_emby", lambda cfg=None: Emby("http://jf", "key", transport=httpx.MockTransport(jelly_quiet)))
+    r = client.post("/api/settings/test?part=emby&kind=emby").json()["emby"]
+    assert r == {"ok": False, "detail": "Ce serveur est un Jellyfin, pas un Emby"}

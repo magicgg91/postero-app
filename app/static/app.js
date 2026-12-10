@@ -17,10 +17,11 @@ const el = (tag, attrs = {}, ...kids) => {
 // dans data-srv et les boutons dans data-seg (« {S} »). Gardé sur l'appareil pour s'afficher dès le chargement.
 const SERVERS = { emby: ["Emby", "d'Emby"], jellyfin: ["Jellyfin", "de Jellyfin"] };
 let SRV = "Emby", SRV_DE = "d'Emby";
-function setServer(kind) {
+function setServer(kind, keep = true) {
   const k = SERVERS[kind] ? kind : "emby";
   [SRV, SRV_DE] = SERVERS[k];
-  try { localStorage.setItem("postero.srv", k); } catch (_) { /* stockage indisponible */ }
+  // Choix pas encore enregistré (keep = false) : affiché, mais pas gardé sur l'appareil.
+  if (keep) try { localStorage.setItem("postero.srv", k); } catch (_) { /* stockage indisponible */ }
   document.querySelectorAll(".srv").forEach((e) => (e.textContent = SRV));
   document.querySelectorAll(".srv-de").forEach((e) => (e.textContent = SRV_DE));
   document.querySelectorAll("option[data-srv]").forEach((o) => (o.textContent = o.dataset.srv.replace("{S}", SRV)));
@@ -69,6 +70,8 @@ document.body.dataset.tab = "items";
 const UNDER_SETTINGS = ["import", "history"];
 function setTab(tab) {
   if (!$("#drawer").hidden) closeDrawer(false);
+  // Hors des Réglages, le serveur affiché redevient celui qui est enregistré (choix non enregistré abandonné).
+  if (tab !== "settings") { try { setServer(localStorage.getItem("postero.srv")); } catch (_) { /* rien */ } }
   document.body.dataset.tab = tab;
   const phone = matchMedia("(max-width:999px)").matches;
   document.querySelectorAll(".side button[data-tab]").forEach((x) => x.classList.toggle("on",
@@ -1972,7 +1975,9 @@ $("#test").addEventListener("click", guard(async () => {
   btns.forEach((b) => (b.disabled = true));
   showTest(testing());
   try {
-    const r = await api("/api/settings/test?part=" + part, { method: "POST" });
+    // Partie Serveur : le type affiché est vérifié, même s'il n'est pas encore enregistré.
+    const kind = part === "emby" ? "&kind=" + encodeURIComponent(form.elements.server_kind.value) : "";
+    const r = await api("/api/settings/test?part=" + part + kind, { method: "POST" });
     const one = part === "emby";
     showTest(Object.entries(r).map(([k, v]) => pill(v.ok, one ? (v.ok ? "Connexion OK" : "Échec") : TEST_NAMES[k] || k, v.detail)));
     if (r.emby?.ok) guard(renderEmbyLibs)();  // médiathèques et types lus pendant le test
@@ -2387,7 +2392,7 @@ function segmented(sel) {
 function syncSegs() { document.querySelectorAll("select.has-seg").forEach((s) => s._segSync?.()); }
 document.querySelectorAll("select[data-seg]").forEach(segmented);
 // Type de serveur : les libellés suivent le choix tout de suite (enregistré avec le reste des réglages).
-form.elements.server_kind.addEventListener("change", (e) => setServer(e.target.value));
+form.elements.server_kind.addEventListener("change", (e) => setServer(e.target.value, false));
 // Sources d'affiches : l'interrupteur sur la ligne du bloc ne le replie pas ; source coupée, réglages grisés.
 function srcBlocks() { document.querySelectorAll(".src-blk").forEach((d) => d.classList.toggle("off", !d.querySelector("summary .sw").checked)); }
 document.querySelectorAll(".src-blk summary .sw").forEach((i) => {
