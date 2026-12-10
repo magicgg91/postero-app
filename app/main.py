@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import BaseModel
 
-from . import auth, config, db, fanart, fonts, manual, notify, paths, render, tpdb
+from . import auth, changelog, config, db, fanart, fonts, manual, notify, paths, render, tpdb
 from .emby import Emby
 from .importer import EXT as IMPORT_EXT
 from .importer import INDEX
@@ -123,6 +123,7 @@ log = logging.getLogger("postero")
 def startup():
     check_data_dir()
     db.init()
+    changelog.init_news(existing_install=_has_data())
     INDEX.build(config.load()["import_dir"])
     AUTO.start()
 
@@ -135,6 +136,40 @@ def shutdown():
 @app.get("/api/health")
 def health():
     return {"ok": True}
+
+
+def _has_data() -> bool:
+    """Installation déjà utilisée (titres scannés, affiches posées ou réglages enregistrés) ?"""
+    with db.conn() as c:
+        used = c.execute("SELECT EXISTS(SELECT 1 FROM items) OR EXISTS(SELECT 1 FROM history)").fetchone()[0]
+    return bool(used) or db.meta_get("libraries") is not None or (config.DATA_DIR / "settings.json").exists()
+
+
+# --- à propos, quoi de neuf ---------------------------------------------------
+@app.get("/api/news")
+def news():
+    return {**changelog.news_state(), "entries": changelog.ENTRIES}
+
+
+@app.post("/api/news")
+def news_mark(body: dict):
+    return changelog.mark(seen=body.get("seen"), dismissed=body.get("dismissed"))
+
+
+@app.get("/api/about")
+def about():
+    """Version installée, liens du projet et sources d'affiches actives (réservé aux personnes connectées)."""
+    cfg = config.load()
+    sources = [k for k, on in (("tmdb", cfg["tmdb_enabled"] and cfg["tmdb_key"]),
+                               ("fanart", cfg["fanart_enabled"] and cfg["fanart_key"]),
+                               ("tpdb", cfg["tpdb_enabled"])) if on]
+    return {"commit": changelog.installed_commit(), "version": changelog.VERSION, "repo": changelog.REPO,
+            "developer": changelog.DEVELOPER, "check": not changelog.check_disabled(), "sources": sources}
+
+
+@app.get("/api/update-check")
+def update_check(force: bool = False):
+    return changelog.update_check(force)
 
 
 # --- réglages -----------------------------------------------------------------

@@ -107,6 +107,8 @@
       <button id="filters-open" type="button" class="icon-btn" aria-label="Filtres" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"></path></svg><span class="count" hidden></span></button>
     </div>
     <div id="quick" class="quick" aria-label="Filtres en cours"></div>
+    <!-- Après une mise à jour (choix du 10 décembre 2026) : bandeau jusqu'à ce qu'on lise « Quoi de neuf » ou qu'on le ferme. -->
+    <div id="news-bar" class="news-bar" role="status" hidden><span class="nb-star"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6L2.5 9.4l6.6-.8z"></path></svg></span><span class="nb-tx"><b>Postero a été mis à jour</b><button type="button" id="news-open" class="link">Voir les nouveautés</button></span><button type="button" id="news-close" class="nb-x" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
     <div class="list-head">
       <div class="lh-title"><h2 id="list-title">À traiter</h2><span id="scan-ago" class="muted"></span></div>
       <div class="list-opts">
@@ -217,6 +219,9 @@
         <button type="button" data-go="backups"><span class="sm-ic" style="background:#84cc16"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"></path><path d="M3 7l9 4 9-4M12 11v10"></path></svg></span><span class="sm-tx"><b>Sauvegardes</b><i id="sum-backups"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button></div>
     
       </div>
+      <h4 class="sm-h">Informations</h4><div class="sm-grp">
+        <button type="button" data-go="set-about"><span class="sm-ic" style="background:#0891b2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.6.3-1 .8-1 1.5v.4M12 17h.01"></path></svg></span><span class="sm-tx"><b>À propos</b></span><span id="about-chip" class="pill" hidden></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+      </div>
     </nav>
     <div class="sub-head"><button type="button" class="sub-back link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>Réglages</button><b id="sub-title"></b><button type="button" id="sub-save" class="link">Enregistrer</button></div>
     <!-- Une partie par sujet ; sur ordinateur, le sommaire à gauche sert d'onglets : une partie affichée à la fois. -->
@@ -230,10 +235,11 @@
         <button type="button" data-go="set-look">Apparence</button>
         <button type="button" data-go="account" hidden>Compte</button>
         <button type="button" data-go="backups">Sauvegardes</button>
+        <button type="button" data-go="set-about">À propos<span id="about-dot" class="toc-dot" hidden></span></button>
       </nav>
       <div class="set-body">
       <!-- Ordinateur : titre de la partie ouverte, avec Tester (parties qui ont une connexion) et Enregistrer. -->
-      <div class="set-head"><h3 id="set-head-title"></h3><span id="set-head-hint" class="muted" hidden></span>
+      <div class="set-head"><button type="button" id="set-head-back" class="link" hidden>‹ À propos</button><h3 id="set-head-title"></h3><span id="set-head-hint" class="muted" hidden></span>
         <span class="test-res" role="status"></span><button type="button" id="set-head-test" hidden></button><button type="button" id="set-head-save" class="primary" hidden>Enregistrer</button></div>
       <form id="settings" autocomplete="off">
         <section class="set-card" id="set-emby">
@@ -378,6 +384,36 @@
         <p id="or-info" class="muted"></p>
         <ul id="or-list" class="or-list"></ul>
         <div class="bar"><button type="button" id="or-del" hidden>Supprimer la sélection…</button></div>
+      </section>
+      <!-- À propos (10 décembre 2026) : Quoi de neuf, version installée et nouvelle version, liens, sources. -->
+      <section class="set-card" id="set-about">
+        <h3>À propos</h3>
+        <button type="button" id="ab-news" class="ab-row"><span class="ab-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6L2.5 9.4l6.6-.8z"></path></svg></span><span class="ab-tx"><b>Quoi de neuf</b><i id="ab-news-date"></i></span><span id="ab-news-new" class="pill acc" hidden>Nouveau</span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <div class="ab-card">
+          <div class="ab-z">
+            <div class="ab-v"><span class="ab-lbl">Version : <a id="ab-commit" target="_blank" rel="noopener noreferrer"></a><span id="ab-nocommit"></span></span>
+              <span id="ab-state" class="ab-st" role="status"></span>
+              <button type="button" id="ab-check" class="ab-rf" aria-label="Vérifier maintenant" title="Vérifier maintenant" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.9M4 4v4h4M4 13a8 8 0 0 0 14.9 3.9M20 20v-4h-4"></path></svg></button></div>
+            <div id="ab-chip-row" role="status" hidden></div>
+          </div>
+          <div class="ab-z ab-links">
+            <a id="ab-dev" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path></svg><span></span></a>
+            <a id="ab-repo" target="_blank" rel="noopener noreferrer" aria-label="Projet Postero sur GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"></path><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"></path></svg>Projet GitHub</a>
+          </div>
+          <div class="ab-z" id="ab-credits" hidden>
+            <h4>Sources d'affiches</h4>
+            <div class="ab-cr">
+              <div data-src="tmdb"><b>TMDB</b> · affiches et données des films et séries<span class="muted">Ce produit utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB.</span></div>
+              <div data-src="fanart"><b>Fanart.tv</b> · affiches et logos</div>
+              <div data-src="tpdb"><b>ThePosterDB</b> · affiches de la communauté</div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="set-card" id="set-news">
+        <h3>Quoi de neuf</h3>
+        <div id="nw-next" class="nw-next" hidden></div>
+        <div id="nw-list"></div>
       </section>
       </div>
     </div>

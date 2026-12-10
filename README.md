@@ -51,6 +51,7 @@ git pull && docker compose up -d --build
 | `EMBY_URL`, `EMBY_API_KEY`, `TMDB_API_KEY`, `FANART_API_KEY` | Valeurs initiales des réglages. |
 | `NOTIFY_URL` | Adresse [Apprise](https://github.com/caronc/apprise/wiki) pour les notifications. |
 | `EXCLUDE_DIRS` | Dossiers à ignorer, séparés par `;` (nom ou chemin Emby complet). |
+| `POSTERO_UPDATE_CHECK` | `off` : ne plus chercher de nouvelle version sur GitHub (une demande par heure au plus, activée par défaut ; rien ne se met à jour tout seul). |
 | `TZ` | Fuseau horaire. |
 
 Sans `APP_PASSWORD` ni OIDC, l'interface est ouverte à quiconque l'atteint. La clé Emby est une clé d'administrateur : n'exposez pas Postero sur Internet sans connexion ni HTTPS.
