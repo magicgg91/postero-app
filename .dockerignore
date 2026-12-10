@@ -5,3 +5,8 @@ tests
 __pycache__
 *.pyc
 *.zip
+# Du dossier .git, seuls HEAD et les refs servent (commit installé) : pas l'historique.
+.git/objects
+.git/logs
+.git/hooks
+.git/index

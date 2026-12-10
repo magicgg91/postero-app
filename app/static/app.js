@@ -57,7 +57,7 @@ function setTab(tab) {
     x.dataset.tab === tab || (phone && x.dataset.tab === "settings" && UNDER_SETTINGS.includes(tab))));
   document.querySelectorAll("main > section").forEach((s) => (s.hidden = s.id !== "tab-" + tab));
   if (tab === "history") { guard(loadCoverage)(); guard(loadHistory)(); }
-  if (tab === "settings") { openSub(wide.matches ? pcPart : null, false); guard(loadSettings)(); }
+  if (tab === "settings") { openSub(wide.matches ? pcPart : null, false); guard(loadSettings)(); guard(loadAbout)(); }
   if (tab === "import") guard(loadImportInfo)();
 }
 $(".side").addEventListener("click", (e) => {
@@ -2112,7 +2112,7 @@ function openSub(id, push = true) {
   t.dataset.sub = id;
   if (FORM_SECS.includes(id)) t.dataset.form = ""; else delete t.dataset.form;
   document.getElementById(id).classList.add("cur");
-  const title = $(`.set-menu [data-go="${id}"] b`).textContent;
+  const title = id === "set-news" ? "Quoi de neuf" : $(`.set-menu [data-go="${id}"] b`).textContent;  // Quoi de neuf : sous-page d'À propos
   $("#sub-title").textContent = title;
   $("#sub-save").hidden = !FORM_SECS.includes(id);
   // En-tête de l'ordinateur
@@ -2126,10 +2126,12 @@ function openSub(id, push = true) {
   showTest([], "#notify-out");
   $("#test").hidden = !(id === "set-emby" || id === "set-sources");  // téléphone : Tester dans la barre du bas
   if (SET_TEST[id]) $("#test").textContent = SET_TEST[id][0];
-  tocBtns.forEach((b) => b.classList.toggle("on", b.dataset.go === id));
-  if (wide.matches) { pcPart = id; try { localStorage.setItem("postero.setPart", id); } catch { /* stockage indisponible */ } }
+  const part = id === "set-news" ? "set-about" : id;
+  tocBtns.forEach((b) => b.classList.toggle("on", b.dataset.go === part));
+  if (wide.matches) { pcPart = part; try { localStorage.setItem("postero.setPart", part); } catch { /* stockage indisponible */ } }
   if (push) history.pushState({ sub: id }, "");
   scrollTo(0, 0);
+  onSubOpen(id);
 }
 $("#set-head-save").addEventListener("click", () => form.requestSubmit());
 $("#set-head-test").addEventListener("click", () => { const t = SET_TEST[$("#tab-settings").dataset.sub]; if (t) $(t[1]).click(); });
@@ -2366,3 +2368,159 @@ document.querySelectorAll(".src-blk summary .sw").forEach((i) => {
   i.addEventListener("click", (e) => e.stopPropagation());
   i.addEventListener("change", srcBlocks);
 });
+
+
+// --- à propos et quoi de neuf (choix du 10 décembre 2026) ----------------------------------------------------------
+// Le journal est livré avec l'application (/api/news). Ce qui a été vu (page Quoi de neuf) ou fermé (bandeau) est
+// gardé sur le serveur, pour tous les appareils. La vérification d'une nouvelle version est faite par le serveur
+// (/api/update-check), une fois par heure au plus. Les textes sont toujours posés avec textContent.
+let NEWS = null, ABOUT = null, UPD = null, updBusy = false, lastForce = 0;
+const NEWS_KIND = { new: ["Nouveau", "M12 5v14M5 12h14"], better: ["Amélioré", "M12 19V5M6 11l6-6 6 6"], fix: ["Corrigé", "M5 12l5 5 9-10"] };
+
+// Règles d'affichage, sans DOM.
+function changelogNews(n) {
+  if (!n) return { banner: false, dot: false };
+  return { banner: n.latest > Math.max(n.seen, n.dismissed), dot: n.latest > n.seen };
+}
+// commit : undefined = réponse attendue, null = non précisé (développement) ; offline : appareil hors ligne.
+function aboutVersion({ commit, check, result, busy, online, offline }) {
+  const v = { version: commit ? commit.slice(0, 7) : commit === null ? "non précisée" : offline ? "hors ligne" : "…",
+    upToDate: false, checked: "", chip: null, update: null, button: false, busy: !!busy };
+  if (!commit || !check || result?.state === "desactive" || result?.state === "developpement") return v;
+  v.button = true;
+  if (!online) { v.chip = "Hors ligne"; return v; }
+  if (!result) return v;
+  if (result.state !== "ok") { v.chip = "Vérification impossible"; return v; }
+  v.upToDate = !!result.upToDate;
+  v.checked = result.upToDate ? `À jour · ${ago(result.checkedAt)}` : `Vérifié ${ago(result.checkedAt)}`;
+  if (!result.upToDate) v.update = result.latest.slice(0, 7);
+  return v;
+}
+// Ligne « À propos » des Réglages : une nouvelle version, sinon Quoi de neuf non lu, sinon la version courte.
+function aboutChip({ update, news, version }) {
+  if (update) return { text: "Mise à jour", cls: "warn" };
+  if (news) return { text: "Quoi de neuf", cls: "acc" };
+  return version ? { text: `Version ${version}`, cls: "grey" } : null;
+}
+
+const longDate = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+const svgPath = (d) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true");
+  const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", d); s.append(p); return s; };
+document.querySelectorAll('button[data-tab="settings"]').forEach((b) => b.append(el("span", { class: "nav-dot", hidden: true })));
+
+function refreshNews() {
+  const n = changelogNews(NEWS);
+  $("#news-bar").hidden = !n.banner;
+  document.querySelectorAll(".nav-dot").forEach((d) => (d.hidden = !n.dot));
+  $("#about-dot").hidden = !n.dot;
+  $("#ab-news-new").hidden = !n.dot;
+  $("#ab-news-date").textContent = NEWS ? `Mise à jour du ${longDate(NEWS.date)}` : "";
+  renderAboutChip();
+}
+function renderAboutChip() {
+  const v = ABOUT && aboutVersion({ ...ABOUT, result: UPD, online: navigator.onLine });
+  const c = aboutChip({ update: v?.update, news: changelogNews(NEWS).dot, version: v && ABOUT.commit ? v.version : "" });
+  $("#about-chip").hidden = !c;
+  if (c) { $("#about-chip").textContent = c.text; $("#about-chip").className = "pill " + c.cls; }
+}
+async function loadNews() { NEWS = await api("/api/news"); refreshNews(); }
+async function markNews(patch) { NEWS = { ...NEWS, ...await api("/api/news", { json: patch }) }; refreshNews(); }
+
+async function loadAbout() {
+  try {
+    ABOUT = await api("/api/about");
+    try { localStorage.setItem("postero.commit", ABOUT.commit || ""); } catch { /* stockage indisponible */ }
+  } catch {
+    // Hors ligne ou serveur injoignable : la dernière version connue, sinon « hors ligne ».
+    let known = null;
+    try { known = localStorage.getItem("postero.commit"); } catch { /* stockage indisponible */ }
+    ABOUT = { commit: known || undefined, offline: true, check: false, sources: [], repo: "magicgg91/postero-app", developer: "magicgg91" };
+  }
+  renderAbout();
+  if (ABOUT.check && ABOUT.commit && !ABOUT.offline) await checkUpdate(false);
+}
+async function checkUpdate(force) {
+  if (!navigator.onLine) return renderAbout();
+  updBusy = true; renderAbout();
+  try { UPD = await api("/api/update-check" + (force ? "?force=1" : "")); } catch { UPD = { state: "indisponible" }; }
+  updBusy = false; renderAbout();
+}
+function renderAbout() {
+  if (!ABOUT) return;
+  const v = aboutVersion({ ...ABOUT, result: UPD, busy: updBusy, online: navigator.onLine });
+  const gh = `https://github.com/${ABOUT.repo}`;
+  const a = $("#ab-commit");
+  a.hidden = !ABOUT.commit;
+  if (ABOUT.commit) { a.textContent = v.version; a.href = `${gh}/commit/${ABOUT.commit}`; a.setAttribute("aria-label", `Version ${v.version}, voir sur GitHub`); }
+  $("#ab-nocommit").textContent = ABOUT.commit ? "" : v.version;
+  $("#ab-state").textContent = v.checked;
+  const btn = $("#ab-check");
+  btn.hidden = !v.button;
+  btn.classList.toggle("busy", v.busy);
+  btn.disabled = v.busy || !navigator.onLine;
+  const row = $("#ab-chip-row");
+  row.replaceChildren(...(v.update ? [el("a", { class: "pill warn", href: `${gh}/commit/${UPD.latest}`, target: "_blank", rel: "noopener noreferrer" }, `⚠ Nouvelle version : ${v.update}`)]
+    : v.chip ? [el("span", { class: "pill grey" }, v.chip)] : []));
+  row.hidden = !row.childElementCount;
+  const dev = $("#ab-dev");
+  dev.href = `https://github.com/${ABOUT.developer}`;
+  dev.setAttribute("aria-label", `Développeur : ${ABOUT.developer} sur GitHub`);
+  dev.querySelector("span").textContent = ABOUT.developer;
+  $("#ab-repo").href = gh;
+  const src = ABOUT.sources || [];
+  document.querySelectorAll("#ab-credits [data-src]").forEach((d) => (d.hidden = !src.includes(d.dataset.src)));
+  $("#ab-credits").hidden = !src.length;
+  renderAboutChip();
+  if ($("#tab-settings").dataset.sub === "set-news") renderNewsUpcoming();
+}
+
+function kindChip(kind) {
+  const [word, d] = NEWS_KIND[kind];
+  return el("span", { class: "kind k-" + kind }, svgPath(d), word);
+}
+function newsEntry(e, mine) {
+  return el("section", { class: "nw-ver" },
+    el("h4", {}, longDate(e.date), mine ? el("span", { class: "you" }, "Votre version") : ""),
+    el("ul", {}, e.items.map((it) => el("li", {}, kindChip(it.kind), el("span", {}, it.text)))));
+}
+function renderNewsUpcoming() {
+  const up = UPD?.state === "ok" && !UPD.upToDate ? UPD.upcoming || [] : [];
+  const box = $("#nw-next");
+  box.hidden = !up.length;
+  box.replaceChildren(...(up.length ? [
+    el("div", { class: "nw-h" }, el("b", {}, "Prochaine version")),
+    ...up.map((e) => newsEntry(e, false)),
+    el("p", { class: "nw-how muted" }, "Pour l'installer : ", el("code", {}, "git pull"), " puis ", el("code", {}, "docker compose up -d --build"), "."),
+  ] : []));
+}
+function renderNews() {
+  if (!NEWS) return;
+  renderNewsUpcoming();
+  $("#nw-list").replaceChildren(...NEWS.entries.map((e) => newsEntry(e, e.version === NEWS.latest)));
+}
+function onSubOpen(id) {
+  $(".sub-head .sub-back").lastChild.textContent = id === "set-news" ? "À propos" : "Réglages";
+  $("#set-head-back").hidden = id !== "set-news";
+  if (id === "set-about") renderAbout();
+  if (id === "set-news" && NEWS) {
+    renderNews();
+    if (NEWS.latest > NEWS.seen) guard(markNews)({ seen: NEWS.latest });  // la page est lue : bandeau et pastilles s'en vont
+  }
+}
+function openNews() {
+  setTab("settings");
+  if (!wide.matches) openSub("set-about");
+  openSub("set-news");
+}
+$("#ab-news").addEventListener("click", () => openSub("set-news"));
+$("#set-head-back").addEventListener("click", () => openSub("set-about", false));
+$("#news-open").addEventListener("click", openNews);
+$("#news-close").addEventListener("click", () => guard(markNews)({ dismissed: NEWS.latest }));
+$("#ab-check").addEventListener("click", () => {
+  if (Date.now() - lastForce < 60000) return checkUpdate(false);  // une fois par minute au plus
+  lastForce = Date.now();
+  guard(checkUpdate)(true);
+});
+addEventListener("online", () => { renderAbout(); refreshNews(); });
+addEventListener("offline", renderAbout);
+guard(loadNews)();

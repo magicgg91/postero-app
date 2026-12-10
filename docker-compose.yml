@@ -30,6 +30,8 @@ services:
       # Optionnel : dossiers à laisser de côté, séparés par « ; » (en plus de ceux des Réglages).
       # Un nom de dossier (cherché à n'importe quel niveau) ou un chemin Emby complet ; majuscules ignorées.
       # EXCLUDE_DIRS: "Specials;/mnt/nas/films/Enfants"
+      # Optionnel : « off » coupe la recherche d'une nouvelle version sur GitHub (une demande par heure au plus).
+      # POSTERO_UPDATE_CHECK: "off"
     volumes:
       - ./data:/data        # réglages, base SQLite, sauvegardes des anciennes affiches, polices (./data/fonts)
       - ./import:/import    # affiches téléchargées à la main (ThePosterDB, etc.)

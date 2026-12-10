@@ -1,3 +1,11 @@
+# Commit installé (page Réglages › À propos) : lu dans .git au build, sans copier .git dans l'image.
+# Sans dossier .git (archive téléchargée), le fichier reste vide : version « non précisée ».
+FROM python:3.12-slim AS commit
+WORKDIR /src
+COPY app/gitversion.py ./
+COPY . ./ctx
+RUN python gitversion.py ctx/.git > /COMMIT
+
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -15,6 +23,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
+COPY --from=commit /COMMIT ./COMMIT
 
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
