@@ -59,7 +59,7 @@
   </div>
   <div class="sheet-more">
     <div class="fgroup" id="g-opts"><h2>Tri et affichage</h2><div id="slot-opts"></div></div>
-    <div class="fgroup g-scan"><h2>Emby</h2><div id="slot-scan"><div class="sr-tx"><b>Emby</b><small id="scan-when"></small></div></div></div>
+    <div class="fgroup g-scan"><h2 class="srv">Emby</h2><div id="slot-scan"><div class="sr-tx"><b class="srv">Emby</b><small id="scan-when"></small></div></div></div>
   </div>
   <div class="sheet-foot"><button type="button" id="sheet-done" class="primary">Voir les titres</button></div>
 </div>
@@ -103,7 +103,7 @@
       <div id="f-type" class="seg" role="group" aria-label="Type">
         <button type="button" data-v="">Tous</button>
       </div>
-      <button id="scan" type="button" class="primary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.9M4 4v4h4M4 13a8 8 0 0 0 14.9 3.9M20 20v-4h-4"></path></svg>Scanner<span class="opt"> Emby</span></button>
+      <button id="scan" type="button" class="primary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.9M4 4v4h4M4 13a8 8 0 0 0 14.9 3.9M20 20v-4h-4"></path></svg>Scanner<span class="opt"> <span class="srv">Emby</span></span></button>
       <button type="button" class="icon-btn theme-toggle theme-t"><svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"></path></svg><svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></button>
       <button id="filters-open" type="button" class="icon-btn" aria-label="Filtres" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"></path></svg><span class="count" hidden></span></button>
     </div>
@@ -220,7 +220,7 @@
       <div class="j-tabs" role="tablist" aria-label="Journal">
         <button type="button" role="tab" id="jt-posted" data-j="posted" aria-controls="j-posted" aria-selected="true">Affiches<span class="j-l"> posées</span><em id="jn-posted"></em></button>
         <button type="button" role="tab" id="jt-cov" data-j="cov" aria-controls="j-cov" aria-selected="false" tabindex="-1">Couverture</button>
-        <button type="button" role="tab" id="jt-scans" data-j="scans" aria-controls="j-scans" aria-selected="false" tabindex="-1">Scans<span class="j-l"> d'Emby</span><em id="jn-scans"></em></button>
+        <button type="button" role="tab" id="jt-scans" data-j="scans" aria-controls="j-scans" aria-selected="false" tabindex="-1">Scans<span class="j-l"> <span class="srv-de">d'Emby</span></span><em id="jn-scans"></em></button>
       </div>
       <span id="j-sum" class="muted"></span>
     </div>
@@ -253,7 +253,7 @@
         <button type="button" data-open="history"><span class="sm-ic" style="background:#8b5cf6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg></span><span class="sm-tx"><b>Journal</b><i id="sum-history"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
       </div>
       <h4 class="sm-h">Réglages</h4><div class="sm-grp">
-        <button type="button" data-go="set-emby"><span class="sm-ic" style="background:#3b82f6"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg></span><span class="sm-tx"><b>Emby</b><i id="sum-emby"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <button type="button" data-go="set-emby"><span class="sm-ic" style="background:#3b82f6"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg></span><span class="sm-tx"><b>Serveur</b><i id="sum-emby"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-sources"><span class="sm-ic" style="background:#a855f7"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="12" height="16" rx="2"></rect><path d="M8 21h10a2 2 0 0 0 2-2V7"></path></svg></span><span class="sm-tx"><b>Sources d'affiches</b><i id="sum-sources"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-files"><span class="sm-ic" style="background:#f59e0b"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg></span><span class="sm-tx"><b>Fichiers et chemins</b><i id="sum-files"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-write"><span class="sm-ic" style="background:#ef4444"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path><path d="M13 7l4 4"></path></svg></span><span class="sm-tx"><b>Écriture</b><i id="sum-write"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
@@ -271,7 +271,7 @@
     <!-- Une partie par sujet ; sur ordinateur, le sommaire à gauche sert d'onglets : une partie affichée à la fois. -->
     <div class="set-layout">
       <nav class="set-toc" aria-label="Parties des réglages">
-        <button type="button" data-go="set-emby">Emby</button>
+        <button type="button" data-go="set-emby">Serveur</button>
         <button type="button" data-go="set-sources">Sources d'affiches</button>
         <button type="button" data-go="set-files">Fichiers et chemins</button>
         <button type="button" data-go="set-write">Écriture</button>
@@ -287,11 +287,16 @@
         <span class="test-res" role="status"></span><button type="button" id="set-head-test" hidden></button><button type="button" id="set-head-save" class="primary" hidden>Enregistrer</button></div>
       <form id="settings" autocomplete="off">
         <section class="set-card" id="set-emby">
-          <h3>Emby</h3>
-          <p class="muted set-desc">Le serveur d'où viennent les titres et où partent les affiches.</p>
-          <label>URL d'Emby<input name="emby_url" placeholder="http://emby:8096"></label>
-          <label>Clé API Emby<input name="emby_key" type="password" placeholder=""></label>
-          <label>Scan automatique d'Emby
+          <h3>Serveur</h3>
+          <p class="muted set-desc">Le serveur multimédia d'où viennent les titres et où partent les affiches.</p>
+          <label>Type de serveur
+        <select name="server_kind" data-seg="Emby|Jellyfin">
+          <option value="emby">Emby</option>
+          <option value="jellyfin">Jellyfin</option>
+        </select></label>
+          <label><span>URL <span class="srv-de">d'Emby</span></span><input name="emby_url" placeholder="http://emby:8096"></label>
+          <label><span>Clé API <span class="srv-de">d'Emby</span></span><input name="emby_key" type="password" placeholder=""></label>
+          <label><span>Scan automatique <span class="srv-de">d'Emby</span></span>
         <select name="scan_every">
           <option value="0">Jamais (bouton « Scanner » seulement)</option>
           <option value="1">Toutes les heures</option>
@@ -346,9 +351,9 @@
           <h3>Fichiers et chemins</h3>
           <p class="muted set-desc">Où l'outil trouve les dossiers des médias et les affiches importées.</p>
           <label>Dossier d'import (vu par l'outil)<input name="import_dir"></label>
-          <label><span>Correspondance de chemins (une règle par ligne : <code>chemin Emby=chemin de l'outil</code>)</span>
+          <label><span>Correspondance de chemins (une règle par ligne : <code>chemin <span class="srv">Emby</span>=chemin de l'outil</code>)</span>
         <textarea name="path_map" rows="3" placeholder="/mnt/nas/films=/media/films"></textarea></label>
-          <label><span>Dossiers exclus (une règle par ligne : un nom de dossier, cherché à n'importe quel niveau, ou un chemin Emby complet ; majuscules ignorées)</span>
+          <label><span>Dossiers exclus (une règle par ligne : un nom de dossier, cherché à n'importe quel niveau, ou un chemin <span class="srv">Emby</span> complet ; majuscules ignorées)</span>
         <textarea name="exclude_dirs" rows="3" placeholder="Specials&#10;/mnt/nas/films/Enfants"></textarea></label>
           <p id="exclude-env" class="muted" hidden></p>
         </section>
@@ -356,9 +361,9 @@
           <h3>Écriture des affiches</h3>
           <p class="muted set-desc">Comment une affiche choisie est enregistrée.</p>
           <label>Mode d'écriture
-        <select name="write_mode" data-seg="Fichier|API Emby|Les deux" data-seg-note>
+        <select name="write_mode" data-seg="Fichier|API {S}|Les deux" data-seg-note>
           <option value="file">Fichier dans le dossier du média</option>
-          <option value="api">Envoi direct à Emby (API)</option>
+          <option value="api" data-srv="Envoi direct à {S} (API)">Envoi direct à Emby (API)</option>
           <option value="both">Les deux</option>
         </select></label>
           <label>Nom du fichier des films
@@ -367,7 +372,7 @@
           <option value="poster">Toujours poster.jpg</option>
           <option value="name">Toujours nom-du-film-poster.jpg</option>
         </select></label>
-          <label class="check"><input type="checkbox" name="refresh_after" class="sw" role="switch"> Demander un rafraîchissement des images à Emby après écriture</label>
+          <label class="check"><input type="checkbox" name="refresh_after" class="sw" role="switch"> <span>Demander un rafraîchissement des images à <span class="srv">Emby</span> après écriture</span></label>
           <label class="check"><input type="checkbox" name="dry_run" class="sw" role="switch"> Mode simulation (n'écrit rien)</label>
         </section>
         <section class="set-card" id="set-notify">
@@ -424,7 +429,7 @@
         <p id="ra-info" class="muted"></p>
         <div id="ra-prog" class="ra-prog" hidden><progress id="ra-bar" max="1" value="0"></progress><span id="ra-txt" class="muted"></span></div>
         <ul id="ra-err" class="ra-err"></ul>
-        <h4>Titres disparus d'Emby</h4>
+        <h4>Titres disparus <span class="srv-de">d'Emby</span></h4>
         <p id="or-info" class="muted"></p>
         <ul id="or-list" class="or-list"></ul>
         <div class="bar"><button type="button" id="or-del" hidden>Supprimer la sélection…</button></div>
@@ -535,7 +540,7 @@
         <div id="c-fanart" class="thumbs"></div>
       </div>
       <div id="p-emby" class="tabpanel" role="tabpanel" aria-labelledby="t-emby" hidden>
-        <p class="note">L'affiche actuelle d'Emby, pour la retoucher (titre, cadre, dégradé).</p>
+        <p class="note">L'affiche actuelle <span class="srv-de">d'Emby</span>, pour la retoucher (titre, cadre, dégradé).</p>
         <div id="c-current"></div>
       </div>
     </section>
@@ -574,7 +579,7 @@
       <div class="insp-foot">
         <button id="style-reset" type="button" class="link" title="Les réglages de style sont retenus d'une affiche à l'autre, sur cet appareil">Revenir aux réglages par défaut</button>
         <label class="note">Écriture pour ce titre
-          <select id="a-mode"><option value="">comme dans les réglages</option><option value="file">fichier</option><option value="api">API Emby</option><option value="both">les deux</option></select>
+          <select id="a-mode"><option value="">comme dans les réglages</option><option value="file">fichier</option><option value="api" data-srv="API {S}">API Emby</option><option value="both">les deux</option></select>
         </label>
       </div>
     </section>

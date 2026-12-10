@@ -6,6 +6,8 @@ import logging
 import os
 import threading
 
+from . import config
+
 log = logging.getLogger("postero.notify")
 MAX_NAMES = 10
 
@@ -62,10 +64,10 @@ def new_titles(cfg: dict, rows: list[dict]) -> None:
     more = len(rows) - len(names)
     missing = sum(1 for r in rows if not r.get("has_primary"))
     n = len(rows)
-    title = f"Postero : {n} nouveau{'x' if n > 1 else ''} titre{'s' if n > 1 else ''} dans Emby"
+    title = f"Postero : {n} nouveau{'x' if n > 1 else ''} titre{'s' if n > 1 else ''} dans {config.server_name(cfg)}"
     body = "\n".join("• " + x for x in names) + (f"\n… et {more} autre{'s' if more > 1 else ''}" if more else "")
     if missing:
-        body += f"\n\n{missing} sans affiche dans Emby."
+        body += f"\n\n{missing} sans affiche dans {config.server_name(cfg)}."
     send(cfg, title, body + _link())
 
 

@@ -1,11 +1,11 @@
 # Postero
 
-Outil auto-hébergé (Docker) pour changer les affiches de vos films, séries, saisons et collections Emby.
+Outil auto-hébergé (Docker) pour changer les affiches de vos films, séries, saisons et collections Emby ou Jellyfin.
 
 - Choisissez une affiche venant de TMDB, de Fanart.tv ou de ThePosterDB, ou utilisez vos propres images.
 - Ajoutez si besoin des retouches : texte, logo, cadre, dégradé, numéro de saison ou badges de qualité.
 - Remplissez toute une médiathèque d'un coup : Postero propose une affiche par titre, vous cochez celles à poser.
-- L'affiche est écrite à côté du média ou envoyée à Emby. L'ancienne est sauvegardée et se restaure en un clic.
+- L'affiche est écrite à côté du média ou envoyée au serveur (Emby ou Jellyfin). L'ancienne est sauvegardée et se restaure en un clic.
 
 ThePosterDB est désactivé par défaut. Les images TMDB sont réservées à un usage non commercial.
 
@@ -26,9 +26,9 @@ docker compose up -d --build
 
 Ouvrez `http://<serveur>:8099`, puis dans **Réglages** :
 
-1. Renseignez l'URL d'Emby, une clé API d'administrateur et une clé TMDB.
+1. Dans **Serveur**, choisissez Emby ou Jellyfin, puis renseignez son URL, une clé API d'administrateur et une clé TMDB.
 2. Cliquez sur **Tester la connexion**.
-3. Dans **Titres**, cliquez sur **Scanner Emby**.
+3. Dans **Titres**, cliquez sur **Scanner**.
 
 Le mode simulation est actif au départ : il n'écrit rien.
 
@@ -44,15 +44,16 @@ git pull && docker compose up -d --build
 | --- | --- |
 | `user` | Utilisateur qui possède vos dossiers de médias (`id` sur l'hôte, `1000:1000` par défaut). Il doit aussi posséder `data/` et `import/`. |
 | `ports` | Port de l'interface (`8099`). |
-| `volumes` | `./data` : réglages, base, sauvegardes, polices (`data/fonts`). `./import` : vos affiches à importer. Médias en lecture et écriture, **aux mêmes chemins que dans Emby** (sinon, correspondances de chemins dans les Réglages). |
+| `volumes` | `./data` : réglages, base, sauvegardes, polices (`data/fonts`). `./import` : vos affiches à importer. Médias en lecture et écriture, **aux mêmes chemins que dans Emby ou Jellyfin** (sinon, correspondances de chemins dans les Réglages). |
 | `APP_PASSWORD` | Mot de passe de l'interface. |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME`, `OIDC_ALLOWED_USERS`, `OIDC_ALLOWED_GROUPS` | Connexion OIDC (Authelia, Authentik, Pocket ID…). Adresse de retour : `<PUBLIC_URL>/auth/callback`. |
 | `PUBLIC_URL` | Adresse publique (OIDC, liens des notifications). |
 | `SESSION_DAYS`, `SESSION_SECRET` | Durée et clé des sessions. |
-| `EMBY_URL`, `EMBY_API_KEY`, `TMDB_API_KEY`, `FANART_API_KEY` | Valeurs initiales des réglages. |
+| `MEDIA_SERVER` | Serveur au premier lancement : `emby` (par défaut) ou `jellyfin`. |
+| `EMBY_URL`, `EMBY_API_KEY`, `TMDB_API_KEY`, `FANART_API_KEY` | Valeurs initiales des réglages. Pour Jellyfin aussi, `EMBY_URL` et `EMBY_API_KEY` donnent son URL et sa clé. |
 | `NOTIFY_URL` | Adresse [Apprise](https://github.com/caronc/apprise/wiki) pour les notifications. |
-| `EXCLUDE_DIRS` | Dossiers à ignorer, séparés par `;` (nom ou chemin Emby complet). |
+| `EXCLUDE_DIRS` | Dossiers à ignorer, séparés par `;` (nom ou chemin complet sur le serveur). |
 | `POSTERO_UPDATE_CHECK` | `off` : ne plus chercher de nouvelle version sur GitHub (une demande par heure au plus, activée par défaut ; rien ne se met à jour tout seul). |
 | `TZ` | Fuseau horaire. |
 
-Sans `APP_PASSWORD` ni OIDC, l'interface est ouverte à quiconque l'atteint. La clé Emby est une clé d'administrateur : n'exposez pas Postero sur Internet sans connexion ni HTTPS.
+Sans `APP_PASSWORD` ni OIDC, l'interface est ouverte à quiconque l'atteint. La clé du serveur est une clé d'administrateur : n'exposez pas Postero sur Internet sans connexion ni HTTPS.

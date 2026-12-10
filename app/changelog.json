@@ -1,4 +1,9 @@
 {"entries": [
+ {"version": 39, "date": "2026-12-10", "items": [
+  {"kind": "new", "text": "Postero marche aussi avec Jellyfin : choisissez Emby ou Jellyfin dans Réglages › Serveur."},
+  {"kind": "new", "text": "Le test de connexion vérifie le type du serveur."},
+  {"kind": "better", "text": "Le nom du serveur choisi s'affiche partout à la place d'« Emby »."}
+ ]},
  {"version": 38, "date": "2026-12-10", "items": [
   {"kind": "new", "text": "Nouvelle page « Lot » : trouver des affiches pour toute une médiathèque d'un coup."},
   {"kind": "new", "text": "Recherche sur TMDB et Fanart.tv, avec la langue, la taille minimale et un modèle au choix."},

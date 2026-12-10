@@ -29,7 +29,7 @@ app = FastAPI(title="Postero")
 
 def make_emby(cfg: dict | None = None) -> Emby:
     cfg = cfg or config.load()
-    return Emby(cfg["emby_url"], cfg["emby_key"])
+    return Emby(cfg["emby_url"], cfg["emby_key"], kind=config.server_kind(cfg.get("server_kind")))
 
 
 def make_tmdb(cfg: dict | None = None) -> Tmdb:
@@ -234,8 +234,13 @@ def test_settings(part: str = ""):
     if part in ("", "emby"):
         try:
             emby = make_emby(cfg)
+            # Le type choisi dans Réglages > Serveur est vérifié : un Jellyfin pris pour un Emby (ou l'inverse)
+            # répondrait mal ou pas du tout, avec un message trompeur.
+            found = emby.detect()
+            if found and found != emby.kind:
+                raise ValueError(f"Ce serveur est un {config.SERVERS[found][0]}, pas un {config.server_name(cfg)}")
             info = emby.ping()
-            out["emby"] = {"ok": True, "detail": f"{info.get('ServerName', 'Emby')} {info.get('Version', '')}".strip()}
+            out["emby"] = {"ok": True, "detail": f"{info.get('ServerName', config.server_name(cfg))} {info.get('Version', '')}".strip()}
             try:  # médiathèques et types lus dès le test, pour Réglages > Emby (un échec ici ne change pas le test)
                 _read_libraries(emby)
             except (ValueError, httpx.HTTPError):
@@ -328,7 +333,7 @@ def _read_libraries(emby) -> list[dict]:
     lus à chaque scan et dès le test de la connexion, avant tout scan."""
     libs = emby.libraries()
     if not isinstance(libs, list):
-        raise ValueError("Réponse inattendue d'Emby pour les médiathèques")
+        raise ValueError(f"Réponse inattendue {config.server_de()} pour les médiathèques")
     db.meta_set("libraries", [lib.get("Name", "") for lib in libs])
     db.meta_set("library_kinds", {lib.get("Name", ""): (lib.get("CollectionType") or "").lower() for lib in libs})
     return libs
@@ -409,7 +414,7 @@ class AutoScan:
         except Exception as e:  # Emby injoignable, clé refusée… : on réessaiera au prochain passage
             msg = str(e) or type(e).__name__
             if not db.meta_get("auto_scan_error"):  # une seule notification jusqu'au prochain scan réussi
-                notify.error(config.load(), "scan automatique d'Emby raté", msg)
+                notify.error(config.load(), f"scan automatique {config.server_de()} raté", msg)
             db.meta_set("auto_scan_error", {"at": time.time(), "message": msg})
             db.meta_set("auto_scan_try", time.time())  # pas de nouvel essai avant la prochaine échéance
             log.warning("Scan automatique d'Emby impossible : %s", e)
@@ -623,7 +628,8 @@ def item_detail(item_id: str):
     target = None
     try:
         if it["type"] == "BoxSet":
-            raise LookupError("Collection Emby : l'affiche est envoyée par l'API d'Emby seulement (pas de fichier), "
+            raise LookupError(f"Collection {config.server_name(cfg)} : l'affiche est envoyée par l'API "
+                              f"{config.server_de(cfg)} seulement (pas de fichier), "
                               "avec une sauvegarde de l'affiche actuelle.")
         t = paths.target_for(it, by_id, cfg["path_map"], cfg["movie_naming"])
         target = {"dir": str(t["dir"]), "file": t["base"] + ".jpg", "reason": t["reason"], "dir_exists": t["dir"].is_dir()}
@@ -926,7 +932,7 @@ def item_fanart(item_id: str, languages: str = "", refresh: bool = False):
     base = series or it
     kind, ident = ("movies", base.get("tmdb")) if it["type"] == "Movie" else ("tv", base.get("tvdb"))
     if not ident:
-        return {**out, "error": "Numéro " + ("TMDB" if kind == "movies" else "TVDB") + " inconnu dans Emby : "
+        return {**out, "error": "Numéro " + ("TMDB" if kind == "movies" else "TVDB") + f" inconnu dans {config.server_name(cfg)} : "
                 "Fanart.tv ne peut pas trouver ce titre."}
     langs = config.tmdb_languages(languages or cfg["tmdb_languages"])
     try:

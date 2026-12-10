@@ -12,6 +12,24 @@ const el = (tag, attrs = {}, ...kids) => {
   return e;
 };
 
+// Serveur multimédia (Réglages > Serveur) : son nom remplace « Emby » dans toute l'interface. Les textes fixes
+// le portent dans <span class="srv"> (nom) ou <span class="srv-de"> (« d'Emby », « de Jellyfin »), les options
+// dans data-srv et les boutons dans data-seg (« {S} »). Gardé sur l'appareil pour s'afficher dès le chargement.
+const SERVERS = { emby: ["Emby", "d'Emby"], jellyfin: ["Jellyfin", "de Jellyfin"] };
+let SRV = "Emby", SRV_DE = "d'Emby";
+function setServer(kind) {
+  const k = SERVERS[kind] ? kind : "emby";
+  [SRV, SRV_DE] = SERVERS[k];
+  try { localStorage.setItem("postero.srv", k); } catch (_) { /* stockage indisponible */ }
+  document.querySelectorAll(".srv").forEach((e) => (e.textContent = SRV));
+  document.querySelectorAll(".srv-de").forEach((e) => (e.textContent = SRV_DE));
+  document.querySelectorAll("option[data-srv]").forEach((o) => (o.textContent = o.dataset.srv.replace("{S}", SRV)));
+  document.querySelectorAll("select.has-seg").forEach((x) => x._segLabels?.());
+  const url = document.querySelector("#settings [name=emby_url]");
+  if (url) url.placeholder = `http://${k}:8096`;
+}
+try { setServer(localStorage.getItem("postero.srv")); } catch (_) { setServer("emby"); }
+
 async function api(path, opts = {}) {
   const o = { ...opts };
   if (o.json !== undefined) {
@@ -309,7 +327,7 @@ function renderFilters(d) {
   $(".lib-pick .n").textContent = fmt(cur[2]);
   // Cases à cocher : elles s'ajoutent aux autres filtres (cliquer de nouveau les retire).
   const phone = matchMedia("(max-width:999px)").matches;  // libellés courts : les deux cases sur une ligne
-  const more = [["missing", phone ? "Sans affiche" : "Sans affiche dans Emby", "Titres sans image principale dans Emby"],
+  const more = [["missing", phone ? "Sans affiche" : `Sans affiche dans ${SRV}`, `Titres sans image principale dans ${SRV}`],
     ["new", phone ? `Nouveaux ${d.new_days} j` : `Nouveaux (${d.new_days} jours)`, `Titres apparus au scan depuis moins de ${d.new_days} jours`]];
   $("#f-more").replaceChildren(...more.map(([k, label, title]) =>
     el("button", { type: "button", class: "fbtn check", title, "aria-pressed": String(F[k]), onclick: () => setFilter(k, !F[k]) },
@@ -367,7 +385,7 @@ async function loadItems() {
   if (!d.total) {
     $("#grid").replaceChildren(el("p", { class: "muted empty" }, F.q || F.type || F.lib || F.missing || F.new
       ? "Aucun titre pour ces filtres."
-      : "Aucun titre ici : lancez un scan d'Emby ou choisissez un autre statut."));
+      : `Aucun titre ici : lancez un scan ${SRV_DE} ou choisissez un autre statut.`));
   }
   renderPager($("#pager-top"), d.total, pages);
   renderPager($("#pager-bottom"), d.total, pages);
@@ -479,7 +497,7 @@ $("#scan").addEventListener("click", guard(async () => {
   $("#scan").replaceChildren(scanLabel[0], "Scan en cours…");
   try {
     const r = await api("/api/scan", { method: "POST" });
-    toast(`${r.total} titre(s) lus dans Emby`, true);
+    toast(`${r.total} titre(s) lus dans ${SRV}`, true);
     F.page = 1;
     writeUrl(false);
     await loadItems();
@@ -1144,7 +1162,7 @@ function buildStyle() {
   const qs = quality(S.item);
   parts.push(section("Badges de qualité", () => ba.enabled, () => !ba.enabled ? "désactivé"
     : qualityBadges(S.item, ba).join(" · ").replace("DV", "Dolby Vision").replace("ATMOS", "Atmos") || "aucun pour ce titre",
-    sw(ba, "Badges 4K, HDR, Dolby Vision, Atmos (lus dans Emby)"),
+    sw(ba, `Badges 4K, HDR, Dolby Vision, Atmos (lus dans ${SRV})`),
     el("p", { class: "note wide" }, qs.length ? `Ce titre : ${qs.join(", ").replace("DV", "Dolby Vision").replace("ATMOS", "Atmos")}.`
       : S.item.type === "Movie" ? "Aucune qualité particulière connue pour ce film (relancez un scan si besoin)." : "Les badges ne concernent que les films."),
     el("div", { class: "f checks" },
@@ -1416,7 +1434,7 @@ function planLines(plan) {
     out.push(`Fichier : ${plan.file}` + (plan.dir_exists ? "" : " — dossier introuvable pour l'outil"));
     if (plan.conflicts?.length) out.push(`${plan.conflicts.length} fichier(s) existant(s) remplacé(s), sauvegardé(s) avant.`);
   }
-  if (plan.api) out.push("Emby : l'image sera envoyée par l'API.");
+  if (plan.api) out.push(`${SRV} : l'image sera envoyée par l'API.`);
   return out;
 }
 
@@ -1486,8 +1504,8 @@ async function loadImportInfo() {
 
 // --- journal ------------------------------------------------------------------
 // Une ligne par affiche posée : miniature d'avant → miniature d'après, titre (ouvre sa page), date, source, mode.
-const SRC_LABEL = { tpdb: "ThePosterDB", tmdb: "TMDB", fanart: "Fanart.tv", import: "Import", manual: "Image ajoutée", emby: "Image d'Emby retouchée" };
-const MODE_LABEL = { file: "fichier à côté du média", api: "envoyée à Emby", both: "fichier et envoi à Emby" };
+const SRC_LABEL = { tpdb: "ThePosterDB", tmdb: "TMDB", fanart: "Fanart.tv", import: "Import", manual: "Image ajoutée", get emby() { return `Image ${SRV_DE} retouchée`; } };
+const MODE_LABEL = { file: "fichier à côté du média", get api() { return `envoyée à ${SRV}`; }, get both() { return `fichier et envoi à ${SRV}`; } };
 function histThumb(h, which) {
   const label = which === "before" ? "Avant" : "Après";
   if (!h.thumbs?.[which]) {
@@ -1526,7 +1544,7 @@ function covRow(r, lib) {
     num(r.todo, "todo", false, "Dont les titres qui ont une affiche importée"),
     num(r.redhead, "redhead", false, "À traiter, une affiche importée correspond"),
     num(r.ignored, "ignored", false, "Titres que vous avez choisi d'ignorer"),
-    num(r.missing, "all", true, "Emby n'a aucune affiche pour ces titres"));
+    num(r.missing, "all", true, `${SRV} n'a aucune affiche pour ces titres`));
 }
 const whenFull = (ts) => new Date(ts * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
 // « Aujourd'hui 18:42 », « Hier 22:14 », sinon la date.
@@ -1562,19 +1580,19 @@ $(".j-tabs").addEventListener("keydown", (e) => {
 });
 async function loadCoverage() {
   const d = await api("/api/coverage");
-  J.sums.cov = d.last_scan ? `D'après le scan du ${whenFull(d.last_scan)} · un chiffre ouvre la liste` : "Aucun scan d'Emby pour l'instant";
+  J.sums.cov = d.last_scan ? `D'après le scan du ${whenFull(d.last_scan)} · un chiffre ouvre la liste` : `Aucun scan ${SRV_DE} pour l'instant`;
   const th = (t, title) => el("th", { scope: "col", title }, t);
   $("#cov").replaceChildren(
     el("thead", {}, el("tr", {}, th("Médiathèque"), th("Titres"), el("th", { scope: "col", colspan: "2" }, "Remplacés"),
       th("À traiter", "Dont les titres qui ont une affiche importée"), th("Importées", "À traiter, une affiche importée correspond"),
-      th("Ignorés"), th("Sans affiche", "Emby n'a aucune affiche pour ces titres"))),
+      th("Ignorés"), th("Sans affiche", `${SRV} n'a aucune affiche pour ces titres`))),
     el("tbody", {}, ...(d.libraries.length ? d.libraries.map((r) => covRow(r, r.library))
-      : [el("tr", {}, el("td", { colspan: "8", class: "muted" }, "Aucun scan d'Emby pour l'instant : lancez « Scanner Emby » dans la liste des titres."))])),
+      : [el("tr", {}, el("td", { colspan: "8", class: "muted" }, `Aucun scan ${SRV_DE} pour l'instant : lancez « Scanner ${SRV} » dans la liste des titres.`))])),
     ...(d.libraries.length > 1 ? [el("tfoot", {}, covRow(d.total, ""))] : []));
   $("#jn-scans").textContent = d.scans.length ? nf(d.scans.length) : "";
   const last = d.scans[0];
   J.sums.scans = [last ? `Dernier scan ${lowerDay(whenShort(last.ts))} · ${last.auto ? "automatique" : "manuel"}` : "",
-    d.next_scan ? `prochain scan automatique ${lowerDay(whenShort(d.next_scan))}` : "pas de scan automatique (Réglages > Emby)"].filter(Boolean).join(" · ");
+    d.next_scan ? `prochain scan automatique ${lowerDay(whenShort(d.next_scan))}` : "pas de scan automatique (Réglages > Serveur)"].filter(Boolean).join(" · ");
   $("#scans").replaceChildren(...(d.scans.length ? d.scans.map((s) => el("li", { class: s.error ? "err" : "" },
     el("span", { class: "s-when" }, whenShort(s.ts)),
     el("span", { class: "muted" }, [s.auto ? "automatique" : "manuel", `${s.duration.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} s`].join(" · ")),
@@ -1627,7 +1645,7 @@ function renderHistory() {
       el("div", { class: "h-pair" }, histThumb(h, "before"), el("span", { class: "h-arrow", "aria-hidden": "true" }, "→"), histThumb(h, "after")),
       el("div", { class: "h-text" },
         el("button", { type: "button", class: "h-name", onclick: () => openDrawer(h.item_id) }, h.name),
-        el("div", { class: "muted" }, [h.library, KIND[h.type]].filter(Boolean).join(" · ") || "Titre disparu d'Emby")),
+        el("div", { class: "muted" }, [h.library, KIND[h.type]].filter(Boolean).join(" · ") || `Titre disparu ${SRV_DE}`)),
       el("div", { class: "h-src muted", title: kind === "import" && ref.length ? ref.join(":") : null },
         src, ret ? ` · ${ret.length ? ret.join(", ") : "telle quelle"}` : ""),
       el("div", { class: "h-mode muted", title: MODE_LABEL[h.mode] || h.mode }, MODE_SHORT[h.mode] || h.mode),
@@ -1779,7 +1797,7 @@ function showBatchPlan(r) {
     x.target ? el("div", { class: "muted" }, "→ " + x.target) : "", x.error ? el("div", {}, "Écriture impossible : " + x.error) : ""));
   const skip = r.skipped.map((x) => el("li", {}, el("b", {}, x.name), ` : ${x.count} affiches possibles (${x.files.join(", ")})`));
   $("#ib-plan").replaceChildren(
-    el("p", {}, `Simulation (${{ file: "fichier", api: "API Emby", both: "fichier et API" }[r.mode] || r.mode}) : ${plural(r.titles, "affiche")} serai${r.titles > 1 ? "en" : ""}t posée${r.titles > 1 ? "s" : ""}. Rien n'a été écrit.`),
+    el("p", {}, `Simulation (${{ file: "fichier", api: `API ${SRV}`, both: "fichier et API" }[r.mode] || r.mode}) : ${plural(r.titles, "affiche")} serai${r.titles > 1 ? "en" : ""}t posée${r.titles > 1 ? "s" : ""}. Rien n'a été écrit.`),
     el("ul", { class: "ib-list" }, ...rows),
     ...(skip.length ? [el("p", {}, "Laissés de côté, à choisir dans la fiche :"), el("ul", { class: "ib-list" }, ...skip)] : []));
 }
@@ -1801,9 +1819,9 @@ async function loadOrphans() {
   const d = await api("/api/orphans");
   const list = d.orphans || [];
   const when = (t) => t ? new Date(t * 1000).toLocaleDateString("fr-FR", { dateStyle: "medium" }) : "";
-  $("#or-info").textContent = !d.scanned ? "Lancez un scan d'Emby pour repérer les titres disparus."
-    : !list.length ? "Aucun : tout ce que garde Postero correspond à un titre d'Emby."
-    : `${list.length} titre(s) qui ne sont plus dans Emby au dernier scan, ${mo(list.reduce((a, o) => a + o.bytes, 0))} au total.`;
+  $("#or-info").textContent = !d.scanned ? `Lancez un scan ${SRV_DE} pour repérer les titres disparus.`
+    : !list.length ? `Aucun : tout ce que garde Postero correspond à un titre ${SRV_DE}.`
+    : `${list.length} titre(s) qui ne sont plus dans ${SRV} au dernier scan, ${mo(list.reduce((a, o) => a + o.bytes, 0))} au total.`;
   $("#or-list").replaceChildren(...list.map((o) => el("li", {},
     el("label", { class: "check" },
       el("input", { type: "checkbox", value: o.item_id, checked: !o.same_name }),
@@ -1813,13 +1831,13 @@ async function loadOrphans() {
           o.entries ? `${o.entries} entrée(s) du journal` : "",
           o.files ? `${o.files} fichier(s), ${mo(o.bytes)}` : "",
         ].filter(Boolean).join(" · ")),
-        o.same_name ? el("small", { class: "warn" }, "Un titre du même nom est encore dans Emby : peut-être le même, sous un autre identifiant. Ses sauvegardes permettent alors encore de revenir à l'affiche d'origine.") : "")))));
+        o.same_name ? el("small", { class: "warn" }, `Un titre du même nom est encore dans ${SRV} : peut-être le même, sous un autre identifiant. Ses sauvegardes permettent alors encore de revenir à l'affiche d'origine.`) : "")))));
   $("#or-del").hidden = !list.length;
 }
 $("#or-del").addEventListener("click", guard(async () => {
   const ids = [...document.querySelectorAll("#or-list input:checked")].map((i) => i.value);
   if (!ids.length) { toast("Cochez d'abord les titres à nettoyer"); return; }
-  if (!confirm(`Supprimer définitivement le journal, les sauvegardes et les images ajoutées de ${ids.length} titre(s) disparu(s) d'Emby ?`)) return;
+  if (!confirm(`Supprimer définitivement le journal, les sauvegardes et les images ajoutées de ${ids.length} titre(s) disparu(s) ${SRV_DE} ?`)) return;
   const r = await api("/api/orphans/delete", { json: { item_ids: ids } });
   toast(`${r.removed} titre(s) nettoyé(s), ${mo(r.bytes)} libérés`, true);
   await loadBackups();
@@ -1858,6 +1876,7 @@ async function loadSettings() {
   loadBackups().catch(() => {});
   loadAccount().catch(() => {});
   const s = await api("/api/settings");
+  setServer(s.server_kind);
   for (const el_ of form.elements) {
     if (!el_.name) continue;
     if (el_.name === "path_map") el_.value = s.path_map.map((r) => `${r.emby}=${r.local}`).join("\n");
@@ -1904,7 +1923,7 @@ async function renderEmbyLibs() {
       ...(!l.managed ? ["type non pris en charge"] : !l.scanned ? ["pas encore scannée"]
         : Object.entries(l.counts).map(([t, n]) => plural(n, COUNT_WORDS[t])))].join(" · ")));
   const on = libs.filter((l) => l.managed), off = libs.filter((l) => !l.managed);
-  box.replaceChildren(el("h4", {}, "Médiathèques d'Emby"),
+  box.replaceChildren(el("h4", {}, `Médiathèques ${SRV_DE}`),
     el("p", { class: "muted sub" }, "Relues à chaque scan. Coupez une médiathèque pour que Postero l'ignore (elle disparaît des filtres)."),
     ...(off.length ? [el("p", { class: "egrp" }, "Gérées")] : []), ...on.map(row),
     ...(off.length ? [el("p", { class: "egrp" }, "Non gérées"), ...off.map(row)] : []));
@@ -1932,7 +1951,7 @@ form.addEventListener("submit", guard(async (e) => {
 }));
 // Résultat d'un test (choix A du 8 décembre 2026) : une pastille verte « ✓ … » ou rouge « ✕ … · cause »
 // à côté du bouton, une par service testé. Elle reste jusqu'au changement de partie.
-const TEST_NAMES = { emby: "Emby", tmdb: "TMDB", fanart: "Fanart.tv", import: "Dossier d'import" };
+const TEST_NAMES = { get emby() { return SRV; }, tmdb: "TMDB", fanart: "Fanart.tv", import: "Dossier d'import" };
 const pill = (ok, label, detail) => el("span", { class: "test-pill " + (ok ? "ok" : "ko") }, `${ok ? "✓" : "✕"} ${label}`,
   ...(detail ? [el("small", {}, ` · ${detail}`)] : []));
 function showTest(nodes, where = ".test-res") {
@@ -1964,6 +1983,7 @@ $("#test").addEventListener("click", guard(async () => {
 // --- démarrage ----------------------------------------------------------------
 (async () => {
   readUrl();
+  api("/api/settings").then((s) => setServer(s.server_kind)).catch(() => {});
   try { S.fonts = await api("/api/fonts"); await loadPresets(); await loadItems(); } catch (e) { toast(e.message); }
   const item = new URLSearchParams(location.search).get("item");
   if (item) {
@@ -2168,19 +2188,19 @@ $("#theme").addEventListener("change", lookSummary);
 $("#insp-layout").addEventListener("change", lookSummary);
 function settingsSummaries(s) {
   const every = { 0: "scan à la main", 1: "scan toutes les heures", 6: "scan toutes les 6 h", 12: "scan toutes les 12 h", 24: "scan chaque jour", 168: "scan chaque semaine" };
-  sum("emby", [s.emby_url || "adresse à renseigner", every[s.scan_every] || ""].filter(Boolean).join(" · "));
+  sum("emby", [(SERVERS[s.server_kind] || SERVERS.emby)[0], s.emby_url || "adresse à renseigner", every[s.scan_every] || ""].filter(Boolean).join(" · "));
   const src = [s.tmdb_enabled && s.tmdb_key_set && "TMDB", s.fanart_enabled && s.fanart_key_set && "Fanart.tv", s.tpdb_enabled && "ThePosterDB"].filter(Boolean);
   sum("sources", src.length ? src.join(", ") : "aucune source configurée");
   const n = s.path_map.length, x = (s.exclude_dirs || []).length + (s.exclude_dirs_env || []).length;
   sum("files", `${plural(n, "correspondance")} · ${plural(x, "dossier")} exclu${x > 1 ? "s" : ""}`);
-  sum("write", { file: "Fichier", api: "Envoi à Emby", both: "Fichier et envoi à Emby" }[s.write_mode] + (s.dry_run ? " · simulation" : ""));
+  sum("write", { file: "Fichier", api: `Envoi à ${SRV}`, both: `Fichier et envoi à ${SRV}` }[s.write_mode] + (s.dry_run ? " · simulation" : ""));
   sum("notify", s.notify_url_set ? [s.notify_new && "nouveaux titres", s.notify_errors && "erreurs"].filter(Boolean).join(" et ") || "adresse enregistrée" : "aucune adresse");
   lookSummary();
 }
 async function toolSummaries() {
   const st = await api("/api/import/stats");
   sum("import", st.count ? `${plural(st.count, "fichier")} dans le dossier d'import` : "Déposer des affiches téléchargées");
-  sum("history", "Affiches posées, couverture et scans d'Emby");
+  sum("history", `Affiches posées, couverture et scans ${SRV_DE}`);
 }
 
 // --- réglages : sommaire (ordinateur) -------------------------------------------
@@ -2353,8 +2373,11 @@ function segmented(sel) {
     btns.forEach((b, i) => { const on = sel.options[i].value === sel.value; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
     if (note) note.textContent = sel.selectedOptions[0]?.textContent || "";
   };
-  const btns = [...sel.options].map((o, i) => el("button", { type: "button", role: "radio", title: o.textContent,
-    onclick: () => { if (sel.value === o.value) return; sel.value = o.value; sel.dispatchEvent(new Event("change", { bubbles: true })); sync(); } }, labels[i] || o.textContent));
+  const btns = [...sel.options].map((o, i) => el("button", { type: "button", role: "radio",
+    onclick: () => { if (sel.value === o.value) return; sel.value = o.value; sel.dispatchEvent(new Event("change", { bubbles: true })); sync(); } }));
+  // Libellés avec le nom du serveur (« API {S} ») : refaits quand il change.
+  sel._segLabels = () => { btns.forEach((b, i) => { b.textContent = (labels[i] || sel.options[i].textContent).replace("{S}", SRV); b.title = sel.options[i].textContent; }); sync(); };
+  sel._segLabels();
   sel._segSync = sync;
   sel.addEventListener("change", sync);
   sel.classList.add("has-seg");
@@ -2363,6 +2386,8 @@ function segmented(sel) {
 }
 function syncSegs() { document.querySelectorAll("select.has-seg").forEach((s) => s._segSync?.()); }
 document.querySelectorAll("select[data-seg]").forEach(segmented);
+// Type de serveur : les libellés suivent le choix tout de suite (enregistré avec le reste des réglages).
+form.elements.server_kind.addEventListener("change", (e) => setServer(e.target.value));
 // Sources d'affiches : l'interrupteur sur la ligne du bloc ne le replie pas ; source coupée, réglages grisés.
 function srcBlocks() { document.querySelectorAll(".src-blk").forEach((d) => d.classList.toggle("off", !d.querySelector("summary .sw").checked)); }
 document.querySelectorAll(".src-blk summary .sw").forEach((i) => {
@@ -2532,7 +2557,7 @@ guard(loadNews)();
 // l'affiche actuelle et la proposée (avec le modèle), à cocher avant de poser. ThePosterDB n'est jamais proposé.
 const LQ = { type: "Movie", libs: [], status: "todo", engine: "tmdb", language: "settings", min: 1000, preset: "", opts: null, req: 0, pv: 0,
   ...(store.get("postero.lot") || {}) };
-const LQ_STATUS = [["todo", "À traiter"], ["missing", "Sans affiche Emby"], ["all", "Tous"]];
+const lqStatus = () => [["todo", "À traiter"], ["missing", `Sans affiche ${SRV}`], ["all", "Tous"]];
 const LQ_ENGINES = [["tmdb", "TMDB"], ["fanart", "Fanart.tv"], ["both", "Les deux"], ["tpdb", "ThePosterDB"]];
 const LQ_LANGS = [["settings", "Réglages"], ["null", "Sans texte"], ["fr", "Français"], ["en", "Anglais"]];
 const LQ_MINS = [[0, "Aucune"], [1000, "1000 px"], [1500, "1500 px"], [2000, "2000 px"]];
@@ -2614,7 +2639,7 @@ function renderLq() {
   const libPills = [lqPill("Toutes", total, !LQ.libs.length, () => lqSet("libs", [])),
     ...o.libraries.map((l) => lqPill(l.name, l.n, LQ.libs.includes(l.name), () =>
       lqSet("libs", LQ.libs.includes(l.name) ? LQ.libs.filter((x) => x !== l.name) : [...LQ.libs, l.name])))];
-  const stPills = LQ_STATUS.map(([k, label]) => lqPill(label, o.counts[k], LQ.status === k, () => lqSet("status", k)));
+  const stPills = lqStatus().map(([k, label]) => lqPill(label, o.counts[k], LQ.status === k, () => lqSet("status", k)));
   $("#lq-titres").replaceChildren(lqRow("type", "Type", typePills), lqRow("libs", "Médiathèques", libPills), lqRow("status", "Statut", stPills));
 
   const choice = (key, list, cur, label, why = () => "", ok = () => true) => {
@@ -2638,7 +2663,7 @@ function renderLq() {
   $("#lq-n").textContent = fmt(n);
   $("#lq-n-lbl").textContent = n > 1 ? "titres à analyser" : "titre à analyser";
   const where = LQ.libs.length ? LQ.libs.join(", ") : "Toutes les médiathèques";
-  $("#lq-facts").replaceChildren(el("span", {}, `${where} · ${KINDS[LQ.type]} · ${LQ_STATUS.find(([k]) => k === LQ.status)[1]}`),
+  $("#lq-facts").replaceChildren(el("span", {}, `${where} · ${KINDS[LQ.type]} · ${lqStatus().find(([k]) => k === LQ.status)[1]}`),
     el("span", {}, `${engines} · ${dur}`));
   $("#lq-bar-txt").replaceChildren(el("b", {}, plural(n, "titre")), ` · ${dur}`);
   for (const b of [$("#lq-go"), $("#lq-go-m")]) b.disabled = !n || !engineOk(LQ.engine);
@@ -2650,7 +2675,7 @@ function lqPreview() {
   lqPvTimer = setTimeout(guard(async () => {
     const o = LQ.opts, n = ++LQ.pv;
     const sample = o?.sample || [];
-    $("#lq-cap").textContent = !sample.length ? "Aucun titre de la sélection n'a d'affiche dans Emby pour l'aperçu."
+    $("#lq-cap").textContent = !sample.length ? `Aucun titre de la sélection n'a d'affiche dans ${SRV} pour l'aperçu.`
       : LQ.preset ? "Sur des titres de la sélection, avec leur nom, sur leur affiche actuelle." : "Sans modèle : les affiches sont posées telles quelles.";
     $("#lq-prev").replaceChildren(...sample.map((r) => el("img", { alt: r.display, title: r.display, src: `/api/emby-image/${r.id}?w=300` })));
     if (!LQ.preset) return;
@@ -2773,7 +2798,7 @@ function renderReview() {
   const eng = { tmdb: "TMDB", fanart: "Fanart.tv", both: "TMDB et Fanart.tv" }[p.engine] || "";
   const lang = p.language === "settings" ? "langue des Réglages" : langName(p.language);
   $("#lr-sub").textContent = [(p.libraries || []).join(", ") || "Toutes les médiathèques", KINDS[p.type],
-    (LQ_STATUS.find(([k]) => k === p.status) || [, ""])[1], eng, lang, preset ? `modèle « ${preset} »` : "sans modèle"].filter(Boolean).join(" · ");
+    (lqStatus().find(([k]) => k === p.status) || [, ""])[1], eng, lang, preset ? `modèle « ${preset} »` : "sans modèle"].filter(Boolean).join(" · ");
   const withC = LR.rows.filter((r) => r.cands.length);
   const chips = [["all", "Toutes"], ["tmdb", "TMDB"], ["fanart", "Fanart.tv"], ["null", "Sans texte"], ["fr", "Français"], ["en", "Anglais"], ["small", "Petites"]];
   const counts = Object.fromEntries(chips.map(([k]) => [k, withC.filter((r) => lrMatch(r, k)).length]));
@@ -2893,7 +2918,7 @@ async function lotApply(dry) {
   if (r.dry_run) {
     out.className = "msg lr-out sim";
     out.replaceChildren(el("p", {}, `Simulation : ${plural(r.titles, "affiche")} ser${r.titles > 1 ? "aient posées" : "ait posée"} (${MODE_LABEL[r.mode] || r.mode}). Rien n'a été écrit.`),
-      ...r.plan.slice(0, 30).map((x) => el("p", {}, `${x.name} → ${x.error || x.target || "Emby"}`)),
+      ...r.plan.slice(0, 30).map((x) => el("p", {}, `${x.name} → ${x.error || x.target || SRV}`)),
       r.plan.length > 30 ? el("p", {}, `… et ${fmt(r.plan.length - 30)} autres.`) : "");
     out.scrollIntoView({ block: "nearest", behavior: "smooth" });
     return;

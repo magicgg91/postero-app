@@ -22,13 +22,14 @@ services:
       # OIDC_ALLOWED_USERS: "guillaume"
       # OIDC_ALLOWED_GROUPS: "postero"
       # Optionnel : valeurs initiales, modifiables ensuite dans l'interface.
-      # EMBY_URL: "http://emby:8096"
-      # EMBY_API_KEY: ""
+      # MEDIA_SERVER: "emby"  # emby ou jellyfin
+      # EMBY_URL: "http://emby:8096"   # URL d'Emby ou de Jellyfin
+      # EMBY_API_KEY: ""               # clé API d'Emby ou de Jellyfin
       # TMDB_API_KEY: ""
       # FANART_API_KEY: ""   # clé personnelle Fanart.tv (facultative)
       # NOTIFY_URL: ""       # adresse Apprise (ntfy, Telegram, Discord…), facultative
       # Optionnel : dossiers à laisser de côté, séparés par « ; » (en plus de ceux des Réglages).
-      # Un nom de dossier (cherché à n'importe quel niveau) ou un chemin Emby complet ; majuscules ignorées.
+      # Un nom de dossier (cherché à n'importe quel niveau) ou un chemin complet sur le serveur ; majuscules ignorées.
       # EXCLUDE_DIRS: "Specials;/mnt/nas/films/Enfants"
       # Optionnel : « off » coupe la recherche d'une nouvelle version sur GitHub (une demande par heure au plus).
       # POSTERO_UPDATE_CHECK: "off"

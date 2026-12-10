@@ -53,7 +53,7 @@ def target_for(item: dict, items_by_id: dict, path_map: list[dict], movie_naming
     if t == "Movie":
         local = map_path(item["path"], path_map)
         if not local:
-            raise ValueError("Emby ne donne aucun chemin pour ce film")
+            raise ValueError("Le serveur ne donne aucun chemin pour ce film")
         f = Path(local)
         directory, stem = f.parent, f.stem
         shared = {"poster": False, "name": True}.get(movie_naming)
@@ -71,7 +71,7 @@ def target_for(item: dict, items_by_id: dict, path_map: list[dict], movie_naming
     elif t == "Series":
         local = map_path(item["path"], path_map)
         if not local:
-            raise ValueError("Emby ne donne aucun chemin pour cette série")
+            raise ValueError("Le serveur ne donne aucun chemin pour cette série")
         directory = Path(local)
         base = "poster"
         names = ["folder", "poster", "cover", "default", "show"]
@@ -81,7 +81,7 @@ def target_for(item: dict, items_by_id: dict, path_map: list[dict], movie_naming
         src = (series or item)["path"]
         local = map_path(src, path_map)
         if not local:
-            raise ValueError("Emby ne donne aucun chemin pour cette saison")
+            raise ValueError("Le serveur ne donne aucun chemin pour cette saison")
         directory = Path(local)
         if not series:  # pas de série connue : on remonte d'un niveau depuis le dossier de saison
             directory = directory.parent
