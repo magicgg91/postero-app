@@ -1187,3 +1187,154 @@ def test_libraries_and_types_come_from_emby(env, monkeypatch):
     finally:
         for k in ("L3", "L4", "L5", "L6"):
             items.pop(k, None)
+
+
+# --- remplir en lot ------------------------------------------------------------------
+def _lot_wait(job):
+    import time
+    for _ in range(300):
+        if not job.snapshot()["running"]:
+            return job.snapshot()
+        time.sleep(0.02)
+    raise AssertionError("tâche de fond trop longue")
+
+
+def _lot_servers(monkeypatch, seen):
+    from app import fanart
+    from app.tmdb import Tmdb
+
+    def tmdb(req):
+        seen.append(("tmdb", req.url.path))
+        if req.url.path == "/3/search/tv":
+            return httpx.Response(200, json={"results": [{"id": 95396}]})
+        if req.url.path.endswith("/season/1/images"):
+            return httpx.Response(200, json={"posters": [{"file_path": "/s1.jpg", "width": 2000, "height": 3000}]})
+        return httpx.Response(200, json={
+            "posters": [{"file_path": "/en.jpg", "iso_639_1": "en", "width": 2000, "height": 3000, "vote_average": 9},
+                        {"file_path": "/petite.jpg", "iso_639_1": None, "width": 600, "height": 900, "vote_average": 9},
+                        {"file_path": "/nu.jpg", "iso_639_1": None, "width": 2000, "height": 3000, "vote_average": 5}],
+            "logos": [{"file_path": "/logo.png", "iso_639_1": "fr", "width": 500, "height": 200}]})
+
+    def fan(req):
+        seen.append(("fanart", req.url.path))
+        if req.url.path == "/v3/movies/438631":
+            return httpx.Response(200, json={"movieposter": [
+                {"url": "https://assets.fanart.tv/fanart/movies/438631/movieposter/dune-fr.jpg", "lang": "fr", "likes": "3"},
+                {"url": "https://assets.fanart.tv/fanart/movies/438631/movieposter/dune-de.jpg", "lang": "de", "likes": "9"}]})
+        return httpx.Response(404)
+
+    monkeypatch.setattr(main, "make_tmdb", lambda cfg=None: Tmdb("k", transport=httpx.MockTransport(tmdb)))
+    monkeypatch.setattr(main, "make_fanart", lambda cfg=None: fanart.Fanart("fk", transport=httpx.MockTransport(fan)))
+
+    def no_tpdb(*a, **kw):
+        raise AssertionError("ThePosterDB ne doit jamais être interrogé en lot")
+    monkeypatch.setattr(tpdb, "_client", no_tpdb)
+    monkeypatch.setattr(tpdb, "find_for_item", no_tpdb)
+
+
+def test_lot_options_counts(env, monkeypatch):
+    client, tmp, imp, calls = env
+    _fresh_data(client, tmp, imp, monkeypatch)
+    client.post("/api/scan")
+    o = client.get("/api/lot/options?type=Movie").json()
+    assert o["types"] == {"Movie": 1, "Series": 1, "Season": 1}
+    assert o["libraries"] == [{"name": "Films", "n": 1}]  # seulement les médiathèques qui ont des films
+    assert o["counts"] == {"todo": 1, "missing": 0, "all": 1}
+    assert [s["id"] for s in o["sample"]] == ["10"] and o["sample"][0]["display"] == "Dune"
+    o = client.get("/api/lot/options?type=Season&status=missing").json()
+    assert o["counts"] == {"todo": 1, "missing": 1, "all": 1} and o["sample"] == []  # pas d'affiche Emby : pas d'aperçu
+    client.post("/api/items/10/decision", json={"status": "ignored"})
+    o = client.get("/api/lot/options?type=Movie&status=all").json()
+    assert o["counts"]["all"] == 0 and "Movie" not in o["types"]  # un titre ignoré n'est jamais repris en lot
+    assert "tmdb_key" not in json_dumps(o) and "fanart_key" not in json_dumps(o)
+
+
+def json_dumps(o):
+    import json
+    return json.dumps(o)
+
+
+def test_lot_analyse_tmdb_and_fanart(env, monkeypatch):
+    client, tmp, imp, calls = env
+    _fresh_data(client, tmp, imp, monkeypatch)
+    client.post("/api/scan")
+    seen = []
+    _lot_servers(monkeypatch, seen)
+    client.put("/api/settings", json={"tmdb_key": "k", "fanart_key": "fk", "tmdb_enabled": True, "fanart_enabled": True,
+                                      "tmdb_languages": "null,fr,en"})
+    r = client.post("/api/lot/analyse", json={"type": "Movie", "engine": "both", "min_width": 1000, "logo": True}).json()
+    assert r == {"started": True, "titles": 1}
+    _lot_wait(main.LOT_ANALYSE)
+    s = client.get("/api/lot").json()
+    row = s["rows"][0]
+    assert row["id"] == "10" and row["logo"] == "/logo.png" and row["errors"] == []
+    # Ordre des langues (sans texte, français, anglais), TMDB avant Fanart.tv ; la petite et l'allemande écartées
+    assert [(c["source"], c["ref"].rsplit("/", 1)[-1]) for c in row["cands"]] == [
+        ("tmdb", "nu.jpg"), ("fanart", "dune-fr.jpg"), ("tmdb", "en.jpg")]
+    assert row["cands"][1]["thumb"].startswith("https://assets.fanart.tv/preview/")
+    assert sorted(seen) == [("fanart", "/v3/movies/438631"), ("tmdb", "/3/movie/438631/images")]
+    assert s["params"]["engine"] == "both" and s["analyse"]["total"] == 1
+    assert client.get("/api/lot?since=1").json()["rows"] == []
+
+    # Saison : recherche TMDB de la série, affiches de la saison ; Fanart.tv sans numéro TVDB : rien
+    seen.clear()
+    client.post("/api/lot/analyse", json={"type": "Season", "engine": "both", "language": "settings"})
+    _lot_wait(main.LOT_ANALYSE)
+    row = client.get("/api/lot").json()["rows"][0]
+    assert [c["ref"] for c in row["cands"]] == ["/s1.jpg"] and row["display"] == "Severance — Season 1"
+    assert seen == [("tmdb", "/3/search/tv"), ("tmdb", "/3/tv/95396/season/1/images")]  # pas de logo demandé
+
+    # Langue imposée : seulement celle-ci ; moteur Fanart.tv seul pour une collection : refusé
+    client.post("/api/lot/analyse", json={"type": "Movie", "engine": "tmdb", "language": "en"})
+    _lot_wait(main.LOT_ANALYSE)
+    assert [c["ref"] for c in client.get("/api/lot").json()["rows"][0]["cands"]] == ["/en.jpg"]
+    assert client.post("/api/lot/analyse", json={"type": "BoxSet", "engine": "fanart"}).status_code == 400
+    assert client.post("/api/lot/analyse", json={"type": "Movie", "engine": "tpdb"}).status_code == 422
+
+
+def test_lot_apply_dry_run_then_real(env, monkeypatch):
+    client, tmp, imp, calls = env
+    _fresh_data(client, tmp, imp, monkeypatch)
+    client.post("/api/scan")
+    seen = []
+    _lot_servers(monkeypatch, seen)
+    client.put("/api/settings", json={"tmdb_key": "k", "tmdb_enabled": True, "write_mode": "file"})
+    client.post("/api/lot/analyse", json={"type": "Movie", "engine": "tmdb"})
+    _lot_wait(main.LOT_ANALYSE)
+    poster = _jpeg()
+    fetched = []
+    real_get = httpx.get
+
+    def fake_get(url, **kw):
+        if "image.tmdb.org" in str(url):
+            fetched.append(httpx.URL(url).path)
+            return httpx.Response(200, content=poster, request=httpx.Request("GET", url))
+        return real_get(url, **kw)
+    monkeypatch.setattr(httpx, "get", fake_get)
+
+    # Aperçu : rendu sur l'image réduite (w500), jamais l'originale
+    r = client.post("/api/lot/preview", json={"source": {"kind": "tmdb", "ref": "/nu.jpg"}, "style": {"texts": [{"text": "DUNE"}]}})
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and fetched == ["/t/p/w500/nu.jpg"]
+    assert client.post("/api/lot/preview", json={"source": {"kind": "tpdb", "ref": "12"}}).status_code == 422
+    assert client.post("/api/lot/preview", json={"source": {"kind": "fanart", "ref": "https://evil.example/x.jpg"}}).status_code == 400
+
+    target = tmp / "films" / "Dune (2021)" / "poster.jpg"
+    target.write_bytes(b"ancienne")
+    items = [{"id": "10", "source": {"kind": "tmdb", "ref": "/nu.jpg"}, "style": None}]
+    sim = client.post("/api/lot/apply", json={"items": items, "dry_run": True}).json()
+    assert sim["dry_run"] and sim["plan"] == [{"name": "Dune", "target": str(target.parent / "poster") + ".*"}]
+    assert target.read_bytes() == b"ancienne" and calls["posts"] == []
+    # ThePosterDB ne peut pas être posé par le lot
+    assert client.post("/api/lot/apply", json={"items": [{"id": "10", "source": {"kind": "tpdb", "ref": "1"}}]}).status_code == 422
+
+    r = client.post("/api/lot/apply", json={"items": items, "dry_run": False}).json()
+    assert r == {"dry_run": False, "started": True, "titles": 1}
+    st = _lot_wait(main.LOT_JOB)
+    assert st["errors"] == [] and st["entries"] == 1
+    assert target.read_bytes() == poster and "/t/p/original/nu.jpg" in fetched
+    h = client.get("/api/history").json()[0]
+    assert h["item_id"] == "10" and h["source"] == "tmdb:/nu.jpg"
+    backups = h["detail"]["file"]["backups"]
+    assert backups and Path(backups[0]["backup"]).read_bytes() == b"ancienne"  # l'ancienne affiche est sauvegardée
+    assert client.get("/api/lot").json()["posted"] == ["10"]
+    assert not any(k == "tpdb" for k, _ in seen)

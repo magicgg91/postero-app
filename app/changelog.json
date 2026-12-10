@@ -1,4 +1,9 @@
 {"entries": [
+ {"version": 38, "date": "2026-12-10", "items": [
+  {"kind": "new", "text": "Nouvelle page « Lot » : trouver des affiches pour toute une médiathèque d'un coup."},
+  {"kind": "new", "text": "Recherche sur TMDB et Fanart.tv, avec la langue, la taille minimale et un modèle au choix."},
+  {"kind": "new", "text": "Revue avant de poser : affiche actuelle et proposée côte à côte, à cocher une par une."}
+ ]},
  {"version": 37, "date": "2026-12-10", "items": [
   {"kind": "new", "text": "Nouvelle page Réglages › À propos : version installée, liens du projet et sources d'affiches."},
   {"kind": "new", "text": "« Quoi de neuf » : ce qui change à chaque mise à jour, annoncé par un bandeau."},

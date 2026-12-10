@@ -59,6 +59,7 @@ function setTab(tab) {
   if (tab === "history") { guard(loadCoverage)(); guard(loadHistory)(); }
   if (tab === "settings") { openSub(wide.matches ? pcPart : null, false); guard(loadSettings)(); guard(loadAbout)(); }
   if (tab === "import") guard(loadImportInfo)();
+  if (tab === "lot") guard(loadLot)();
 }
 $(".side").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-tab]");
@@ -2524,3 +2525,382 @@ $("#ab-check").addEventListener("click", () => {
 addEventListener("online", () => { renderAbout(); refreshNews(); });
 addEventListener("offline", renderAbout);
 guard(loadNews)();
+
+// --- remplir en lot ------------------------------------------------------------------
+// Paramètres (version A du 10 décembre 2026) : type, puis médiathèques qui en contiennent, puis statut ;
+// moteur, langue, largeur minimale ; modèle. L'analyse tourne sur le serveur ; la revue montre, pour chaque titre,
+// l'affiche actuelle et la proposée (avec le modèle), à cocher avant de poser. ThePosterDB n'est jamais proposé.
+const LQ = { type: "Movie", libs: [], status: "todo", engine: "tmdb", language: "settings", min: 1000, preset: "", opts: null, req: 0, pv: 0,
+  ...(store.get("postero.lot") || {}) };
+const LQ_STATUS = [["todo", "À traiter"], ["missing", "Sans affiche Emby"], ["all", "Tous"]];
+const LQ_ENGINES = [["tmdb", "TMDB"], ["fanart", "Fanart.tv"], ["both", "Les deux"], ["tpdb", "ThePosterDB"]];
+const LQ_LANGS = [["settings", "Réglages"], ["null", "Sans texte"], ["fr", "Français"], ["en", "Anglais"]];
+const LQ_MINS = [[0, "Aucune"], [1000, "1000 px"], [1500, "1500 px"], [2000, "2000 px"]];
+const langName = (c) => LANG_NAMES[c] || String(c).toUpperCase();
+const saveLq = () => store.set("postero.lot", { type: LQ.type, libs: LQ.libs, status: LQ.status, engine: LQ.engine,
+  language: LQ.language, min: LQ.min, preset: LQ.preset });
+
+function lotStyle(row, name) {
+  const p = S.presets[name];
+  if (!name || !p) return null;
+  const st = styleIn(presetOut(p), row);
+  st.season = isSeason(row) && st.season.enabled ? { ...st.season, number: row.idx ?? null } : { enabled: false };
+  st.logo = { ...st.logo, ref: row.logo || "", enabled: !!(st.logo.enabled && row.logo), mono: st.logo.mono_on ? st.logo.mono_color : "" };
+  st.badges = { ...st.badges, items: qualityBadges(row, st.badges) };
+  return st;
+}
+const presetLogo = (name) => !!S.presets[name]?.logo?.enabled;
+
+function engineOk(k) {
+  const o = LQ.opts || {};
+  if (k === "tpdb") return false;
+  if (k === "tmdb") return !!o.tmdb;
+  if (k === "fanart") return !!o.fanart && LQ.type !== "BoxSet";
+  return !!o.tmdb && !!o.fanart && LQ.type !== "BoxSet";
+}
+function engineWhy(k) {
+  const o = LQ.opts || {};
+  if (k === "tpdb") return "Jamais en lot";
+  if (k !== "tmdb" && LQ.type === "BoxSet") return "Pas de collections";
+  if ((k === "tmdb" || k === "both") && !o.tmdb) return "TMDB coupé ou sans clé";
+  if ((k === "fanart" || k === "both") && !o.fanart) return "Sans clé Fanart.tv";
+  return "";
+}
+function lqSane() {
+  const o = LQ.opts;
+  if (!o) return;
+  if (!o.types[LQ.type]) LQ.type = Object.keys(KINDS).find((t) => o.types[t]) || LQ.type;
+  LQ.libs = LQ.libs.filter((n) => o.libraries.some((l) => l.name === n));
+  if (!engineOk(LQ.engine)) LQ.engine = ["tmdb", "both", "fanart"].find(engineOk) || LQ.engine;
+  if (LQ.preset && !S.presets[LQ.preset]) LQ.preset = "";
+}
+function lqPill(label, n, on, pick, dis = false, title = "") {
+  return el("button", { type: "button", class: "lq-pill" + (on ? " on" : ""), disabled: dis, title: title || false,
+    "aria-pressed": on ? "true" : "false", onclick: pick }, label, n == null ? "" : el("span", { class: "lq-pn" }, fmt(n)));
+}
+// Une ligne : intitulé et pastilles ; sur téléphone, les lignes « tap » montrent la valeur et ouvrent une feuille.
+function lqRow(key, label, pills, tap = null) {
+  const r = el("div", { class: "lq-row" + (tap ? " lq-tap" : " lq-blk") }, el("span", { class: "lq-k" }, label),
+    el("span", { class: "lq-v" }, pills));
+  if (tap) {
+    r.append(el("span", { class: "lq-val" }, tap.value), el("span", { class: "lq-chev", "aria-hidden": "true" }, "›"));
+    r.addEventListener("click", (e) => { if (!e.target.closest(".lq-pill") && !wide.matches) openLqSheet(label, tap.options); });
+    r.setAttribute("data-key", key);
+  }
+  return r;
+}
+function lqSet(k, v) { LQ[k] = v; saveLq(); renderLq(); if (["type", "libs", "status"].includes(k)) guard(loadLqOptions)(); }
+
+async function loadLqOptions() {
+  const n = ++LQ.req;
+  const q = new URLSearchParams({ type: LQ.type, libraries: LQ.libs.join("|"), status: LQ.status });
+  const o = await api("/api/lot/options?" + q);
+  if (n !== LQ.req) return;
+  LQ.opts = o;
+  const before = JSON.stringify([LQ.type, LQ.libs]);
+  lqSane();
+  if (JSON.stringify([LQ.type, LQ.libs]) !== before) return loadLqOptions();  // type ou médiathèque disparus : on recompte
+  renderLq();
+  lqPreview();
+}
+
+function renderLq() {
+  const o = LQ.opts;
+  if (!o) return;
+  const typePills = Object.keys(KINDS).filter((t) => o.types[t]).map((t) => lqPill(KINDS[t], o.types[t], LQ.type === t, () => {
+    if (LQ.type !== t) { LQ.libs = []; lqSet("type", t); }
+  }));
+  const total = o.libraries.reduce((a, l) => a + l.n, 0);
+  const libPills = [lqPill("Toutes", total, !LQ.libs.length, () => lqSet("libs", [])),
+    ...o.libraries.map((l) => lqPill(l.name, l.n, LQ.libs.includes(l.name), () =>
+      lqSet("libs", LQ.libs.includes(l.name) ? LQ.libs.filter((x) => x !== l.name) : [...LQ.libs, l.name])))];
+  const stPills = LQ_STATUS.map(([k, label]) => lqPill(label, o.counts[k], LQ.status === k, () => lqSet("status", k)));
+  $("#lq-titres").replaceChildren(lqRow("type", "Type", typePills), lqRow("libs", "Médiathèques", libPills), lqRow("status", "Statut", stPills));
+
+  const choice = (key, list, cur, label, why = () => "", ok = () => true) => {
+    const opts = list.map(([k, l]) => ({ label: l, on: cur === k, dis: !ok(k), why: why(k), pick: () => lqSet(key, k) }));
+    const pills = opts.map((x) => lqPill(x.label, null, x.on, x.pick, x.dis, x.why));
+    return lqRow(key, label, pills, { value: (list.find(([k]) => k === cur) || [, ""])[1], options: opts });
+  };
+  const langs = String(o.languages || "").split(",").map(langName).join(", ");
+  $("#lq-search").replaceChildren(
+    choice("engine", LQ_ENGINES, LQ.engine, "Moteur", engineWhy, engineOk),
+    choice("language", LQ_LANGS.map(([k, l]) => [k, k === "settings" ? `Réglages` : l]), LQ.language, "Langue",
+      (k) => (k === "settings" ? langs : "")),
+    choice("min", LQ_MINS, LQ.min, "Largeur minimale", (k) => (k && LQ.engine !== "tmdb" && k > 1000 ? "Écarte Fanart.tv (1000 px)" : "")));
+  const names = Object.keys(S.presets);
+  $("#lq-model").replaceChildren(choice("preset", [["", "Aucun : telle quelle"], ...names.map((n) => [n, n])], LQ.preset, "Modèle"));
+
+  const n = o.counts[LQ.status] || 0;
+  const engines = { tmdb: "TMDB", fanart: "Fanart.tv", both: "TMDB puis Fanart.tv" }[LQ.engine];
+  const secs = n * (LQ.engine === "both" ? 0.7 : 0.35);
+  const dur = secs < 60 ? "moins d'une minute" : `environ ${Math.round(secs / 60)} min`;
+  $("#lq-n").textContent = fmt(n);
+  $("#lq-n-lbl").textContent = n > 1 ? "titres à analyser" : "titre à analyser";
+  const where = LQ.libs.length ? LQ.libs.join(", ") : "Toutes les médiathèques";
+  $("#lq-facts").replaceChildren(el("span", {}, `${where} · ${KINDS[LQ.type]} · ${LQ_STATUS.find(([k]) => k === LQ.status)[1]}`),
+    el("span", {}, `${engines} · ${dur}`));
+  $("#lq-bar-txt").replaceChildren(el("b", {}, plural(n, "titre")), ` · ${dur}`);
+  for (const b of [$("#lq-go"), $("#lq-go-m")]) b.disabled = !n || !engineOk(LQ.engine);
+}
+
+let lqPvTimer;
+function lqPreview() {
+  clearTimeout(lqPvTimer);
+  lqPvTimer = setTimeout(guard(async () => {
+    const o = LQ.opts, n = ++LQ.pv;
+    const sample = o?.sample || [];
+    $("#lq-cap").textContent = !sample.length ? "Aucun titre de la sélection n'a d'affiche dans Emby pour l'aperçu."
+      : LQ.preset ? "Sur des titres de la sélection, avec leur nom, sur leur affiche actuelle." : "Sans modèle : les affiches sont posées telles quelles.";
+    $("#lq-prev").replaceChildren(...sample.map((r) => el("img", { alt: r.display, title: r.display, src: `/api/emby-image/${r.id}?w=300` })));
+    if (!LQ.preset) return;
+    for (const [i, r] of sample.entries()) {
+      const res = await api("/api/preview", { json: { source: { kind: "emby", ref: r.id }, style: lotStyle(r, LQ.preset) } });
+      const url = URL.createObjectURL(await res.blob());
+      if (LQ.pv !== n) return;
+      const img = $("#lq-prev").children[i];
+      if (img) img.src = url;
+    }
+  }), 200);
+}
+
+// Feuille du bas (téléphone) : les choix d'une ligne « Recherche » ou « Modèle ».
+function openLqSheet(title, options) {
+  $("#lq-sheet-t").textContent = title;
+  $("#lq-sheet-opts").replaceChildren(...options.map((x) => el("button", { type: "button", class: "lq-opt" + (x.on ? " on" : ""),
+    disabled: x.dis, onclick: () => { closeLqSheet(); x.pick(); } },
+  el("i", {}, x.label, x.why ? el("small", {}, x.why) : ""), el("span", { class: "lq-ok", "aria-hidden": "true" }, x.on ? "✓" : ""))));
+  $("#lq-sheet").hidden = $("#lq-sheet-bg").hidden = false;
+  document.body.classList.add("lq-sheet-open");
+}
+function closeLqSheet() {
+  $("#lq-sheet").hidden = $("#lq-sheet-bg").hidden = true;
+  document.body.classList.remove("lq-sheet-open");
+}
+$("#lq-sheet-bg").addEventListener("click", closeLqSheet);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#lq-sheet").hidden) closeLqSheet(); });
+
+// --- revue ---
+const LR = { rows: [], by: {}, posted: new Set(), filter: "all", shown: 48, params: null, poll: 0, applying: false, cache: new Map(), queue: [], busy: 0 };
+const SRC_SHORT = { tmdb: "TMDB", fanart: "Fanart.tv" };
+const cand = (r) => r.cands[r.i] || null;
+
+async function startLot() {
+  const body = { type: LQ.type, libraries: LQ.libs, status: LQ.status, engine: LQ.engine, language: LQ.language,
+    min_width: LQ.min, logo: presetLogo(LQ.preset), preset: LQ.preset };
+  await api("/api/lot/analyse", { json: body });
+  LR.rows = []; LR.by = {}; LR.posted = new Set(); LR.filter = "all"; LR.shown = 48;
+  $("#lr-out").replaceChildren(); $("#lr-out").className = "msg lr-out";
+  showLotView("review");
+  await pollLot();
+}
+$("#lq-go").addEventListener("click", guard(startLot));
+$("#lq-go-m").addEventListener("click", guard(startLot));
+$("#lr-back").addEventListener("click", () => { showLotView("params"); guard(loadLqOptions)(); });
+
+function showLotView(v) {
+  $("#lot-params").hidden = v !== "params";
+  $("#lot-review").hidden = v !== "review";
+  document.body.dataset.lot = v;
+  window.scrollTo(0, 0);
+}
+
+async function loadLot() {
+  closeLqSheet();
+  const s = await api("/api/lot");
+  if (s.analyse.running || s.apply.running) {
+    showLotView("review");
+    LR.rows = []; LR.by = {};
+    return pollLot();
+  }
+  showLotView("params");
+  const n = s.rows.length;
+  const last = $("#lq-last");
+  last.hidden = !n;
+  if (n) last.replaceChildren(`Dernière analyse : ${plural(n, "titre")}. `, el("button", { type: "button", class: "linkish",
+    onclick: guard(async () => { LR.rows = []; LR.by = {}; showLotView("review"); await pollLot(); }) }, "La revoir"));
+  await loadLqOptions();
+}
+
+async function pollLot() {
+  clearTimeout(LR.poll);
+  const s = await api("/api/lot?since=" + LR.rows.length);
+  LR.params = s.params; LR.dry = s.dry_run;
+  for (const r of s.rows) {
+    if (LR.by[r.id]) continue;
+    r.i = 0; r.checked = r.cands.length > 0; r.model = true;
+    LR.by[r.id] = r; LR.rows.push(r);
+  }
+  LR.posted = new Set(s.posted);
+  const a = s.analyse, w = s.apply;
+  const prog = $("#lr-prog");
+  if (a.running) {
+    prog.hidden = false;
+    $("#lr-prog-txt").textContent = `Analyse : ${fmt(a.done)} / ${fmt(a.total)}`;
+    $("#lr-prog-bar").max = a.total || 1; $("#lr-prog-bar").value = a.done;
+  } else if (w.running) {
+    prog.hidden = false;
+    $("#lr-prog-txt").textContent = `Pose : ${fmt(w.done)} / ${fmt(w.total)}`;
+    $("#lr-prog-bar").max = w.total || 1; $("#lr-prog-bar").value = w.done;
+  } else prog.hidden = true;
+  if (LR.applying && !w.running) {
+    LR.applying = false;
+    const ok = w.done - w.errors.length;
+    const out = $("#lr-out");
+    out.className = "msg lr-out " + (w.errors.length ? "err" : "ok");
+    out.replaceChildren(el("p", {}, `${plural(ok, "affiche")} posée${ok > 1 ? "s" : ""}.` + (w.errors.length ? ` ${plural(w.errors.length, "erreur")} :` : " Les anciennes sont sauvegardées, chaque pose est au journal.")),
+      ...w.errors.slice(0, 20).map((e) => el("p", {}, `${e.name} : ${e.message}`)));
+    toast(`${plural(ok, "affiche")} posée${ok > 1 ? "s" : ""}`, !w.errors.length);
+    loadItems().catch(() => {});
+  }
+  if (w.running) LR.applying = true;
+  renderReview();
+  if ((a.running || w.running) && document.body.dataset.tab === "lot") LR.poll = setTimeout(guard(pollLot), 900);
+}
+
+function lrMatch(r, f) {
+  const c = cand(r);
+  if (!c) return false;
+  if (f === "all") return true;
+  if (f === "tmdb" || f === "fanart") return c.source === f;
+  if (f === "small") return (c.width || 0) < 1000;
+  return c.lang === f;
+}
+function renderReview() {
+  const p = LR.params || {};
+  const preset = p.preset && S.presets[p.preset] ? p.preset : "";
+  LR.preset = preset;
+  const eng = { tmdb: "TMDB", fanart: "Fanart.tv", both: "TMDB et Fanart.tv" }[p.engine] || "";
+  const lang = p.language === "settings" ? "langue des Réglages" : langName(p.language);
+  $("#lr-sub").textContent = [(p.libraries || []).join(", ") || "Toutes les médiathèques", KINDS[p.type],
+    (LQ_STATUS.find(([k]) => k === p.status) || [, ""])[1], eng, lang, preset ? `modèle « ${preset} »` : "sans modèle"].filter(Boolean).join(" · ");
+  const withC = LR.rows.filter((r) => r.cands.length);
+  const chips = [["all", "Toutes"], ["tmdb", "TMDB"], ["fanart", "Fanart.tv"], ["null", "Sans texte"], ["fr", "Français"], ["en", "Anglais"], ["small", "Petites"]];
+  const counts = Object.fromEntries(chips.map(([k]) => [k, withC.filter((r) => lrMatch(r, k)).length]));
+  if (LR.filter !== "all" && !counts[LR.filter]) LR.filter = "all";
+  const vis = withC.filter((r) => lrMatch(r, LR.filter));
+  const allOn = vis.filter((r) => !LR.posted.has(r.id)).every((r) => r.checked);
+  $("#lr-chips").replaceChildren(...chips.filter(([k]) => k === "all" || counts[k]).map(([k, l]) =>
+    lqPill(l, counts[k], LR.filter === k, () => { LR.filter = k; LR.shown = 48; renderReview(); })),
+  el("span", { class: "lr-sp" }), vis.length ? el("button", { type: "button", class: "linkish", onclick: () => {
+    vis.forEach((r) => { if (!LR.posted.has(r.id)) r.checked = !allOn; }); renderReview();
+  } }, allOn ? "Tout décocher" : "Tout cocher") : "");
+  const box = $("#lr-tiles");
+  const shown = vis.slice(0, LR.shown);
+  // Une tuile inchangée est gardée telle quelle (et son aperçu) : l'analyse en cours relit la liste souvent.
+  box.replaceChildren(...shown.map((r) => {
+    const sig = [r.i, r.checked, r.model, LR.posted.has(r.id), LR.preset].join("|");
+    if (!r.el || r.sig !== sig) { r.el = lrTile(r); r.sig = sig; }
+    return r.el;
+  }));
+  $("#lr-more").hidden = vis.length <= LR.shown;
+  $("#lr-more").textContent = `Afficher plus (${fmt(vis.length - LR.shown)})`;
+  const none = LR.rows.filter((r) => !r.cands.length);
+  $("#lr-none").hidden = !none.length;
+  if (none.length) {
+    const names = none.slice(0, 8).map((r) => r.display).join(", ") + (none.length > 8 ? "…" : ".");
+    $("#lr-none").replaceChildren(el("b", {}, `${plural(none.length, "titre")} sans proposition`), ` : ${names} ${none.length > 1 ? "Ils restent" : "Il reste"} à traiter dans ${none.length > 1 ? "leur fiche" : "sa fiche"}.`);
+  }
+  if (!LR.rows.length && !$("#lr-prog").hidden) box.replaceChildren(el("p", { class: "muted" }, "Recherche en cours…"));
+  lrCount();
+}
+$("#lr-more").addEventListener("click", () => { LR.shown += 48; renderReview(); });
+
+function lrCount() {
+  const todo = LR.rows.filter((r) => r.cands.length && !LR.posted.has(r.id));
+  const n = todo.filter((r) => r.checked).length;
+  $("#lr-count").textContent = `${fmt(n)} cochée${n > 1 ? "s" : ""}`;
+  $("#lr-note").textContent = ` sur ${fmt(todo.length)}` + (LR.dry ? " · simulation activée dans les Réglages" : "");
+  $("#lr-go").textContent = LR.dry ? `Simuler la pose (${fmt(n)})` : `Poser ${plural(n, "affiche")}…`;
+  const busy = !$("#lr-prog").hidden;
+  $("#lr-go").disabled = $("#lr-sim").disabled = !n || busy;
+}
+
+function lrTile(r) {
+  const posted = LR.posted.has(r.id);
+  const c = cand(r);
+  const box = el("input", { type: "checkbox", checked: r.checked && !posted, disabled: posted, "aria-label": `Poser une affiche pour ${r.display}` });
+  box.addEventListener("change", () => { r.checked = box.checked; r.sig = null; t.classList.toggle("off", !box.checked); lrCount(); });
+  const cur = r.has_primary ? el("img", { alt: "", loading: "lazy", src: `/api/emby-image/${r.id}?w=300` }) : el("div", { class: "lr-empty" }, "Aucune affiche");
+  const img = el("img", { alt: "" });
+  const small = (c.width || 0) < 1000;
+  const fig = el("figure", { class: "lr-new" }, el("div", { class: "lr-ph" }, img, small ? el("span", { class: "lr-warn" }, `${c.width} px`) : ""),
+    el("figcaption", {}, posted ? "Posée" : "Proposée"));
+  const tags = el("div", { class: "lr-tags" }, el("span", { class: "lr-tg lr-" + c.source }, SRC_SHORT[c.source]),
+    el("span", { class: "lr-tg" }, langName(c.lang)), el("span", { class: "lr-tg" + (small ? " lr-w" : "") }, `${c.width} × ${c.height}`));
+  const info = el("div", { class: "lr-inf" }, tags);
+  if (LR.preset) {
+    const mb = el("input", { type: "checkbox", checked: r.model, disabled: posted });
+    mb.addEventListener("change", () => { r.model = mb.checked; r.sig = null; lrImage(r, img); });
+    info.append(el("label", { class: "lr-mod" }, mb, `Modèle : ${LR.preset}`));
+  }
+  const nav = el("div", { class: "lr-nav" },
+    el("button", { type: "button", "aria-label": "Affiche précédente", disabled: r.cands.length < 2 || posted, onclick: () => lrStep(r, -1) }, "‹"),
+    el("span", {}, `${r.i + 1} / ${r.cands.length}`),
+    el("button", { type: "button", "aria-label": "Affiche suivante", disabled: r.cands.length < 2 || posted, onclick: () => lrStep(r, 1) }, "›"));
+  const year = r.type === "Movie" || r.type === "Series" ? r.year : null;
+  const t = el("div", { class: "lr-tile" + (r.checked && !posted ? "" : " off") + (posted ? " posted" : "") },
+    el("label", { class: "lr-th" }, box, el("b", {}, r.display, year ? el("span", {}, ` ${year}`) : "")),
+    el("div", { class: "lr-pair" }, el("figure", {}, el("div", { class: "lr-ph" }, cur), el("figcaption", {}, "Actuelle")), fig),
+    info, nav);
+  lrImage(r, img);
+  return t;
+}
+function lrStep(r, d) {
+  r.i = (r.i + d + r.cands.length) % r.cands.length;
+  renderReview();
+}
+// Proposée : la miniature du moteur, ou rendue avec le modèle (aperçus en file, trois à la fois, gardés).
+function lrImage(r, img) {
+  const c = cand(r);
+  const st = r.model ? lotStyle(r, LR.preset) : null;
+  if (!st) { img.src = c.thumb; return; }
+  const key = c.ref + "|" + JSON.stringify(st);
+  if (LR.cache.has(key)) { img.src = LR.cache.get(key); return; }
+  img.removeAttribute("src");
+  img.dataset.key = key;
+  LR.queue.push({ key, img, thumb: c.thumb, body: { source: { kind: c.source, ref: c.ref }, style: st } });
+  setTimeout(lrPump);  // après l'ajout de la tuile à la page
+}
+function lrPump() {
+  while (LR.busy < 3 && LR.queue.length) {
+    const job = LR.queue.shift();
+    if (!job.img.isConnected || job.img.dataset.key !== job.key) continue;
+    if (LR.cache.has(job.key)) { job.img.src = LR.cache.get(job.key); continue; }
+    LR.busy++;
+    api("/api/lot/preview", { json: job.body }).then((res) => res.blob()).then((b) => {
+      const url = URL.createObjectURL(b);
+      LR.cache.set(job.key, url);
+      if (job.img.dataset.key === job.key) job.img.src = url;
+    }).catch(() => { if (job.img.dataset.key === job.key) job.img.src = job.thumb; })  // aperçu impossible : la miniature seule
+      .finally(() => { LR.busy--; lrPump(); });
+  }
+}
+
+function lrItems() {
+  return LR.rows.filter((r) => r.checked && r.cands.length && !LR.posted.has(r.id)).map((r) => {
+    const c = cand(r);
+    return { id: r.id, source: { kind: c.source, ref: c.ref }, style: r.model ? lotStyle(r, LR.preset) : null };
+  });
+}
+async function lotApply(dry) {
+  const items = lrItems();
+  if (!items.length) return;
+  const real = !dry && !LR.dry;
+  if (real && !confirm(`Poser ${plural(items.length, "affiche")} ?\n\nLes anciennes affiches sont sauvegardées et chaque pose va au journal.`)) return;
+  const r = await api("/api/lot/apply", { json: { items, dry_run: dry ? true : null } });
+  const out = $("#lr-out");
+  if (r.dry_run) {
+    out.className = "msg lr-out sim";
+    out.replaceChildren(el("p", {}, `Simulation : ${plural(r.titles, "affiche")} ser${r.titles > 1 ? "aient posées" : "ait posée"} (${MODE_LABEL[r.mode] || r.mode}). Rien n'a été écrit.`),
+      ...r.plan.slice(0, 30).map((x) => el("p", {}, `${x.name} → ${x.error || x.target || "Emby"}`)),
+      r.plan.length > 30 ? el("p", {}, `… et ${fmt(r.plan.length - 30)} autres.`) : "");
+    out.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    return;
+  }
+  LR.applying = true;
+  out.replaceChildren();
+  await pollLot();
+}
+$("#lr-sim").addEventListener("click", guard(() => lotApply(true)));
+$("#lr-go").addEventListener("click", guard(() => lotApply(false)));
