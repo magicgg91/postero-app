@@ -30,6 +30,7 @@
   <h1 class="brand"><a href="/" id="home" title="Accueil" aria-label="Postero, accueil">p<span class="b-rest">ostero</span><span>.</span></a></h1>
   <nav id="nav" aria-label="Sections">
     <button type="button" data-tab="items" aria-label="Titres" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"></rect><rect x="14" y="3" width="7" height="9" rx="1"></rect><rect x="3" y="15" width="7" height="6" rx="1"></rect><rect x="14" y="15" width="7" height="6" rx="1"></rect></svg><span>Titres</span></button>
+    <button type="button" data-tab="lot" aria-label="Remplir en lot"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="13" height="16" rx="2"></rect><path d="M4 7v12a2 2 0 0 0 2 2h10"></path><path d="M11 9l2 2 4-4"></path></svg><span>Lot</span></button>
     <button type="button" data-tab="settings" aria-label="Réglages" class="nav-settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg><span>Réglages</span></button>
   </nav>
   <button type="button" class="icon theme-toggle theme-m"><svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"></path></svg><svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></button>
@@ -144,6 +145,49 @@
     </div>
     <div id="grid" class="grid"></div>
     <nav class="pager" id="pager-bottom" aria-label="Pages"></nav>
+  </section>
+
+  <!-- Remplir en lot (choix du 10 décembre 2026) : paramètres (version A), puis revue en tuiles « Actuelle / Proposée ».
+       TMDB et Fanart.tv seulement : ThePosterDB n'est jamais interrogé en lot. Rien n'est écrit avant « Poser ». -->
+  <section id="tab-lot" hidden>
+    <div id="lot-params" class="lq">
+      <div class="lq-main">
+        <h2>Remplir en lot</h2>
+        <p class="lq-sub">Choisissez les titres et la façon de chercher, puis lancez l'analyse : rien n'est écrit avant votre validation.</p>
+        <p id="lq-last" class="lq-last" hidden></p>
+        <div class="lq-gh">Titres</div>
+        <div class="lq-grp" id="lq-titres"></div>
+        <p class="lq-note">Plusieurs médiathèques possibles ; seules celles qui contiennent le type choisi sont proposées. Les titres ignorés ne sont jamais repris.</p>
+        <div class="lq-gh">Recherche</div>
+        <div class="lq-grp" id="lq-search"></div>
+        <p class="lq-note">ThePosterDB n'est jamais interrogé en lot : il ne cherche qu'à l'ouverture d'un titre.</p>
+        <div class="lq-gh">Modèle</div>
+        <div class="lq-grp" id="lq-model"></div>
+        <p class="lq-note">Le texte reprend le nom de chaque titre, le logo celui du titre sur TMDB. Les modèles s'enregistrent depuis la fiche d'un titre.</p>
+      </div>
+      <aside class="lq-side">
+        <h4>Aperçu du modèle</h4>
+        <div class="lq-prev" id="lq-prev"></div>
+        <div class="lq-cap" id="lq-cap"></div>
+        <div class="lq-big"><span id="lq-n">0</span><small id="lq-n-lbl">titres à analyser</small></div>
+        <div class="lq-facts" id="lq-facts"></div>
+        <button type="button" class="primary" id="lq-go">Lancer l'analyse</button>
+      </aside>
+      <div class="lq-bar"><span id="lq-bar-txt"></span><button type="button" class="primary" id="lq-go-m">Lancer l'analyse</button></div>
+    </div>
+    <div id="lot-review" class="lr" hidden>
+      <div class="lr-top"><button type="button" class="lr-back" id="lr-back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>Paramètres</button><h2>Remplir en lot</h2></div>
+      <div class="lr-sub" id="lr-sub"></div>
+      <div class="ra-prog" id="lr-prog" hidden><span id="lr-prog-txt"></span><progress id="lr-prog-bar" max="1" value="0"></progress></div>
+      <div class="lr-chips" id="lr-chips"></div>
+      <div class="lr-tiles" id="lr-tiles"></div>
+      <button type="button" id="lr-more" class="lr-more" hidden>Afficher plus</button>
+      <div class="lr-none" id="lr-none" hidden></div>
+      <div class="msg lr-out" id="lr-out"></div>
+      <div class="lr-bar"><div class="lr-n"><b id="lr-count"></b><i id="lr-note"></i></div><button type="button" id="lr-sim">Simuler</button><button type="button" class="primary" id="lr-go">Poser…</button></div>
+    </div>
+    <div id="lq-sheet-bg" hidden></div>
+    <div id="lq-sheet" role="dialog" aria-modal="true" aria-labelledby="lq-sheet-t" hidden><div class="lq-grab"></div><h4 id="lq-sheet-t"></h4><div id="lq-sheet-opts"></div></div>
   </section>
 
   <section id="tab-import" hidden>

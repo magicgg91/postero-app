@@ -4,6 +4,7 @@ Outil auto-hébergé (Docker) pour changer les affiches de vos films, séries, s
 
 - Choisissez une affiche venant de TMDB, de Fanart.tv ou de ThePosterDB, ou utilisez vos propres images.
 - Ajoutez si besoin des retouches : texte, logo, cadre, dégradé, numéro de saison ou badges de qualité.
+- Remplissez toute une médiathèque d'un coup : Postero propose une affiche par titre, vous cochez celles à poser.
 - L'affiche est écrite à côté du média ou envoyée à Emby. L'ancienne est sauvegardée et se restaure en un clic.
 
 ThePosterDB est désactivé par défaut. Les images TMDB sont réservées à un usage non commercial.
