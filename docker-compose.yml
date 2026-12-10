@@ -1,6 +1,9 @@
 services:
   postero:
-    build: .
+    # Image publiée sur GitHub (mise à jour : docker compose pull && docker compose up -d).
+    image: ghcr.io/magicgg91/postero-app:latest
+    # Pour construire l'image soi-même dans un clone du dépôt, remplacer la ligne image par :
+    # build: .
     container_name: postero
     restart: unless-stopped
     # Même utilisateur que celui qui possède vos dossiers de médias (voir `id` sur l'hôte),
