@@ -2509,9 +2509,10 @@ function kindChip(kind) {
   const [word, d] = NEWS_KIND[kind];
   return el("span", { class: "kind k-" + kind }, svgPath(d), word);
 }
+// Un bloc par mise à jour, même le même jour ; seulement sa date en tête (demande de Guillaume du 10 décembre 2026, comme Popote).
 function newsEntry(e, mine) {
   return el("section", { class: "nw-ver" },
-    el("h4", {}, longDate(e.date), mine ? el("span", { class: "you" }, "Votre version") : ""),
+    el("div", { class: "nw-vh" }, el("b", {}, longDate(e.date)), mine ? el("span", { class: "you" }, "Votre version") : ""),
     el("ul", {}, e.items.map((it) => el("li", {}, kindChip(it.kind), el("span", {}, it.text)))));
 }
 function renderNewsUpcoming() {
