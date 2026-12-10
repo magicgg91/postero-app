@@ -2516,7 +2516,8 @@ function renderNewsUpcoming() {
   box.replaceChildren(...(up.length ? [
     el("div", { class: "nw-h" }, el("b", {}, "Prochaine version")),
     ...up.map((e) => newsEntry(e, false)),
-    el("p", { class: "nw-how muted" }, "Pour l'installer : ", el("code", {}, "git pull"), " puis ", el("code", {}, "docker compose up -d --build"), "."),
+    el("p", { class: "nw-how muted" }, "Pour l'installer : ", el("code", {}, "docker compose pull"), " puis ", el("code", {}, "docker compose up -d"),
+      " (image construite soi-même : ", el("code", {}, "git pull"), " puis ", el("code", {}, "docker compose up -d --build"), ")."),
   ] : []));
 }
 function renderNews() {

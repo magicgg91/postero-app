@@ -11,17 +11,18 @@ ThePosterDB est désactivé par défaut. Les images TMDB sont réservées à un 
 
 ## Installation
 
+L'image est publiée sur GitHub (`ghcr.io/magicgg91/postero-app`, amd64 et arm64) : pas besoin de cloner le dépôt.
+
 ```bash
-git clone https://github.com/magicgg91/postero-app.git postero
-cd postero
-mkdir -p data import
+mkdir -p postero/data postero/import && cd postero
+curl -fsSLO https://raw.githubusercontent.com/magicgg91/postero-app/main/docker-compose.yml
 sudo chown -R 1000:1000 data import
 ```
 
 Adaptez `docker-compose.yml` (voir les options ci-dessous), puis lancez :
 
 ```bash
-docker compose up -d --build
+docker compose up -d
 ```
 
 Ouvrez `http://<serveur>:8099`, puis dans **Réglages** :
@@ -35,14 +36,17 @@ Le mode simulation est actif au départ : il n'écrit rien.
 Mise à jour :
 
 ```bash
-git pull && docker compose up -d --build
+docker compose pull && docker compose up -d
 ```
+
+Pour construire l'image vous-même : clonez le dépôt, remplacez la ligne `image:` du compose par `build: .`, puis lancez `docker compose up -d --build` (et `git pull` avant pour mettre à jour).
 
 ## Options du compose
 
 | Option | Rôle |
 | --- | --- |
 | `user` | Utilisateur qui possède vos dossiers de médias (`id` sur l'hôte, `1000:1000` par défaut). Il doit aussi posséder `data/` et `import/`. |
+| `image` | Image publiée (`ghcr.io/magicgg91/postero-app:latest`). `build: .` à la place, dans un clone du dépôt, pour la construire soi-même. |
 | `ports` | Port de l'interface (`8099`). |
 | `volumes` | `./data` : réglages, base, sauvegardes, polices (`data/fonts`). `./import` : vos affiches à importer. Médias en lecture et écriture, **aux mêmes chemins que dans Emby ou Jellyfin** (sinon, correspondances de chemins dans les Réglages). |
 | `APP_PASSWORD` | Mot de passe de l'interface. |
