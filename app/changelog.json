@@ -1,112 +1,112 @@
 {"entries": [
- {"version": 43, "date": "2026-12-10", "title": "Quoi de neuf plus lisible", "items": [
-  {"kind": "better", "text": "Quoi de neuf : chaque mise à jour a son titre court, avec sa date à côté."}
+ {"version": 43, "date": "2026-12-10", "items": [
+  {"kind": "better", "text": "Quoi de neuf : la date de chaque mise à jour est plus visible, en tête de son bloc."}
  ]},
- {"version": 42, "date": "2026-12-10", "title": "Test de connexion plus sûr", "items": [
+ {"version": 42, "date": "2026-12-10", "items": [
   {"kind": "fix", "text": "Le test de connexion vérifie le serveur choisi à l'écran, même avant d'enregistrer."},
   {"kind": "fix", "text": "Un choix de serveur non enregistré ne reste plus affiché en quittant les Réglages."}
  ]},
- {"version": 41, "date": "2026-12-10", "title": "Tests automatiques allégés", "items": [
+ {"version": 41, "date": "2026-12-10", "items": [
   {"kind": "better", "text": "Les tests automatiques ne tournent plus deux fois : seulement sur les propositions de modification."}
  ]},
- {"version": 40, "date": "2026-12-10", "title": "Installation par image Docker", "items": [
+ {"version": 40, "date": "2026-12-10", "items": [
   {"kind": "new", "text": "L'image Docker est publiée sur GitHub : plus besoin de cloner le dépôt pour installer Postero."},
   {"kind": "better", "text": "Mise à jour en deux commandes : docker compose pull, puis docker compose up -d."},
   {"kind": "better", "text": "Les tests tournent automatiquement sur chaque proposition de modification."}
  ]},
- {"version": 39, "date": "2026-12-10", "title": "Jellyfin", "items": [
+ {"version": 39, "date": "2026-12-10", "items": [
   {"kind": "new", "text": "Postero marche aussi avec Jellyfin : choisissez Emby ou Jellyfin dans Réglages › Serveur."},
   {"kind": "new", "text": "Le test de connexion vérifie le type du serveur."},
   {"kind": "better", "text": "Le nom du serveur choisi s'affiche partout à la place d'« Emby »."}
  ]},
- {"version": 38, "date": "2026-12-10", "title": "Remplir en lot", "items": [
+ {"version": 38, "date": "2026-12-10", "items": [
   {"kind": "new", "text": "Nouvelle page « Lot » : trouver des affiches pour toute une médiathèque d'un coup."},
   {"kind": "new", "text": "Recherche sur TMDB et Fanart.tv, avec la langue, la taille minimale et un modèle au choix."},
   {"kind": "new", "text": "Revue avant de poser : affiche actuelle et proposée côte à côte, à cocher une par une."}
  ]},
- {"version": 37, "date": "2026-12-10", "title": "À propos et Quoi de neuf", "items": [
+ {"version": 37, "date": "2026-12-10", "items": [
   {"kind": "new", "text": "Nouvelle page Réglages › À propos : version installée, liens du projet et sources d'affiches."},
   {"kind": "new", "text": "« Quoi de neuf » : ce qui change à chaque mise à jour, annoncé par un bandeau."},
   {"kind": "new", "text": "Postero signale quand une nouvelle version est disponible."}
  ]},
- {"version": 36, "date": "2026-12-09", "title": "Médiathèques dès le test de connexion", "items": [
+ {"version": 36, "date": "2026-12-09", "items": [
   {"kind": "fix", "text": "Le type des médiathèques s'affiche dès le test de connexion à Emby."},
   {"kind": "better", "text": "Sur ordinateur, le panneau des filtres prend moins de place."},
   {"kind": "better", "text": "Le statut « Affiche importée » s'appelle maintenant « Importée »."}
  ]},
- {"version": 35, "date": "2026-12-09", "title": "Survol des affiches simplifié", "items": [
+ {"version": 35, "date": "2026-12-09", "items": [
   {"kind": "better", "text": "Au survol d'une affiche : le type et l'année, sans répéter le statut."}
  ]},
- {"version": 34, "date": "2026-12-09", "title": "Titre lisible au survol", "items": [
+ {"version": 34, "date": "2026-12-09", "items": [
   {"kind": "fix", "text": "Le titre reste lisible au survol des affiches claires."},
   {"kind": "better", "text": "Plus de bouton « Choisir une affiche » : un clic sur l'affiche suffit."}
  ]},
- {"version": 33, "date": "2026-12-09", "title": "Médiathèques dans les Réglages", "items": [
+ {"version": 33, "date": "2026-12-09", "items": [
   {"kind": "new", "text": "Réglages › Emby liste vos médiathèques, et vous pouvez en ignorer une."},
   {"kind": "new", "text": "La fiche d'une série montre ses saisons, et celle d'une saison sa série."},
   {"kind": "better", "text": "Les saisons quittent la grille : chaque série indique combien restent à traiter."},
   {"kind": "better", "text": "Sur ordinateur, Films, Séries et Collections se choisissent dans la liste des médiathèques."},
   {"kind": "better", "text": "« Bibliothèque » devient « Médiathèque », comme dans Emby."}
  ]},
- {"version": 32, "date": "2026-12-08", "title": "Médiathèques lues dans Emby", "items": [
+ {"version": 32, "date": "2026-12-08", "items": [
   {"kind": "better", "text": "Les médiathèques et leurs types viennent directement d'Emby, avec leurs vrais noms."},
   {"kind": "fix", "text": "Sur ordinateur, les pastilles de type ne sont plus coupées."},
   {"kind": "fix", "text": "Sur iPhone, la barre du bas reste en place sur les pages courtes."}
  ]},
- {"version": 31, "date": "2026-12-08", "title": "Journal plus compact", "items": [
+ {"version": 31, "date": "2026-12-08", "items": [
   {"kind": "better", "text": "Le Journal indique la date du prochain scan automatique."},
   {"kind": "better", "text": "Sur téléphone, le bouton Restaurer du Journal prend moins de place."},
   {"kind": "fix", "text": "Sur iPhone, les sous-pages des Réglages commencent bien en haut."}
  ]},
- {"version": 30, "date": "2026-12-08", "title": "Fiche repliable sur téléphone", "items": [
+ {"version": 30, "date": "2026-12-08", "items": [
   {"kind": "new", "text": "Sur téléphone, le choix de l'affiche se replie pour laisser la place aux retouches."},
   {"kind": "new", "text": "Le logo ramène à l'accueil."},
   {"kind": "new", "text": "Chaque source d'affiches peut être activée ou coupée."},
   {"kind": "better", "text": "Les Réglages utilisent des boutons et des interrupteurs, plus simples que les menus."}
  ]},
- {"version": 29, "date": "2026-12-08", "title": "Interrupteur sur chaque retouche", "items": [
+ {"version": 29, "date": "2026-12-08", "items": [
   {"kind": "new", "text": "Chaque retouche a un interrupteur : on la coupe sans perdre ses réglages."},
   {"kind": "new", "text": "Une croix vide un texte d'un geste."}
  ]},
- {"version": 28, "date": "2026-12-08", "title": "Une seule navigation des pages", "items": [
+ {"version": 28, "date": "2026-12-08", "items": [
   {"kind": "fix", "text": "Sur téléphone, une seule navigation entre les pages, sous les affiches."}
  ]},
- {"version": 27, "date": "2026-12-08", "title": "Rappel des filtres actifs", "items": [
+ {"version": 27, "date": "2026-12-08", "items": [
   {"kind": "better", "text": "Sur téléphone, les filtres actifs sont rappelés sous les types, avec « Effacer »."}
  ]},
- {"version": 26, "date": "2026-12-08", "title": "Filtres stables sur iPhone", "items": [
+ {"version": 26, "date": "2026-12-08", "items": [
   {"kind": "fix", "text": "Sur iPhone, la feuille des filtres ne fait plus bouger la page derrière."}
  ]},
- {"version": 25, "date": "2026-12-08", "title": "Test de connexion plus clair", "items": [
+ {"version": 25, "date": "2026-12-08", "items": [
   {"kind": "better", "text": "Le test de connexion donne un résultat clair : vert si tout va bien, rouge avec la cause sinon."},
   {"kind": "better", "text": "Sur ordinateur, Import et Journal passent en bas du menu."},
   {"kind": "better", "text": "Sur téléphone, la loupe ouvre la recherche et la feuille des filtres est plus courte."}
  ]},
- {"version": 24, "date": "2026-12-08", "title": "Liste sur une ligne", "items": [
+ {"version": 24, "date": "2026-12-08", "items": [
   {"kind": "better", "text": "Sur ordinateur, le scan, le tri, l'affichage et les pages tiennent sur une ligne."},
   {"kind": "better", "text": "Sur ordinateur, le panneau des filtres reste toujours affiché."}
  ]},
- {"version": 23, "date": "2026-12-08", "title": "Réglages une partie à la fois", "items": [
+ {"version": 23, "date": "2026-12-08", "items": [
   {"kind": "better", "text": "Sur ordinateur, les Réglages s'affichent une partie à la fois, avec Enregistrer en haut."}
  ]},
- {"version": 22, "date": "2026-12-08", "title": "Modèles de style", "items": [
+ {"version": 22, "date": "2026-12-08", "items": [
   {"kind": "better", "text": "Un modèle de style garde la mise en forme des textes, plus leur contenu."},
   {"kind": "better", "text": "Sur téléphone, Import et Journal se trouvent dans les Réglages."},
   {"kind": "better", "text": "Le Journal est rangé en onglets : affiches posées, couverture et scans."},
   {"kind": "better", "text": "ThePosterDB : plus d'artiste préféré imposé par défaut."}
  ]},
- {"version": 21, "date": "2026-12-08", "title": "Page de connexion corrigée", "items": [
+ {"version": 21, "date": "2026-12-08", "items": [
   {"kind": "fix", "text": "La page de connexion s'affiche correctement sur ordinateur."}
  ]},
- {"version": 19, "date": "2026-12-08", "title": "Nouveau menu sur ordinateur", "items": [
+ {"version": 19, "date": "2026-12-08", "items": [
   {"kind": "new", "text": "Sur ordinateur, un menu d'icônes et un panneau de filtres à côté de la grille."},
   {"kind": "better", "text": "Sur téléphone, Films, Séries et Collections passent en onglets sous la recherche."}
  ]},
- {"version": 18, "date": "2026-12-08", "title": "Grille en lignes complètes", "items": [
+ {"version": 18, "date": "2026-12-08", "items": [
   {"kind": "fix", "text": "La dernière ligne de la grille est toujours complète."},
   {"kind": "better", "text": "La fiche d'un titre est mieux rangée, avec les retouches en blocs ou en onglets."}
  ]},
- {"version": 17, "date": "2026-12-08", "title": "Import en lot et Fanart.tv", "items": [
+ {"version": 17, "date": "2026-12-08", "items": [
   {"kind": "new", "text": "Appliquer en une fois les affiches importées d'une médiathèque."},
   {"kind": "new", "text": "Une série et toutes ses saisons d'un coup, avec le même style."},
   {"kind": "new", "text": "Fanart.tv devient une source d'affiches."},
@@ -114,39 +114,39 @@
   {"kind": "new", "text": "Les collections d'Emby sont prises en charge."},
   {"kind": "new", "text": "Badges de qualité : 4K, HDR, Dolby Vision…"}
  ]},
- {"version": 16, "date": "2026-12-08", "title": "Numéro de saison et logo", "items": [
+ {"version": 16, "date": "2026-12-08", "items": [
   {"kind": "new", "text": "Numéro de saison en grand sur les affiches de saison."},
   {"kind": "new", "text": "Le logo du titre peut remplacer le texte."},
   {"kind": "new", "text": "Le Journal montre où en est chaque médiathèque."},
   {"kind": "new", "text": "Revenir aux affiches d'origine de toute une médiathèque."}
  ]},
- {"version": 15, "date": "2026-12-08", "title": "Petites affiches TMDB écartées", "items": [
+ {"version": 15, "date": "2026-12-08", "items": [
   {"kind": "new", "text": "Les affiches TMDB trop petites sont mises de côté (réglable)."},
   {"kind": "new", "text": "Texte : contour, taille automatique et sous-titre à la ligne."},
   {"kind": "new", "text": "Ajouter une image depuis la fiche : adresse, fichier ou copier-coller."},
   {"kind": "new", "text": "Les titres disparus d'Emby sont repérés."}
  ]},
- {"version": 14, "date": "2026-12-08", "title": "Page stable sur iPhone", "items": [
+ {"version": 14, "date": "2026-12-08", "items": [
   {"kind": "fix", "text": "Sur iPhone, la page ne glisse plus sur le côté."}
  ]},
- {"version": 13, "date": "2026-12-08", "title": "Recherche toujours à portée", "items": [
+ {"version": 13, "date": "2026-12-08", "items": [
   {"kind": "better", "text": "Sur téléphone, la recherche et les filtres restent à portée en faisant défiler."},
   {"kind": "better", "text": "Les affiches TMDB sans texte passent en premier."}
  ]},
- {"version": 12, "date": "2026-12-08", "title": "Taille des vignettes", "items": [
+ {"version": 12, "date": "2026-12-08", "items": [
   {"kind": "new", "text": "Taille des vignettes au choix."},
   {"kind": "new", "text": "Le menu de gauche se règle en largeur et se replie."},
   {"kind": "new", "text": "Bouton clair / sombre toujours à portée de main."},
   {"kind": "better", "text": "Les Réglages sont rangés par sujet."},
   {"kind": "fix", "text": "La page de connexion retrouve sa mise en forme."}
  ]},
- {"version": 11, "date": "2026-12-08", "title": "Connexion par mot de passe ou OIDC", "items": [
+ {"version": 11, "date": "2026-12-08", "items": [
   {"kind": "new", "text": "Connexion par mot de passe ou par OIDC (Authelia, Authentik…)."},
   {"kind": "better", "text": "Le cadre est activé par défaut."},
   {"kind": "better", "text": "Les réglages de style sont gardés d'une affiche à l'autre."},
   {"kind": "fix", "text": "Sur téléphone, les filtres ne font plus défiler toute la page."}
  ]},
- {"version": 10, "date": "2026-12-08", "title": "Enregistrer et suivant", "items": [
+ {"version": 10, "date": "2026-12-08", "items": [
   {"kind": "new", "text": "« Enregistrer et suivant » pour enchaîner les titres."},
   {"kind": "new", "text": "Scan automatique d'Emby, avec un badge sur les nouveaux titres."},
   {"kind": "new", "text": "Postero s'installe comme une application sur l'iPhone."},
@@ -156,34 +156,34 @@
   {"kind": "new", "text": "ThePosterDB : « Voir plus » pour afficher d'autres affiches."},
   {"kind": "new", "text": "Les anciennes sauvegardes d'affiches peuvent être nettoyées."}
  ]},
- {"version": 9, "date": "2026-12-08", "title": "Onglets des sources", "items": [
+ {"version": 9, "date": "2026-12-08", "items": [
   {"kind": "fix", "text": "Dans la fiche, les onglets des sources ne débordent plus."}
  ]},
- {"version": 8, "date": "2026-12-08", "title": "Dossiers exclus", "items": [
+ {"version": 8, "date": "2026-12-08", "items": [
   {"kind": "new", "text": "Choisissez les dossiers à laisser de côté."},
   {"kind": "better", "text": "Nouvelle fiche d'un titre : sources en onglets et comparaison avant / après."}
  ]},
- {"version": 7, "date": "2026-12-08", "title": "Vider la recherche", "items": [
+ {"version": 7, "date": "2026-12-08", "items": [
   {"kind": "new", "text": "Un × pour vider la recherche."}
  ]},
- {"version": 6, "date": "2026-12-08", "title": "Nouvelle page Titres", "items": [
+ {"version": 6, "date": "2026-12-08", "items": [
   {"kind": "better", "text": "Nouvelle page Titres : une grille d'affiches avec les filtres sur le côté."},
   {"kind": "new", "text": "Boutons Précédent et Suivant dans la fiche."},
   {"kind": "better", "text": "Après Enregistrer, un message clair : « Enregistré » ou l'erreur."}
  ]},
- {"version": 5, "date": "2026-12-08", "title": "ThePosterDB : tous les artistes", "items": [
+ {"version": 5, "date": "2026-12-08", "items": [
   {"kind": "fix", "text": "ThePosterDB trouve les affiches de tous les artistes pour un titre."}
  ]},
- {"version": 4, "date": "2026-12-08", "title": "ThePosterDB réparé", "items": [
+ {"version": 4, "date": "2026-12-08", "items": [
   {"kind": "fix", "text": "La recherche ThePosterDB fonctionne à nouveau."}
  ]},
- {"version": 3, "date": "2026-12-08", "title": "Retour à l'affiche d'origine", "items": [
+ {"version": 3, "date": "2026-12-08", "items": [
   {"kind": "new", "text": "Revenir à l'affiche d'origine d'un titre."},
   {"kind": "new", "text": "Un titre ignoré peut être remis à traiter."},
   {"kind": "better", "text": "La fiche d'un titre s'ouvre par-dessus la liste."},
   {"kind": "better", "text": "Affichage plus grand sur ordinateur."}
  ]},
- {"version": 2, "date": "2026-12-08", "title": "Liste en pages", "items": [
+ {"version": 2, "date": "2026-12-08", "items": [
   {"kind": "new", "text": "Liste des titres en pages, avec le nombre de titres par page au choix."},
   {"kind": "fix", "text": "Message clair au démarrage quand le dossier de données n'est pas accessible."}
  ]}

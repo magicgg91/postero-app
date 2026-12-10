@@ -1,8 +1,7 @@
 """« Quoi de neuf » et « À propos » : journal des nouveautés livré avec l'application, version installée,
 vérification d'une nouvelle version sur GitHub.
 
-- Le journal est `app/changelog.json`, écrit à la main à chaque PR, la plus récente entrée en tête : numéro,
-  date, titre court (en tête du bloc dans Quoi de neuf) et lignes.
+- Le journal est `app/changelog.json`, écrit à la main à chaque PR, la plus récente entrée en tête.
   `VERSION` est le numéro de cette entrée : une PR qui oublie le journal fait échouer les tests.
 - Le fichier est contrôlé strictement par `clean` ; un fichier abîmé arrête le démarrage (erreur de développement).
 - Ce qui a été vu (page Quoi de neuf) et fermé (bandeau) est gardé en base : valable pour tous les appareils.
@@ -27,7 +26,7 @@ FILE = Path(__file__).with_name("changelog.json")
 REPO = "magicgg91/postero-app"
 DEVELOPER = "magicgg91"
 KINDS = ("new", "better", "fix")
-MAX_ENTRIES, MAX_ITEMS, MAX_TEXT, MAX_TITLE = 500, 20, 300, 60
+MAX_ENTRIES, MAX_ITEMS, MAX_TEXT = 500, 20, 300
 _CTRL = re.compile(r"[\x00-\x1f\x7f]")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -37,8 +36,8 @@ def _int(v) -> bool:
     return isinstance(v, int) and not isinstance(v, bool)
 
 
-def _text(v, limit: int = MAX_TEXT) -> str:
-    if not isinstance(v, str) or not v.strip() or len(v) > limit or "<" in v or _CTRL.search(v):
+def _text(v) -> str:
+    if not isinstance(v, str) or not v.strip() or len(v) > MAX_TEXT or "<" in v or _CTRL.search(v):
         raise ValueError("texte invalide")
     return v.strip()
 
@@ -64,10 +63,6 @@ def clean(data) -> list[dict]:
             datetime.date.fromisoformat(d)
         except ValueError:
             raise ValueError(f"journal {v} : date impossible") from None
-        try:  # titre court de la mise à jour, en tête de son bloc dans Quoi de neuf (choix A du 10 décembre 2026)
-            title = _text(e.get("title"), MAX_TITLE)
-        except ValueError:
-            raise ValueError(f"journal {v} : titre court attendu ({MAX_TITLE} caractères au plus, sans « < »)") from None
         items = e.get("items")
         if not isinstance(items, list) or not 1 <= len(items) <= MAX_ITEMS:
             raise ValueError(f"journal {v} : 1 à {MAX_ITEMS} lignes")
@@ -79,7 +74,7 @@ def clean(data) -> list[dict]:
                 rows.append({"kind": it["kind"], "text": _text(it.get("text"))})
             except ValueError:
                 raise ValueError(f"journal {v} : texte vide, trop long ou avec « < »") from None
-        out.append({"version": v, "date": d, "title": title, "items": rows})
+        out.append({"version": v, "date": d, "items": rows})
         prev = v
     return out
 

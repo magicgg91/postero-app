@@ -12,8 +12,8 @@ SHA_A = "a" * 40
 SHA_B = "b" * 40
 
 
-def _entry(v, date="2026-12-10", title="Nouveauté", **item):
-    return {"version": v, "date": date, "title": title, "items": [{"kind": "new", "text": "Une nouveauté.", **item}]}
+def _entry(v, date="2026-12-10", **item):
+    return {"version": v, "date": date, "items": [{"kind": "new", "text": "Une nouveauté.", **item}]}
 
 
 @pytest.fixture()
@@ -45,12 +45,8 @@ def test_le_journal_livre_est_valide_et_a_jour():
     {"entries": [_entry(3, text="x" * 301)]},
     {"entries": [_entry(3, text="deux\nlignes")]},              # caractère de contrôle
     {"entries": [_entry(3, kind="autre")]},
-    {"entries": [_entry(3, title="")]},                         # titre court obligatoire
-    {"entries": [_entry(3, title="x" * 61)]},
-    {"entries": [_entry(3, title="<i>titre</i>")]},
-    {"entries": [{"version": 3, "date": "2026-12-10", "items": [{"kind": "fix", "text": "a"}]}]},  # sans titre
-    {"entries": [{"version": 3, "date": "2026-12-10", "title": "T", "items": []}]},
-    {"entries": [{"version": 3, "date": "2026-12-10", "title": "T", "items": [{"kind": "fix", "text": "a"}] * 21}]},
+    {"entries": [{"version": 3, "date": "2026-12-10", "items": []}]},
+    {"entries": [{"version": 3, "date": "2026-12-10", "items": [{"kind": "fix", "text": "a"}] * 21}]},
 ])
 def test_un_journal_abime_est_refuse_en_entier(bad):
     with pytest.raises(ValueError):
@@ -59,7 +55,7 @@ def test_un_journal_abime_est_refuse_en_entier(bad):
 
 def test_les_champs_inconnus_sont_ecartes():
     raw = {"entries": [{**_entry(3, admin=True, extra="x"), "autre": 1}], "meta": 2}
-    assert changelog.clean(raw) == [{"version": 3, "date": "2026-12-10", "title": "Nouveauté", "items": [{"kind": "new", "text": "Une nouveauté."}]}]
+    assert changelog.clean(raw) == [{"version": 3, "date": "2026-12-10", "items": [{"kind": "new", "text": "Une nouveauté."}]}]
 
 
 def test_vu_et_ferme_montent_seulement_et_jamais_au_dela(client):
