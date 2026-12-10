@@ -2509,9 +2509,11 @@ function kindChip(kind) {
   const [word, d] = NEWS_KIND[kind];
   return el("span", { class: "kind k-" + kind }, svgPath(d), word);
 }
+// Un bloc par mise à jour (choix A du 10 décembre 2026) : son titre court en tête, la date à côté en plus discret.
 function newsEntry(e, mine) {
   return el("section", { class: "nw-ver" },
-    el("h4", {}, longDate(e.date), mine ? el("span", { class: "you" }, "Votre version") : ""),
+    el("div", { class: "nw-vh" }, e.title ? el("b", {}, e.title) : "", el("span", { class: "nw-date" }, longDate(e.date)),
+      mine ? el("span", { class: "you" }, "Votre version") : ""),
     el("ul", {}, e.items.map((it) => el("li", {}, kindChip(it.kind), el("span", {}, it.text)))));
 }
 function renderNewsUpcoming() {
