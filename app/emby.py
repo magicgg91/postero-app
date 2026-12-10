@@ -1,21 +1,32 @@
-"""Client Emby : lecture de la bibliothèque, lecture/envoi d'images, rafraîchissement."""
+"""Client Emby et Jellyfin : lecture de la bibliothèque, lecture/envoi d'images, rafraîchissement.
+
+Jellyfin vient d'Emby et garde la même API pour ce qu'utilise Postero. Deux différences : Emby préfixe ses
+chemins par /emby et lit la clé dans X-Emby-Token ; Jellyfin n'a pas de préfixe et lit la clé dans
+Authorization (« MediaBrowser Token="…" »)."""
 import base64
 
 import httpx
 
 
+NAMES = {"emby": "Emby", "jellyfin": "Jellyfin"}
+OF = {"emby": "d'Emby", "jellyfin": "de Jellyfin"}  # « URL d'Emby », « URL de Jellyfin »
+
+
 class Emby:
-    def __init__(self, url: str, key: str, transport=None):
+    def __init__(self, url: str, key: str, transport=None, kind: str = "emby"):
+        self.kind = kind if kind in NAMES else "emby"
         base = (url or "").strip().rstrip("/")
-        if base.endswith("/emby"):
+        if self.kind == "emby" and base.endswith("/emby"):
             base = base[:-5]
         if not base:
-            raise ValueError("URL d'Emby non renseignée")
+            raise ValueError(f"URL {OF[self.kind]} non renseignée")
         if not key:
-            raise ValueError("Clé API d'Emby non renseignée")
+            raise ValueError(f"Clé API {OF[self.kind]} non renseignée")
+        self.prefix = "/emby" if self.kind == "emby" else ""
+        auth = {"X-Emby-Token": key} if self.kind == "emby" else {"Authorization": f'MediaBrowser Token="{key}"'}
         self.c = httpx.Client(
             base_url=base,
-            headers={"X-Emby-Token": key, "Accept": "application/json"},
+            headers={**auth, "Accept": "application/json"},
             timeout=30,
             transport=transport,
         )
@@ -23,7 +34,7 @@ class Emby:
 
     # -- bas niveau --------------------------------------------------------
     def _get(self, path: str, params: dict | None = None) -> httpx.Response:
-        r = self.c.get("/emby" + path, params=params)
+        r = self.c.get(self.prefix + path, params=params)
         r.raise_for_status()
         return r
 
@@ -35,6 +46,20 @@ class Emby:
         return self._uid
 
     # -- lecture -----------------------------------------------------------
+    def detect(self) -> str | None:
+        """Type du serveur qui répond à cette adresse, d'après sa page publique : « jellyfin », « emby », ou
+        None si rien ne répond comme l'un ou l'autre. Jellyfin se nomme dans ProductName, pas Emby.
+        Serveur injoignable ou muet : l'erreur remonte tout de suite (pas d'autre essai)."""
+        for path in ("/System/Info/Public", "/emby/System/Info/Public"):
+            r = self.c.get(path)
+            try:
+                info = r.json() if r.status_code == 200 else None
+            except ValueError:
+                continue
+            if isinstance(info, dict) and (info.get("Id") or info.get("ServerName")):
+                return "jellyfin" if "jellyfin" in str(info.get("ProductName") or "").lower() else "emby"
+        return None
+
     def ping(self) -> dict:
         return self._get("/System/Info").json()
 
@@ -78,9 +103,9 @@ class Emby:
 
     # -- écriture ----------------------------------------------------------
     def put_image(self, item_id: str, data: bytes, content_type: str, kind: str = "Primary") -> None:
-        """L'API Emby attend le corps encodé en base64, avec le type MIME de l'image."""
+        """Emby et Jellyfin attendent le corps encodé en base64, avec le type MIME de l'image."""
         r = self.c.post(
-            f"/emby/Items/{item_id}/Images/{kind}",
+            f"{self.prefix}/Items/{item_id}/Images/{kind}",
             content=base64.b64encode(data),
             headers={"Content-Type": content_type},
         )
@@ -88,7 +113,7 @@ class Emby:
 
     def refresh(self, item_id: str) -> None:
         r = self.c.post(
-            f"/emby/Items/{item_id}/Refresh",
+            f"{self.prefix}/Items/{item_id}/Refresh",
             params={
                 "MetadataRefreshMode": "ValidationOnly",
                 "ImageRefreshMode": "FullRefresh",

@@ -12,8 +12,28 @@ SECRET_KEYS = ("emby_key", "tmdb_key", "tpdb_cookie", "fanart_key", "notify_url"
 _lock = threading.Lock()
 
 
+# Serveurs multimédias pris en charge (Réglages > Serveur), dans l'ordre des boutons : nom affiché et forme
+# « de … » (élision devant une voyelle). Plex viendra s'ajouter ici avec son connecteur.
+SERVERS = {"emby": ("Emby", "d'Emby"), "jellyfin": ("Jellyfin", "de Jellyfin")}
+
+
+def server_kind(value) -> str:
+    v = str(value or "").strip().lower()
+    return v if v in SERVERS else "emby"
+
+
+def server_name(cfg: dict | None = None) -> str:
+    return SERVERS[server_kind((cfg or load()).get("server_kind"))][0]
+
+
+def server_de(cfg: dict | None = None) -> str:
+    return SERVERS[server_kind((cfg or load()).get("server_kind"))][1]
+
+
 def defaults() -> dict:
     return {
+        # Serveur multimédia : emby ou jellyfin. Les réglages gardent les noms emby_url et emby_key pour les deux.
+        "server_kind": server_kind(os.environ.get("MEDIA_SERVER", "emby")),
         "emby_url": os.environ.get("EMBY_URL", ""),
         "emby_key": os.environ.get("EMBY_API_KEY", ""),
         "tmdb_key": os.environ.get("TMDB_API_KEY", ""),
@@ -116,6 +136,8 @@ def tmdb_languages(value) -> str:
 
 
 def _clean(key, value):
+    if key == "server_kind":
+        return server_kind(value)
     if key == "write_mode":
         return value if value in ("file", "api", "both") else "file"
     if key == "movie_naming":

@@ -1338,3 +1338,83 @@ def test_lot_apply_dry_run_then_real(env, monkeypatch):
     assert backups and Path(backups[0]["backup"]).read_bytes() == b"ancienne"  # l'ancienne affiche est sauvegardée
     assert client.get("/api/lot").json()["posted"] == ["10"]
     assert not any(k == "tpdb" for k, _ in seen)
+
+
+# --- Jellyfin -----------------------------------------------------------------------------------------------
+_MAKE_EMBY = main.make_emby  # l'original, avant le remplacement par la fixture env
+
+def _jellyfin(seen):
+    """Faux Jellyfin : pas de préfixe /emby, clé dans Authorization, ProductName dans la page publique."""
+    def handler(req):
+        seen.append((req.method, req.url.path, req.headers.get("authorization"), req.headers.get("x-emby-token")))
+        p = req.url.path
+        if p == "/System/Info/Public":
+            return httpx.Response(200, json={"ServerName": "Jelly", "Version": "10.10.3", "Id": "j1", "ProductName": "Jellyfin Server"})
+        if p.startswith("/emby/") or req.headers.get("authorization") != 'MediaBrowser Token="key"':
+            return httpx.Response(401)
+        if p == "/System/Info":
+            return httpx.Response(200, json={"ServerName": "Jelly", "Version": "10.10.3"})
+        if p == "/Library/VirtualFolders":
+            return httpx.Response(200, json=[{"Name": "Films", "CollectionType": "movies", "ItemId": "L1"}])
+        if p == "/Items":
+            return httpx.Response(200, json={"Items": [{"Id": "m1", "Name": "Film", "Type": "Movie"}], "TotalRecordCount": 1})
+        if p.endswith("/Images/Primary") or p.endswith("/Refresh"):
+            return httpx.Response(204 if req.method == "POST" else 200, content=b"" if req.method == "POST" else b"img")
+        return httpx.Response(404)
+    return handler
+
+
+def test_jellyfin_client_paths_and_auth():
+    seen = []
+    j = Emby("http://jf:8096/", "key", transport=httpx.MockTransport(_jellyfin(seen)), kind="jellyfin")
+    assert j.detect() == "jellyfin"
+    assert j.ping()["ServerName"] == "Jelly"
+    assert [i["Id"] for i in j.items("Movie")] == ["m1"]
+    assert j.get_image("m1")[0] == b"img"
+    j.put_image("m1", b"\xff\xd8", "image/jpeg")
+    j.refresh("m1")
+    for method, path, auth, token in seen:
+        assert not path.startswith("/emby") and token is None
+        if path != "/System/Info/Public":
+            assert auth == 'MediaBrowser Token="key"'
+    assert ("POST", "/Items/m1/Images/Primary") in [(m, p) for m, p, *_ in seen]
+    # Emby garde son préfixe et son en-tête
+    seen_e = []
+    def emby(req):
+        seen_e.append((req.url.path, req.headers.get("x-emby-token")))
+        return httpx.Response(200, json={"ServerName": "E", "Version": "4.8", "Id": "e1"})
+    e = Emby("http://e:8096/emby", "key", transport=httpx.MockTransport(emby))
+    assert e.detect() == "emby" and e.ping()["ServerName"] == "E"
+    assert seen_e[-1] == ("/emby/System/Info", "key")
+    # Messages au nom du serveur
+    with pytest.raises(ValueError, match="URL de Jellyfin non renseignée"):
+        Emby("", "key", kind="jellyfin")
+    with pytest.raises(ValueError, match="Clé API d'Emby non renseignée"):
+        Emby("http://e", "")
+
+
+def test_server_kind_setting_and_type_check(env, monkeypatch):
+    """Réglages > Serveur : Emby ou Jellyfin ; le test de connexion vérifie le type du serveur."""
+    client, *_ = env
+    assert client.get("/api/settings").json()["server_kind"] == "emby"
+    assert client.put("/api/settings", json={"server_kind": "plex"}).json()["server_kind"] == "emby"  # pas encore pris en charge
+    assert client.put("/api/settings", json={"server_kind": "jellyfin"}).json()["server_kind"] == "jellyfin"
+    assert config.server_name() == "Jellyfin" and config.server_de() == "de Jellyfin"
+    made = []
+    real = _MAKE_EMBY
+
+    def make(cfg=None):
+        cfg = cfg or config.load()
+        made.append(cfg["server_kind"])
+        return Emby("http://jf:8096", "key", transport=httpx.MockTransport(_jellyfin([])), kind=cfg["server_kind"])
+    monkeypatch.setattr(main, "make_emby", make)
+    assert client.post("/api/settings/test?part=emby").json()["emby"] == {"ok": True, "detail": "Jelly 10.10.3"}
+    # Jellyfin pris pour un Emby : le test le dit
+    client.put("/api/settings", json={"server_kind": "emby"})
+    assert client.post("/api/settings/test?part=emby").json()["emby"] == {"ok": False, "detail": "Ce serveur est un Jellyfin, pas un Emby"}
+    assert made == ["jellyfin", "emby"]
+    # make_emby passe le type choisi au client
+    client.put("/api/settings", json={"server_kind": "jellyfin", "emby_url": "http://jf:8096", "emby_key": "k"})
+    assert real().kind == "jellyfin" and real().prefix == ""
+    client.put("/api/settings", json={"server_kind": "emby"})
+    assert real().kind == "emby" and real().prefix == "/emby"
