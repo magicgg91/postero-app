@@ -1501,7 +1501,7 @@ def _plex(root, calls):
     meta = {
         "10": {"ratingKey": "10", "type": "movie", "title": "Dune", "year": 2021, "librarySectionID": 1, "thumb": "/library/metadata/10/thumb/1",
                "Guid": [{"id": "imdb://tt1160419"}, {"id": "tmdb://438631"}], "addedAt": 1700000000,
-               "Media": [{"videoResolution": "4k", "Part": [{"file": str(film / "Dune (2021).mkv"), "Stream": [
+               "Media": [{"videoResolution": "4k", "Part": [{"id": 501, "size": 1000, "file": str(film / "Dune (2021).mkv"), "Stream": [
                    {"streamType": 1, "width": 3840, "height": 1600, "displayTitle": "4K (HEVC Main 10)", "DOVIPresent": True, "colorTrc": "smpte2084"},
                    {"streamType": 2, "displayTitle": "English (TrueHD 7.1)", "extendedDisplayTitle": "English (TrueHD 7.1 Atmos)"}]}]}]},
         "20": {"ratingKey": "20", "type": "show", "title": "Severance", "year": 2022, "librarySectionID": 2,
@@ -1581,7 +1581,9 @@ def test_plex_client_reads_like_emby(tmp_path):
     films = list(px.items("Movie,Series,Season,BoxSet", "1", streams=True))
     movie = next(f for f in films if f["Type"] == "Movie")
     assert movie["ProviderIds"] == {"Imdb": "tt1160419", "Tmdb": "438631"} and movie["Path"].endswith("Dune (2021).mkv")
-    assert main._quality(movie) == ["4K", "HDR", "DV", "ATMOS"]  # flux lus dans la fiche du film
+    assert main._quality(movie) == ["4K"] and movie["_qkey"] == "501:1000"  # la liste seule : 4K
+    assert ("GET", "/library/metadata/10") not in calls["seen"]  # aucune requête par film au scan
+    assert main._quality({"Type": "Movie", "MediaStreams": px.streams_of("10")}) == ["4K", "HDR", "DV", "ATMOS"]  # fiche du film
     assert [f["Type"] for f in films] == ["Movie", "BoxSet"]  # la collection reste dans sa médiathèque
     shows = list(px.items("Movie,Series,Season,BoxSet", "2"))
     series, season = shows
@@ -1625,6 +1627,52 @@ def test_plex_scan_write_lock_and_restore(env, monkeypatch, tmp_path):
     client.post(f"/api/history/{done['history_id']}/restore")
     assert calls["locks"][-1] == {"type": "3", "id": "21", "thumb.locked": "0"}  # verrou levé au retour
     assert not (tmp_path / "px" / "series" / "Severance" / "Season 01" / "Season01.jpg").exists()
+
+
+def test_plex_quality_read_when_a_film_is_opened(env, monkeypatch, tmp_path):
+    """Plex : le scan ne lit que les listes (4K) ; HDR, Dolby Vision et Atmos sont lus à l'ouverture du film,
+    une fois, gardés aux scans suivants et relus seulement si ses fichiers changent."""
+    from app.plex import Plex
+    client, *_ = env
+    calls = {}
+    handler = _plex(tmp_path / "px", calls)
+    monkeypatch.setattr(main, "make_emby", lambda cfg=None: Plex("http://plex:32400", "tok", transport=httpx.MockTransport(handler)))
+    client.put("/api/settings", json={"server_kind": "plex"})
+    fiche = ("GET", "/library/metadata/10")
+    client.post("/api/scan")
+    assert fiche not in calls["seen"]
+    assert next(i for i in client.get("/api/items").json()["items"] if i["id"] == "10")["quality"] == "4K"
+    assert client.get("/api/items/10").json()["quality"] == "4K,HDR,DV,ATMOS"
+    assert calls["seen"].count(fiche) == 1
+    client.get("/api/items/10")
+    client.post("/api/scan")
+    assert calls["seen"].count(fiche) == 1  # gardée : ni relue à l'ouverture, ni perdue au scan
+    assert client.get("/api/items/10").json()["quality"] == "4K,HDR,DV,ATMOS" and calls["seen"].count(fiche) == 1
+    # Fichier remplacé (autre taille) : la qualité de la liste revient, puis la fiche est relue à l'ouverture.
+    import app.plex as plexmod
+    monkeypatch.setattr(plexmod, "_qkey", lambda meta: "501:2000")
+    client.post("/api/scan")
+    assert next(i for i in client.get("/api/items").json()["items"] if i["id"] == "10")["quality"] == "4K"
+    assert client.get("/api/items/10").json()["quality"] == "4K,HDR,DV,ATMOS" and calls["seen"].count(fiche) == 2
+
+
+def test_plex_lot_reads_quality_only_for_badges(env, monkeypatch, tmp_path):
+    """Lot avec Plex : la fiche de chaque film n'est lue que si le modèle choisi pose des badges."""
+    from app.plex import Plex
+    client, *_ = env
+    calls = {}
+    handler = _plex(tmp_path / "px", calls)
+    monkeypatch.setattr(main, "make_emby", lambda cfg=None: Plex("http://plex:32400", "tok", transport=httpx.MockTransport(handler)))
+    client.put("/api/settings", json={"server_kind": "plex", "tmdb_key": "k", "tmdb_enabled": True})
+    client.post("/api/scan")
+    _lot_servers(monkeypatch, [])
+    fiche = ("GET", "/library/metadata/10")
+    client.post("/api/lot/analyse", json={"type": "Movie", "engine": "tmdb", "status": "all"})
+    _lot_wait(main.LOT_ANALYSE)
+    assert client.get("/api/lot").json()["rows"][0]["quality"] == "4K" and fiche not in calls["seen"]
+    client.post("/api/lot/analyse", json={"type": "Movie", "engine": "tmdb", "status": "all", "badges": True})
+    _lot_wait(main.LOT_ANALYSE)
+    assert client.get("/api/lot").json()["rows"][0]["quality"] == "4K,HDR,DV,ATMOS" and calls["seen"].count(fiche) == 1
 
 
 def test_plex_type_checked_at_connection_test(env, monkeypatch, tmp_path):

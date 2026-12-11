@@ -35,7 +35,8 @@ def init() -> None:
         )
         # Colonnes ajoutées après coup : date d'ajout dans Emby, première apparition dans Postero.
         cols = {r[1] for r in c.execute("PRAGMA table_info(items)")}
-        for col, kind in (("added", "TEXT"), ("first_seen", "REAL"), ("quality", "TEXT"), ("tvdb", "INTEGER")):
+        for col, kind in (("added", "TEXT"), ("first_seen", "REAL"), ("quality", "TEXT"), ("tvdb", "INTEGER"),
+                          ("qkey", "TEXT"), ("qdone", "TEXT")):
             if col not in cols:
                 c.execute(f"ALTER TABLE items ADD COLUMN {col} {kind}")
 
@@ -72,21 +73,34 @@ def scans(limit: int = 20) -> list[dict]:
 
 # --- titres ---------------------------------------------------------------
 COLS = ("id", "type", "name", "original", "year", "path", "tmdb", "parent_id", "idx", "library",
-        "series_name", "has_primary", "added", "first_seen", "quality", "tvdb")
+        "series_name", "has_primary", "added", "first_seen", "quality", "tvdb", "qkey", "qdone")
 
 
 def replace_items(rows: list[dict]) -> None:
     """Remplace la liste des titres par celle du scan. Un titre déjà connu garde sa date de première apparition ;
-    un titre nouveau prend la date du jour, sauf au tout premier scan (tout est alors « ancien »)."""
+    un titre nouveau prend la date du jour, sauf au tout premier scan (tout est alors « ancien »).
+    Plex : la qualité complète d'un film (qdone, lue dans sa fiche) est gardée tant que ses fichiers (qkey) ne changent pas."""
     now = time.time()
     with conn() as c:
-        old = {r[0]: r[1] or 0 for r in c.execute("SELECT id, first_seen FROM items")}
+        old = {r[0]: r for r in c.execute("SELECT id, first_seen, quality, qkey, qdone FROM items")}
         first_scan = not old and meta_get("last_scan") is None
-        rows = [{"added": "", "quality": "", "tvdb": None, **r, "first_seen": old[r["id"]] if r["id"] in old else (0 if first_scan else now)}
-                for r in rows]
+        out = []
+        for r in rows:
+            o = old.get(r["id"])
+            r = {"added": "", "quality": "", "tvdb": None, "qkey": "", "qdone": "", **r,
+                 "first_seen": (o[1] or 0) if o else (0 if first_scan else now)}
+            if o and r["qkey"] and o[4] == r["qkey"]:
+                r["quality"], r["qdone"] = o[2] or "", o[4]
+            out.append(r)
+        rows = out
         c.execute("DELETE FROM items")
         c.executemany(
             f"INSERT OR REPLACE INTO items({','.join(COLS)}) VALUES({','.join(':' + k for k in COLS)})", rows)
+
+
+def set_quality(item_id: str, quality: str, qdone: str) -> None:
+    with conn() as c:
+        c.execute("UPDATE items SET quality=?, qdone=? WHERE id=?", (quality, qdone, item_id))
 
 
 def set_has_primary(item_id: str, value: int) -> None:

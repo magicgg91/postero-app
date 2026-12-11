@@ -2829,6 +2829,7 @@ function lotStyle(row, name) {
   return st;
 }
 const presetLogo = (name) => !!S.presets[name]?.logo?.enabled;
+const presetBadges = (name) => !!S.presets[name]?.badges?.enabled;
 
 function engineOk(k) {
   const o = LQ.opts || {};
@@ -2966,7 +2967,7 @@ const cand = (r) => r.cands[r.i] || null;
 
 async function startLot() {
   const body = { type: LQ.type, libraries: LQ.libs, status: LQ.status, engine: LQ.engine, language: LQ.language,
-    min_width: LQ.min, logo: presetLogo(LQ.preset), preset: LQ.preset };
+    min_width: LQ.min, logo: presetLogo(LQ.preset), badges: presetBadges(LQ.preset), preset: LQ.preset };
   await api("/api/lot/analyse", { json: body });
   LR.rows = []; LR.by = {}; LR.posted = new Set(); LR.filter = "all"; LR.shown = 48;
   $("#lr-out").replaceChildren(); $("#lr-out").className = "msg lr-out";

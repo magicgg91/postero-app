@@ -333,7 +333,22 @@ def _row(it: dict, library: str) -> dict:
         "has_primary": 1 if (it.get("ImageTags") or {}).get("Primary") else 0,
         "added": it.get("DateCreated") or "",
         "quality": ",".join(_quality(it)),
+        "qkey": it.get("_qkey") or "",  # Plex : signature des fichiers du film, pour sa qualité complète
     }
+
+
+def _full_quality(it: dict, cfg: dict | None = None) -> dict:
+    """Plex : le scan ne lit que la liste (4K seulement). HDR, Dolby Vision et Atmos sont lus dans la fiche du film
+    quand il le faut (titre ouvert, lot avec badges), une fois, puis gardés tant que ses fichiers ne changent pas."""
+    cfg = cfg or config.load()
+    if cfg["server_kind"] != "plex" or it.get("type") != "Movie" or not it.get("qkey") or it.get("qdone") == it["qkey"]:
+        return it
+    try:
+        q = ",".join(_quality({"Type": "Movie", "MediaStreams": make_emby(cfg).streams_of(it["id"])}))
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return it  # serveur injoignable : la qualité de la liste reste, relue à la prochaine ouverture
+    db.set_quality(it["id"], q, it["qkey"])
+    return {**it, "quality": q, "qdone": it["qkey"]}
 
 
 SCAN_LOCK = threading.Lock()
@@ -645,6 +660,7 @@ def item_detail(item_id: str):
     if not it:
         raise HTTPException(404, "Titre inconnu : lancer un scan")
     cfg = config.load()
+    it = by_id[item_id] = _full_quality(it, cfg)
     applied, decided = db.applied_item_ids(), db.decisions()
     s, matches = _status(it, by_id, applied, decided)
     target = None
@@ -1532,6 +1548,7 @@ class LotParams(BaseModel):
     language: Literal["settings", "null", "fr", "en"] = "settings"
     min_width: int = 0
     logo: bool = False  # le modèle choisi pose un logo : chercher le logo TMDB de chaque titre
+    badges: bool = False  # le modèle choisi pose des badges : avec Plex, lire la qualité complète de chaque film
     preset: str = ""  # nom du modèle choisi, gardé pour la revue (le style est calculé par l'interface)
 
 
@@ -1665,7 +1682,7 @@ def lot_analyse(p: LotParams):
         LOT.update(params=p.model_dump() | {"tmdb": use_tmdb, "fanart": use_fanart}, rows={}, order=[])
 
     def work(t):
-        it = t["it"]
+        it = _full_quality(t["it"], cfg) if p.badges else t["it"]
         row = _lot_candidates(it, by_id, p, cfg, tm, fa)
         with LOT_ANALYSE.lock:
             LOT["rows"][it["id"]] = row

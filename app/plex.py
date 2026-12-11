@@ -51,6 +51,12 @@ def _file(meta: dict) -> str:
     return ""
 
 
+def _qkey(meta: dict) -> str:
+    """Signature des fichiers d'un film (numéro et taille de chaque partie, donnés par la liste) : tant qu'elle ne change
+    pas, les badges lus dans sa fiche restent bons."""
+    return ",".join(f"{pt.get('id')}:{pt.get('size')}" for media in meta.get("Media") or [] for pt in media.get("Part") or [])
+
+
 def _streams(meta: dict) -> list[dict]:
     """Flux vidéo et audio d'un film, décrits comme ceux d'Emby (Type, Width, Height, DisplayTitle) pour
     les badges de qualité : 4K, HDR, Dolby Vision, Atmos."""
@@ -136,8 +142,9 @@ class Plex:
                 for d in dirs]
 
     def items(self, types: str, parent_id: str | None = None, streams: bool = False):
-        """Titres d'une médiathèque (parent_id : sa clé), décrits comme ceux d'Emby. streams : avec les flux de
-        chaque film (une requête par film) pour les badges de qualité."""
+        """Titres d'une médiathèque (parent_id : sa clé), décrits comme ceux d'Emby. La liste ne donne que le 4K
+        (streams n'y change rien) : HDR, Dolby Vision et Atmos se lisent dans la fiche du film (streams_of), seulement
+        quand il le faut (titre ouvert, lot avec badges)."""
         want = set(types.split(","))
         if not self._sections:
             self.libraries()
@@ -145,11 +152,6 @@ class Plex:
         sec = f"/library/sections/{parent_id}"
         if kind == "movie" and "Movie" in want:
             for m in self._pages(f"{sec}/all", {"type": 1, "includeGuids": 1}):
-                if streams:
-                    try:
-                        m = {**m, "Media": self._meta(m["ratingKey"]).get("Media") or m.get("Media")}
-                    except httpx.HTTPError:
-                        pass
                 yield self._movie(m)
         if kind == "show":
             if "Series" in want:
@@ -169,7 +171,11 @@ class Plex:
         return {"Id": str(m["ratingKey"]), "Type": "Movie", "Name": m.get("title") or "", "OriginalTitle": m.get("originalTitle") or "",
                 "ProductionYear": m.get("year"), "Path": _file(m), "ProviderIds": _ids(m),
                 "ImageTags": {"Primary": m["thumb"]} if m.get("thumb") else {}, "DateCreated": _date(m.get("addedAt")),
-                "MediaStreams": _streams(m)}
+                "MediaStreams": _streams(m), "_qkey": _qkey(m)}
+
+    def streams_of(self, item_id: str) -> list[dict]:
+        """Flux d'un film lus dans sa fiche (une requête), pour tous ses badges de qualité."""
+        return _streams(self._meta(item_id))
 
     def _series(self, s: dict) -> dict:
         loc = s.get("Location") or []
