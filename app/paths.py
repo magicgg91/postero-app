@@ -47,8 +47,12 @@ def _is_shared_movie_dir(directory: Path, stem: str) -> bool:
     return _norm(directory.name) != _norm(base)
 
 
-def target_for(item: dict, items_by_id: dict, path_map: list[dict], movie_naming: str = "auto") -> dict:
-    """Retourne {dir, base, names_to_clear, reason} ou lève ValueError si le chemin est inutilisable."""
+def target_for(item: dict, items_by_id: dict, path_map: list[dict], movie_naming: str = "auto", server: str = "emby") -> dict:
+    """Retourne {dir, base, names_to_clear, reason} ou lève ValueError si le chemin est inutilisable.
+
+    server : « plex » suit les noms lus par Plex (ressources locales) : film d'un dossier partagé au nom exact du
+    fichier vidéo, saison en SeasonNN dans son dossier (seasonNN dans celui de la série s'il n'y en a pas)."""
+    plex = server == "plex"
     t = item["type"]
     if t == "Movie":
         local = map_path(item["path"], path_map)
@@ -59,7 +63,11 @@ def target_for(item: dict, items_by_id: dict, path_map: list[dict], movie_naming
         shared = {"poster": False, "name": True}.get(movie_naming)
         if shared is None:
             shared = _is_shared_movie_dir(directory, stem)
-        if shared:
+        if shared and plex:
+            base = stem
+            names = [stem, f"{stem}-poster", f"{stem}-cover", f"{stem}-default", f"{stem}-movie"]
+            reason = "dossier partagé : nom du fichier vidéo"
+        elif shared:
             base = f"{stem}-poster"
             names = [stem, f"{stem}-poster", f"{stem}-cover", f"{stem}-default", f"{stem}-movie"]
             reason = "dossier partagé : nom du fichier vidéo + -poster"
@@ -88,6 +96,20 @@ def target_for(item: dict, items_by_id: dict, path_map: list[dict], movie_naming
         n = item.get("idx")
         if n is None:
             raise ValueError("Numéro de saison inconnu")
+        if plex:
+            own = map_path(item.get("path") or "", path_map) if series else None
+            if n == 0:
+                base, names, reason = "season-specials-poster", ["season-specials-poster"], "dossier de la série : season-specials-poster"
+            elif own and Path(own) != directory:
+                directory = Path(own)
+                base = f"Season{n:02d}"
+                names = [base, f"season{n:02d}-poster", "poster"]
+                reason = "dossier de la saison : SeasonNN"
+            else:
+                base = f"season{n:02d}"
+                names = [base, f"season{n:02d}-poster"]
+                reason = "dossier de la série : seasonNN"
+            return {"dir": directory, "base": base, "names": names, "reason": reason}
         base = "season-specials-poster" if n == 0 else f"season{n:02d}-poster"
         names = [base]
         reason = "dossier de la série : seasonNN-poster"

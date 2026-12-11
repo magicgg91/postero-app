@@ -1,5 +1,7 @@
 """Test de bout en bout contre un faux serveur Emby (httpx.MockTransport)."""
 import base64
+import copy
+import re
 import io
 from pathlib import Path
 
@@ -1435,7 +1437,7 @@ def test_server_kind_setting_and_type_check(env, monkeypatch):
     """Réglages > Serveur : Emby ou Jellyfin ; le test de connexion vérifie le type du serveur."""
     client, *_ = env
     assert client.get("/api/settings").json()["server_kind"] == "emby"
-    assert client.put("/api/settings", json={"server_kind": "plex"}).json()["server_kind"] == "emby"  # pas encore pris en charge
+    assert client.put("/api/settings", json={"server_kind": "kodi"}).json()["server_kind"] == "emby"  # inconnu
     assert client.put("/api/settings", json={"server_kind": "jellyfin"}).json()["server_kind"] == "jellyfin"
     assert config.server_name() == "Jellyfin" and config.server_de() == "de Jellyfin"
     made = []
@@ -1486,3 +1488,152 @@ def test_settings_test_checks_type_shown_on_screen(env, monkeypatch):
     monkeypatch.setattr(main, "make_emby", lambda cfg=None: Emby("http://jf", "key", transport=httpx.MockTransport(jelly_quiet)))
     r = client.post("/api/settings/test?part=emby&kind=emby").json()["emby"]
     assert r == {"ok": False, "detail": "Ce serveur est un Jellyfin, pas un Emby"}
+
+
+# --- Plex ---------------------------------------------------------------------------------------------------
+def _plex(root, calls):
+    """Faux Plex : jeton dans X-Plex-Token, réponses JSON sous MediaContainer, pages par X-Plex-Container-*."""
+    film = root / "films" / "Dune (2021)"
+    show = root / "series" / "Severance"
+    (show / "Season 01").mkdir(parents=True, exist_ok=True)
+    film.mkdir(parents=True, exist_ok=True)
+    (film / "Dune (2021).mkv").write_bytes(b"v")
+    meta = {
+        "10": {"ratingKey": "10", "type": "movie", "title": "Dune", "year": 2021, "librarySectionID": 1, "thumb": "/library/metadata/10/thumb/1",
+               "Guid": [{"id": "imdb://tt1160419"}, {"id": "tmdb://438631"}], "addedAt": 1700000000,
+               "Media": [{"videoResolution": "4k", "Part": [{"file": str(film / "Dune (2021).mkv"), "Stream": [
+                   {"streamType": 1, "width": 3840, "height": 1600, "displayTitle": "4K (HEVC Main 10)", "DOVIPresent": True, "colorTrc": "smpte2084"},
+                   {"streamType": 2, "displayTitle": "English (TrueHD 7.1)", "extendedDisplayTitle": "English (TrueHD 7.1 Atmos)"}]}]}]},
+        "20": {"ratingKey": "20", "type": "show", "title": "Severance", "year": 2022, "librarySectionID": 2,
+               "guid": "com.plexapp.agents.thetvdb://371980?lang=fr", "Location": [{"path": str(show)}]},
+        "21": {"ratingKey": "21", "type": "season", "title": "Saison 1", "index": 1, "parentRatingKey": "20", "parentTitle": "Severance",
+               "librarySectionID": 2, "thumb": "/library/metadata/21/thumb/2"},
+        "30": {"ratingKey": "30", "type": "collection", "title": "Dune - Saga", "librarySectionID": 1, "subtype": "movie"},
+    }
+    lists = {("1", "1"): ["10"], ("2", "2"): ["20"], ("2", "3"): ["21"]}
+    episodes = [{"ratingKey": "22", "parentRatingKey": "21", "Media": [{"Part": [{"file": str(show / "Season 01" / "S01E01.mkv")}]}]}]
+
+    def mc(**kw):
+        return httpx.Response(200, json={"MediaContainer": kw})
+
+    def handler(req):
+        p, q = req.url.path, req.url.params
+        calls.setdefault("seen", []).append((req.method, p))
+        if p == "/identity":
+            return mc(machineIdentifier="abc", version="1.41")
+        if req.headers.get("x-plex-token") != "tok":
+            return httpx.Response(401)
+        if p == "/":
+            return mc(friendlyName="PlexDeGuigui", version="1.41.3")
+        if p == "/library/sections":
+            return mc(Directory=[{"key": "1", "type": "movie", "title": "Films"}, {"key": "2", "type": "show", "title": "Séries"},
+                                 {"key": "3", "type": "artist", "title": "Musique"}])
+        m = re.fullmatch(r"/library/sections/(\d)/all", p)
+        if m and req.method == "GET":
+            start, size = int(q.get("X-Plex-Container-Start", 0)), int(q.get("X-Plex-Container-Size", 50))
+            if q.get("type") == "4":
+                rows = episodes if m.group(1) == "2" else []
+            else:
+                rows = [{k: copy.deepcopy(v) for k, v in meta[i].items() if k not in ("Location", "Media") or meta[i]["type"] == "movie"}
+                        for i in lists.get((m.group(1), q.get("type")), [])]
+                for r in rows:  # la liste n'a pas les flux
+                    for md in r.get("Media") or []:
+                        md["Part"] = [{k: v for k, v in pt.items() if k != "Stream"} for pt in md["Part"]]
+            return mc(Metadata=rows[start:start + size], totalSize=len(rows), size=len(rows[start:start + size]))
+        if m and req.method == "PUT":
+            calls.setdefault("locks", []).append(dict(q))
+            return httpx.Response(200)
+        m = re.fullmatch(r"/library/sections/(\d)/collections", p)
+        if m:
+            rows = [meta["30"]] if m.group(1) == "1" else []
+            return mc(Metadata=rows, totalSize=len(rows), size=len(rows))
+        m = re.fullmatch(r"/library/metadata/(\d+)", p)
+        if m:
+            return mc(Metadata=[meta[m.group(1)]])
+        m = re.fullmatch(r"/library/metadata/(\d+)/posters", p)
+        if m and req.method == "POST":
+            calls.setdefault("posts", []).append((m.group(1), req.headers.get("content-type"), req.content))
+            meta[m.group(1)]["thumb"] = f"/library/metadata/{m.group(1)}/thumb/9"
+            return httpx.Response(200)
+        if m:
+            return mc(Metadata=[{"ratingKey": "metadata://posters/tmdb", "selected": True},
+                                {"ratingKey": "upload://posters/abc", "selected": False}])
+        if re.fullmatch(r"/library/metadata/\d+/poster", p) and req.method == "PUT":
+            calls.setdefault("selected", []).append(q.get("url"))
+            return httpx.Response(200)
+        if p.endswith("/refresh") and req.method == "PUT":
+            calls.setdefault("refresh", []).append(p)
+            return httpx.Response(200)
+        if p.startswith("/library/metadata/") and "/thumb/" in p or p == "/photo/:/transcode":
+            calls.setdefault("thumbs", []).append((p, dict(q)))
+            return httpx.Response(200, content=_jpeg(), headers={"content-type": "image/jpeg"})
+        return httpx.Response(404)
+    return handler
+
+
+def test_plex_client_reads_like_emby(tmp_path):
+    from app.plex import Plex
+    calls = {}
+    px = Plex("http://plex:32400/", "tok", transport=httpx.MockTransport(_plex(tmp_path, calls)))
+    assert px.detect() == "plex" and px.ping()["ServerName"] == "PlexDeGuigui"
+    libs = px.libraries()
+    assert [(l["Name"], l["CollectionType"]) for l in libs] == [("Films", "movies"), ("Séries", "tvshows"), ("Musique", "music")]
+    films = list(px.items("Movie,Series,Season,BoxSet", "1", streams=True))
+    movie = next(f for f in films if f["Type"] == "Movie")
+    assert movie["ProviderIds"] == {"Imdb": "tt1160419", "Tmdb": "438631"} and movie["Path"].endswith("Dune (2021).mkv")
+    assert main._quality(movie) == ["4K", "HDR", "DV", "ATMOS"]  # flux lus dans la fiche du film
+    assert [f["Type"] for f in films] == ["Movie", "BoxSet"]  # la collection reste dans sa médiathèque
+    shows = list(px.items("Movie,Series,Season,BoxSet", "2"))
+    series, season = shows
+    assert series["ProviderIds"] == {"Tvdb": "371980"} and series["Path"].endswith("Severance")  # ancien agent
+    assert season["SeriesId"] == "20" and season["IndexNumber"] == 1 and season["Path"].endswith("Season 01")
+    assert list(px.items("Movie", "3")) == []  # musique : rien
+    img, ctype = px.get_image("10", "Primary", 200)
+    assert ctype == "image/jpeg" and calls["thumbs"][-1][0] == "/photo/:/transcode" and calls["thumbs"][-1][1]["width"] == "200"
+    px.put_image("10", b"\xff\xd8", "image/jpeg")
+    assert calls["posts"][-1] == ("10", "image/jpeg", b"\xff\xd8")  # l'image telle quelle, pas en base64
+    assert calls["selected"] == ["upload://posters/abc"]  # l'affiche envoyée est choisie
+    px.lock_poster("21", True)
+    assert calls["locks"][-1] == {"type": "3", "id": "21", "thumb.locked": "1"}
+    px.refresh("10")
+    assert calls["refresh"] == ["/library/metadata/10/refresh"]
+    with pytest.raises(ValueError, match="Jeton de Plex non renseigné"):
+        Plex("http://plex:32400", "")
+
+
+def test_plex_scan_write_lock_and_restore(env, monkeypatch, tmp_path):
+    """Plex de bout en bout : scan, affiche en fichier (noms de Plex) et par l'API avec verrou, retour à l'origine."""
+    from app.plex import Plex
+    client, *_ = env
+    calls = {}
+    monkeypatch.setattr(main, "make_emby", lambda cfg=None: Plex("http://plex:32400", "tok", transport=httpx.MockTransport(_plex(tmp_path / "px", calls))))
+    client.put("/api/settings", json={"server_kind": "plex", "plex_lock": True, "write_mode": "both"})
+    r = client.post("/api/scan").json()
+    assert r["counts"] == {"Movie": 1, "BoxSet": 1, "Series": 1, "Season": 1}
+    season = client.get("/api/items/21").json()
+    assert season["library"] == "Séries" and season["target"]["file"] == "Season01.jpg" and season["target"]["dir"].endswith("Season 01")
+    coll = client.get("/api/items/30").json()
+    assert coll["library"] == "Films"
+    # Simulation : le chemin d'envoi de Plex et le verrou
+    sim = client.post("/api/apply", json={"item_id": "21", "source": {"kind": "emby", "ref": "21"}, "style": None, "dry_run": True}).json()
+    assert sim["plan"]["api"].startswith("POST /library/metadata/21/posters") and sim["plan"]["lock"] is True
+    done = client.post("/api/apply", json={"item_id": "21", "source": {"kind": "emby", "ref": "21"}, "style": None, "dry_run": False}).json()
+    assert (tmp_path / "px" / "series" / "Severance" / "Season 01" / "Season01.jpg").exists()
+    assert [p[0] for p in calls["posts"]] == ["21"]
+    assert calls["locks"][-1] == {"type": "3", "id": "21", "thumb.locked": "1"}
+    assert client.get("/api/history").json()[0]["detail"]["locked"] is True
+    client.post(f"/api/history/{done['history_id']}/restore")
+    assert calls["locks"][-1] == {"type": "3", "id": "21", "thumb.locked": "0"}  # verrou levé au retour
+    assert not (tmp_path / "px" / "series" / "Severance" / "Season 01" / "Season01.jpg").exists()
+
+
+def test_plex_type_checked_at_connection_test(env, monkeypatch, tmp_path):
+    from app.plex import Plex
+    client, *_ = env
+    plex_srv = _plex(tmp_path, {})
+    monkeypatch.setattr(main, "make_emby", lambda cfg=None: Emby("http://plex:32400", "tok", transport=httpx.MockTransport(plex_srv), kind=(cfg or config.load())["server_kind"]))
+    assert client.post("/api/settings/test?part=emby&kind=emby").json()["emby"] == {"ok": False, "detail": "Ce serveur est un Plex, pas un Emby"}
+    monkeypatch.setattr(main, "make_emby", lambda cfg=None: Plex("http://jf:8096", "tok", transport=httpx.MockTransport(_jellyfin([]))))
+    assert client.post("/api/settings/test?part=emby&kind=plex").json()["emby"] == {"ok": False, "detail": "Ce serveur est un Jellyfin, pas un Plex"}
+    monkeypatch.setattr(main, "make_emby", lambda cfg=None: Plex("http://plex:32400", "tok", transport=httpx.MockTransport(plex_srv)))
+    assert client.post("/api/settings/test?part=emby&kind=plex").json()["emby"] == {"ok": True, "detail": "PlexDeGuigui 1.41.3"}

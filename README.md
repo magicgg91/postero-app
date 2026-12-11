@@ -1,11 +1,11 @@
 # Postero
 
-Outil auto-hébergé (Docker) pour changer les affiches de vos films, séries, saisons et collections Emby ou Jellyfin.
+Outil auto-hébergé (Docker) pour changer les affiches de vos films, séries, saisons et collections Emby, Jellyfin ou Plex.
 
 - Choisissez une affiche venant de TMDB, de Fanart.tv ou de ThePosterDB, ou utilisez vos propres images.
 - Ajoutez si besoin des retouches : texte, logo, cadre, dégradé, numéro de saison ou badges de qualité.
 - Remplissez toute une médiathèque d'un coup : Postero propose une affiche par titre, vous cochez celles à poser.
-- L'affiche est écrite à côté du média ou envoyée au serveur (Emby ou Jellyfin). L'ancienne est sauvegardée et se restaure en un clic.
+- L'affiche est écrite à côté du média ou envoyée au serveur (Emby, Jellyfin ou Plex). L'ancienne est sauvegardée et se restaure en un clic.
 
 ThePosterDB est désactivé par défaut. Les images TMDB sont réservées à un usage non commercial.
 
@@ -27,7 +27,7 @@ docker compose up -d
 
 Ouvrez `http://<serveur>:8099`, puis dans **Réglages** :
 
-1. Dans **Serveur**, choisissez Emby ou Jellyfin, puis renseignez son URL, une clé API d'administrateur et une clé TMDB.
+1. Dans **Serveur**, choisissez Emby, Jellyfin ou Plex, puis renseignez son URL, une clé API d'administrateur (pour Plex, le jeton X-Plex-Token) et une clé TMDB.
 2. Cliquez sur **Tester la connexion**.
 3. Dans **Titres**, cliquez sur **Scanner**.
 
@@ -49,13 +49,13 @@ Pour construire l'image vous-même : clonez le dépôt, remplacez la ligne `imag
 | `image` | Image publiée (`ghcr.io/magicgg91/postero-app:latest`). `build: .` à la place, dans un clone du dépôt, pour la construire soi-même. |
 | `ports` | Port de l'interface (`8099`). |
 | `healthcheck` | Déjà dans l'image (`/api/health`, toutes les 30 s) : rien à écrire. À ajouter seulement pour changer une valeur (exemple en commentaire dans le compose ; le port du test reste `8000`) ou pour la couper (`healthcheck: { disable: true }`). |
-| `volumes` | `./data` : réglages, base, sauvegardes, polices (`data/fonts`). `./import` : vos affiches à importer. Médias en lecture et écriture, **aux mêmes chemins que dans Emby ou Jellyfin** (sinon, correspondances de chemins dans les Réglages). |
+| `volumes` | `./data` : réglages, base, sauvegardes, polices (`data/fonts`). `./import` : vos affiches à importer. Médias en lecture et écriture, **aux mêmes chemins que dans Emby, Jellyfin ou Plex** (sinon, correspondances de chemins dans les Réglages). |
 | `APP_PASSWORD` | Mot de passe de l'interface. |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME`, `OIDC_ALLOWED_USERS`, `OIDC_ALLOWED_GROUPS` | Connexion OIDC (Authelia, Authentik, Pocket ID…). Adresse de retour : `<PUBLIC_URL>/auth/callback`. |
 | `PUBLIC_URL` | Adresse publique (OIDC, liens des notifications). |
 | `SESSION_DAYS`, `SESSION_SECRET` | Durée et clé des sessions. |
-| `MEDIA_SERVER` | Serveur au premier lancement : `emby` (par défaut) ou `jellyfin`. |
-| `EMBY_URL`, `EMBY_API_KEY`, `TMDB_API_KEY`, `FANART_API_KEY` | Valeurs initiales des réglages. Pour Jellyfin aussi, `EMBY_URL` et `EMBY_API_KEY` donnent son URL et sa clé. |
+| `MEDIA_SERVER` | Serveur au premier lancement : `emby` (par défaut), `jellyfin` ou `plex`. |
+| `EMBY_URL`, `EMBY_API_KEY`, `TMDB_API_KEY`, `FANART_API_KEY` | Valeurs initiales des réglages. Pour Jellyfin et Plex aussi, `EMBY_URL` et `EMBY_API_KEY` donnent son URL et sa clé (pour Plex, le jeton). |
 | `NOTIFY_URL` | Adresse [Apprise](https://github.com/caronc/apprise/wiki) pour les notifications. |
 | `EXCLUDE_DIRS` | Dossiers à ignorer, séparés par `;` (nom ou chemin complet sur le serveur). |
 | `POSTERO_UPDATE_CHECK` | `off` : ne plus chercher de nouvelle version sur GitHub (une demande par heure au plus, activée par défaut ; rien ne se met à jour tout seul). |

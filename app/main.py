@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 from . import auth, changelog, config, db, fanart, fonts, manual, notify, paths, render, tpdb
 from .emby import Emby
+from .plex import Plex
 from .importer import EXT as IMPORT_EXT
 from .importer import INDEX
 from .tmdb import IMG, PATH_RE, Tmdb, logos_from, posters_from
@@ -27,9 +28,24 @@ STATIC = Path(__file__).parent / "static"
 app = FastAPI(title="Postero")
 
 
-def make_emby(cfg: dict | None = None) -> Emby:
+def make_emby(cfg: dict | None = None) -> Emby | Plex:
+    """Client du serveur choisi dans les Réglages. Plex a son propre client, avec la même interface."""
     cfg = cfg or config.load()
-    return Emby(cfg["emby_url"], cfg["emby_key"], kind=config.server_kind(cfg.get("server_kind")))
+    kind = config.server_kind(cfg.get("server_kind"))
+    if kind == "plex":
+        return Plex(cfg["emby_url"], cfg["emby_key"])
+    return Emby(cfg["emby_url"], cfg["emby_key"], kind=kind)
+
+
+def _detect_other(cfg: dict, emby) -> str | None:
+    """Type du serveur qui répond quand ce n'est pas celui choisi : Plex derrière un choix Emby ou Jellyfin,
+    ou l'inverse. None si rien ne répond comme un autre serveur connu."""
+    try:
+        if emby.kind == "plex":
+            return Emby(cfg["emby_url"], "-", transport=getattr(emby.c, "_transport", None)).detect()
+        return Plex(cfg["emby_url"], "-", transport=getattr(emby.c, "_transport", None)).detect()
+    except (ValueError, httpx.HTTPError):
+        return None
 
 
 def make_tmdb(cfg: dict | None = None) -> Tmdb:
@@ -239,7 +255,7 @@ def test_settings(part: str = "", kind: str = ""):
             emby = make_emby(cfg)
             # Le type choisi dans Réglages > Serveur est vérifié : un Jellyfin pris pour un Emby (ou l'inverse)
             # répondrait mal ou pas du tout, avec un message trompeur.
-            found = emby.detect()
+            found = emby.detect() or _detect_other(cfg, emby)
             if found and found != emby.kind:
                 raise ValueError(f"Ce serveur est un {config.SERVERS[found][0]}, pas un {config.server_name(cfg)}")
             info = emby.ping()
@@ -637,7 +653,7 @@ def item_detail(item_id: str):
             raise LookupError(f"Collection {config.server_name(cfg)} : l'affiche est envoyée par l'API "
                               f"{config.server_de(cfg)} seulement (pas de fichier), "
                               "avec une sauvegarde de l'affiche actuelle.")
-        t = paths.target_for(it, by_id, cfg["path_map"], cfg["movie_naming"])
+        t = paths.target_for(it, by_id, cfg["path_map"], cfg["movie_naming"], cfg["server_kind"])
         target = {"dir": str(t["dir"]), "file": t["base"] + ".jpg", "reason": t["reason"], "dir_exists": t["dir"].is_dir()}
     except ValueError as e:
         target = {"error": str(e)}
@@ -1146,7 +1162,7 @@ def _apply_item(it: dict, by_id: dict, source: Source, style: dict | None, mode:
 
     target = None
     if do_file:
-        target = paths.target_for(it, by_id, cfg["path_map"], cfg["movie_naming"])
+        target = paths.target_for(it, by_id, cfg["path_map"], cfg["movie_naming"], cfg["server_kind"])
     if dry:
         plan = {"mode": mode, "bytes": len(out)}
         if target:
@@ -1157,7 +1173,10 @@ def _apply_item(it: dict, by_id: dict, source: Source, style: dict | None, mode:
                 conflicts=[str(p) for p in paths.existing_conflicts(target)],
             )
         if do_api:
-            plan["api"] = f"POST /Items/{it['id']}/Images/Primary ({ctype})"
+            plan["api"] = (f"POST /library/metadata/{it['id']}/posters ({ctype})" if cfg["server_kind"] == "plex"
+                           else f"POST /Items/{it['id']}/Images/Primary ({ctype})")
+            if cfg["server_kind"] == "plex" and cfg["plex_lock"]:
+                plan["lock"] = True
         return {"dry_run": True, "plan": plan}
 
     backup_dir = config.DATA_DIR / "backups" / it["id"]
@@ -1192,6 +1211,13 @@ def _apply_item(it: dict, by_id: dict, source: Source, style: dict | None, mode:
         except httpx.HTTPError:
             pass
     detail["refreshed"] = refreshed
+    # Plex : verrou de l'affiche envoyée (après l'actualisation, qui ne la remplace donc plus). Levé au retour.
+    if do_api and cfg["server_kind"] == "plex" and cfg["plex_lock"]:
+        try:
+            emby.lock_poster(it["id"], True)
+            detail["locked"] = True
+        except (ValueError, httpx.HTTPError):
+            detail["locked"] = False
     hid = db.add_history(it["id"], _display(it), f"{source.kind}:{source.ref}", mode, detail)
     h = db.get_history(hid)
     _save_thumb(h, "after", out)
@@ -1287,6 +1313,11 @@ def _undo(h: dict, cfg: dict, emby: Emby | None) -> None:
     if d.get("emby_backup") and Path(d["emby_backup"]).exists():
         p = Path(d["emby_backup"])
         (emby or make_emby(cfg)).put_image(h["item_id"], p.read_bytes(), "image/png" if p.suffix == ".png" else "image/jpeg")
+    if d.get("locked"):  # Plex : l'affiche d'avant n'était pas verrouillée par Postero
+        try:
+            (emby or make_emby(cfg)).lock_poster(h["item_id"], False)
+        except (ValueError, httpx.HTTPError, AttributeError):
+            pass
     db.mark_restored(h["id"])
     if "had_primary" in d:  # annulé du plus récent au plus ancien : on finit sur l'état d'avant Postero
         db.set_has_primary(h["item_id"], d["had_primary"])
@@ -1462,7 +1493,7 @@ def import_batch(body: LibraryJobIn):
             row = {"name": t["name"], "file": t["rel"]}
             if mode in ("file", "both"):
                 try:
-                    tg = paths.target_for(by_id[t["id"]], by_id, cfg["path_map"], cfg["movie_naming"])
+                    tg = paths.target_for(by_id[t["id"]], by_id, cfg["path_map"], cfg["movie_naming"], cfg["server_kind"])
                     row["target"] = str(tg["dir"] / tg["base"]) + ".*"
                 except ValueError as e:
                     row["error"] = str(e)
@@ -1737,7 +1768,7 @@ def lot_apply(body: LotApplyIn):
             row = {"name": t["name"]}
             if mode in ("file", "both") and by_id[t["id"]]["type"] != "BoxSet":
                 try:
-                    tg = paths.target_for(by_id[t["id"]], by_id, cfg["path_map"], cfg["movie_naming"])
+                    tg = paths.target_for(by_id[t["id"]], by_id, cfg["path_map"], cfg["movie_naming"], cfg["server_kind"])
                     row["target"] = str(tg["dir"] / tg["base"]) + ".*"
                 except ValueError as e:
                     row["error"] = str(e)

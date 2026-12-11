@@ -1,4 +1,10 @@
 {"entries": [
+ {"version": 47, "date": "2026-12-11", "items": [
+  {"kind": "new", "text": "Postero fonctionne aussi avec Plex : choisissez-le dans Réglages › Serveur et donnez son jeton."},
+  {"kind": "new", "text": "Avec Plex, l'affiche est écrite à côté du média, envoyée par l'API, ou les deux, comme pour Emby."},
+  {"kind": "new", "text": "Option Plex : verrouiller l'affiche envoyée, pour que Plex ne la remplace pas. Le verrou est levé au retour à l'origine."},
+  {"kind": "new", "text": "Les badges 4K, HDR, Dolby Vision et Atmos sont lus dans Plex aussi. Le premier scan est un peu plus long."}
+ ]},
  {"version": 46, "date": "2026-12-11", "items": [
   {"kind": "better", "text": "Postero est publié sous licence Apache 2.0."}
  ]},

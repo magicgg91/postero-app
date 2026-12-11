@@ -15,7 +15,7 @@ const el = (tag, attrs = {}, ...kids) => {
 // Serveur multimédia (Réglages > Serveur) : son nom remplace « Emby » dans toute l'interface. Les textes fixes
 // le portent dans <span class="srv"> (nom) ou <span class="srv-de"> (« d'Emby », « de Jellyfin »), les options
 // dans data-srv et les boutons dans data-seg (« {S} »). Gardé sur l'appareil pour s'afficher dès le chargement.
-const SERVERS = { emby: ["Emby", "d'Emby"], jellyfin: ["Jellyfin", "de Jellyfin"] };
+const SERVERS = { emby: ["Emby", "d'Emby"], jellyfin: ["Jellyfin", "de Jellyfin"], plex: ["Plex", "de Plex"] };
 let SRV = "Emby", SRV_DE = "d'Emby";
 function setServer(kind, keep = true) {
   const k = SERVERS[kind] ? kind : "emby";
@@ -25,9 +25,18 @@ function setServer(kind, keep = true) {
   document.querySelectorAll(".srv").forEach((e) => (e.textContent = SRV));
   document.querySelectorAll(".srv-de").forEach((e) => (e.textContent = SRV_DE));
   document.querySelectorAll("option[data-srv]").forEach((o) => (o.textContent = o.dataset.srv.replace("{S}", SRV)));
+  // Plex lit l'affiche d'un film rangé avec d'autres au nom exact du fichier vidéo, sans « -poster ».
+  const mn = document.querySelector("#settings [name=movie_naming]");
+  if (mn) {
+    mn.dataset.seg = k === "plex" ? "Auto|poster.jpg|nom" : "Auto|poster.jpg|nom-poster";
+    mn.options[2].textContent = k === "plex" ? "Toujours nom-du-film.jpg" : "Toujours nom-du-film-poster.jpg";
+  }
   document.querySelectorAll("select.has-seg").forEach((x) => x._segLabels?.());
+  // Plex : un jeton plutôt qu'une clé, son port, et ses réglages propres (.plex-only).
+  document.body.dataset.srv = k;
+  document.querySelectorAll(".key-lbl").forEach((e) => (e.textContent = k === "plex" ? "Jeton" : "Clé API"));
   const url = document.querySelector("#settings [name=emby_url]");
-  if (url) url.placeholder = `http://${k}:8096`;
+  if (url) url.placeholder = `http://${k}:${k === "plex" ? 32400 : 8096}`;
 }
 try { setServer(localStorage.getItem("postero.srv")); } catch (_) { setServer("emby"); }
 
@@ -2610,7 +2619,6 @@ $("#lang-add").addEventListener("click", () => { if ($("#lang-pick").value) setL
 // (data-seg="libellés courts|…" sur le <select>, qui reste la valeur du formulaire ; data-seg-note : le libellé
 // complet du choix en petit dessous). Les menus longs ou qui dépendent d'Emby restent des menus.
 function segmented(sel) {
-  const labels = sel.dataset.seg.split("|");
   const note = sel.hasAttribute("data-seg-note") ? el("small", { class: "seg-note" }) : null;
   const sync = () => {
     btns.forEach((b, i) => { const on = sel.options[i].value === sel.value; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
@@ -2619,7 +2627,7 @@ function segmented(sel) {
   const btns = [...sel.options].map((o, i) => el("button", { type: "button", role: "radio",
     onclick: () => { if (sel.value === o.value) return; sel.value = o.value; sel.dispatchEvent(new Event("change", { bubbles: true })); sync(); } }));
   // Libellés avec le nom du serveur (« API {S} ») : refaits quand il change.
-  sel._segLabels = () => { btns.forEach((b, i) => { b.textContent = (labels[i] || sel.options[i].textContent).replace("{S}", SRV); b.title = sel.options[i].textContent; }); sync(); };
+  sel._segLabels = () => { const labels = sel.dataset.seg.split("|"); btns.forEach((b, i) => { b.textContent = (labels[i] || sel.options[i].textContent).replace("{S}", SRV); b.title = sel.options[i].textContent; }); sync(); };
   sel._segLabels();
   sel._segSync = sync;
   sel.addEventListener("change", sync);
