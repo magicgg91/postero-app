@@ -26,7 +26,7 @@ COPY app ./app
 COPY --from=commit /COMMIT ./COMMIT
 
 EXPOSE 8000
-# Même vérification que le healthcheck du docker-compose.yml (à garder pareils).
+# Vérification de l'état, toujours active même si le compose n'en dit rien (le compose peut la changer ou la couper).
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=20s \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"
 
