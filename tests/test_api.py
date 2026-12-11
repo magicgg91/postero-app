@@ -1383,9 +1383,11 @@ def test_lot_apply_dry_run_then_real(env, monkeypatch):
 # --- Jellyfin -----------------------------------------------------------------------------------------------
 _MAKE_EMBY = main.make_emby  # l'original, avant le remplacement par la fixture env
 
-def _jellyfin(seen, needs_user=False):
+def _jellyfin(seen, v13=False):
     """Faux Jellyfin : pas de préfixe /emby, clé dans Authorization, ProductName dans la page publique.
-    needs_user : /Items répond une liste vide, sans erreur, sans userId (cas vu le 11 décembre 2026)."""
+    v13 : comme le Jellyfin 13.0.0 d'un ami de Guillaume (11 décembre 2026) : médiathèques sans ItemId dans
+    /Library/VirtualFolders, et /Items à la clé seule qui rend une liste incomplète, sans erreur."""
+    full = [{"Id": "m1", "Name": "Film", "Type": "Movie"}, {"Id": "m2", "Name": "Film caché", "Type": "Movie"}]
     def handler(req):
         seen.append((req.method, req.url.path, req.headers.get("authorization"), req.headers.get("x-emby-token")))
         p = req.url.path
@@ -1396,43 +1398,56 @@ def _jellyfin(seen, needs_user=False):
         if p == "/System/Info":
             return httpx.Response(200, json={"ServerName": "Jelly", "Version": "10.10.3"})
         if p == "/Library/VirtualFolders":
+            if v13:
+                return httpx.Response(200, json=[{"Name": "Films", "CollectionType": "movies", "Locations": ["/media/films"]}])
             return httpx.Response(200, json=[{"Name": "Films", "CollectionType": "movies", "ItemId": "L1"}])
+        if p == "/Library/MediaFolders":
+            return httpx.Response(200, json={"Items": [{"Id": "L1", "Name": "Films", "CollectionType": "movies"}], "TotalRecordCount": 1})
+        if p == "/Users/u1/Items":
+            if req.url.params.get("ParentId") not in (None, "L1"):
+                return httpx.Response(200, json={"Items": [], "TotalRecordCount": 0})
+            return httpx.Response(200, json={"Items": full, "TotalRecordCount": 2})
         if p == "/Users":
             return httpx.Response(200, json=[{"Id": "u0", "Policy": {"IsAdministrator": False}}, {"Id": "u1", "Policy": {"IsAdministrator": True}}])
-        if p == "/Items":
-            if needs_user and req.url.params.get("userId") != "u1":
-                return httpx.Response(200, json={"Items": [], "TotalRecordCount": 0})
-            return httpx.Response(200, json={"Items": [{"Id": "m1", "Name": "Film", "Type": "Movie"}], "TotalRecordCount": 1})
+        if p == "/Items":  # clé seule : une partie seulement (Jellyfin 13)
+            return httpx.Response(200, json={"Items": full[:1], "TotalRecordCount": 1})
         if p.endswith("/Images/Primary") or p.endswith("/Refresh"):
             return httpx.Response(204 if req.method == "POST" else 200, content=b"" if req.method == "POST" else b"img")
         return httpx.Response(404)
     return handler
 
 
-def test_jellyfin_empty_items_with_key_alone_read_as_admin():
-    """Jellyfin qui répond une liste vide à la clé seule : la liste est redemandée au nom de l'administrateur,
-    puis toutes les pages suivantes aussi (une seule demande en trop)."""
+def test_jellyfin_13_libraries_without_id_and_titles_read_as_admin():
+    """Jellyfin 13 : l'identifiant des médiathèques est repris dans /Library/MediaFolders, et les titres sont lus
+    au nom de l'administrateur (la clé seule rend une liste incomplète)."""
     seen = []
-    j = Emby("http://jf:8096", "key", transport=httpx.MockTransport(_jellyfin(seen, needs_user=True)), kind="jellyfin")
-    assert [i["Id"] for i in j.items("Movie", parent_id="L1")] == ["m1"]
-    assert [i["Id"] for i in j.items("Series", parent_id="L1")] == ["m1"]
-    items = [p for m, p, *_ in seen if p == "/Items"]
-    assert len(items) == 3  # clé seule (vide), administrateur, puis administrateur directement
-    # Serveur normal : rien de plus que la clé seule
-    seen.clear()
-    j = Emby("http://jf:8096", "key", transport=httpx.MockTransport(_jellyfin(seen)), kind="jellyfin")
-    assert [i["Id"] for i in j.items("Movie", parent_id="L1")] == ["m1"]
-    assert [p for m, p, *_ in seen] == ["/Items"]
+    j = Emby("http://jf:8096", "key", transport=httpx.MockTransport(_jellyfin(seen, v13=True)), kind="jellyfin")
+    assert [(l["Name"], l["ItemId"]) for l in j.libraries()] == [("Films", "L1")]
+    assert [i["Id"] for i in j.items("Movie", parent_id="L1")] == ["m1", "m2"]
+    assert "/Items" not in [p for m, p, *_ in seen]  # jamais la clé seule avec Jellyfin
+    # Emby : la clé seule d'abord, l'administrateur seulement si elle ne donne rien
+    seen_e = []
+    def emby(req):
+        seen_e.append(req.url.path)
+        if req.url.path == "/emby/Items":
+            return httpx.Response(200, json={"Items": [], "TotalRecordCount": 0})
+        if req.url.path == "/emby/Users":
+            return httpx.Response(200, json=[{"Id": "a", "Policy": {"IsAdministrator": True}}])
+        return httpx.Response(200, json={"Items": [{"Id": "e1", "Type": "Movie"}], "TotalRecordCount": 1})
+    e = Emby("http://e:8096", "key", transport=httpx.MockTransport(emby))
+    assert [i["Id"] for i in e.items("Movie", parent_id="L")] == ["e1"]
+    assert [i["Id"] for i in e.items("Series", parent_id="L")] == ["e1"]
+    assert seen_e == ["/emby/Items", "/emby/Users", "/emby/Users/a/Items", "/emby/Users/a/Items"]
 
 
-def test_jellyfin_scan_reads_titles_when_key_alone_gives_none(env, monkeypatch):
+def test_jellyfin_13_scan_reads_every_title(env, monkeypatch):
     client, *_ = env
-    monkeypatch.setattr(main, "make_emby", lambda cfg=None: Emby("http://jf:8096", "key", transport=httpx.MockTransport(_jellyfin([], needs_user=True)), kind="jellyfin"))
+    monkeypatch.setattr(main, "make_emby", lambda cfg=None: Emby("http://jf:8096", "key", transport=httpx.MockTransport(_jellyfin([], v13=True)), kind="jellyfin"))
     client.put("/api/settings", json={"server_kind": "jellyfin"})
     r = client.post("/api/scan").json()
-    assert r["total"] == 1
+    assert r["total"] == 2
     libs = client.get("/api/emby/libraries").json()
-    assert [(l["name"], l["managed"], l["counts"]) for l in libs] == [("Films", True, {"Movie": 1})]
+    assert [(l["name"], l["managed"], l["counts"]) for l in libs] == [("Films", True, {"Movie": 2})]
     client.put("/api/settings", json={"server_kind": "emby"})  # réglages partagés par les tests suivants
 
 
@@ -1441,7 +1456,7 @@ def test_jellyfin_client_paths_and_auth():
     j = Emby("http://jf:8096/", "key", transport=httpx.MockTransport(_jellyfin(seen)), kind="jellyfin")
     assert j.detect() == "jellyfin"
     assert j.ping()["ServerName"] == "Jelly"
-    assert [i["Id"] for i in j.items("Movie")] == ["m1"]
+    assert [i["Id"] for i in j.items("Movie")] == ["m1", "m2"]  # au nom de l'administrateur
     assert j.get_image("m1")[0] == b"img"
     j.put_image("m1", b"\xff\xd8", "image/jpeg")
     j.refresh("m1")
