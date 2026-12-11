@@ -31,6 +31,7 @@ class Emby:
             transport=transport,
         )
         self._uid = None
+        self._as_user = False  # vrai dès que les titres ne se lisent qu'au nom d'un utilisateur
 
     # -- bas niveau --------------------------------------------------------
     def _get(self, path: str, params: dict | None = None) -> httpx.Response:
@@ -67,12 +68,35 @@ class Emby:
         return self._get("/Library/VirtualFolders").json()
 
     def _items_page(self, params: dict) -> dict:
+        """Une page de titres. D'abord avec la clé seule ; refusée, ou vide au premier appel d'une médiathèque,
+        la demande est refaite au nom de l'administrateur. Jellyfin peut en effet répondre une liste vide, sans
+        erreur, à la clé seule (vu chez un ami de Guillaume le 11 décembre 2026 : connexion OK, 0 titre au scan)."""
+        if self._as_user:
+            return self._user_items(params)
         try:
-            return self._get("/Items", params).json()
+            page = self._get("/Items", params).json()
         except httpx.HTTPStatusError as e:
             if e.response.status_code in (400, 401, 403, 404):
-                return self._get(f"/Users/{self._admin_user()}/Items", params).json()
+                self._as_user = True
+                return self._user_items(params)
             raise
+        if not page.get("Items") and not params.get("StartIndex"):
+            try:
+                alt = self._user_items(params)
+            except (httpx.HTTPError, LookupError, ValueError):
+                return page
+            if alt.get("Items"):
+                self._as_user = True
+                return alt
+        return page
+
+    def _user_items(self, params: dict) -> dict:
+        """Titres vus par l'administrateur : Jellyfin prend userId en paramètre (/Users/{id}/Items y est
+        ancien), Emby le prend dans le chemin."""
+        uid = self._admin_user()
+        if self.kind == "jellyfin":
+            return self._get("/Items", {**params, "userId": uid}).json()
+        return self._get(f"/Users/{uid}/Items", params).json()
 
     FIELDS = "Path,ProviderIds,ProductionYear,OriginalTitle,SeriesId,ParentId,IndexNumber,SeriesName,ImageTags,DateCreated"
 

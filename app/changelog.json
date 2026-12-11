@@ -1,4 +1,7 @@
 {"entries": [
+ {"version": 49, "date": "2026-12-11", "items": [
+  {"kind": "fix", "text": "Jellyfin : le scan ne trouvait aucun titre sur certains serveurs, même avec une connexion OK. Les titres sont maintenant lus au nom de l'administrateur quand il le faut."}
+ ]},
  {"version": 48, "date": "2026-12-11", "items": [
   {"kind": "new", "text": "Réglages › Serveur : un bouton « Scanner » sous la liste des médiathèques, pour scanner juste après avoir testé ou enregistré la connexion."}
  ]},
