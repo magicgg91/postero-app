@@ -512,21 +512,30 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft" && F.page > 1) goPage(F.page - 1);
   if (e.key === "ArrowRight" && F.page < pages) goPage(F.page + 1);
 });
+// Scan : bouton de la grille et bouton « Scanner » sous les médiathèques (Réglages › Serveur). Les deux attendent
+// la fin du scan ; ensuite la grille, les médiathèques et l'état du scan des Réglages sont relus.
 const scanLabel = [...$("#scan").childNodes];
-$("#scan").addEventListener("click", guard(async () => {
+async function runScan() {
+  const other = $("#libs-scan");
+  const label = other ? [...other.childNodes] : [];
   $("#scan").disabled = true;
   $("#scan").replaceChildren(scanLabel[0], "Scan en cours…");
+  if (other) { other.disabled = true; other.replaceChildren(label[0], "Scan en cours…"); }
   try {
     const r = await api("/api/scan", { method: "POST" });
     toast(`${r.total} titre(s) lus dans ${SRV}`, true);
     F.page = 1;
     writeUrl(false);
     await loadItems();
+    api("/api/settings").then((s) => showScanInfo(s.scan)).catch(() => {});
+    await renderEmbyLibs().catch(() => {});
   } finally {
     $("#scan").disabled = false;
     $("#scan").replaceChildren(...scanLabel);
+    if (other?.isConnected) { other.disabled = false; other.replaceChildren(...label); }
   }
-}));
+}
+$("#scan").addEventListener("click", guard(runScan));
 
 // Ordinateur : « il y a 2 h » à côté du bouton Scanner, au-dessus de la grille ; la date au survol.
 let lastScan = 0;
@@ -2139,18 +2148,23 @@ async function loadSettings() {
   syncSegs(); srcBlocks();
   settingsSummaries(s);
   toolSummaries().catch(() => {});
-  // État du scan : dernier passage, prochain passage automatique, dernière erreur du scan automatique.
+  savedKind = s.server_kind;
+  showScanInfo(s.scan);
+  renderEmbyLibs(s).catch(() => {});
+  const env = s.exclude_dirs_env || [];
+  $("#exclude-env").hidden = !env.length;
+  $("#exclude-env").textContent = env.length ? `Toujours exclus par la variable EXCLUDE_DIRS du compose : ${env.join(" ; ")}` : "";
+}
+// État du scan : dernier passage, prochain passage automatique, dernière erreur du scan automatique.
+let savedKind = "";  // serveur enregistré : c'est lui que le scan interroge
+function showScanInfo(sc = {}) {
   const when = (t) => new Date(t * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
-  const sc = s.scan || {};
+  sc = sc || {};
   $("#scan-info").replaceChildren(
     sc.last ? `Dernier scan : ${when(sc.last)}` : "Aucun scan pour l'instant.",
     sc.next ? ` · prochain vers ${when(Math.max(sc.next, Date.now() / 1000))}` : "",
     ". Les titres apparus depuis moins de 7 jours sont marqués « Nouveau ».",
     sc.auto_error ? el("span", { class: "err" }, ` Dernier scan automatique en échec (${when(sc.auto_error.at)}) : ${sc.auto_error.message}`) : "");
-  renderEmbyLibs(s).catch(() => {});
-  const env = s.exclude_dirs_env || [];
-  $("#exclude-env").hidden = !env.length;
-  $("#exclude-env").textContent = env.length ? `Toujours exclus par la variable EXCLUDE_DIRS du compose : ${env.join(" ; ")}` : "";
 }
 // Réglages > Emby : les médiathèques vues au dernier scan (choix E2 du 9 décembre 2026). Une médiathèque gérée
 // a un interrupteur : coupée, Postero l'ignore partout (filtres, compteurs, lots, notifications).
@@ -2161,19 +2175,28 @@ const COUNT_WORDS = { Movie: "film", Series: "série", Season: "saison", BoxSet:
 async function renderEmbyLibs() {
   const box = $("#emby-libs");
   const libs = await api("/api/emby/libraries");
+  // Interrupteurs touchés mais pas encore enregistrés : gardés quand la liste est relue (test, scan).
+  const prev = new Map([...box.querySelectorAll("input[data-lib]")].map((x) => [x.dataset.lib, x.checked]));
   box.hidden = !libs.length;
   delete box.dataset.ready;
   if (!libs.length) return box.replaceChildren();
   const row = (l) => el("div", { class: "elib" + (l.managed ? "" : " off") },
     el("b", {}, l.name),
-    l.managed ? el("input", { type: "checkbox", class: "sw", role: "switch", checked: l.enabled, "data-lib": l.name,
+    l.managed ? el("input", { type: "checkbox", class: "sw", role: "switch", checked: prev.get(l.name) ?? l.enabled, "data-lib": l.name,
       "aria-label": `Gérer ${l.name}`, title: l.enabled ? "Gérée : la couper pour que Postero l'ignore" : "Coupée : Postero l'ignore" })
       : el("span", { class: "st" }, "Non gérée"),
     el("span", { class: "t" }, [...(l.kind == null ? [] : [EMBY_KINDS[l.kind] || (l.kind ? l.kind : "Mixte")]),
       ...(!l.managed ? ["type non pris en charge"] : !l.scanned ? ["pas encore scannée"]
         : Object.entries(l.counts).map(([t, n]) => plural(n, COUNT_WORDS[t])))].join(" · ")));
   const on = libs.filter((l) => l.managed), off = libs.filter((l) => !l.managed);
-  box.replaceChildren(el("h4", {}, `Médiathèques ${SRV_DE}`),
+  // Bouton « Scanner » (demande du 11 décembre 2026) : après un test ou un enregistrement, scanner d'ici.
+  const scanBtn = el("button", { type: "button", id: "libs-scan", class: "small", title: `Relire les médiathèques et les titres ${SRV_DE}`,
+    onclick: guard(async () => {
+      if (savedKind && form.elements.server_kind.value !== savedKind)
+        return toast(`Enregistrez d'abord le choix de ${form.elements.server_kind.selectedOptions[0].textContent} : le scan interroge le serveur enregistré`);
+      await runScan();
+    }) }, scanLabel[0].cloneNode(true), "Scanner");
+  box.replaceChildren(el("div", { class: "elibs-h" }, el("h4", {}, `Médiathèques ${SRV_DE}`), scanBtn),
     el("p", { class: "muted sub" }, "Relues à chaque scan. Coupez une médiathèque pour que Postero l'ignore (elle disparaît des filtres)."),
     ...(off.length ? [el("p", { class: "egrp" }, "Gérées")] : []), ...on.map(row),
     ...(off.length ? [el("p", { class: "egrp" }, "Non gérées"), ...off.map(row)] : []));
