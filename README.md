@@ -62,3 +62,7 @@ Pour construire l'image vous-même : clonez le dépôt, remplacez la ligne `imag
 | `TZ` | Fuseau horaire. |
 
 Sans `APP_PASSWORD` ni OIDC, l'interface est ouverte à quiconque l'atteint. La clé du serveur est une clé d'administrateur : n'exposez pas Postero sur Internet sans connexion ni HTTPS.
+
+## Licence
+
+Postero est publié sous licence [Apache 2.0](LICENSE).
