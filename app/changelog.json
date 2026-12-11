@@ -1,4 +1,7 @@
 {"entries": [
+ {"version": 48, "date": "2026-12-11", "items": [
+  {"kind": "new", "text": "Réglages › Serveur : un bouton « Scanner » sous la liste des médiathèques, pour scanner juste après avoir testé ou enregistré la connexion."}
+ ]},
  {"version": 47, "date": "2026-12-11", "items": [
   {"kind": "new", "text": "Postero fonctionne aussi avec Plex : choisissez-le dans Réglages › Serveur et donnez son jeton."},
   {"kind": "new", "text": "Avec Plex, l'affiche est écrite à côté du média, envoyée par l'API, ou les deux, comme pour Emby."},
