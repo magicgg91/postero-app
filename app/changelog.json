@@ -1,4 +1,8 @@
 {"entries": [
+ {"version": 45, "date": "2026-12-11", "items": [
+  {"kind": "new", "text": "Réglages › Modèles de style : chaque modèle se voit sur une affiche d'exemple, film ou saison."},
+  {"kind": "new", "text": "Un modèle se crée, se modifie, se renomme, se duplique ou se supprime depuis cette page."}
+ ]},
  {"version": 44, "date": "2026-12-11", "items": [
   {"kind": "better", "text": "Le docker-compose explique la vérification de l'état de Postero (healthcheck), déjà dans l'image, et comment la changer ou la couper."}
  ]},

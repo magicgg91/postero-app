@@ -1050,6 +1050,44 @@ def test_preset_never_keeps_text(env):
     assert all("text" not in t for t in client.get("/api/presets").json()["Ancien"]["texts"])
 
 
+def test_preset_rename_and_logo_ref(env):
+    """Réglages › Modèles de style : renommer (nom libre, pas de doublon) ; le logo d'un titre n'est jamais gardé."""
+    client, *_ = env
+    client.put("/api/presets/Neon", json={"frame": {"enabled": True}, "logo": {"enabled": True, "ref": "/abc.png"}})
+    client.put("/api/presets/Noir", json={"frame": {"enabled": False}})
+    assert client.get("/api/presets").json()["Neon"]["logo"] == {"enabled": True, "ref": ""}
+    assert client.post("/api/presets/Neon/rename", json={"name": "  Néon bleu  "}).json()["ok"]
+    names = client.get("/api/presets").json()
+    assert "Néon bleu" in names and "Neon" not in names and "Noir" in names
+    r = client.post("/api/presets/Noir/rename", json={"name": "Néon bleu"})
+    assert r.status_code == 400 and "déjà" in r.json()["detail"]
+    r = client.post("/api/presets/Absent/rename", json={"name": "X"})
+    assert r.status_code == 400 and "Aucun modèle" in r.json()["detail"]
+    assert client.post("/api/presets/Noir/rename", json={"name": " "}).status_code == 400
+    assert client.post("/api/presets/Noir/rename", json={"name": "Noir"}).json()["ok"]  # même nom : rien ne change
+
+
+def test_sample_poster_previews_but_never_applies(env):
+    """L'affiche et le logo d'exemple servent aux aperçus des modèles, jamais à une pose ni à l'aperçu d'un titre."""
+    client, tmp, imp, calls = env
+    client.post("/api/scan")
+    style = {"frame": {"enabled": True, "thickness": 20, "color": "#ffffff"},
+             "logo": {"enabled": True, "ref": "sample", "width": 70, "height": 22, "position": "bottom"}}
+    r = client.post("/api/preview", json={"source": {"kind": "sample"}, "style": style})
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+    assert Image.open(io.BytesIO(r.content)).size[1] > 0
+    # logo d'exemple sur une vraie affiche : refusé
+    r = client.post("/api/preview", json={"source": {"kind": "emby", "ref": "10"}, "style": style})
+    assert r.status_code == 400 and "exemple" in r.json()["detail"]
+    # l'affiche d'exemple ne se pose pas, même en simulation
+    for dry in (True, False):
+        r = client.post("/api/apply", json={"item_id": "10", "source": {"kind": "sample"}, "style": None, "dry_run": dry})
+        assert r.status_code == 400 and "exemple" in r.json()["detail"]
+    r = client.post("/api/apply", json={"item_id": "10", "source": {"kind": "emby", "ref": "10"}, "style": style, "dry_run": False})
+    assert r.status_code == 400
+    assert calls["posts"] == [] and not (tmp / "films" / "Dune (2021)" / "poster.jpg").exists()
+
+
 def test_history_rows_tell_library_type_and_retouches(env):
     client, tmp, imp, calls = env
     client.post("/api/scan")

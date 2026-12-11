@@ -969,10 +969,13 @@ def list_fonts():
 
 
 def _preset_style(style: dict) -> dict:
-    """Un modèle garde les réglages des textes (police, taille, couleur…), jamais leur contenu."""
+    """Un modèle garde les réglages des textes (police, taille, couleur…), jamais leur contenu, ni le logo
+    d'un titre (chaque titre prend le sien)."""
     if isinstance(style, dict) and isinstance(style.get("texts"), list):
         style = {**style, "texts": [{k: v for k, v in t.items() if k != "text"} if isinstance(t, dict) else t
                                     for t in style["texts"]]}
+    if isinstance(style, dict) and isinstance(style.get("logo"), dict) and style["logo"].get("ref"):
+        style = {**style, "logo": {**style["logo"], "ref": ""}}
     return style
 
 
@@ -994,10 +997,30 @@ def del_preset(name: str):
     return {"ok": True}
 
 
+class PresetRename(BaseModel):
+    name: str
+
+
+@app.post("/api/presets/{name}/rename")
+def rename_preset(name: str, body: PresetRename):
+    new = body.name.strip()[:60]
+    if not new:
+        raise ValueError("Nom du modèle attendu")
+    if not db.rename_preset(name, new):
+        raise ValueError(f"Aucun modèle « {name} »" if name not in db.presets() else f"Un modèle porte déjà le nom « {new} »")
+    return {"ok": True}
+
+
 # --- sources, aperçu, application ------------------------------------------------
 class Source(BaseModel):
-    kind: Literal["tmdb", "import", "emby", "tpdb", "manual", "fanart"]
+    kind: Literal["tmdb", "import", "emby", "tpdb", "manual", "fanart", "sample"]
     ref: str = ""
+
+
+# Affiche et logo d'exemple livrés avec Postero (Réglages › Modèles de style) : aperçus seulement,
+# jamais posés sur un titre.
+SAMPLE_POSTER = STATIC / "sample-poster.jpg"
+SAMPLE_LOGO = STATIC / "sample-logo.png"
 
 
 _cache: OrderedDict[str, bytes] = OrderedDict()
@@ -1020,6 +1043,8 @@ def fetch_source(src: Source, cfg: dict) -> bytes:
         data = manual.path(src.ref).read_bytes()
     elif src.kind == "fanart":
         data = fanart.fetch_image(src.ref)  # adresse vérifiée : assets.fanart.tv seulement
+    elif src.kind == "sample":
+        data = SAMPLE_POSTER.read_bytes()
     elif src.kind == "tpdb":
         if not src.ref.isdigit():
             raise ValueError("Référence ThePosterDB invalide")
@@ -1040,12 +1065,17 @@ class PreviewIn(BaseModel):
     style: dict = {}
 
 
-def _logo_bytes(style: dict | None, cfg: dict) -> bytes | None:
-    """Le logo TMDB choisi dans le style (couche « Logo »), s'il est activé."""
+def _logo_bytes(style: dict | None, cfg: dict, sample: bool = False) -> bytes | None:
+    """Le logo TMDB choisi dans le style (couche « Logo »), s'il est activé ; « sample » : le logo d'exemple,
+    pour l'aperçu d'un modèle seulement."""
     lo = (style or {}).get("logo") or {}
     ref = lo.get("ref") or ""
     if not lo.get("enabled") or not ref:
         return None
+    if ref == "sample":
+        if not sample:
+            raise ValueError("Le logo d'exemple sert seulement à l'aperçu des modèles")
+        return SAMPLE_LOGO.read_bytes()
     if not PATH_RE.match(ref) or not ref.lower().endswith(".png"):
         raise ValueError("Référence de logo invalide")
     return fetch_source(Source(kind="tmdb", ref=ref), cfg)
@@ -1055,7 +1085,8 @@ def _logo_bytes(style: dict | None, cfg: dict) -> bytes | None:
 def preview(body: PreviewIn):
     cfg = config.load()
     data = fetch_source(body.source, cfg)
-    return Response(render.thumbnail(render.render(data, body.style, _logo_bytes(body.style, cfg))), media_type="image/jpeg")
+    logo = _logo_bytes(body.style, cfg, sample=body.source.kind == "sample")
+    return Response(render.thumbnail(render.render(data, body.style, logo)), media_type="image/jpeg")
 
 
 class ApplyIn(BaseModel):
@@ -1105,6 +1136,8 @@ def _retouches(style: dict | None) -> list[str]:
 
 def _apply_item(it: dict, by_id: dict, source: Source, style: dict | None, mode: str, dry: bool, cfg: dict) -> dict:
     """Pose une affiche sur un titre (ou, en simulation, dit ce qui serait écrit)."""
+    if source.kind == "sample":
+        raise ValueError("L'affiche d'exemple ne se pose pas sur un titre")
     data = fetch_source(source, cfg)
     out, ext, ctype = _prepare(data, style, cfg)
     if it["type"] == "BoxSet":

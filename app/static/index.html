@@ -259,6 +259,7 @@
         <button type="button" data-go="set-write"><span class="sm-ic" style="background:#ef4444"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path><path d="M13 7l4 4"></path></svg></span><span class="sm-tx"><b>Écriture</b><i id="sum-write"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-notify"><span class="sm-ic" style="background:#ec4899"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"></path><path d="M10 20a2 2 0 0 0 4 0"></path></svg></span><span class="sm-tx"><b>Notifications</b><i id="sum-notify"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-look"><span class="sm-ic" style="background:#64748b"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"></path></svg></span><span class="sm-tx"><b>Apparence</b><i id="sum-look"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <button type="button" data-go="set-models"><span class="sm-ic" style="background:#0d9488"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"></rect><path d="M8 15h8M8 18h5"></path><path d="M5 11l4-3 4 3 6-4"></path></svg></span><span class="sm-tx"><b>Modèles de style</b><i id="sum-models"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="account" hidden><span class="sm-ic" style="background:#14b8a6"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg></span><span class="sm-tx"><b>Compte</b><i id="sum-account"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="backups"><span class="sm-ic" style="background:#84cc16"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"></path><path d="M3 7l9 4 9-4M12 11v10"></path></svg></span><span class="sm-tx"><b>Sauvegardes</b><i id="sum-backups"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button></div>
     
@@ -277,6 +278,7 @@
         <button type="button" data-go="set-write">Écriture</button>
         <button type="button" data-go="set-notify">Notifications</button>
         <button type="button" data-go="set-look">Apparence</button>
+        <button type="button" data-go="set-models">Modèles de style</button>
         <button type="button" data-go="account" hidden>Compte</button>
         <button type="button" data-go="backups">Sauvegardes</button>
         <button type="button" data-go="set-about">À propos<span id="about-dot" class="toc-dot" hidden></span></button>
@@ -401,6 +403,12 @@
             <option value="tabs">Onglets</option>
           </select></label>
       </section>
+      <!-- Modèles de style : chacun sur l'affiche d'exemple ; Modifier ouvre la fiche en mode modèle (maquette B du 11 décembre 2026). -->
+      <section class="set-card" id="set-models">
+        <h3>Modèles de style</h3>
+        <p class="muted set-desc">Chaque modèle sur une affiche d'exemple. Un modèle garde les retouches (cadre, dégradé, logo, polices, badges), jamais le texte d'un titre.</p>
+        <div id="md-grid" class="md-grid"></div>
+      </section>
       <section class="set-card" id="account" hidden>
         <h3>Compte</h3>
         <p id="account-who" class="muted"></p>
@@ -474,14 +482,19 @@
     <button id="d-back" type="button" class="back" title="Retour aux titres (Échap)" aria-label="Retour aux titres">‹<span> Titres</span></button>
     <div class="d-name">
       <h2 id="d-title"></h2>
-      <p class="d-meta"><span id="d-meta" class="muted"></span><span id="d-status" class="chip"></span></p>
+      <p class="d-meta"><span id="d-meta" class="muted"></span><span id="d-status" class="chip"></span><span class="m-only m-ex" role="group" aria-label="Affiche d'exemple">Exemple <span class="seg"><button type="button" data-ex="movie">Film</button><button type="button" data-ex="season">Saison</button></span></span></p>
     </div>
     <div class="d-actions">
       <button id="a-group" type="button" hidden title="La même affiche et le même style pour la série et toutes ses saisons, chacune avec son numéro">Série et saisons…</button>
       <button id="a-original" type="button" hidden title="Annule tout ce que Postero a écrit pour ce titre, de la plus récente à la plus ancienne opération">Revenir à l'origine</button>
       <button id="a-ignore" type="button">Ignorer</button>
+      <button id="m-rename" type="button" class="m-only">Renommer</button>
+      <button id="m-dup" type="button" class="m-only" title="Enregistre ces réglages sous un autre nom">Dupliquer</button>
+      <button id="m-del" type="button" class="m-only">Supprimer</button>
     </div>
     <div class="d-bar">
+      <button id="m-cancel" type="button" class="m-only">Annuler</button>
+      <button id="m-save" type="button" class="primary m-only" title="Enregistrer le modèle (Ctrl + Entrée)">Enregistrer le modèle</button>
       <button id="a-sim" type="button" title="Montre le fichier qui serait écrit, sans rien modifier">Simuler</button>
       <button id="a-go" type="button" class="primary">Enregistrer</button>
       <button id="a-go-next" type="button" class="primary next" aria-label="Enregistrer et passer au titre suivant" title="Enregistrer et passer au titre suivant (Ctrl + Entrée)" disabled>
@@ -598,6 +611,16 @@
     <button type="button" id="g-sim">Simuler</button>
     <button type="button" id="g-go" class="primary">Enregistrer tout</button>
   </div>
+</dialog>
+<!-- Nom d'un modèle : nouveau, renommer, dupliquer. -->
+<dialog id="name-dlg" aria-labelledby="nd-title">
+  <form method="dialog" id="nd-form">
+    <b id="nd-title">Nouveau modèle</b>
+    <label for="nd-name">Nom du modèle</label>
+    <input id="nd-name" type="text" maxlength="60" autocomplete="off" placeholder="Par exemple « Cadre noir et logo »" required>
+    <p id="nd-warn" class="pp-warn" hidden>Un modèle porte déjà ce nom.</p>
+    <div class="pp-bt"><button type="button" id="nd-cancel">Annuler</button><button type="submit" id="nd-ok" class="primary">OK</button></div>
+  </form>
 </dialog>
 <script src="/static/app.js"></script>
 </body>

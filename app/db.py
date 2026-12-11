@@ -223,6 +223,17 @@ def save_preset(name: str, style: dict) -> None:
         c.execute("INSERT OR REPLACE INTO presets VALUES(?,?)", (name, json.dumps(style)))
 
 
+def rename_preset(old: str, new: str) -> bool:
+    """Renomme un modèle ; False s'il n'existe pas ou si le nouveau nom est déjà pris (par un autre)."""
+    with conn() as c:
+        if not c.execute("SELECT 1 FROM presets WHERE name=?", (old,)).fetchone():
+            return False
+        if new != old and c.execute("SELECT 1 FROM presets WHERE name=?", (new,)).fetchone():
+            return False
+        c.execute("UPDATE presets SET name=? WHERE name=?", (new, old))
+    return True
+
+
 def delete_preset(name: str) -> None:
     with conn() as c:
         c.execute("DELETE FROM presets WHERE name=?", (name,))
