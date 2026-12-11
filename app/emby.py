@@ -31,6 +31,7 @@ class Emby:
             transport=transport,
         )
         self._uid = None
+        self._as_user = False  # vrai dès que les titres ne se lisent qu'au nom d'un utilisateur
 
     # -- bas niveau --------------------------------------------------------
     def _get(self, path: str, params: dict | None = None) -> httpx.Response:
@@ -64,14 +65,60 @@ class Emby:
         return self._get("/System/Info").json()
 
     def libraries(self) -> list[dict]:
-        return self._get("/Library/VirtualFolders").json()
+        """Médiathèques (/Library/VirtualFolders), chacune avec son identifiant (ItemId). Jellyfin 13 ne le donne
+        plus dans cette liste (vu chez un ami de Guillaume le 11 décembre 2026 : seulement Name, CollectionType et
+        Locations) : il est alors repris par le nom dans /Library/MediaFolders, sinon dans les vues de
+        l'administrateur. Sans identifiant, le scan sautait la médiathèque."""
+        libs = self._get("/Library/VirtualFolders").json()
+        if not isinstance(libs, list) or all(lib.get("ItemId") or lib.get("Id") for lib in libs if isinstance(lib, dict)):
+            return libs
+        ids: dict[str, str] = {}
+        for path in ("/Library/MediaFolders", None):
+            try:
+                found = self._get(path).json() if path else self._get(f"/Users/{self._admin_user()}/Views").json()
+            except (httpx.HTTPError, ValueError, LookupError, IndexError):
+                continue
+            for it in (found.get("Items") if isinstance(found, dict) else found) or []:
+                if it.get("Id") and it.get("Name"):
+                    ids.setdefault(it["Name"].casefold(), str(it["Id"]))
+            if all(lib.get("ItemId") or (lib.get("Name") or "").casefold() in ids for lib in libs):
+                break
+        return [lib if lib.get("ItemId") or lib.get("Id") else {**lib, "ItemId": ids.get((lib.get("Name") or "").casefold())}
+                for lib in libs]
 
     def _items_page(self, params: dict) -> dict:
+        """Une page de titres. Jellyfin : toujours au nom de l'administrateur, car la clé seule y rend une liste
+        incomplète, sans erreur (Jellyfin 13, chez un ami de Guillaume le 11 décembre 2026 : 140 films au lieu de
+        211, aucune collection). Emby : d'abord avec la clé seule ; refusée, ou vide au premier appel d'une
+        médiathèque, la demande est refaite au nom de l'administrateur."""
+        if self._as_user or self.kind == "jellyfin":
+            return self._user_items(params)
         try:
-            return self._get("/Items", params).json()
+            page = self._get("/Items", params).json()
         except httpx.HTTPStatusError as e:
             if e.response.status_code in (400, 401, 403, 404):
-                return self._get(f"/Users/{self._admin_user()}/Items", params).json()
+                self._as_user = True
+                return self._user_items(params)
+            raise
+        if not page.get("Items") and not params.get("StartIndex"):
+            try:
+                alt = self._user_items(params)
+            except (httpx.HTTPError, LookupError, ValueError):
+                return page
+            if alt.get("Items"):
+                self._as_user = True
+                return alt
+        return page
+
+    def _user_items(self, params: dict) -> dict:
+        """Titres vus par l'administrateur : /Users/{id}/Items (vérifié sur Jellyfin 13 et sur Emby) ; si un
+        Jellyfin ne l'a plus, /Items avec userId en paramètre."""
+        uid = self._admin_user()
+        try:
+            return self._get(f"/Users/{uid}/Items", params).json()
+        except httpx.HTTPStatusError as e:
+            if self.kind == "jellyfin" and e.response.status_code in (404, 405):
+                return self._get("/Items", {**params, "userId": uid}).json()
             raise
 
     FIELDS = "Path,ProviderIds,ProductionYear,OriginalTitle,SeriesId,ParentId,IndexNumber,SeriesName,ImageTags,DateCreated"

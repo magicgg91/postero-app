@@ -1,4 +1,8 @@
 {"entries": [
+ {"version": 49, "date": "2026-12-11", "items": [
+  {"kind": "fix", "text": "Jellyfin 13 : le scan ne trouvait aucun titre, même avec une connexion OK. Les médiathèques sont maintenant bien reconnues."},
+  {"kind": "fix", "text": "Jellyfin : les titres sont lus au nom de l'administrateur, pour n'en oublier aucun (films et collections manquaient)."}
+ ]},
  {"version": 48, "date": "2026-12-11", "items": [
   {"kind": "new", "text": "Réglages › Serveur : un bouton « Scanner » sous la liste des médiathèques, pour scanner juste après avoir testé ou enregistré la connexion."}
  ]},
