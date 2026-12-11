@@ -292,12 +292,14 @@
           <h3>Serveur</h3>
           <p class="muted set-desc">Le serveur multimédia d'où viennent les titres et où partent les affiches.</p>
           <label>Type de serveur
-        <select name="server_kind" data-seg="Emby|Jellyfin">
+        <select name="server_kind" data-seg="Emby|Jellyfin|Plex">
           <option value="emby">Emby</option>
           <option value="jellyfin">Jellyfin</option>
+          <option value="plex">Plex</option>
         </select></label>
           <label><span>URL <span class="srv-de">d'Emby</span></span><input name="emby_url" placeholder="http://emby:8096"></label>
-          <label><span>Clé API <span class="srv-de">d'Emby</span></span><input name="emby_key" type="password" placeholder=""></label>
+          <label><span><span class="key-lbl">Clé API</span> <span class="srv-de">d'Emby</span></span><input name="emby_key" type="password" placeholder="">
+            <small class="seg-hint plex-only">Le jeton X-Plex-Token d'un compte administrateur : <a href="https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/" target="_blank" rel="noopener">où le trouver</a>.</small></label>
           <label><span>Scan automatique <span class="srv-de">d'Emby</span></span>
         <select name="scan_every">
           <option value="0">Jamais (bouton « Scanner » seulement)</option>
@@ -374,6 +376,8 @@
           <option value="poster">Toujours poster.jpg</option>
           <option value="name">Toujours nom-du-film-poster.jpg</option>
         </select></label>
+          <p class="muted note-tight plex-only">Mode fichier avec Plex : cochez « Utiliser les ressources locales » dans les réglages avancés de chaque médiathèque.</p>
+          <label class="check plex-only"><input type="checkbox" name="plex_lock" class="sw" role="switch"> <span>Verrouiller l'affiche envoyée à Plex (API) : une actualisation de Plex ne la remplace plus. Le verrou est levé au retour à l'affiche d'origine.</span></label>
           <label class="check"><input type="checkbox" name="refresh_after" class="sw" role="switch"> <span>Demander un rafraîchissement des images à <span class="srv">Emby</span> après écriture</span></label>
           <label class="check"><input type="checkbox" name="dry_run" class="sw" role="switch"> Mode simulation (n'écrit rien)</label>
         </section>

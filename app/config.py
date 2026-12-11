@@ -14,7 +14,7 @@ _lock = threading.Lock()
 
 # Serveurs multimédias pris en charge (Réglages > Serveur), dans l'ordre des boutons : nom affiché et forme
 # « de … » (élision devant une voyelle). Plex viendra s'ajouter ici avec son connecteur.
-SERVERS = {"emby": ("Emby", "d'Emby"), "jellyfin": ("Jellyfin", "de Jellyfin")}
+SERVERS = {"emby": ("Emby", "d'Emby"), "jellyfin": ("Jellyfin", "de Jellyfin"), "plex": ("Plex", "de Plex")}
 
 
 def server_kind(value) -> str:
@@ -32,7 +32,8 @@ def server_de(cfg: dict | None = None) -> str:
 
 def defaults() -> dict:
     return {
-        # Serveur multimédia : emby ou jellyfin. Les réglages gardent les noms emby_url et emby_key pour les deux.
+        # Serveur multimédia : emby, jellyfin ou plex. Les réglages gardent les noms emby_url et emby_key pour les trois
+        # (emby_key : la clé d'API, ou le jeton de Plex).
         "server_kind": server_kind(os.environ.get("MEDIA_SERVER", "emby")),
         "emby_url": os.environ.get("EMBY_URL", ""),
         "emby_key": os.environ.get("EMBY_API_KEY", ""),
@@ -45,6 +46,7 @@ def defaults() -> dict:
         "import_dir": os.environ.get("IMPORT_DIR", "/import"),
         "write_mode": "file",  # file | api | both
         "refresh_after": True,
+        "plex_lock": False,  # Plex : verrou de l'affiche envoyée par l'API (une actualisation ne la remplace plus)
         "dry_run": True,  # simulation par défaut au premier lancement
         "tmdb_languages": TMDB_LANGUAGES,  # dans l'ordre d'affichage ; « null » : affiches sans texte
         "tmdb_min_width": 1000,  # largeur minimale des affiches TMDB (px) ; les plus petites sont masquées
@@ -142,7 +144,7 @@ def _clean(key, value):
         return value if value in ("file", "api", "both") else "file"
     if key == "movie_naming":
         return value if value in ("auto", "poster", "name") else "auto"
-    if key in ("refresh_after", "dry_run", "tpdb_enabled", "tmdb_enabled", "fanart_enabled", "notify_new", "notify_errors"):
+    if key in ("refresh_after", "plex_lock", "dry_run", "tpdb_enabled", "tmdb_enabled", "fanart_enabled", "notify_new", "notify_errors"):
         return bool(value)
     if key == "tpdb_delay":
         try:

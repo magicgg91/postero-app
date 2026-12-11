@@ -31,9 +31,9 @@ services:
       # OIDC_ALLOWED_USERS: "guillaume"
       # OIDC_ALLOWED_GROUPS: "postero"
       # Optionnel : valeurs initiales, modifiables ensuite dans l'interface.
-      # MEDIA_SERVER: "emby"  # emby ou jellyfin
-      # EMBY_URL: "http://emby:8096"   # URL d'Emby ou de Jellyfin
-      # EMBY_API_KEY: ""               # clé API d'Emby ou de Jellyfin
+      # MEDIA_SERVER: "emby"  # emby, jellyfin ou plex
+      # EMBY_URL: "http://emby:8096"   # URL d'Emby, de Jellyfin ou de Plex
+      # EMBY_API_KEY: ""               # clé API d'Emby ou de Jellyfin, jeton de Plex
       # TMDB_API_KEY: ""
       # FANART_API_KEY: ""   # clé personnelle Fanart.tv (facultative)
       # NOTIFY_URL: ""       # adresse Apprise (ntfy, Telegram, Discord…), facultative
