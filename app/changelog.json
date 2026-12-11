@@ -1,4 +1,7 @@
 {"entries": [
+ {"version": 44, "date": "2026-12-11", "items": [
+  {"kind": "better", "text": "Le docker-compose montre la vérification de l'état de Postero (healthcheck) : visible et réglable."}
+ ]},
  {"version": 43, "date": "2026-12-10", "items": [
   {"kind": "better", "text": "Quoi de neuf : la date de chaque mise à jour est plus visible, en tête de son bloc."}
  ]},

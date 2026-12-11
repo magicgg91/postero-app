@@ -48,6 +48,7 @@ Pour construire l'image vous-même : clonez le dépôt, remplacez la ligne `imag
 | `user` | Utilisateur qui possède vos dossiers de médias (`id` sur l'hôte, `1000:1000` par défaut). Il doit aussi posséder `data/` et `import/`. |
 | `image` | Image publiée (`ghcr.io/magicgg91/postero-app:latest`). `build: .` à la place, dans un clone du dépôt, pour la construire soi-même. |
 | `ports` | Port de l'interface (`8099`). |
+| `healthcheck` | Vérification que l'interface répond (`/api/health`, toutes les 30 s). Le port du test reste `8000`, celui du conteneur, même si vous changez `ports`. |
 | `volumes` | `./data` : réglages, base, sauvegardes, polices (`data/fonts`). `./import` : vos affiches à importer. Médias en lecture et écriture, **aux mêmes chemins que dans Emby ou Jellyfin** (sinon, correspondances de chemins dans les Réglages). |
 | `APP_PASSWORD` | Mot de passe de l'interface. |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME`, `OIDC_ALLOWED_USERS`, `OIDC_ALLOWED_GROUPS` | Connexion OIDC (Authelia, Authentik, Pocket ID…). Adresse de retour : `<PUBLIC_URL>/auth/callback`. |
