@@ -11,6 +11,12 @@ services:
     user: "1000:1000"
     ports:
       - "8099:8000"
+    # Healthcheck : déjà dans l'image (toutes les 30 s, état « healthy » dans docker ps, Portainer…).
+    # À écrire ici seulement pour changer une valeur, par exemple (le port reste 8000, celui du conteneur) :
+    # healthcheck:
+    #   test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+    #   interval: 60s
+    # Ou pour le couper : healthcheck: { disable: true }
     environment:
       TZ: Europe/Paris
       # Connexion (voir le README). Sans l'une ou l'autre, l'interface est ouverte.
