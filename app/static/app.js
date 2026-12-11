@@ -69,6 +69,7 @@ document.body.dataset.tab = "items";
 // Sur téléphone, Import et Journal sont rangés dans les Réglages : l'onglet Réglages reste allumé.
 const UNDER_SETTINGS = ["import", "history"];
 function setTab(tab) {
+  if (S.model && !$("#drawer").hidden && modelDirty() && !confirm(MODEL_LEAVE)) return;
   if (!$("#drawer").hidden) closeDrawer(false);
   // Hors des Réglages, le serveur affiché redevient celui qui est enregistré (choix non enregistré abandonné).
   if (tab !== "settings") { try { setServer(localStorage.getItem("postero.srv")); } catch (_) { /* rien */ } }
@@ -470,20 +471,28 @@ function listPart(search) {
 window.addEventListener("popstate", () => {
   const item = new URLSearchParams(location.search).get("item");
   if (item) { if (S.item?.id !== item || $("#drawer").hidden) guard(openDrawer)(item, false); }
-  else if (!$("#drawer").hidden) showDrawer(false);
+  else if (!$("#drawer").hidden) {
+    // Précédent du navigateur dans un modèle modifié : on reste si la personne le demande.
+    if (S.model && modelDirty() && !confirm(MODEL_LEAVE)) { history.pushState({ model: M.name }, ""); return; }
+    showDrawer(false);
+  }
   if (listPart(location.search) !== listSearch) { listSearch = listPart(location.search); readUrl(); guard(loadItems)(); }
 });
 window.matchMedia("(max-width: 600px)").addEventListener("change", () => guard(loadItems)());
 // Flèches gauche et droite : page précédente ou suivante (hors saisie, tiroir fermé).
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && mdMenu) { closeMdMenu(true); return; }
+  if (document.querySelector("dialog[open]")) return;  // une fenêtre ouverte garde ses touches
   if (e.key === "Escape" && !$("#drawer").hidden) { closeDrawer(); return; }
   if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !$("#drawer").hidden) {
     e.preventDefault();
-    if (!$("#a-go-next").disabled) $("#a-go-next").click();
+    if (S.model) $("#m-save").click();
+    else if (!$("#a-go-next").disabled) $("#a-go-next").click();
     return;
   }
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   if (!$("#drawer").hidden && !e.target.closest("input, select, textarea, [contenteditable]")) {
+    if (S.model) return;
     if (e.key === "ArrowLeft") goNeighbor("prev");
     if (e.key === "ArrowRight") goNeighbor("next");
     return;
@@ -529,7 +538,7 @@ setInterval(() => { if (!$("#tab-items").hidden) showScanAgo(); }, 60000);
 
 // --- éditeur ------------------------------------------------------------------
 const S = { item: null, source: null, thumb: "", style: null, fonts: [], presets: {}, req: 0,
-  tab: "tpdb", tabTouched: false, n: {}, tpdbOn: true, nManual: 0, nRedhead: null, logos: null };
+  tab: "tpdb", tabTouched: false, n: {}, tpdbOn: true, nManual: 0, nRedhead: null, logos: null, model: false };
 
 // Une saison a son propre style retenu (numéro de saison en grand, nom de la série en texte 1).
 const isSeason = (item) => item?.type === "Season";
@@ -585,11 +594,13 @@ function styleIn(saved, item) {
   return s;
 }
 // Style envoyé au serveur : numéro de la saison, couleur unique du logo ; pas de couche saison hors des saisons.
-function styleSend() {
-  const s = clone(S.style);
-  s.season = isSeason(S.item) && s.season.enabled ? { ...s.season, number: S.item.idx ?? null } : { enabled: false };
+function styleSend(style = S.style, item = S.item) {
+  const s = clone(style);
+  s.season = isSeason(item) && s.season.enabled ? { ...s.season, number: item.idx ?? null } : { enabled: false };
   s.logo = { ...s.logo, enabled: s.logo.enabled && !!s.logo.ref, mono: s.logo.mono_on ? s.logo.mono_color : "" };
-  s.badges = { ...s.badges, items: qualityBadges(S.item, s.badges) };
+  s.badges = { ...s.badges, items: qualityBadges(item, s.badges) };
+  // Modèle : le texte 2 est vide sur l'exemple ; « Texte 2 » montre sa place pendant que son bloc est ouvert.
+  if (S.model && style === S.style && S.sec === "Texte 2" && !String(s.texts[1]?.text || "").trim()) s.texts[1].text = "Texte 2";
   return s;
 }
 // Badges posés pour ce titre : sa qualité dans Emby, limitée aux badges cochés ; Dolby Vision remplace HDR.
@@ -604,7 +615,7 @@ const store = {
   set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* plein ou bloqué */ } },
 };
 const styleKey = (item) => isSeason(item) ? "postero.style.season" : "postero.style";
-const rememberStyle = () => { if (S.item && S.style) store.set(styleKey(S.item), styleOut(S.style, S.item)); };
+const rememberStyle = () => { if (S.item && S.style && !S.model) store.set(styleKey(S.item), styleOut(S.style, S.item)); };
 // « Telle quelle » retenu par type de source (TMDB et l'affiche de la série, fond d'une saison, sont retouchées
 // par défaut, les autres non).
 const rawPref = (kind) => store.get("postero.raw")?.[kind] ?? (kind !== "tmdb" && kind !== "series");
@@ -627,12 +638,19 @@ function showDrawer(on) {
   if (on === open) return;
   if (on) scrollBefore = window.scrollY;
   $("#drawer").hidden = !on;
+  if (!on && S.model) endModel();
   document.body.classList.toggle("modal-open", on);
   window.scrollTo(0, on ? 0 : scrollBefore);
 }
 
 function closeDrawer(useHistory = true) {
   if ($("#drawer").hidden) return;
+  if (S.model) {  // éditeur d'un modèle : retour aux Réglages, après confirmation s'il a été modifié
+    if (useHistory && modelDirty() && !confirm(MODEL_LEAVE)) return;
+    M.leaving = true;
+    if (useHistory && history.state?.model) history.back(); else showDrawer(false);
+    return;
+  }
   if (useHistory && history.state?.item) { history.back(); return; }
   const u = new URLSearchParams(location.search);
   u.delete("item");
@@ -643,6 +661,7 @@ function closeDrawer(useHistory = true) {
 // push : true ajoute une entrée d'historique (ouverture depuis la grille) ; "replace" la remplace
 // (passage au titre voisin : Précédent du navigateur et Échap ramènent toujours à la grille).
 async function openDrawer(id, push = true) {
+  if (S.model) endModel();
   if (push) {
     const u = new URLSearchParams(location.search);
     u.set("item", id);
@@ -899,7 +918,7 @@ $("#m-file").addEventListener("change", guard(async (e) => {
 }));
 // Coller une image (ou une adresse d'image) n'importe où dans la fiche, hors des champs de texte.
 document.addEventListener("paste", (e) => {
-  if ($("#drawer").hidden || !S.item) return;
+  if ($("#drawer").hidden || !S.item || S.model) return;
   const file = [...(e.clipboardData?.files || [])].find((f) => f.type.startsWith("image/"));
   if (file) { e.preventDefault(); guard(addFile)(file); return; }
   const t = e.target;
@@ -1068,6 +1087,7 @@ function openSec(name) {
     if (d.open !== on) d.open = on;
   }
   document.querySelectorAll("#style .insp-tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.sec === name)));
+  if (S.model && (name === "Texte 2") !== (S.sec === "Texte 2")) schedulePreview(0);  // « Texte 2 » montré ou retiré
   S.sec = name;
   if (name) store.set("postero.inspSec", name);
 }
@@ -1137,7 +1157,8 @@ function buildStyle() {
   logoToggle.id = "logo-on";
   logoToggle.addEventListener("input", () => { pickLogo(); renderLogos(); hints(); });
   parts.push(section("Logo", logoOn, () => !lo.enabled ? "désactivé" : S.logos && !S.logos.length ? "aucun logo" : "à la place du texte 1", logoToggle,
-    el("p", { class: "note wide" }, "Logo du titre (TMDB), à la place du texte 1 : choisir un logo l'active."),
+    el("p", { class: "note wide" }, S.model ? "Sur chaque titre, son logo TMDB à la place du texte 1. Ici, un logo d'exemple."
+      : "Logo du titre (TMDB), à la place du texte 1 : choisir un logo l'active."),
     el("div", { id: "logo-pick", class: "thumbs logo-pick wide" }),
     field("Largeur %", num(lo, "width", 10, 100), "", "Largeur max (%)"), field("Hauteur %", num(lo, "height", 5, 60), "", "Hauteur max (%)"),
     field("Couleur", color(lo, "mono_color"), "", "Couleur unique (case « Une seule couleur »)"),
@@ -1151,22 +1172,26 @@ function buildStyle() {
     // Croix : vide le texte d'un geste ; le texte 1 vidé propose de remettre le nom du titre.
     const ta = bind(t, "text", el("textarea", { rows: 2 }, t.text));
     const clear = el("button", { type: "button", class: "clear", "aria-label": "Vider le texte", title: "Vider le texte" }, "✕");
-    const back = el("button", { type: "button", class: "link back-title" }, "Remettre le titre");
+    const back = el("button", { type: "button", class: "link back-title not-model" }, "Remettre le titre");
     const put = (v) => { ta.value = v; ta.dispatchEvent(new Event("input", { bubbles: true })); ta.focus(); };
     clear.addEventListener("click", () => put(""));
     back.addEventListener("click", () => put(titleOf(S.item)));
     const sync = () => { clear.hidden = !ta.value; back.hidden = i !== 0 || !!ta.value.trim(); };
     ta.addEventListener("input", sync); sync();
+    // Modèle : le texte vient de chaque titre ; seuls ses réglages se modifient ici.
+    const mNote = S.model ? el("p", { class: "note wide" }, i === 0 ? "Le nom de chaque titre (ou le texte 1 de sa fiche)."
+      : "Le texte 2 se remplit dans la fiche d'un titre. Ici, « Texte 2 » montre sa place.") : "";
     parts.push(section(`Texte ${i + 1}`, () => textOn(t) && !!String(t.text || "").trim() && !(i === 0 && logoOn()),
-      () => !textOn(t) ? "désactivé" : i === 0 && logoOn() ? "remplacé par le logo" : short(t.text), sw(t, `Texte ${i + 1} sur l'affiche`),
-      field("Texte", el("span", { class: "ta-wrap" }, ta, clear), "wide"), back, ...textFields(t)));
+      () => !textOn(t) ? "désactivé" : i === 0 && logoOn() ? "remplacé par le logo"
+        : S.model ? (i === 0 ? "nom du titre" : "texte de la fiche") : short(t.text), sw(t, `Texte ${i + 1} sur l'affiche`),
+      mNote, field("Texte", el("span", { class: "ta-wrap" }, ta, clear), "wide not-model"), back, ...textFields(t)));
   });
   const ba = st.badges;
   const qs = quality(S.item);
   parts.push(section("Badges de qualité", () => ba.enabled, () => !ba.enabled ? "désactivé"
     : qualityBadges(S.item, ba).join(" · ").replace("DV", "Dolby Vision").replace("ATMOS", "Atmos") || "aucun pour ce titre",
     sw(ba, `Badges 4K, HDR, Dolby Vision, Atmos (lus dans ${SRV})`),
-    el("p", { class: "note wide" }, qs.length ? `Ce titre : ${qs.join(", ").replace("DV", "Dolby Vision").replace("ATMOS", "Atmos")}.`
+    el("p", { class: "note wide" }, qs.length ? `${S.model ? "Affiche d'exemple" : "Ce titre"} : ${qs.join(", ").replace("DV", "Dolby Vision").replace("ATMOS", "Atmos")}.`
       : S.item.type === "Movie" ? "Aucune qualité particulière connue pour ce film (relancez un scan si besoin)." : "Les badges ne concernent que les films."),
     el("div", { class: "f checks" },
       el("label", { class: "toggle" }, check(ba, "show_4k"), "4K"), el("label", { class: "toggle" }, check(ba, "show_hdr"), "HDR"),
@@ -1177,7 +1202,7 @@ function buildStyle() {
     field("Coul. texte", color(ba, "color"), "", "Couleur du texte"), field("Coul. fond", color(ba, "bg"), "", "Couleur du fond")));
   if (isSeason(S.item)) {
     const se = st.season;
-    const bg = el("button", { type: "button", class: "small wide", disabled: !S.seriesFig,
+    const bg = el("button", { type: "button", class: "small wide not-model", disabled: !S.seriesFig,
       title: "L'affiche actuelle de la série, avec le numéro de saison par-dessus" }, "Prendre l'affiche de la série comme fond");
     bg.addEventListener("click", () => { if (S.seriesFig) { showTab("emby", true); S.seriesFig.click(); } });
     parts.push(section("Numéro de saison", () => se.enabled, () => se.enabled
@@ -1206,7 +1231,10 @@ function buildStyle() {
 // modèles de style
 async function loadPresets() {
   S.presets = await api("/api/presets");
-  $("#preset").replaceChildren(el("option", { value: "" }, "Modèle de style…"), ...Object.keys(S.presets).map((n) => el("option", { value: n }, n)));
+  const names = Object.keys(S.presets);
+  $("#preset").replaceChildren(el("option", { value: "" }, "Modèle de style…"), ...names.map((n) => el("option", { value: n }, n)));
+  $("#sum-models").textContent = names.length ? plural(names.length, "modèle") : "Aucun modèle";
+  if ($("#tab-settings").dataset.sub === "set-models" && !S.model) guard(renderModels)();
 }
 $("#preset").addEventListener("change", () => {
   const p = S.presets[$("#preset").value];
@@ -1289,6 +1317,216 @@ $("#preset-del").addEventListener("click", guard(async () => {
   await api("/api/presets/" + encodeURIComponent(n), { method: "DELETE" });
   await loadPresets();
 }));
+
+// --- Réglages › Modèles de style (maquette B du 11 décembre 2026) ----------------------------------------
+// La page montre chaque modèle sur l'affiche d'exemple livrée avec Postero. « Modifier » ouvre la fiche en mode
+// modèle : l'aperçu en grand et les retouches, sans les sources ni l'écriture. L'exemple (film ou saison) ne
+// se pose jamais sur un titre ; le serveur le refuse aussi.
+const MODEL_LEAVE = "Quitter sans enregistrer les changements du modèle ?";
+const SAMPLE_SRC = { kind: "sample", ref: "" };
+const SAMPLE_LOGO = { file_path: "sample", thumb: "/static/sample-logo.png", lang: "exemple", width: 1204, height: 301 };
+const M = { name: "", isNew: false, saved: "", ex: "movie", leaving: false };
+const sampleItem = (kind) => kind === "season"
+  ? { id: "sample", type: "Season", display: "Saison 1", series_name: "La Nuit des montagnes", idx: 1, quality: "" }
+  : { id: "sample", type: "Movie", display: "La Nuit des montagnes", quality: "4K,HDR" };
+// Un modèle qui pose le numéro de saison se montre sur la saison d'exemple, les autres sur le film.
+const modelEx = (p) => (p?.season?.enabled ? "season" : "movie");
+function modelStyle(p, item) {
+  const st = styleIn(p ? presetOut(p) : null, item);
+  if (st.logo.enabled) st.logo.ref = "sample";
+  return st;
+}
+const modelCur = () => JSON.stringify(presetOut(styleOut(S.style, S.item)));
+const modelDirty = () => !!S.model && !M.leaving && (M.isNew || modelCur() !== M.saved);
+
+function modelHead() {
+  $("#d-title").textContent = `${M.isNew ? "Nouveau modèle" : "Modèle"} « ${M.name} »`;
+  $("#d-meta").textContent = "";
+  $("#d-back span").textContent = " Modèles";
+  $("#d-back").title = "Retour aux modèles (Échap)";
+  $("#m-dup").hidden = M.isNew;
+  $("#m-del").textContent = M.isNew ? "Abandonner" : "Supprimer";
+  document.querySelectorAll(".m-ex button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.ex === M.ex)));
+}
+function openModel(name, isNew = false) {
+  const p = isNew ? null : S.presets[name];
+  if (!isNew && !p) { toast(`Aucun modèle « ${name} »`); return; }
+  Object.assign(M, { name, isNew, ex: modelEx(p), leaving: false });
+  S.model = true;
+  S.item = sampleItem(M.ex);
+  S.style = modelStyle(p, S.item);
+  M.saved = isNew ? "" : modelCur();
+  Object.assign(S, { source: SAMPLE_SRC, thumb: "", seriesFig: null, logos: [SAMPLE_LOGO] });
+  $("#raw").checked = false;
+  $("#preview").removeAttribute("src");
+  $("#drawer").classList.add("model");
+  modelHead();
+  buildStyle();
+  history.pushState({ model: name }, "");
+  showDrawer(true);
+  schedulePreview(0);
+}
+function endModel() {
+  S.model = false;
+  M.leaving = false;
+  $("#drawer").classList.remove("model");
+  $("#d-back span").textContent = " Titres";
+  $("#d-back").title = "Retour aux titres (Échap)";
+  S.item = null; S.source = null; S.logos = null;
+  if ($("#tab-settings").dataset.sub === "set-models") guard(renderModels)();
+}
+// Film ou saison d'exemple : le même style, vu sur l'un ou l'autre.
+function setEx(kind) {
+  if (!S.model || kind === M.ex) return;
+  M.ex = kind;
+  S.item = sampleItem(kind);
+  S.style.texts[0].text = titleOf(S.item);
+  modelHead(); buildStyle(); schedulePreview(0);
+}
+document.querySelectorAll(".m-ex button").forEach((b) => b.addEventListener("click", () => setEx(b.dataset.ex)));
+
+// Nom d'un modèle (nouveau, renommer, dupliquer) : un nom déjà pris est refusé.
+let ndSync = () => {};
+function askName(title, value, ok, except = "") {
+  const d = $("#name-dlg");
+  $("#nd-title").textContent = title;
+  $("#nd-ok").textContent = ok;
+  $("#nd-name").value = value;
+  ndSync = () => {
+    const n = $("#nd-name").value.trim();
+    const taken = !!n && n !== except && Object.hasOwn(S.presets, n);
+    $("#nd-warn").hidden = !taken;
+    $("#nd-ok").disabled = !n || taken || n === except;
+  };
+  ndSync();
+  d.returnValue = "";
+  return new Promise((res) => {
+    d.addEventListener("close", () => res(d.returnValue === "ok" ? $("#nd-name").value.trim().slice(0, 60) : null), { once: true });
+    d.showModal();
+    $("#nd-name").select();
+  });
+}
+$("#nd-name").addEventListener("input", () => ndSync());
+$("#nd-ok").value = "ok";
+$("#nd-cancel").addEventListener("click", () => $("#name-dlg").close(""));
+$("#name-dlg").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(""); });  // clic à côté
+
+// Le lot garde le nom du modèle choisi : il suit un renommage ou une suppression.
+function presetGone(oldName, newName = "") {
+  if (LQ.preset === oldName) { LQ.preset = newName; saveLq(); }
+}
+async function newModel() {
+  const n = await askName("Nouveau modèle", "", "Créer");
+  if (n) openModel(n, true);
+}
+async function saveModel() {
+  const name = M.name, created = M.isNew;
+  await api("/api/presets/" + encodeURIComponent(name), { method: "PUT", json: presetOut(styleOut(S.style, S.item)) });
+  M.isNew = false; M.saved = modelCur();
+  await loadPresets();
+  toast(created ? `Modèle « ${name} » créé` : `Modèle « ${name} » enregistré`, true);
+  closeDrawer();
+}
+async function renameModel(name, inEditor = false) {
+  const n = await askName("Renommer le modèle", name, "Renommer", name);
+  if (!n) return;
+  if (!(inEditor && M.isNew)) {
+    await api(`/api/presets/${encodeURIComponent(name)}/rename`, { json: { name: n } });
+    presetGone(name, n);
+    await loadPresets();
+  }
+  if (inEditor) { M.name = n; modelHead(); history.replaceState({ model: n }, ""); }
+  toast(`Modèle renommé en « ${n} »`, true);
+}
+// Depuis la page : une copie tout de suite. Depuis l'éditeur : les réglages en cours sous un autre nom, et
+// l'éditeur continue sur la copie (le modèle d'origine ne change pas).
+async function dupModel(name, inEditor = false) {
+  const n = await askName("Dupliquer le modèle", `${name} (copie)`, "Dupliquer");
+  if (!n) return;
+  const style = inEditor ? presetOut(styleOut(S.style, S.item)) : S.presets[name];
+  await api("/api/presets/" + encodeURIComponent(n), { method: "PUT", json: style });
+  if (inEditor) { Object.assign(M, { name: n, isNew: false }); M.saved = modelCur(); modelHead(); history.replaceState({ model: n }, ""); }
+  await loadPresets();
+  toast(inEditor ? `Copie « ${n} » enregistrée : vous la modifiez` : `Copie « ${n} » enregistrée`, true);
+}
+async function deleteModel(name, inEditor = false) {
+  if (inEditor && M.isNew) { M.leaving = true; closeDrawer(); return; }  // jamais enregistré : rien à supprimer
+  if (!confirm(`Supprimer le modèle « ${name} » ?`)) return;
+  await api("/api/presets/" + encodeURIComponent(name), { method: "DELETE" });
+  presetGone(name);
+  if (inEditor) { M.leaving = true; closeDrawer(); }
+  await loadPresets();
+  toast(`Modèle « ${name} » supprimé`, true);
+}
+$("#m-cancel").addEventListener("click", () => closeDrawer());
+$("#m-save").addEventListener("click", guard(saveModel));
+$("#m-rename").addEventListener("click", guard(() => renameModel(M.name, true)));
+$("#m-dup").addEventListener("click", guard(() => dupModel(M.name, true)));
+$("#m-del").addEventListener("click", guard(() => deleteModel(M.name, true)));
+
+// Menu « ⋯ » d'une carte : Renommer, Dupliquer, Supprimer.
+let mdMenu = null;
+function closeMdMenu(focus = false) {
+  if (!mdMenu) return;
+  mdMenu.btn.setAttribute("aria-expanded", "false");
+  mdMenu.el.remove();
+  if (focus) mdMenu.btn.focus();
+  mdMenu = null;
+}
+function toggleMdMenu(btn, name) {
+  const again = mdMenu?.btn === btn;
+  closeMdMenu();
+  if (again) return;
+  const item = (label, fn, cls = "") => el("button", { type: "button", role: "menuitem", class: cls,
+    onclick: () => { closeMdMenu(); guard(fn)(); } }, label);
+  const m = el("div", { class: "md-menu", role: "menu" },
+    item("Renommer", () => renameModel(name)), item("Dupliquer", () => dupModel(name)), item("Supprimer", () => deleteModel(name), "danger"));
+  btn.closest(".md-card").append(m);
+  btn.setAttribute("aria-expanded", "true");
+  mdMenu = { el: m, btn };
+  m.firstChild.focus();
+}
+document.addEventListener("pointerdown", (e) => { if (mdMenu && !e.target.closest(".md-menu, .md-more")) closeMdMenu(); });
+
+// Aperçus des cartes : demandés l'un après l'autre, gardés par style le temps de la session.
+const MD = { cache: new Map(), req: 0 };
+async function renderModels() {
+  const req = ++MD.req;
+  closeMdMenu();
+  const names = Object.keys(S.presets);
+  const jobs = [];
+  const cards = names.map((name) => {
+    const item = sampleItem(modelEx(S.presets[name]));
+    const st = modelStyle(S.presets[name], item);
+    const img = el("img", { alt: "" });
+    jobs.push([img, styleSend(st, item)]);
+    const more = el("button", { type: "button", class: "md-more", "aria-label": `Autres actions pour « ${name} »`, "aria-haspopup": "menu", "aria-expanded": "false" }, "⋯");
+    more.addEventListener("click", () => toggleMdMenu(more, name));
+    return el("article", { class: "md-card" },
+      el("button", { type: "button", class: "md-pv", "aria-label": `Modifier le modèle « ${name} »`, onclick: () => openModel(name) }, img),
+      el("b", { title: name }, name),
+      el("small", {}, presetChips(st).join(" · ")),
+      el("div", { class: "md-bt" }, el("button", { type: "button", onclick: () => openModel(name) }, "Modifier"), more));
+  });
+  $("#md-grid").replaceChildren(
+    ...(names.length ? [] : [el("p", { class: "muted md-empty" }, "Aucun modèle pour l'instant. Créez-en un ici, ou depuis la fiche d'un titre (« Enregistrer » au-dessus des retouches).")]),
+    ...cards,
+    el("button", { type: "button", class: "md-card md-add", onclick: guard(newModel) }, el("span", { "aria-hidden": "true" }, "+"), "Nouveau modèle"));
+  for (const [img, style] of jobs) {
+    const key = JSON.stringify(style);
+    let url = MD.cache.get(key);
+    if (!url) {
+      try {
+        const r = await api("/api/preview", { json: { source: SAMPLE_SRC, style } });
+        url = URL.createObjectURL(await r.blob());
+      } catch (e) { img.classList.add("err"); continue; }
+      MD.cache.set(key, url);
+      if (MD.cache.size > 80) { const [k, u] = MD.cache.entries().next().value; MD.cache.delete(k); URL.revokeObjectURL(u); }
+    }
+    if (req !== MD.req) return;
+    img.src = url;
+  }
+}
 
 // Fiche d'une série ou d'une saison : la série d'abord, puis ses saisons ; un clic ouvre la fiche, celle qui est
 // ouverte est encadrée (maquette du 9 décembre 2026). Les saisons ne sont plus dans la grille : on y vient d'ici.
@@ -2535,6 +2773,7 @@ function onSubOpen(id) {
   $(".sub-head .sub-back").lastChild.textContent = id === "set-news" ? "À propos" : "Réglages";
   $("#set-head-back").hidden = id !== "set-news";
   if (id === "set-about") renderAbout();
+  if (id === "set-models") guard(renderModels)();
   if (id === "set-news" && NEWS) {
     renderNews();
     if (NEWS.latest > NEWS.seen) guard(markNews)({ seen: NEWS.latest });  // la page est lue : bandeau et pastilles s'en vont
