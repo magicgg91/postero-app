@@ -59,7 +59,7 @@ def make_tmdb(cfg: dict | None = None) -> Tmdb:
 # Chemins ouverts sans session : page de connexion et ce qu'elle charge, santé du conteneur.
 # Accessible sans connexion (page de connexion et ce qu'elle charge). Comparé au chemin normalisé : un chemin
 # avec « .. » ou « // » n'est jamais public.
-PUBLIC_PATHS = {"/api/health", "/static/style.css", "/static/login.js", "/manifest.webmanifest",
+PUBLIC_PATHS = {"/api/health", "/static/style.css", "/static/login.js", "/static/boot.js", "/manifest.webmanifest",
                 "/sw.js", "/static/offline.html"}
 PUBLIC_PREFIXES = ("/auth/", "/static/icons/", "/static/fonts/")
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
@@ -124,6 +124,39 @@ async def revalidate_ui(request: Request, call_next):
     p = request.url.path
     if p in ("/", "/manifest.webmanifest") or (p.startswith("/static/") and p.endswith((".css", ".js", ".html"))):
         resp.headers.setdefault("Cache-Control", "no-cache")
+    return resp
+
+
+# En-têtes de sécurité sur toutes les réponses. Scripts : seulement ceux de Postero ; images : Postero, et les
+# vignettes TMDB et Fanart.tv que le navigateur charge directement ; jamais dans un cadre d'un autre site.
+CSP = "; ".join([
+    "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https://image.tmdb.org https://assets.fanart.tv", "font-src 'self'",
+    "connect-src 'self'", "manifest-src 'self'", "worker-src 'self'", "object-src 'none'",
+    "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'",
+])
+SECURITY_HEADERS = {
+    "Content-Security-Policy": CSP,
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+}
+
+
+def _https(request: Request) -> bool:
+    return request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").split(",")[0].strip() == "https"
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    resp = await call_next(request)
+    for k, v in SECURITY_HEADERS.items():
+        resp.headers.setdefault(k, v)
+    if _https(request):  # HSTS n'a de sens (et n'est lu) qu'en HTTPS
+        resp.headers.setdefault("Strict-Transport-Security", "max-age=15552000")
     return resp
 
 
@@ -1990,8 +2023,7 @@ def _base(request: Request) -> str:
 def _secure(request: Request) -> bool:
     """Cookie « Secure » dès que la page est servie en HTTPS : PUBLIC_URL, adresse vue par uvicorn, ou en-tête
     X-Forwarded-Proto du reverse proxy (même non déclaré : demander Secure en trop ne présente aucun risque)."""
-    return (os.environ.get("PUBLIC_URL", "").startswith("https://") or request.url.scheme == "https"
-            or request.headers.get("x-forwarded-proto", "").split(",")[0].strip() == "https")
+    return os.environ.get("PUBLIC_URL", "").startswith("https://") or _https(request)
 
 
 def _login_page(request: Request) -> HTMLResponse:

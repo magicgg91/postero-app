@@ -27,3 +27,31 @@ def test_import_image_refuses_other_formats(env):
     (imp / "faux.jpg").write_bytes(_tiff())
     r = client.get("/api/import/image", params={"rel": "faux.jpg"})
     assert r.status_code == 400 and "JPEG" in r.json()["detail"]
+
+
+def test_security_headers_everywhere(env):
+    """SEC-07 : CSP, anti-cadre, nosniff… sur les pages, l'API et les erreurs ; HSTS seulement en HTTPS."""
+    client = env[0]
+    for path in ("/", "/api/items", "/api/nope", "/static/app.js"):
+        h = client.get(path).headers
+        assert "script-src 'self'" in h["content-security-policy"] and "frame-ancestors 'none'" in h["content-security-policy"]
+        assert h["x-content-type-options"] == "nosniff" and h["x-frame-options"] == "DENY"
+        assert h["referrer-policy"] == "same-origin" and "camera=()" in h["permissions-policy"]
+        assert "strict-transport-security" not in h
+    assert "max-age" in client.get("/", headers={"X-Forwarded-Proto": "https"}).headers["strict-transport-security"]
+
+
+def test_pages_have_no_inline_script_and_no_third_party_font():
+    """SEC-07, PERF-02, RGPD-01 : aucun script dans la page (CSP stricte), polices servies par Postero."""
+    from pathlib import Path
+    static = Path(__file__).resolve().parent.parent / "app" / "static"
+    import re
+    for page in ("index.html", "login.html"):
+        html = (static / page).read_text()
+        assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", html), page
+        assert "googleapis" not in html and "gstatic" not in html, page
+        assert "/static/fonts/inter-latin.woff2" in html
+    css = (static / "style.css").read_text()
+    assert "googleapis" not in css and "font-display:swap" in css
+    for f in re.findall(r"url\(/static/fonts/([^)]+)\)", css):
+        assert (static / "fonts" / f).is_file(), f
