@@ -1,3 +1,4 @@
+// @ts-check
 // Page de connexion : affiche le mot de passe et/ou le bouton OIDC selon la configuration du serveur.
 (async () => {
   const q = new URLSearchParams(location.search);

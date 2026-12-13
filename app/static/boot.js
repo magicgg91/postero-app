@@ -1,3 +1,4 @@
+// @ts-check
 // Réglages de cet appareil posés avant l'affichage, pour éviter un éclair : mode clair ou sombre, largeur du
 // panneau des filtres et taille des vignettes. Fichier à part (et non dans la page) : la politique de sécurité
 // du contenu (CSP) n'autorise que les scripts servis par Postero.

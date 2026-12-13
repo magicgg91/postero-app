@@ -1,4 +1,7 @@
+// @ts-check
 "use strict";
+// Types vérifiés sans compilation (jsconfig.json, « tsc -p jsconfig.json » en CI). $ rend un élément HTML.
+/** @type {(s: string, r?: ParentNode) => any} */
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);
@@ -40,6 +43,7 @@ function setServer(kind, keep = true) {
 }
 try { setServer(localStorage.getItem("postero.srv")); } catch (_) { setServer("emby"); }
 
+/** @param {string} path @param {{ json?: any, body?: any, headers?: any, method?: string, [k: string]: any }} [opts] */
 async function api(path, opts = {}) {
   const o = { ...opts };
   if (o.json !== undefined) {
@@ -172,7 +176,7 @@ function syncCols() {
   const firstIndex = (F.page - 1) * F.n;
   F.cols = cols;
   F.n = F.rows * F.cols;
-  try { localStorage.setItem("postero.cols", cols); } catch { /* stockage indisponible */ }
+  try { localStorage.setItem("postero.cols", String(cols)); } catch { /* stockage indisponible */ }
   limitLabels();
   F.page = Math.floor(firstIndex / F.n) + 1;
   writeUrl(false);
@@ -188,8 +192,8 @@ function writeUrl(push) {
   if (F.missing) u.set("missing", "1");
   if (F.new) u.set("new", "1");
   if (F.sort !== "alpha") u.set("sort", F.sort);
-  if (F.page > 1) u.set("page", F.page);
-  if (F.rows !== 10) u.set("rows", F.rows);
+  if (F.page > 1) u.set("page", String(F.page));
+  if (F.rows !== 10) u.set("rows", String(F.rows));
   const url = location.pathname + (u.toString() ? "?" + u : "");
   if (url !== location.pathname + location.search) history[push ? "pushState" : "replaceState"](null, "", url);
   listSearch = listPart(location.search);
@@ -382,10 +386,10 @@ function tile(it) {
 }
 
 async function loadItems() {
-  const p = new URLSearchParams({
+  const p = new URLSearchParams(/** @type {any} */ ({
     type: F.type, library: F.lib, q: F.q, status: F.status, limit: F.n, offset: (F.page - 1) * F.n,
     missing: F.missing, new: F.new, sort: F.sort,
-  });
+  }));
   skeletons(F.n);
   const d = await api("/api/items?" + p);
   const pages = Math.max(1, Math.ceil(d.total / F.n));
@@ -438,7 +442,7 @@ $("#f-limit").addEventListener("change", (e) => {
   const firstIndex = (F.page - 1) * F.n;
   F.rows = Number(e.target.value);
   F.n = F.rows * F.cols;
-  localStorage.setItem("postero.rows", F.rows);
+  localStorage.setItem("postero.rows", String(F.rows));
   F.page = Math.floor(firstIndex / F.n) + 1;
   writeUrl(true);
   guard(loadItems)();
@@ -651,7 +655,7 @@ function thumb(kind, ref, src, caption) {
 // La fiche remplace la liste sous le menu ; ?item= dans l'adresse la rouvre au rechargement
 // et le bouton Précédent du navigateur la ferme. La position dans la grille est restaurée.
 // Hauteur réelle du menu (il passe sur deux lignes sur petit écran) : l'en-tête de la fiche se colle dessous.
-new ResizeObserver(([e]) => document.documentElement.style.setProperty("--head-h", e.target.offsetHeight + "px"))
+new ResizeObserver(([e]) => document.documentElement.style.setProperty("--head-h", /** @type {HTMLElement} */ (e.target).offsetHeight + "px"))
   .observe($("header"));
 let scrollBefore = 0;
 // La fiche remplace la grille (le menu reste à côté sur ordinateur) : le focus va sur son titre à l'ouverture,
@@ -662,7 +666,7 @@ function showDrawer(on) {
   if (on === open) return;
   if (on) {
     scrollBefore = window.scrollY;
-    const a = document.activeElement;
+    const a = /** @type {HTMLElement} */ (document.activeElement);
     drawerOpener = a && a !== document.body ? { el: a, id: a.dataset?.id } : null;
   }
   $("#drawer").hidden = !on;
@@ -697,6 +701,7 @@ function closeDrawer(useHistory = true) {
 
 // push : true ajoute une entrée d'historique (ouverture depuis la grille) ; "replace" la remplace
 // (passage au titre voisin : Précédent du navigateur et Échap ramènent toujours à la grille).
+/** @param {string} id @param {boolean | "replace"} [push] */
 async function openDrawer(id, push = true) {
   if (S.model) endModel();
   if (push) {
@@ -751,7 +756,7 @@ async function loadNeighbors(id) {
   for (const k of ["prev", "next"]) { $("#d-" + k).disabled = true; $("#d-" + k).title = ""; }
   $("#d-pos").textContent = "";
   $("#a-go-next").disabled = true;
-  const p = new URLSearchParams({ type: F.type, library: F.lib, q: F.q, status: F.status, missing: F.missing, new: F.new, sort: F.sort });
+  const p = new URLSearchParams(/** @type {any} */ ({ type: F.type, library: F.lib, q: F.q, status: F.status, missing: F.missing, new: F.new, sort: F.sort }));
   const d = await api(`/api/items/${id}/neighbors?` + p);
   if (req !== NB.req) return;
   Object.assign(NB, { prev: d.prev, next: d.next });
@@ -1103,7 +1108,7 @@ function hints() {
     document.querySelectorAll(box).forEach((b, i) => b.querySelector(".dot")?.classList.toggle("lit", !!ACTIVE[i]?.()));
   }
   // Couche coupée : ses réglages restent modifiables, grisés.
-  document.querySelectorAll("#style > .sec").forEach((x) => { const i = x.querySelector(":scope > .sw"); x.lastChild.classList.toggle("off", !!i && !i.checked); });
+  document.querySelectorAll("#style > .sec").forEach((x) => { const i = x.querySelector(":scope > .sw"); x.lastElementChild.classList.toggle("off", !!i && !i.checked); });
 }
 function section(title, active, hint, toggle, ...body) {
   HINTS.push(hint);
@@ -2218,7 +2223,7 @@ async function loadSettings() {
   toolSummaries().catch(() => {});
   savedKind = s.server_kind;
   showScanInfo(s.scan);
-  renderEmbyLibs(s).catch(() => {});
+  renderEmbyLibs().catch(() => {});
   const env = s.exclude_dirs_env || [];
   $("#exclude-env").hidden = !env.length;
   $("#exclude-env").textContent = env.length ? `Toujours exclus par la variable EXCLUDE_DIRS du compose : ${env.join(" ; ")}` : "";
@@ -2597,7 +2602,7 @@ function renderQuick(total, pages) {
       guard(loadItems)();
     } }, "Effacer")] : []));
   // Pastille du bouton Filtres : les filtres actifs qu'on ne voit pas (le type a ses onglets sur petit écran).
-  const n = (F.status !== "todo") + !!F.lib + F.missing + F.new + (!small.matches && !!F.type);
+  const n = [F.status !== "todo", !!F.lib, F.missing, F.new, !small.matches && !!F.type].filter(Boolean).length;
   for (const c of document.querySelectorAll("#filters-open .count")) { c.hidden = !n; c.textContent = String(n); }
   $("#filters-open").setAttribute("aria-label", n ? `Filtres (${n} actif${n > 1 ? "s" : ""})` : "Filtres");
   $("#sheet-done").textContent = total ? `Voir ${fmt(total)} titre${total > 1 ? "s" : ""}` : "Aucun titre";
@@ -2985,7 +2990,7 @@ function renderLq() {
   const stPills = lqStatus().map(([k, label]) => lqPill(label, o.counts[k], LQ.status === k, () => lqSet("status", k)));
   $("#lq-titres").replaceChildren(lqRow("type", "Type", typePills), lqRow("libs", "Médiathèques", libPills), lqRow("status", "Statut", stPills));
 
-  const choice = (key, list, cur, label, why = () => "", ok = () => true) => {
+  const choice = (key, list, cur, label, why = (_k) => "", ok = (_k) => true) => {
     const opts = list.map(([k, l]) => ({ label: l, on: cur === k, dis: !ok(k), why: why(k), pick: () => lqSet(key, k) }));
     const pills = opts.map((x) => lqPill(x.label, null, x.on, x.pick, x.dis, x.why));
     return lqRow(key, label, pills, { value: (list.find(([k]) => k === cur) || [, ""])[1], options: opts });
