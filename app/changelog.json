@@ -1,4 +1,17 @@
 {"entries": [
+ {"version": 50, "date": "2026-12-13", "items": [
+  {"kind": "better", "text": "Sécurité renforcée : connexion freinée après plusieurs mots de passe faux, même par script, et sessions mieux protégées."},
+  {"kind": "new", "text": "Réglages › Compte : « Déconnecter tous les appareils »."},
+  {"kind": "better", "text": "Après cette mise à jour, il faut se reconnecter une fois."},
+  {"kind": "better", "text": "Seules les images JPEG, PNG et WebP sont acceptées (import, ajout par adresse, envoi)."},
+  {"kind": "fix", "text": "Import : la zone de dépôt des fichiers et le bouton pour relire le dossier fonctionnent."},
+  {"kind": "better", "text": "Les polices sont livrées avec Postero : plus aucune requête vers Google."},
+  {"kind": "better", "text": "Interface plus rapide : réponses compressées et fichiers gardés en cache."},
+  {"kind": "new", "text": "Une page « hors ligne » s'affiche quand le serveur Postero ne répond pas."},
+  {"kind": "better", "text": "Accessibilité : meilleurs contrastes en mode clair, fiche utilisable au clavier, lien « Aller au contenu »."},
+  {"kind": "better", "text": "À l'arrêt de Postero, une tâche en cours finit le titre commencé."},
+  {"kind": "better", "text": "L'image Docker tourne avec l'utilisateur 1000, comme le docker-compose. Gardez la ligne user si vos médias appartiennent à un autre utilisateur."}
+ ]},
  {"version": 49, "date": "2026-12-11", "items": [
   {"kind": "fix", "text": "Jellyfin 13 : le scan ne trouvait aucun titre, même avec une connexion OK. Les médiathèques sont maintenant bien reconnues."},
   {"kind": "fix", "text": "Jellyfin : les titres sont lus au nom de l'administrateur, pour n'en oublier aucun (films et collections manquaient)."}
