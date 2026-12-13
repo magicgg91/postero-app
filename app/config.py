@@ -65,6 +65,7 @@ def defaults() -> dict:
         # Notifications Apprise : une adresse par ligne (secrète : elle contient souvent un jeton)
         "notify_url": os.environ.get("NOTIFY_URL", ""),
         "notify_new": True,  # nouveaux titres après un scan automatique
+        "notify_badges": True,  # badges de qualité à refaire après un scan automatique
         "notify_errors": True,  # scan automatique raté, ThePosterDB en pause
     }
 
@@ -144,7 +145,7 @@ def _clean(key, value):
         return value if value in ("file", "api", "both") else "file"
     if key == "movie_naming":
         return value if value in ("auto", "poster", "name") else "auto"
-    if key in ("refresh_after", "plex_lock", "dry_run", "tpdb_enabled", "tmdb_enabled", "fanart_enabled", "notify_new", "notify_errors"):
+    if key in ("refresh_after", "plex_lock", "dry_run", "tpdb_enabled", "tmdb_enabled", "fanart_enabled", "notify_new", "notify_badges", "notify_errors"):
         return bool(value)
     if key == "tpdb_delay":
         try:

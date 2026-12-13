@@ -111,6 +111,16 @@
     <div id="quick" class="quick" aria-label="Filtres en cours"></div>
     <!-- Après une mise à jour (choix du 10 décembre 2026) : bandeau jusqu'à ce qu'on lise « Quoi de neuf » ou qu'on le ferme. -->
     <div id="news-bar" class="news-bar" role="status" hidden><span class="nb-star"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6L2.5 9.4l6.6-.8z"></path></svg></span><span class="nb-tx"><b>Postero a été mis à jour</b><button type="button" id="news-open" class="link">Voir les nouveautés</button></span><button type="button" id="news-close" class="nb-x" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+    <!-- Badges de qualité à refaire (case « Badges à refaire » de la barre latérale, choix du 13 décembre 2026). -->
+    <section id="badges-panel" class="badges-panel" aria-labelledby="bd-h" hidden>
+      <h3 id="bd-h">Badges à refaire</h3>
+      <p id="bd-info"></p>
+      <p id="bd-manual" class="muted" hidden></p>
+      <div class="bd-act"><button type="button" id="bd-sim">Simuler</button><button type="button" id="bd-go" class="primary">Refaire les affiches…</button></div>
+      <div id="bd-prog" class="ra-prog" hidden><progress id="bd-pbar" max="1" value="0"></progress><span id="bd-txt" class="muted"></span></div>
+      <ul id="bd-err" class="ra-err"></ul>
+      <div id="bd-plan" class="ib-plan"></div>
+    </section>
     <div class="list-head">
       <div class="lh-title"><h2 id="list-title">À traiter</h2><span id="scan-ago" class="muted"></span></div>
       <div class="list-opts">
@@ -390,6 +400,7 @@
           <label><span>Adresses Apprise (une par ligne, par exemple <code>ntfys://ntfy.sh/mon-sujet</code> ou <code>tgram://jeton/identifiant</code>)</span>
         <textarea name="notify_url" rows="2" spellcheck="false"></textarea></label>
           <label class="check"><input type="checkbox" name="notify_new" class="sw" role="switch"> Nouveaux titres après un scan automatique (seulement s'il y en a)</label>
+          <label class="check"><input type="checkbox" name="notify_badges" class="sw" role="switch"> Badges à refaire après un scan automatique (films dont la qualité a changé depuis la pose de leur affiche)</label>
           <label class="check"><input type="checkbox" name="notify_errors" class="sw" role="switch"> Erreurs : scan automatique raté, ThePosterDB en pause</label>
           <div class="bar"><button type="button" id="notify-test">Tester</button><span id="notify-out" class="muted" role="status"></span></div>
         </section>
@@ -524,6 +535,8 @@
     <button id="d-close" type="button" aria-label="Fermer" title="Fermer (Échap)">✕</button>
   </div>
 
+  <!-- Badges de qualité à refaire : ce qui change, et « Refaire cette affiche » quand elle se refait d'un clic. -->
+  <div id="d-badges" class="d-badges" role="status" hidden></div>
   <nav id="d-family" class="family" aria-label="La série et ses saisons" hidden></nav>
   <div class="fiche">
     <section class="panel src" aria-label="Sources">

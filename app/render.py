@@ -40,6 +40,11 @@ def open_source(data: bytes) -> Image.Image:
     return ImageOps.exif_transpose(im).convert("RGB")
 
 
+def fitted(data: bytes) -> Image.Image:
+    """L'image d'origine recadrée au format de l'affiche (1000 × 1500), avant toute retouche."""
+    return ImageOps.fit(open_source(data), (W, H), Image.LANCZOS)
+
+
 def _gradient(img: Image.Image, g: dict) -> None:
     gh = int(H * _clamp(g.get("height"), 5, 100, 45) / 100)
     opacity = _clamp(g.get("opacity"), 0, 100, 85)
@@ -226,7 +231,7 @@ def _badges(img: Image.Image, b: dict, frame_px: int) -> None:
 def render(data: bytes, style: dict | None, logo: bytes | None = None) -> bytes:
     """Retourne un JPEG 1000x1500 (qualité 95). `logo` : le logo choisi (PNG), posé à la place du texte 1."""
     style = style or {}
-    img = ImageOps.fit(open_source(data), (W, H), Image.LANCZOS)
+    img = fitted(data)
     g = {**DEFAULT_STYLE["gradient"], **(style.get("gradient") or {})}
     f = {**DEFAULT_STYLE["frame"], **(style.get("frame") or {})}
     if g["enabled"]:

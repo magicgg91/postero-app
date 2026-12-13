@@ -8,7 +8,7 @@ import httpx
 from PIL import Image
 from pydantic import BaseModel
 
-from . import config, db, deps, fanart, manual, paths, render, tpdb
+from . import badges, config, db, deps, fanart, manual, paths, render, tpdb
 from .catalog import _display, _import_path
 from .deps import STATIC, _cache
 from .emby import Emby
@@ -115,11 +115,14 @@ def _retouches(style: dict | None) -> list[str]:
     return out
 
 
-def _apply_item(it: dict, by_id: dict, source: Source, style: dict | None, mode: str, dry: bool, cfg: dict) -> dict:
-    """Pose une affiche sur un titre (ou, en simulation, dit ce qui serait écrit)."""
+def _apply_item(it: dict, by_id: dict, source: Source, style: dict | None, mode: str, dry: bool, cfg: dict,
+                data: bytes | None = None) -> dict:
+    """Pose une affiche sur un titre (ou, en simulation, dit ce qui serait écrit). data : l'image d'origine déjà
+    lue (badges à refaire : la copie gardée à la pose), sinon elle est lue à la source."""
     if source.kind == "sample":
         raise UserError("L'affiche d'exemple ne se pose pas sur un titre")
-    data = fetch_source(source, cfg)
+    fresh = data is None
+    data = fetch_source(source, cfg) if fresh else data
     out, ext, ctype = _prepare(data, style, cfg)
     if it["type"] == "BoxSet":
         mode = "api"  # une collection n'a pas de dossier dans la médiathèque : seulement l'API, avec sauvegarde
@@ -183,6 +186,7 @@ def _apply_item(it: dict, by_id: dict, source: Source, style: dict | None, mode:
             detail["locked"] = True
         except (ValueError, httpx.HTTPError):
             detail["locked"] = False
+    detail.update(badges.on_apply(it, data, style, fresh))  # badges de qualité : de quoi les refaire
     hid = db.add_history(it["id"], _display(it), f"{source.kind}:{source.ref}", mode, detail)
     h = db.get_history(hid)
     _save_thumb(h, "after", out)
@@ -255,6 +259,7 @@ def _undo(h: dict, cfg: dict, emby: Emby | None) -> None:
         except (ValueError, httpx.HTTPError, AttributeError):
             pass
     db.mark_restored(h["id"])
+    badges.drop_copy(h)
     if "had_primary" in d:  # annulé du plus récent au plus ancien : on finit sur l'état d'avant Postero
         db.set_has_primary(h["item_id"], d["had_primary"])
 

@@ -71,6 +71,20 @@ def new_titles(cfg: dict, rows: list[dict]) -> None:
     send(cfg, title, body + _link())
 
 
+def badges_redo(cfg: dict, rows: list[dict]) -> None:
+    """Après un scan automatique : les films dont la qualité a changé depuis la pose de leur affiche (badges)."""
+    if not rows or not cfg.get("notify_badges"):
+        return
+    names = [r["display"] for r in rows[:MAX_NAMES]]
+    more = len(rows) - len(names)
+    n = len(rows)
+    title = f"Postero : {n} affiche{'s' if n > 1 else ''} aux badges à refaire"
+    body = ("La qualité de ces films a changé depuis la pose de leur affiche :\n" + "\n".join("• " + x for x in names)
+            + (f"\n… et {more} autre{'s' if more > 1 else ''}" if more else "")
+            + "\n\nFiltre « Badges à refaire » dans Postero.")
+    send(cfg, title, body + _link())
+
+
 def error(cfg: dict, title: str, message: str) -> None:
     if cfg.get("notify_errors"):
         send(cfg, "Postero : " + title, message + _link())

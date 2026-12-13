@@ -201,6 +201,22 @@ def delete_history_for(item_id: str) -> int:
         return c.execute("DELETE FROM history WHERE item_id=?", (item_id,)).rowcount
 
 
+def set_history_detail(hid: int, detail: dict) -> None:
+    with conn() as c:
+        c.execute("UPDATE history SET detail=? WHERE id=?", (json.dumps(detail, ensure_ascii=False), hid))
+
+
+def badge_entries() -> list[dict]:
+    """Dernière opération de chaque titre, si elle n'est pas annulée et a posé des badges (badges de qualité à refaire)."""
+    with conn() as c:
+        rows = [dict(r) for r in c.execute(
+            "SELECT * FROM history WHERE id IN (SELECT MAX(id) FROM history GROUP BY item_id) AND restored=0 "
+            "AND detail LIKE '%badges%'")]
+    for r in rows:
+        r["detail"] = json.loads(r["detail"] or "{}")
+    return rows
+
+
 def mark_restored(hid: int) -> None:
     with conn() as c:
         c.execute("UPDATE history SET restored=1 WHERE id=?", (hid,))
