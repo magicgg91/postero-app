@@ -885,7 +885,7 @@ def emby_image(item_id: str, w: int = 200):
     try:
         data, ctype = make_emby().get_image(item_id, "Primary", max(50, min(w, 1000)))
     except (ValueError, httpx.HTTPError):
-        raise HTTPException(404, "Pas d'image")
+        raise HTTPException(404, "Pas d'image") from None
     return Response(data, media_type=ctype, headers={"Cache-Control": "max-age=60"})
 
 
@@ -896,7 +896,7 @@ def _import_path(rel: str) -> Path:
     try:
         p.relative_to(root)
     except ValueError:
-        raise UserError("Chemin d'import invalide")
+        raise UserError("Chemin d'import invalide") from None
     if not p.is_file():
         raise UserError("Fichier d'import introuvable")
     return p
@@ -977,7 +977,7 @@ def manual_from_url(item_id: str, body: ManualUrlIn):
     try:
         data = manual.download(body.url)
     except httpx.HTTPError as e:
-        raise UserError(f"Téléchargement impossible : {type(e).__name__}")
+        raise UserError(f"Téléchargement impossible : {type(e).__name__}") from None
     return manual.save(item_id, data)
 
 

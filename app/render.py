@@ -126,7 +126,7 @@ def _text(img: Image.Image, t: dict, frame_px: int) -> None:
     stroke = _clamp(t.get("stroke"), 0, 30, 0)
     stroke_color = _rgb(t.get("stroke_color"), (0, 0, 0))
     align = t.get("align", "center")
-    for (line, font, sz), lh, gap in zip(lines, heights, gaps):
+    for (line, font, sz), lh, gap in zip(lines, heights, gaps, strict=True):
         w = draw.textlength(line, font=font)
         x = {"left": margin, "right": W - margin - w}.get(align, (W - w) / 2)
         if t.get("shadow", True):

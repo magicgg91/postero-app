@@ -227,7 +227,7 @@ class Plex:
         try:
             posters = self._mc(f"/library/metadata/{item_id}/posters").get("Metadata") or []
             mine = [p for p in posters if str(p.get("ratingKey") or "").startswith("upload://")]
-            digest = hashlib.sha1(data).hexdigest()
+            digest = hashlib.sha1(data, usedforsecurity=False).hexdigest()  # empreinte d'image, pas de sécurité
             pick = next((p for p in mine if digest in str(p.get("ratingKey"))), mine[-1] if mine else None)
             if pick and not pick.get("selected"):
                 self.c.put(f"/library/metadata/{item_id}/poster?url={quote(pick['ratingKey'], safe='')}").raise_for_status()

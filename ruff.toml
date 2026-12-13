@@ -1,0 +1,8 @@
+# Lint lancé par la CI : erreurs de syntaxe, pyflakes et bugbear.
+line-length = 120
+target-version = "py312"
+
+[lint]
+select = ["E9", "F", "B", "E741"]
+# B008 : File(...) et Depends(...) en valeur par défaut sont l'usage normal de FastAPI.
+ignore = ["B008"]
