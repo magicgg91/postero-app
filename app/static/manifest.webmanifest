@@ -1,7 +1,7 @@
 {
   "name": "Postero",
   "short_name": "Postero",
-  "description": "Affiches Emby : choisir, comparer et écrire les affiches de la médiathèque.",
+  "description": "Affiches pour Emby, Jellyfin et Plex : choisir, comparer et écrire les affiches de la médiathèque.",
   "lang": "fr",
   "id": "/",
   "start_url": "/",

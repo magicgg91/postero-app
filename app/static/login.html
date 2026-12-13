@@ -2,6 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
+  <meta name="robots" content="noindex, nofollow">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Connexion · Postero</title>
   <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
@@ -12,16 +13,16 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="64x64" href="/static/icons/favicon-64.png">
-  <script>try { const t = localStorage.getItem("postero.theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;display=swap">
+  <script src="/static/boot.js"></script>
+  <link rel="preload" href="/static/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body class="login">
-  <div class="login-box">
+  <main class="login-box">
     <img src="/static/icons/icon-192.png" alt="" width="84" height="84" class="login-icon">
     <h1 class="brand">postero<span>.</span></h1>
-    <p class="login-sub">Les affiches de votre médiathèque Emby</p>
+    <p class="login-sub">Les affiches de votre médiathèque</p>
     <p id="login-error" class="login-error" role="alert" hidden></p>
     <!-- Le fournisseur OIDC passe en premier ; le mot de passe reste dessous quand les deux sont configurés. -->
     <a id="login-oidc" class="login-oidc" href="/auth/oidc" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"></circle><path d="M10.8 12.2 20 3M16 7l3 3M14 9l2 2"></path></svg><span>Se connecter avec <b></b></span></a>
@@ -31,7 +32,7 @@
       <label>Mot de passe<input name="password" type="password" autocomplete="current-password" required></label>
       <button class="primary" type="submit">Se connecter</button>
     </form>
-  </div>
+  </main>
   <script src="/static/login.js"></script>
 </body>
 </html>

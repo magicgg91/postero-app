@@ -20,8 +20,9 @@ import httpx
 
 from . import db
 from .gitversion import SHA as _SHA, git_commit
+from .errors import UserError
 
-VERSION = 49  # numéro de l'entrée la plus récente de changelog.json (le numéro de la PR qui l'apporte)
+VERSION = 50  # numéro de l'entrée la plus récente de changelog.json (le numéro de la PR qui l'apporte)
 FILE = Path(__file__).with_name("changelog.json")
 REPO = "magicgg91/postero-app"
 DEVELOPER = "magicgg91"
@@ -38,42 +39,42 @@ def _int(v) -> bool:
 
 def _text(v) -> str:
     if not isinstance(v, str) or not v.strip() or len(v) > MAX_TEXT or "<" in v or _CTRL.search(v):
-        raise ValueError("texte invalide")
+        raise UserError("texte invalide")
     return v.strip()
 
 
 def clean(data) -> list[dict]:
     """Recopie le journal champ par champ (les champs inconnus sont écartés) ; ValueError à la moindre erreur."""
     if not isinstance(data, dict) or not isinstance(data.get("entries"), list):
-        raise ValueError("journal : liste « entries » attendue")
+        raise UserError("journal : liste « entries » attendue")
     entries = data["entries"]
     if not 1 <= len(entries) <= MAX_ENTRIES:
-        raise ValueError(f"journal : 1 à {MAX_ENTRIES} entrées")
+        raise UserError(f"journal : 1 à {MAX_ENTRIES} entrées")
     out, prev = [], None
     for e in entries:
         if not isinstance(e, dict) or not _int(e.get("version")) or e["version"] < 1:
-            raise ValueError("journal : numéro de version entier attendu")
+            raise UserError("journal : numéro de version entier attendu")
         v = e["version"]
         if prev is not None and v >= prev:
-            raise ValueError(f"journal : les numéros doivent décroître ({prev} puis {v})")
+            raise UserError(f"journal : les numéros doivent décroître ({prev} puis {v})")
         d = e.get("date")
         if not isinstance(d, str) or not _DATE.fullmatch(d):
-            raise ValueError(f"journal {v} : date AAAA-MM-JJ attendue")
+            raise UserError(f"journal {v} : date AAAA-MM-JJ attendue")
         try:
             datetime.date.fromisoformat(d)
         except ValueError:
-            raise ValueError(f"journal {v} : date impossible") from None
+            raise UserError(f"journal {v} : date impossible") from None
         items = e.get("items")
         if not isinstance(items, list) or not 1 <= len(items) <= MAX_ITEMS:
-            raise ValueError(f"journal {v} : 1 à {MAX_ITEMS} lignes")
+            raise UserError(f"journal {v} : 1 à {MAX_ITEMS} lignes")
         rows = []
         for it in items:
             if not isinstance(it, dict) or it.get("kind") not in KINDS:
-                raise ValueError(f"journal {v} : genre new, better ou fix attendu")
+                raise UserError(f"journal {v} : genre new, better ou fix attendu")
             try:
                 rows.append({"kind": it["kind"], "text": _text(it.get("text"))})
             except ValueError:
-                raise ValueError(f"journal {v} : texte vide, trop long ou avec « < »") from None
+                raise UserError(f"journal {v} : texte vide, trop long ou avec « < »") from None
         out.append({"version": v, "date": d, "items": rows})
         prev = v
     return out
@@ -111,7 +112,7 @@ def mark(seen=None, dismissed=None) -> dict:
         if v is None:
             continue
         if not _int(v) or v < 0:
-            raise ValueError("numéro entier positif attendu")
+            raise UserError("numéro entier positif attendu")
         db.meta_set(key, max(int(db.meta_get(key, 0) or 0), min(v, latest())))
     return news_state()
 
@@ -154,12 +155,12 @@ def _get(client: httpx.Client, path: str, accept: str) -> bytes:
     with client.stream("GET", API + path, headers={"Accept": accept, "User-Agent": "Postero",
                                                    "X-GitHub-Api-Version": "2022-11-28"}) as r:
         if r.status_code != 200:
-            raise ValueError(f"GitHub a répondu {r.status_code}")
+            raise UserError(f"GitHub a répondu {r.status_code}")
         body = b""
         for chunk in r.iter_bytes():
             body += chunk
             if len(body) > MAX_BYTES:
-                raise ValueError("réponse trop grande")
+                raise UserError("réponse trop grande")
     return body
 
 
@@ -180,7 +181,7 @@ def _check(commit: str) -> dict:
             data = json.loads(_get(client, f"/repos/{REPO}/branches/main", "application/vnd.github+json"))
             sha = str((data.get("commit") or {}).get("sha") or "").lower()
             if not _SHA.fullmatch(sha):
-                raise ValueError("réponse inattendue")
+                raise UserError("réponse inattendue")
             up = sha == commit
             return {"state": "ok", "upToDate": up, "latest": sha, "checkedAt": now,
                     "upcoming": [] if up else _upcoming(client, sha)}

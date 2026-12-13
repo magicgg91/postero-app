@@ -189,9 +189,9 @@ def _clean(key, value):
         out = []
         for row in value or []:
             e = str(row.get("emby", "")).strip()
-            l = str(row.get("local", "")).strip()
-            if e and l:
-                out.append({"emby": e, "local": l})
+            loc = str(row.get("local", "")).strip()
+            if e and loc:
+                out.append({"emby": e, "local": loc})
         return out
     return str(value).strip()
 

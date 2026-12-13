@@ -1,0 +1,10 @@
+{
+  "name": "postero-e2e",
+  "private": true,
+  "description": "Parcours de bout en bout et accessibilité (Playwright, axe-core)",
+  "type": "module",
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "playwright": "1.66.0"
+  }
+}

@@ -5,6 +5,8 @@ import re
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 from . import fonts
+from .images import open_image
+from .errors import UserError
 
 W, H = 1000, 1500
 QUALITY = 95
@@ -34,7 +36,7 @@ def _clamp(v, lo, hi, default):
 
 
 def open_source(data: bytes) -> Image.Image:
-    im = Image.open(io.BytesIO(data))
+    im = open_image(io.BytesIO(data))
     return ImageOps.exif_transpose(im).convert("RGB")
 
 
@@ -124,7 +126,7 @@ def _text(img: Image.Image, t: dict, frame_px: int) -> None:
     stroke = _clamp(t.get("stroke"), 0, 30, 0)
     stroke_color = _rgb(t.get("stroke_color"), (0, 0, 0))
     align = t.get("align", "center")
-    for (line, font, sz), lh, gap in zip(lines, heights, gaps):
+    for (line, font, sz), lh, gap in zip(lines, heights, gaps, strict=True):
         w = draw.textlength(line, font=font)
         x = {"left": margin, "right": W - margin - w}.get(align, (W - w) / 2)
         if t.get("shadow", True):
@@ -149,12 +151,12 @@ def season_text(s: dict) -> str:
 
 def open_logo(data: bytes) -> Image.Image:
     """Logo en RGBA, sans les bords transparents."""
-    im = Image.open(io.BytesIO(data))
+    im = open_image(io.BytesIO(data))
     im.load()
     im = im.convert("RGBA")
     box = im.getchannel("A").getbbox()
     if not box:
-        raise ValueError("Logo vide")
+        raise UserError("Logo vide")
     return im.crop(box)
 
 
@@ -258,7 +260,7 @@ def render(data: bytes, style: dict | None, logo: bytes | None = None) -> bytes:
 
 
 def thumbnail(jpeg: bytes, width: int = 500) -> bytes:
-    im = Image.open(io.BytesIO(jpeg))
+    im = open_image(io.BytesIO(jpeg))
     im.thumbnail((width, width * 3))
     out = io.BytesIO()
     im.save(out, "JPEG", quality=85)

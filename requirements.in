@@ -1,0 +1,10 @@
+# Dépendances directes de Postero. Le fichier requirements.txt en est tiré, avec toutes les versions figées
+# et leurs empreintes (sha256) :
+#   pip-compile --generate-hashes --strip-extras -o requirements.txt requirements.in
+fastapi==0.168.0
+uvicorn[standard]==0.56.0
+httpx==0.28.1
+pillow==13.0.0
+python-multipart==0.0.34
+pyjwt[crypto]==2.15.1
+apprise==2.4.0

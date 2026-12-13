@@ -14,7 +14,8 @@ import httpx  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from app import config, main, tpdb  # noqa: E402
+from app import catalog, config, db, deps, main, manual, posters, tpdb  # noqa: E402
+from app.routes import lot as r_lot  # noqa: E402
 from app.emby import Emby  # noqa: E402
 
 
@@ -63,7 +64,7 @@ def env(tmp_path, monkeypatch):
             return httpx.Response(204)
         return httpx.Response(404)
 
-    monkeypatch.setattr(main, "make_emby", lambda cfg=None: Emby("http://emby:8096", "key", transport=httpx.MockTransport(handler)))
+    monkeypatch.setattr(deps, "make_emby", lambda cfg=None: Emby("http://emby:8096", "key", transport=httpx.MockTransport(handler)))
     imp = tmp_path / "import"
     imp.mkdir()
     with TestClient(main.app) as client:
@@ -349,22 +350,22 @@ def test_auto_scan_runs_when_due_and_keeps_error(env, monkeypatch):
     client, *_ = env
     try:
         assert client.put("/api/settings", json={"scan_every": 5}).json()["scan_every"] == 0  # valeur hors liste
-        main.AUTO.stop.set()  # la boucle de fond ne doit pas interférer avec le test
+        catalog.AUTO.stop.set()  # la boucle de fond ne doit pas interférer avec le test
         client.put("/api/settings", json={"scan_every": 6})
         db.meta_set("last_scan", time.time() - 7 * 3600)
         db.meta_set("auto_scan_try", None)
-        assert main.AUTO.run_once() is True  # dû : scan lancé
+        assert catalog.AUTO.run_once() is True  # dû : scan lancé
         s = client.get("/api/settings").json()["scan"]
         assert s["last"] > time.time() - 60 and s["auto_error"] is None and s["next"] > time.time() + 5 * 3600
-        assert main.AUTO.run_once() is False  # pas encore dû
+        assert catalog.AUTO.run_once() is False  # pas encore dû
         db.meta_set("last_scan", time.time() - 7 * 3600)
 
         def down(cfg=None):
             raise ValueError("Emby injoignable")
-        monkeypatch.setattr(main, "make_emby", down)
-        assert main.AUTO.run_once() is False
+        monkeypatch.setattr(deps, "make_emby", down)
+        assert catalog.AUTO.run_once() is False
         assert client.get("/api/settings").json()["scan"]["auto_error"]["message"] == "Emby injoignable"
-        assert main.AUTO.run_once() is False  # pas de nouvel essai avant la prochaine échéance
+        assert catalog.AUTO.run_once() is False  # pas de nouvel essai avant la prochaine échéance
     finally:
         client.put("/api/settings", json={"scan_every": 0})
         db.meta_set("auto_scan_error", None)
@@ -464,7 +465,7 @@ def test_backups_prune_keeps_what_restores_the_original(env):
         Image.new("RGB", (40, 60), rgb).save(b, "JPEG")
         return b.getvalue()
 
-    with main.db.conn() as c:  # la base est partagée entre les tests : journal vide pour ce titre
+    with db.conn() as c:  # la base est partagée entre les tests : journal vide pour ce titre
         c.execute("DELETE FROM history")
     original = jpeg((0, 200, 0))
     target.write_bytes(original)  # l'affiche d'avant Postero, à côté du film
@@ -474,7 +475,7 @@ def test_backups_prune_keeps_what_restores_the_original(env):
         client.post("/api/import/rescan")
         hids.append(client.post("/api/apply", json={"item_id": "10", "mode": "both", "dry_run": False, "style": None,
                                                    "source": {"kind": "import", "ref": f"v{n}.jpg"}}).json()["history_id"])
-    with main.db.conn() as c:  # les trois écritures datent de 100 jours
+    with db.conn() as c:  # les trois écritures datent de 100 jours
         c.executemany("UPDATE history SET ts=ts-? WHERE id=?", [(100 * 86400, h) for h in hids])
 
     assert client.get("/api/backups?older_than_days=200").json()["prunable"]["entries"] == 0
@@ -575,9 +576,11 @@ def _png(w=400, h=600):
     return b.getvalue()
 
 
-def test_manual_download_is_safe():
+def test_manual_download_is_safe(monkeypatch):
     """Adresse publique seulement, redirections revérifiées, taille limitée, vraie image."""
     from app import manual
+    for k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+        monkeypatch.delenv(k, raising=False)
     public = lambda host, port: [(2, 1, 6, "", ("93.184.216.34", 0))]  # noqa: E731
     local = lambda host, port: [(2, 1, 6, "", ("192.168.1.10", 0))]  # noqa: E731
     resolver = lambda host, port: (local if host in ("nas.lan", "127.0.0.1") else public)(host, port)  # noqa: E731
@@ -591,8 +594,15 @@ def test_manual_download_is_safe():
             return httpx.Response(200, content=b"x" * (manual.MAX_BYTES + 10))
         return httpx.Response(404)
 
-    t = httpx.MockTransport(handler)
+    seen = []
+    t = httpx.MockTransport(lambda req: seen.append((req.url.host, req.headers["host"], req.extensions.get("sni_hostname"))) or handler(req))
     assert manual.download("https://example.org/ok.png", transport=t, resolve=resolver) == _png()
+    # l'adresse vérifiée est celle contactée (pas de seconde résolution du nom) ; le nom reste pour Host et TLS
+    assert seen[-1] == ("93.184.216.34", "example.org", "example.org")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.lan:3128")  # derrière un proxy, c'est lui qui résout le nom
+    assert manual.download("https://example.org/ok.png", transport=t, resolve=resolver) == _png()
+    assert seen[-1][0] == "example.org"
+    monkeypatch.delenv("HTTPS_PROXY")
     for url, msg in [("http://nas.lan/a.png", "publiques"), ("http://127.0.0.1/a.png", "publiques"),
                      ("https://example.org/redir", "publiques"), ("ftp://example.org/a.png", "http"),
                      ("file:///etc/passwd", "http"), ("https://example.org/big", "lourde"),
@@ -685,7 +695,7 @@ def test_logos_in_candidates_and_preview(env, monkeypatch):
             return httpx.Response(200, json={"posters": [{"file_path": "/s1.jpg", "width": 1000, "height": 1500}]})
         return httpx.Response(200, json={"posters": [{"file_path": "/p.jpg", "width": 1000, "height": 1500}], "logos": logos})
 
-    monkeypatch.setattr(main, "make_tmdb", lambda cfg=None: Tmdb("k", transport=httpx.MockTransport(tmdb)))
+    monkeypatch.setattr(deps, "make_tmdb", lambda cfg=None: Tmdb("k", transport=httpx.MockTransport(tmdb)))
     client.put("/api/settings", json={"tmdb_languages": "null,fr,en"})
     r = client.get("/api/items/10/candidates").json()
     assert [l["file_path"] for l in r["logos"]] == ["/fr.png", "/en.png"]  # ordre des langues, pas de SVG
@@ -704,7 +714,7 @@ def test_logos_in_candidates_and_preview(env, monkeypatch):
              "logo": {"enabled": True, "ref": "/fr.png", "width": 60, "height": 20, "position": "middle", "shadow": False}}
     src = {"kind": "emby", "ref": "10"}
     im = Image.open(io.BytesIO(client.post("/api/preview", json={"source": src, "style": style}).content))
-    px = list(im.getdata())
+    px = list(im.get_flattened_data())
     assert sum(1 for p in px if p[1] > 150 and p[0] < 80) > 200 and sum(1 for p in px if p[0] > 180 and p[1] < 90) == 0
     for bad in ("/vec.svg", "../x.png", "http://evil/x.png"):
         r = client.post("/api/preview", json={"source": src, "style": {**style, "logo": {**style["logo"], "ref": bad}}})
@@ -722,7 +732,7 @@ def test_season_poster_from_series_with_number(env):
                                         "mode": "file"}).json()
     assert r["dry_run"] is False
     written = Image.open(Path(r["detail"]["file"]["written"]))
-    assert sum(1 for p in written.resize((250, 375)).getdata() if p[0] > 180 and p[1] < 90) > 50
+    assert sum(1 for p in written.resize((250, 375)).get_flattened_data() if p[0] > 180 and p[1] < 90) > 50
     assert client.get("/api/history").json()[0]["source"] == "emby:20"
 
 
@@ -758,12 +768,12 @@ def test_coverage_by_library_and_scan_history(env, monkeypatch):
     def down(cfg=None):
         raise ValueError("URL d'Emby non renseignée")
 
-    real = main.make_emby
-    main.make_emby = down
+    real = deps.make_emby
+    deps.make_emby = down
     try:
         assert client.post("/api/scan").status_code == 400
     finally:
-        main.make_emby = real
+        deps.make_emby = real
     client.post("/api/scan")
     scans = client.get("/api/coverage").json()["scans"]
     assert scans[1]["error"] == "URL d'Emby non renseignée" and scans[1]["total"] is None
@@ -862,11 +872,11 @@ def test_quality_read_from_emby_streams():
     atmos = {"Type": "Audio", "DisplayTitle": "Anglais TrueHD 7.1 Atmos"}
     hd = {"Type": "Video", "Width": 1920, "Height": 800, "VideoRange": "SDR", "DisplayTitle": "1080p H264"}
     movie = lambda *s: {"Type": "Movie", "MediaStreams": list(s)}
-    assert main._quality(movie(v4k)) == ["4K", "HDR"]
-    assert main._quality(movie(dv, atmos)) == ["4K", "HDR", "DV", "ATMOS"]
-    assert main._quality(movie(hd, {"Type": "Audio", "DisplayTitle": "Français AC3 5.1"})) == []
-    assert main._quality({"Type": "Series", "MediaStreams": [v4k]}) == []
-    assert main._quality({"Type": "Movie"}) == []
+    assert catalog._quality(movie(v4k)) == ["4K", "HDR"]
+    assert catalog._quality(movie(dv, atmos)) == ["4K", "HDR", "DV", "ATMOS"]
+    assert catalog._quality(movie(hd, {"Type": "Audio", "DisplayTitle": "Français AC3 5.1"})) == []
+    assert catalog._quality({"Type": "Series", "MediaStreams": [v4k]}) == []
+    assert catalog._quality({"Type": "Movie"}) == []
 
 
 def test_series_seasons_for_the_group_dialog(env, monkeypatch):
@@ -903,7 +913,7 @@ def test_collections_scanned_and_written_by_api_only(env, monkeypatch):
             return httpx.Response(200, json={"posters": [{"file_path": "/saga.jpg", "iso_639_1": "fr", "width": 1000,
                                                           "height": 1500, "vote_average": 5}]})
         return httpx.Response(404)
-    monkeypatch.setattr(main, "make_tmdb", lambda cfg=None: Tmdb("k", transport=httpx.MockTransport(tmdb)))
+    monkeypatch.setattr(deps, "make_tmdb", lambda cfg=None: Tmdb("k", transport=httpx.MockTransport(tmdb)))
     c = client.get("/api/items/90/candidates").json()
     assert seen[0][1]["query"] == "Dune" and "year" not in seen[0][1]
     assert [p["file_path"] for p in c["tmdb"]] == ["/saga.jpg"]
@@ -958,7 +968,7 @@ def test_fanart_posters_by_language_cached_and_safe(env, monkeypatch):
                 {"url": f"{A}/tv/371980/seasonposter/s2.jpg", "lang": "en", "likes": "8", "season": "2"}]})
         return httpx.Response(404)
     real = fanart.Fanart
-    monkeypatch.setattr(main, "make_fanart", lambda cfg=None: real("fk", transport=httpx.MockTransport(server)))
+    monkeypatch.setattr(deps, "make_fanart", lambda cfg=None: real("fk", transport=httpx.MockTransport(server)))
 
     r = client.get("/api/items/10/fanart").json()
     assert [p["url"].rsplit("/", 1)[1] for p in r["results"]] == ["no.jpg", "fr2.jpg", "fr.jpg", "en.jpg"]
@@ -986,7 +996,7 @@ def test_notifications_after_auto_scan_and_on_errors(env, monkeypatch):
     monkeypatch.setattr(notify, "_send", lambda urls, title, body: (sent.append((urls, title, body)), (True, "envoyée"))[1])
     monkeypatch.setattr(notify, "_spawn", lambda fn: fn())
     monkeypatch.setenv("PUBLIC_URL", "https://postero.example")
-    main.AUTO.stop.set()
+    catalog.AUTO.stop.set()
     try:
         client.put("/api/settings", json={"notify_url": " ntfys://ntfy.sh/sujet \n\n tgram://a/b ", "scan_every": 6})
         s = client.get("/api/settings").json()
@@ -996,24 +1006,24 @@ def test_notifications_after_auto_scan_and_on_errors(env, monkeypatch):
             db.meta_set("last_scan", time.time() - 7 * 3600)
             db.meta_set("auto_scan_try", None)
         due()
-        assert main.AUTO.run_once() is True and sent == []  # premier scan : tout est « nouveau », rien d'envoyé
+        assert catalog.AUTO.run_once() is True and sent == []  # premier scan : tout est « nouveau », rien d'envoyé
         calls["items"]["L1"].append({"Id": "11", "Type": "Movie", "Name": "Arrival", "ProductionYear": 2016, "Path": "/x/a.mkv"})
         due()
-        assert main.AUTO.run_once() is True
+        assert catalog.AUTO.run_once() is True
         assert len(sent) == 1 and sent[0][0] == ["ntfys://ntfy.sh/sujet", "tgram://a/b"]
         assert "1 nouveau titre" in sent[0][1] and "• Arrival" in sent[0][2] and "1 sans affiche" in sent[0][2]
         assert sent[0][2].endswith("https://postero.example/")
         due()
-        main.AUTO.run_once()
+        catalog.AUTO.run_once()
         assert len(sent) == 1  # rien de nouveau : rien d'envoyé
 
         def down(cfg=None):
             raise ValueError("Emby injoignable")
-        monkeypatch.setattr(main, "make_emby", down)
+        monkeypatch.setattr(deps, "make_emby", down)
         due()
-        main.AUTO.run_once()
+        catalog.AUTO.run_once()
         due()
-        main.AUTO.run_once()
+        catalog.AUTO.run_once()
         assert [t for _, t, _ in sent[1:]] == ["Postero : scan automatique d'Emby raté"]  # une seule fois
 
         for fn in tpdb.ON_PAUSE:
@@ -1048,7 +1058,7 @@ def test_preset_never_keeps_text(env):
     got = client.get("/api/presets").json()["Neon"]
     assert got["texts"] == [{"size": 90, "color": "#ffffff"}, {"size": 40}]
     assert got["frame"] == {"enabled": True, "width": 20}
-    main.db.save_preset("Ancien", style)  # enregistré avant la règle, texte compris
+    db.save_preset("Ancien", style)  # enregistré avant la règle, texte compris
     assert all("text" not in t for t in client.get("/api/presets").json()["Ancien"]["texts"])
 
 
@@ -1093,13 +1103,13 @@ def test_sample_poster_previews_but_never_applies(env):
 def test_history_rows_tell_library_type_and_retouches(env):
     client, tmp, imp, calls = env
     client.post("/api/scan")
-    assert main._retouches(None) == []
-    assert main._retouches({"frame": {"enabled": True}, "gradient": {"enabled": False},
+    assert posters._retouches(None) == []
+    assert posters._retouches({"frame": {"enabled": True}, "gradient": {"enabled": False},
                             "texts": [{"text": "Dune"}, {"text": " "}]}) == ["cadre", "texte"]
     # le logo remplace le texte 1 : sans autre texte, pas de « texte »
-    assert main._retouches({"logo": {"enabled": True}, "texts": [{"text": "Dune"}], "badges": {"enabled": True}}) == ["logo", "badges"]
+    assert posters._retouches({"logo": {"enabled": True}, "texts": [{"text": "Dune"}], "badges": {"enabled": True}}) == ["logo", "badges"]
     # texte coupé par son interrupteur : gardé dans le style, pas compté
-    assert main._retouches({"texts": [{"text": "Dune", "enabled": False}]}) == []
+    assert posters._retouches({"texts": [{"text": "Dune", "enabled": False}]}) == []
 
 
 def test_disabled_text_is_not_drawn(env):
@@ -1108,7 +1118,7 @@ def test_disabled_text_is_not_drawn(env):
     client.post("/api/scan")
     src = {"kind": "emby", "ref": "10"}
     red = lambda style: sum(1 for p in Image.open(io.BytesIO(client.post(  # noqa: E731
-        "/api/preview", json={"source": src, "style": style}).content)).getdata() if p[0] > 180 and p[1] < 90 and p[2] < 90)
+        "/api/preview", json={"source": src, "style": style}).content)).get_flattened_data() if p[0] > 180 and p[1] < 90 and p[2] < 90)
     text = {"text": "DUNE", "size": 200, "color": "#ff0000", "position": "middle", "shadow": False}
     assert red({"texts": [text]}) > 200
     assert red({"texts": [{**text, "enabled": False}]}) == 0
@@ -1127,8 +1137,8 @@ def test_disabled_sources_are_never_queried(env, monkeypatch):
     def server(req):
         seen.append(req.url.path)
         return httpx.Response(200, json={"posters": [], "logos": []})
-    monkeypatch.setattr(main, "make_tmdb", lambda cfg=None: Tmdb("k", transport=httpx.MockTransport(server)))
-    monkeypatch.setattr(main, "make_fanart", lambda cfg=None: fanart.Fanart("fk", transport=httpx.MockTransport(server)))
+    monkeypatch.setattr(deps, "make_tmdb", lambda cfg=None: Tmdb("k", transport=httpx.MockTransport(server)))
+    monkeypatch.setattr(deps, "make_fanart", lambda cfg=None: fanart.Fanart("fk", transport=httpx.MockTransport(server)))
     client.put("/api/settings", json={"tmdb_key": "k", "fanart_key": "fk"})
     s = client.get("/api/settings").json()
     assert s["tmdb_enabled"] is True and s["fanart_enabled"] is True  # activées par défaut
@@ -1158,7 +1168,7 @@ def test_settings_test_by_part(env, monkeypatch):
             return httpx.Response(200, json=[{"Name": "Films", "CollectionType": "movies", "ItemId": "L1"},
                                              {"Name": "Musique", "CollectionType": "music", "ItemId": "L7"}])
         return httpx.Response(200, json={"ServerName": "GuiguiFlix", "Version": "4.10.2.0"})
-    monkeypatch.setattr(main, "make_emby", lambda cfg=None: Emby("http://emby:8096", "key", transport=httpx.MockTransport(emby_ok)))
+    monkeypatch.setattr(deps, "make_emby", lambda cfg=None: Emby("http://emby:8096", "key", transport=httpx.MockTransport(emby_ok)))
     from app import db
     db.meta_set("library_kinds", None)
     db.meta_set("last_scan", None)
@@ -1174,12 +1184,12 @@ def test_settings_test_by_part(env, monkeypatch):
     assert r == {"tmdb": {"ok": False, "detail": "clé non renseignée"}}
     client.put("/api/settings", json={"fanart_key": "fk"})
     real = fanart.Fanart
-    monkeypatch.setattr(main, "make_tmdb", lambda cfg=None: Tmdb("k", transport=httpx.MockTransport(lambda req: httpx.Response(401))))
-    monkeypatch.setattr(main, "make_fanart", lambda cfg=None: real("fk", transport=httpx.MockTransport(
+    monkeypatch.setattr(deps, "make_tmdb", lambda cfg=None: Tmdb("k", transport=httpx.MockTransport(lambda req: httpx.Response(401))))
+    monkeypatch.setattr(deps, "make_fanart", lambda cfg=None: real("fk", transport=httpx.MockTransport(
         lambda req: httpx.Response(200, json={"name": "The Matrix"}) if req.url.path == "/v3/movies/603" else httpx.Response(404))))
     r = client.post("/api/settings/test?part=sources").json()
     assert r == {"tmdb": {"ok": False, "detail": "clé refusée (401)"}, "fanart": {"ok": True, "detail": "clé valide"}}
-    monkeypatch.setattr(main, "make_fanart", lambda cfg=None: real("fk", transport=httpx.MockTransport(lambda req: httpx.Response(401))))
+    monkeypatch.setattr(deps, "make_fanart", lambda cfg=None: real("fk", transport=httpx.MockTransport(lambda req: httpx.Response(401))))
     assert client.post("/api/settings/test?part=sources").json()["fanart"] == {"ok": False, "detail": "clé refusée"}
 
     # Sans partie : tout, avec le dossier d'import
@@ -1263,8 +1273,8 @@ def _lot_servers(monkeypatch, seen):
                 {"url": "https://assets.fanart.tv/fanart/movies/438631/movieposter/dune-de.jpg", "lang": "de", "likes": "9"}]})
         return httpx.Response(404)
 
-    monkeypatch.setattr(main, "make_tmdb", lambda cfg=None: Tmdb("k", transport=httpx.MockTransport(tmdb)))
-    monkeypatch.setattr(main, "make_fanart", lambda cfg=None: fanart.Fanart("fk", transport=httpx.MockTransport(fan)))
+    monkeypatch.setattr(deps, "make_tmdb", lambda cfg=None: Tmdb("k", transport=httpx.MockTransport(tmdb)))
+    monkeypatch.setattr(deps, "make_fanart", lambda cfg=None: fanart.Fanart("fk", transport=httpx.MockTransport(fan)))
 
     def no_tpdb(*a, **kw):
         raise AssertionError("ThePosterDB ne doit jamais être interrogé en lot")
@@ -1304,7 +1314,7 @@ def test_lot_analyse_tmdb_and_fanart(env, monkeypatch):
                                       "tmdb_languages": "null,fr,en"})
     r = client.post("/api/lot/analyse", json={"type": "Movie", "engine": "both", "min_width": 1000, "logo": True}).json()
     assert r == {"started": True, "titles": 1}
-    _lot_wait(main.LOT_ANALYSE)
+    _lot_wait(r_lot.LOT_ANALYSE)
     s = client.get("/api/lot").json()
     row = s["rows"][0]
     assert row["id"] == "10" and row["logo"] == "/logo.png" and row["errors"] == []
@@ -1319,14 +1329,14 @@ def test_lot_analyse_tmdb_and_fanart(env, monkeypatch):
     # Saison : recherche TMDB de la série, affiches de la saison ; Fanart.tv sans numéro TVDB : rien
     seen.clear()
     client.post("/api/lot/analyse", json={"type": "Season", "engine": "both", "language": "settings"})
-    _lot_wait(main.LOT_ANALYSE)
+    _lot_wait(r_lot.LOT_ANALYSE)
     row = client.get("/api/lot").json()["rows"][0]
     assert [c["ref"] for c in row["cands"]] == ["/s1.jpg"] and row["display"] == "Severance — Season 1"
     assert seen == [("tmdb", "/3/search/tv"), ("tmdb", "/3/tv/95396/season/1/images")]  # pas de logo demandé
 
     # Langue imposée : seulement celle-ci ; moteur Fanart.tv seul pour une collection : refusé
     client.post("/api/lot/analyse", json={"type": "Movie", "engine": "tmdb", "language": "en"})
-    _lot_wait(main.LOT_ANALYSE)
+    _lot_wait(r_lot.LOT_ANALYSE)
     assert [c["ref"] for c in client.get("/api/lot").json()["rows"][0]["cands"]] == ["/en.jpg"]
     assert client.post("/api/lot/analyse", json={"type": "BoxSet", "engine": "fanart"}).status_code == 400
     assert client.post("/api/lot/analyse", json={"type": "Movie", "engine": "tpdb"}).status_code == 422
@@ -1340,7 +1350,7 @@ def test_lot_apply_dry_run_then_real(env, monkeypatch):
     _lot_servers(monkeypatch, seen)
     client.put("/api/settings", json={"tmdb_key": "k", "tmdb_enabled": True, "write_mode": "file"})
     client.post("/api/lot/analyse", json={"type": "Movie", "engine": "tmdb"})
-    _lot_wait(main.LOT_ANALYSE)
+    _lot_wait(r_lot.LOT_ANALYSE)
     poster = _jpeg()
     fetched = []
     real_get = httpx.get
@@ -1369,7 +1379,7 @@ def test_lot_apply_dry_run_then_real(env, monkeypatch):
 
     r = client.post("/api/lot/apply", json={"items": items, "dry_run": False}).json()
     assert r == {"dry_run": False, "started": True, "titles": 1}
-    st = _lot_wait(main.LOT_JOB)
+    st = _lot_wait(r_lot.LOT_JOB)
     assert st["errors"] == [] and st["entries"] == 1
     assert target.read_bytes() == poster and "/t/p/original/nu.jpg" in fetched
     h = client.get("/api/history").json()[0]
@@ -1381,7 +1391,7 @@ def test_lot_apply_dry_run_then_real(env, monkeypatch):
 
 
 # --- Jellyfin -----------------------------------------------------------------------------------------------
-_MAKE_EMBY = main.make_emby  # l'original, avant le remplacement par la fixture env
+_MAKE_EMBY = deps.make_emby  # l'original, avant le remplacement par la fixture env
 
 def _jellyfin(seen, v13=False):
     """Faux Jellyfin : pas de préfixe /emby, clé dans Authorization, ProductName dans la page publique.
@@ -1442,7 +1452,7 @@ def test_jellyfin_13_libraries_without_id_and_titles_read_as_admin():
 
 def test_jellyfin_13_scan_reads_every_title(env, monkeypatch):
     client, *_ = env
-    monkeypatch.setattr(main, "make_emby", lambda cfg=None: Emby("http://jf:8096", "key", transport=httpx.MockTransport(_jellyfin([], v13=True)), kind="jellyfin"))
+    monkeypatch.setattr(deps, "make_emby", lambda cfg=None: Emby("http://jf:8096", "key", transport=httpx.MockTransport(_jellyfin([], v13=True)), kind="jellyfin"))
     client.put("/api/settings", json={"server_kind": "jellyfin"})
     r = client.post("/api/scan").json()
     assert r["total"] == 2
@@ -1494,7 +1504,7 @@ def test_server_kind_setting_and_type_check(env, monkeypatch):
         cfg = cfg or config.load()
         made.append(cfg["server_kind"])
         return Emby("http://jf:8096", "key", transport=httpx.MockTransport(_jellyfin([])), kind=cfg["server_kind"])
-    monkeypatch.setattr(main, "make_emby", make)
+    monkeypatch.setattr(deps, "make_emby", make)
     assert client.post("/api/settings/test?part=emby").json()["emby"] == {"ok": True, "detail": "Jelly 10.10.3"}
     # Jellyfin pris pour un Emby : le test le dit
     client.put("/api/settings", json={"server_kind": "emby"})
@@ -1520,7 +1530,7 @@ def test_settings_test_checks_type_shown_on_screen(env, monkeypatch):
     def make(cfg=None):
         cfg = cfg or config.load()
         return Emby("http://emby:8096", "key", transport=httpx.MockTransport(emby_srv), kind=cfg["server_kind"])
-    monkeypatch.setattr(main, "make_emby", make)
+    monkeypatch.setattr(deps, "make_emby", make)
     assert config.load()["server_kind"] == "emby"
     assert client.post("/api/settings/test?part=emby").json()["emby"]["ok"]
     r = client.post("/api/settings/test?part=emby&kind=jellyfin").json()["emby"]
@@ -1532,7 +1542,7 @@ def test_settings_test_checks_type_shown_on_screen(env, monkeypatch):
         if req.url.path.endswith("/System/Info/Public"):
             return httpx.Response(404)
         return httpx.Response(200, json={"ServerName": "Jelly", "Version": "10.10.3", "ProductName": "Jellyfin Server"})
-    monkeypatch.setattr(main, "make_emby", lambda cfg=None: Emby("http://jf", "key", transport=httpx.MockTransport(jelly_quiet)))
+    monkeypatch.setattr(deps, "make_emby", lambda cfg=None: Emby("http://jf", "key", transport=httpx.MockTransport(jelly_quiet)))
     r = client.post("/api/settings/test?part=emby&kind=emby").json()["emby"]
     assert r == {"ok": False, "detail": "Ce serveur est un Jellyfin, pas un Emby"}
 
@@ -1628,9 +1638,9 @@ def test_plex_client_reads_like_emby(tmp_path):
     films = list(px.items("Movie,Series,Season,BoxSet", "1", streams=True))
     movie = next(f for f in films if f["Type"] == "Movie")
     assert movie["ProviderIds"] == {"Imdb": "tt1160419", "Tmdb": "438631"} and movie["Path"].endswith("Dune (2021).mkv")
-    assert main._quality(movie) == ["4K"] and movie["_qkey"] == "501:1000"  # la liste seule : 4K
+    assert catalog._quality(movie) == ["4K"] and movie["_qkey"] == "501:1000"  # la liste seule : 4K
     assert ("GET", "/library/metadata/10") not in calls["seen"]  # aucune requête par film au scan
-    assert main._quality({"Type": "Movie", "MediaStreams": px.streams_of("10")}) == ["4K", "HDR", "DV", "ATMOS"]  # fiche du film
+    assert catalog._quality({"Type": "Movie", "MediaStreams": px.streams_of("10")}) == ["4K", "HDR", "DV", "ATMOS"]  # fiche du film
     assert [f["Type"] for f in films] == ["Movie", "BoxSet"]  # la collection reste dans sa médiathèque
     shows = list(px.items("Movie,Series,Season,BoxSet", "2"))
     series, season = shows
@@ -1655,7 +1665,7 @@ def test_plex_scan_write_lock_and_restore(env, monkeypatch, tmp_path):
     from app.plex import Plex
     client, *_ = env
     calls = {}
-    monkeypatch.setattr(main, "make_emby", lambda cfg=None: Plex("http://plex:32400", "tok", transport=httpx.MockTransport(_plex(tmp_path / "px", calls))))
+    monkeypatch.setattr(deps, "make_emby", lambda cfg=None: Plex("http://plex:32400", "tok", transport=httpx.MockTransport(_plex(tmp_path / "px", calls))))
     client.put("/api/settings", json={"server_kind": "plex", "plex_lock": True, "write_mode": "both"})
     r = client.post("/api/scan").json()
     assert r["counts"] == {"Movie": 1, "BoxSet": 1, "Series": 1, "Season": 1}
@@ -1683,7 +1693,7 @@ def test_plex_quality_read_when_a_film_is_opened(env, monkeypatch, tmp_path):
     client, *_ = env
     calls = {}
     handler = _plex(tmp_path / "px", calls)
-    monkeypatch.setattr(main, "make_emby", lambda cfg=None: Plex("http://plex:32400", "tok", transport=httpx.MockTransport(handler)))
+    monkeypatch.setattr(deps, "make_emby", lambda cfg=None: Plex("http://plex:32400", "tok", transport=httpx.MockTransport(handler)))
     client.put("/api/settings", json={"server_kind": "plex"})
     fiche = ("GET", "/library/metadata/10")
     client.post("/api/scan")
@@ -1709,16 +1719,16 @@ def test_plex_lot_reads_quality_only_for_badges(env, monkeypatch, tmp_path):
     client, *_ = env
     calls = {}
     handler = _plex(tmp_path / "px", calls)
-    monkeypatch.setattr(main, "make_emby", lambda cfg=None: Plex("http://plex:32400", "tok", transport=httpx.MockTransport(handler)))
+    monkeypatch.setattr(deps, "make_emby", lambda cfg=None: Plex("http://plex:32400", "tok", transport=httpx.MockTransport(handler)))
     client.put("/api/settings", json={"server_kind": "plex", "tmdb_key": "k", "tmdb_enabled": True})
     client.post("/api/scan")
     _lot_servers(monkeypatch, [])
     fiche = ("GET", "/library/metadata/10")
     client.post("/api/lot/analyse", json={"type": "Movie", "engine": "tmdb", "status": "all"})
-    _lot_wait(main.LOT_ANALYSE)
+    _lot_wait(r_lot.LOT_ANALYSE)
     assert client.get("/api/lot").json()["rows"][0]["quality"] == "4K" and fiche not in calls["seen"]
     client.post("/api/lot/analyse", json={"type": "Movie", "engine": "tmdb", "status": "all", "badges": True})
-    _lot_wait(main.LOT_ANALYSE)
+    _lot_wait(r_lot.LOT_ANALYSE)
     assert client.get("/api/lot").json()["rows"][0]["quality"] == "4K,HDR,DV,ATMOS" and calls["seen"].count(fiche) == 1
 
 
@@ -1726,9 +1736,9 @@ def test_plex_type_checked_at_connection_test(env, monkeypatch, tmp_path):
     from app.plex import Plex
     client, *_ = env
     plex_srv = _plex(tmp_path, {})
-    monkeypatch.setattr(main, "make_emby", lambda cfg=None: Emby("http://plex:32400", "tok", transport=httpx.MockTransport(plex_srv), kind=(cfg or config.load())["server_kind"]))
+    monkeypatch.setattr(deps, "make_emby", lambda cfg=None: Emby("http://plex:32400", "tok", transport=httpx.MockTransport(plex_srv), kind=(cfg or config.load())["server_kind"]))
     assert client.post("/api/settings/test?part=emby&kind=emby").json()["emby"] == {"ok": False, "detail": "Ce serveur est un Plex, pas un Emby"}
-    monkeypatch.setattr(main, "make_emby", lambda cfg=None: Plex("http://jf:8096", "tok", transport=httpx.MockTransport(_jellyfin([]))))
+    monkeypatch.setattr(deps, "make_emby", lambda cfg=None: Plex("http://jf:8096", "tok", transport=httpx.MockTransport(_jellyfin([]))))
     assert client.post("/api/settings/test?part=emby&kind=plex").json()["emby"] == {"ok": False, "detail": "Ce serveur est un Jellyfin, pas un Plex"}
-    monkeypatch.setattr(main, "make_emby", lambda cfg=None: Plex("http://plex:32400", "tok", transport=httpx.MockTransport(plex_srv)))
+    monkeypatch.setattr(deps, "make_emby", lambda cfg=None: Plex("http://plex:32400", "tok", transport=httpx.MockTransport(plex_srv)))
     assert client.post("/api/settings/test?part=emby&kind=plex").json()["emby"] == {"ok": True, "detail": "PlexDeGuigui 1.41.3"}

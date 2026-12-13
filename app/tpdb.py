@@ -24,6 +24,7 @@ import httpx
 from . import config, db
 from .importer import norm
 from .tpdb_parse import has_next, parse_posters, parse_search
+from .errors import UserError
 
 BASE = "https://theposterdb.com"
 UA = "Postero/1.0 (usage personnel, a la demande)"  # en-tête HTTP : ASCII uniquement
@@ -82,7 +83,7 @@ def _get(c: httpx.Client, url: str, delay: float) -> httpx.Response:
 
 def _ensure_enabled(cfg: dict) -> None:
     if not cfg.get("tpdb_enabled"):
-        raise ValueError("Le connecteur ThePosterDB est désactivé (Réglages).")
+        raise UserError("Le connecteur ThePosterDB est désactivé (Réglages).")
 
 
 def _cached_get(key: str, url: str, parse, cfg: dict, refresh: bool, transport) -> tuple[list[dict], bool]:
@@ -191,11 +192,11 @@ def fetch_image(pid: int, cfg: dict, transport=None) -> bytes:
     with _client(cfg, transport) as c:
         r = _get(c, f"{BASE}/api/assets/{int(pid)}", float(cfg["tpdb_delay"]))
     if not r.headers.get("content-type", "").startswith("image/"):
-        raise ValueError(
+        raise UserError(
             "ThePosterDB n'a pas renvoyé d'image (connexion requise ?). Renseigner le cookie de session dans les réglages."
         )
     if len(r.content) > MAX_BYTES:
-        raise ValueError("Image trop volumineuse")
+        raise UserError("Image trop volumineuse")
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_bytes(r.content)
     return r.content

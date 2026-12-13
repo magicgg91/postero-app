@@ -1,0 +1,24 @@
+# Mises à jour proposées chaque semaine : dépendances Python, image de base Docker, actions GitHub et outils du
+# test de bout en bout (npm, tests/e2e).
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    target-branch: dev
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    target-branch: dev
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    target-branch: dev
+  - package-ecosystem: npm
+    directory: /tests/e2e
+    schedule:
+      interval: weekly
+    target-branch: dev

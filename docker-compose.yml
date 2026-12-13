@@ -24,6 +24,8 @@ services:
       # APP_PASSWORD: "changez-moi"
       # OIDC (Authelia, Authentik, Pocket ID, Keycloak…), adresse de retour : <PUBLIC_URL>/auth/callback
       # PUBLIC_URL: "https://postero.example.com"
+      # Derrière un reverse proxy (Traefik, Caddy, Nginx…) : son adresse IP, pour voir l'adresse réelle des visiteurs.
+      # FORWARDED_ALLOW_IPS: "172.18.0.2"
       # OIDC_ISSUER: "https://auth.example.com"
       # OIDC_CLIENT_ID: "postero"
       # OIDC_CLIENT_SECRET: ""

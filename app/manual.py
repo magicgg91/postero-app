@@ -11,6 +11,7 @@ import io
 import ipaddress
 import re
 import socket
+import urllib.request
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
@@ -18,6 +19,8 @@ import httpx
 from PIL import Image
 
 from . import config
+from .images import open_image
+from .errors import UserError
 
 MAX_BYTES = 25 * 1024 * 1024
 MAX_REDIRECTS = 5
@@ -32,17 +35,37 @@ def root() -> Path:
     return config.DATA_DIR / "manual"
 
 
-def _check_host(host: str, resolve=socket.getaddrinfo) -> None:
+def _check_host(host: str, resolve=socket.getaddrinfo) -> str:
+    """Adresse IP vérifiée du site (toutes ses adresses doivent être publiques) : c'est elle qu'on contacte."""
     if not host:
-        raise ValueError("Adresse invalide")
+        raise UserError("Adresse invalide")
     try:
         infos = resolve(host, None)
     except (socket.gaierror, UnicodeError):
-        raise ValueError(f"Adresse introuvable : {host}")
+        raise UserError(f"Adresse introuvable : {host}") from None
+    ips = []
     for info in infos:
         ip = ipaddress.ip_address(info[4][0].split("%")[0])
         if not ip.is_global or ip.is_multicast:
-            raise ValueError("Adresse refusée : seules les adresses publiques sont acceptées")
+            raise UserError("Adresse refusée : seules les adresses publiques sont acceptées")
+        ips.append(ip)
+    if not ips:
+        raise UserError(f"Adresse introuvable : {host}")
+    return str(ips[0])
+
+
+def _pinned(c: httpx.Client, url: str, ip: str) -> httpx.Request:
+    """Requête envoyée à l'adresse IP vérifiée, et non au nom (qu'un DNS malveillant pourrait faire pointer
+    ailleurs entre la vérification et la connexion). Le nom reste dans l'en-tête Host et pour le certificat TLS.
+    Derrière un proxy HTTP (HTTPS_PROXY…), c'est lui qui résout le nom : la requête garde alors le nom."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if urllib.request.getproxies().get(parts.scheme) and not urllib.request.proxy_bypass(host):
+        return c.build_request("GET", url)
+    at = f"[{ip}]" if ":" in ip else ip
+    netloc = at + (f":{parts.port}" if parts.port else "")
+    return c.build_request("GET", parts._replace(netloc=netloc).geturl(),
+                           headers={"Host": parts.netloc.rpartition("@")[2]}, extensions={"sni_hostname": host})
 
 
 def download(url: str, transport=None, resolve=socket.getaddrinfo) -> bytes:
@@ -52,46 +75,49 @@ def download(url: str, transport=None, resolve=socket.getaddrinfo) -> bytes:
         for _ in range(MAX_REDIRECTS + 1):
             parts = urlsplit(url)
             if parts.scheme not in ("http", "https"):
-                raise ValueError("Seules les adresses http et https sont acceptées")
-            _check_host(parts.hostname or "", resolve)
-            with c.stream("GET", url) as r:
+                raise UserError("Seules les adresses http et https sont acceptées")
+            ip = _check_host(parts.hostname or "", resolve)
+            r = c.send(_pinned(c, url, ip), stream=True)
+            try:
                 if r.is_redirect:
                     url = urljoin(url, r.headers.get("location", ""))
                     continue
                 if r.status_code != 200:
-                    raise ValueError(f"Le site a répondu {r.status_code}")
+                    raise UserError(f"Le site a répondu {r.status_code}")
                 size = int(r.headers.get("content-length") or 0)
                 if size > MAX_BYTES:
-                    raise ValueError("Image trop lourde (25 Mo au plus)")
+                    raise UserError("Image trop lourde (25 Mo au plus)")
                 buf = bytearray()
                 for chunk in r.iter_bytes():
                     buf += chunk
                     if len(buf) > MAX_BYTES:
-                        raise ValueError("Image trop lourde (25 Mo au plus)")
+                        raise UserError("Image trop lourde (25 Mo au plus)")
                 return bytes(buf)
-    raise ValueError("Trop de redirections")
+            finally:
+                r.close()
+    raise UserError("Trop de redirections")
 
 
 def check_image(data: bytes) -> tuple[str, int, int]:
     """(extension, largeur, hauteur) d'une image JPEG, PNG ou WebP valide, sinon ValueError."""
     if len(data) > MAX_BYTES:
-        raise ValueError("Image trop lourde (25 Mo au plus)")
+        raise UserError("Image trop lourde (25 Mo au plus)")
     try:
-        im = Image.open(io.BytesIO(data))
+        im = open_image(io.BytesIO(data))
         fmt, (w, h) = im.format, im.size
         im.verify()
     except (OSError, ValueError, Image.DecompressionBombError):
-        raise ValueError("Ce n'est pas une image lisible (JPEG, PNG ou WebP)")
+        raise UserError("Ce n'est pas une image lisible (JPEG, PNG ou WebP)") from None
     if fmt not in FORMATS:
-        raise ValueError("Format non pris en charge : JPEG, PNG ou WebP seulement")
+        raise UserError("Format non pris en charge : JPEG, PNG ou WebP seulement")
     if min(w, h) < MIN_SIDE:
-        raise ValueError(f"Image trop petite ({w}×{h})")
+        raise UserError(f"Image trop petite ({w}×{h})")
     return FORMATS[fmt], w, h
 
 
 def save(item_id: str, data: bytes) -> dict:
     if not ID_RE.match(item_id):
-        raise ValueError("Titre invalide")
+        raise UserError("Titre invalide")
     ext, w, h = check_image(data)
     digest = hashlib.sha256(data).hexdigest()[:16]
     d = root() / item_id
@@ -105,10 +131,10 @@ def save(item_id: str, data: bytes) -> dict:
 def path(ref: str) -> Path:
     m = REF_RE.match(ref or "")
     if not m:
-        raise ValueError("Référence d'image ajoutée invalide")
+        raise UserError("Référence d'image ajoutée invalide")
     found = sorted((root() / m.group(1)).glob(m.group(2) + ".*"))
     if not found:
-        raise ValueError("Image ajoutée introuvable")
+        raise UserError("Image ajoutée introuvable")
     return found[0]
 
 
@@ -120,7 +146,7 @@ def list_for(item_id: str) -> list[dict]:
     for p in sorted(d.glob("*"), key=lambda p: p.stat().st_mtime, reverse=True) if d.is_dir() else []:
         if p.suffix in FORMATS.values() and re.fullmatch(r"[0-9a-f]{16}", p.stem):
             try:
-                with Image.open(p) as im:
+                with open_image(p) as im:
                     w, h = im.size
             except OSError:
                 continue
