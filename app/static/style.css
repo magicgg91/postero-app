@@ -378,7 +378,7 @@ fieldset { border:1px solid var(--line); border-radius:8px; margin:0; padding:8p
 body.login { min-height:100vh; min-height:100dvh; display:grid; grid-template-columns:minmax(0, 1fr); place-items:center;
   padding:calc(24px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
   background:radial-gradient(900px 520px at 50% -8%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 70%), var(--bg); }
-.login-box { width:100%; max-width:380px; display:grid; gap:14px; justify-items:center; text-align:center;
+.login-box { grid-column:1; margin:0; width:100%; max-width:380px; display:grid; gap:14px; justify-items:center; text-align:center;
   padding:34px 28px 28px; background:var(--card); border:1px solid var(--line); border-radius:22px; box-shadow:0 24px 60px var(--shadow); }
 .login-icon { width:84px; height:84px; border-radius:20px; box-shadow:0 10px 28px var(--shadow); }
 .login-box .brand { font-size:32px; line-height:1; margin:4px 0 0; }

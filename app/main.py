@@ -1,4 +1,4 @@
-"""API et interface web de l'outil de remplacement d'affiches Emby."""
+"""API et interface web de Postero (affiches pour Emby, Jellyfin et Plex)."""
 import hashlib
 import io
 import os
@@ -2223,6 +2223,12 @@ def page_html(name: str) -> str:
 @app.api_route("/", methods=["GET", "HEAD"])
 def index():
     return HTMLResponse(page_html("index.html"))
+
+
+@app.get("/sw.js")
+def service_worker():
+    # À la racine pour couvrir tout le site ; ne garde que la page « hors ligne » (voir sw.js).
+    return FileResponse(STATIC / "sw.js", media_type="text/javascript")
 
 
 @app.get("/manifest.webmanifest")

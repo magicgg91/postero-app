@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Hors ligne · Postero</title>
+  <meta name="theme-color" content="#101014" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f5f5f8" media="(prefers-color-scheme: light)">
+  <link rel="icon" type="image/png" sizes="64x64" href="/static/icons/favicon-64.png">
+  <script src="/static/boot.js"></script>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="login">
+  <!-- Montrée par le service worker quand le serveur Postero ne répond pas (aucune donnée n'est gardée hors ligne). -->
+  <main class="login-box">
+    <img src="/static/icons/icon-192.png" alt="" width="84" height="84" class="login-icon">
+    <h1 class="brand">postero<span>.</span></h1>
+    <p class="login-sub">Le serveur Postero ne répond pas. Vérifiez la connexion de cet appareil, ou que Postero tourne.</p>
+    <a class="login-oidc" href="">Réessayer</a>
+  </main>
+</body>
+</html>

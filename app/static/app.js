@@ -2870,7 +2870,7 @@ guard(loadNews)();
 // l'affiche actuelle et la proposée (avec le modèle), à cocher avant de poser. ThePosterDB n'est jamais proposé.
 const LQ = { type: "Movie", libs: [], status: "todo", engine: "tmdb", language: "settings", min: 1000, preset: "", opts: null, req: 0, pv: 0,
   ...(store.get("postero.lot") || {}) };
-const lqStatus = () => [["todo", "À traiter"], ["missing", `Sans affiche ${SRV}`], ["all", "Tous"]];
+const lqStatus = () => [["todo", "À traiter"], ["missing", `Sans affiche dans ${SRV}`], ["all", "Tous"]];
 const LQ_ENGINES = [["tmdb", "TMDB"], ["fanart", "Fanart.tv"], ["both", "Les deux"], ["tpdb", "ThePosterDB"]];
 const LQ_LANGS = [["settings", "Réglages"], ["null", "Sans texte"], ["fr", "Français"], ["en", "Anglais"]];
 const LQ_MINS = [[0, "Aucune"], [1000, "1000 px"], [1500, "1500 px"], [2000, "2000 px"]];
@@ -3243,3 +3243,7 @@ async function lotApply(dry) {
 }
 $("#lr-sim").addEventListener("click", guard(() => lotApply(true)));
 $("#lr-go").addEventListener("click", guard(() => lotApply(false)));
+
+// Page « hors ligne » quand le serveur ne répond pas (rien d'autre n'est gardé, voir /sw.js). Le navigateur
+// n'accepte un service worker qu'en HTTPS ou sur localhost : ailleurs, rien ne se passe.
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

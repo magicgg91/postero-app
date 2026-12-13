@@ -180,3 +180,15 @@ def test_never_indexed(env):
     client = env[0]
     assert 'name="robots" content="noindex, nofollow"' in client.get("/").text
     assert client.get("/api/health").headers["x-robots-tag"] == "noindex, nofollow"
+
+
+def test_service_worker_and_offline_page(env, monkeypatch):
+    """PWA-01 : /sw.js à la racine (portée sur tout le site) et page hors ligne, accessibles sans session ;
+    le service worker ne garde jamais l'API."""
+    monkeypatch.setenv("APP_PASSWORD", "secret")
+    client = env[0]
+    r = client.get("/sw.js")
+    assert r.status_code == 200 and "javascript" in r.headers["content-type"]
+    assert r.headers["cache-control"] == "no-cache" and "cache.put" not in r.text  # rien gardé au passage
+    assert client.get("/static/offline.html").status_code == 200
+    assert client.get("/api/items").status_code == 401
