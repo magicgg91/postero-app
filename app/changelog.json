@@ -1,4 +1,7 @@
 {"entries": [
+ {"version": 58, "date": "2026-12-13", "items": [
+  {"kind": "fix", "text": "Docker : l'image tourne de nouveau comme avant la version 50. Postero redémarre sans changer les droits de vos dossiers ; la ligne user du docker-compose reste possible."}
+ ]},
  {"version": 50, "date": "2026-12-13", "items": [
   {"kind": "better", "text": "Sécurité renforcée : connexion freinée après plusieurs mots de passe faux, même par script, et sessions mieux protégées."},
   {"kind": "new", "text": "Réglages › Compte : « Déconnecter tous les appareils »."},
