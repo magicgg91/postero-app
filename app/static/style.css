@@ -948,6 +948,18 @@ label.inline { display:flex; gap:6px; align-items:center; }
 .ib-list { margin:6px 0 12px; padding-left:18px; display:grid; gap:4px; }
 .ib-list code { font-size:12px; word-break:break-all; }
 .ib-list li.err { color:var(--err); }
+/* Badges de qualité à refaire (choix du 13 décembre 2026) : panneau au-dessus de la grille, encart dans la fiche. */
+.badges-panel { display:grid; gap:8px; margin:12px 0 4px; padding:12px 14px; border-radius:12px;
+  border:1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); background:color-mix(in srgb, var(--warn) 8%, var(--card)); }
+.badges-panel[hidden] { display:none; }
+.badges-panel h3 { margin:0; font-size:15px; } .badges-panel p { margin:0; font-size:14px; }
+.badges-panel p.muted { font-size:13px; }
+.bd-act { display:flex; flex-wrap:wrap; gap:8px; } .bd-act button[hidden] { display:none; }
+.d-badges { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin:10px 0 2px; padding:10px 14px; border-radius:12px;
+  font-size:14px; line-height:1.4; border:1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); background:color-mix(in srgb, var(--warn) 8%, var(--card)); }
+.d-badges[hidden] { display:none; }
+.d-badges p { margin:0; flex:1 1 320px; min-width:0; }
+.d-badges button { flex:none; }
 
 /* Série et saisons d'un coup : aperçus côte à côte. */
 #group { width:min(1100px, calc(100vw - 24px)); max-height:calc(100dvh - 24px); border:1px solid var(--line); border-radius:16px;

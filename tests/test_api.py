@@ -1742,3 +1742,131 @@ def test_plex_type_checked_at_connection_test(env, monkeypatch, tmp_path):
     assert client.post("/api/settings/test?part=emby&kind=plex").json()["emby"] == {"ok": False, "detail": "Ce serveur est un Jellyfin, pas un Plex"}
     monkeypatch.setattr(deps, "make_emby", lambda cfg=None: Plex("http://plex:32400", "tok", transport=httpx.MockTransport(plex_srv)))
     assert client.post("/api/settings/test?part=emby&kind=plex").json()["emby"] == {"ok": True, "detail": "PlexDeGuigui 1.41.3"}
+
+
+def test_badges_wanted_rule():
+    """Même règle que qualityBadges dans app.js : badges cochés seulement, Dolby Vision remplace HDR."""
+    from app import badges
+    on = {"show_4k": True, "show_hdr": True, "show_dv": True, "show_atmos": True}
+    assert badges.wanted("4K,HDR,DV,ATMOS", on) == ["4K", "DV", "ATMOS"]
+    assert badges.wanted("4K,HDR", on) == ["4K", "HDR"]
+    assert badges.wanted("4K,HDR,DV", {**on, "show_dv": False}) == ["4K", "HDR"]
+    assert badges.wanted("ATMOS,4K", {**on, "show_atmos": False}) == ["4K"]
+    assert badges.labels(["4K", "DV"]) == "4K · Dolby Vision" and badges.labels([]) == "aucun badge"
+
+
+def _wait_badges(client):
+    import time
+    for _ in range(100):
+        s = client.get("/api/badges").json()
+        if not s["state"]["running"]:
+            return s
+        time.sleep(0.05)
+    raise AssertionError("tâche toujours en cours")
+
+
+def test_badges_to_redo_after_quality_change(env, monkeypatch):
+    """Un film passé en 4K après la pose de son affiche : signalé au scan, refait à l'identique d'un clic, depuis la
+    copie de l'image d'origine (l'import d'origine a disparu), avec les nouveaux badges."""
+    from app import badges, notify
+    client, tmp, imp, calls = env
+    _fresh_data(client, tmp, imp, monkeypatch)
+    client.post("/api/scan")
+    (imp / "Dune (2021).jpg").write_bytes(_jpeg())
+    client.post("/api/import/rescan")
+    on = {"enabled": True, "show_4k": True, "show_hdr": True, "show_dv": True, "show_atmos": True, "items": []}
+    style = {"frame": {"enabled": False}, "gradient": {"enabled": False}, "texts": [], "badges": on}
+    r = client.post("/api/apply", json={"item_id": "10", "source": {"kind": "import", "ref": "Dune (2021).jpg"},
+                                        "style": style, "dry_run": False}).json()
+    h = db.get_history(r["history_id"])
+    assert h["detail"]["badges"] == [] and h["detail"]["style"]["badges"]["enabled"] is True
+    copy_file = badges.copy_path("10")
+    assert copy_file.is_file() and Image.open(copy_file).size == (1000, 1500)
+    assert client.get("/api/items?status=all&badges=true").json()["total"] == 0
+
+    # Le film passe en 4K Dolby Vision ; l'image importée n'est plus là.
+    (imp / "Dune (2021).jpg").unlink()
+    calls["items"]["L1"][0]["MediaStreams"] = [
+        {"Type": "Video", "Width": 3840, "Height": 2160, "VideoRange": "HDR", "DisplayTitle": "4K Dolby Vision"}]
+    assert client.post("/api/scan").json()["badges_new"] == 1
+    lst = client.get("/api/items?status=all&badges=true").json()
+    assert lst["total"] == 1 and lst["counts"]["badges"] == 1 and lst["items"][0]["badges_redo"] is True
+    d = client.get("/api/items/10").json()["badges_redo"]
+    assert (d["written"], d["wanted"], d["redo"]) == ([], ["4K", "DV"], True)
+    assert client.post("/api/scan").json()["badges_new"] == 0  # déjà signalé : pas de seconde notification
+
+    sim = client.post("/api/badges/redo", json={"dry_run": True}).json()
+    assert sim["dry_run"] and sim["plan"][0]["wanted"] == "4K · Dolby Vision" and sim["plan"][0]["written"] == "aucun badge"
+    assert len(db.all_history()) == 1  # simulation : rien d'écrit
+    mtime = copy_file.stat().st_mtime_ns
+    posts = len(calls["posts"])
+    assert client.post("/api/badges/redo", json={}).json()["started"]
+    s = _wait_badges(client)
+    assert s["state"]["errors"] == [] and s["redo"] == [] and s["manual"] == []
+    h2 = db.all_history()[-1]
+    assert h2["source"] == "import:Dune (2021).jpg" and h2["mode"] == h["mode"] and h2["detail"]["badges"] == ["4K", "DV"]
+    assert len(calls["posts"]) == posts + 1 and h2["detail"]["file"]["backups"]  # affiche d'avant sauvegardée
+    assert copy_file.stat().st_mtime_ns == mtime  # la copie n'est pas réencodée
+    assert client.get("/api/items/10").json()["badges_redo"] is None
+
+    # Annulée : plus de suivi, la copie est retirée.
+    client.post(f"/api/history/{h2['id']}/restore")
+    assert not copy_file.exists()
+
+    # Notification après un scan automatique (case des Réglages).
+    sent = []
+    monkeypatch.setattr(notify, "send", lambda cfg, title, body: sent.append((title, body)))
+    notify.badges_redo(config.load(), [{"display": "Dune"}])
+    assert sent and "1 affiche aux badges à refaire" in sent[0][0] and "• Dune" in sent[0][1]
+    client.put("/api/settings", json={"notify_badges": False})
+    notify.badges_redo(config.load(), [{"display": "Dune"}])
+    assert len(sent) == 1
+
+
+def test_badges_legacy_posters_take_first_scan_as_reference(env, monkeypatch):
+    """Affiche posée avant le suivi des badges (ni style ni badges notés) : la qualité du premier scan sert de
+    référence ; un changement la signale, à refaire à la main."""
+    client, tmp, imp, calls = env
+    _fresh_data(client, tmp, imp, monkeypatch)
+    client.post("/api/scan")
+    (imp / "Dune (2021).jpg").write_bytes(_jpeg())
+    client.post("/api/import/rescan")
+    style = {"texts": [], "badges": {"enabled": True, "show_4k": True, "items": []}}
+    r = client.post("/api/apply", json={"item_id": "10", "source": {"kind": "import", "ref": "Dune (2021).jpg"},
+                                        "style": style, "dry_run": False}).json()
+    h = db.get_history(r["history_id"])
+    old = {k: v for k, v in h["detail"].items() if k not in ("badges", "style", "source_copy")}
+    db.set_history_detail(h["id"], old)  # comme une entrée d'une version précédente
+    assert client.post("/api/scan").json()["badges_new"] == 0
+    assert db.get_history(h["id"])["detail"]["badges_ref"] == ""
+    calls["items"]["L1"][0]["MediaStreams"] = [{"Type": "Audio", "DisplayTitle": "TrueHD Atmos 7.1"}]
+    assert client.post("/api/scan").json()["badges_new"] == 1
+    b = client.get("/api/badges").json()
+    assert b["redo"] == [] and [(m["display"], m["was"], m["now"]) for m in b["manual"]] == [("Dune", [], ["ATMOS"])]
+    assert client.post("/api/badges/redo", json={"ids": ["10"]}).status_code == 400  # à refaire à la main
+
+
+def test_plex_badges_quality_reread_at_scan_for_tracked_films(env, monkeypatch, tmp_path):
+    """Plex : la liste ne donne que la 4K. Pour un film dont l'affiche porte des badges, le scan relit sa fiche quand
+    ses fichiers changent (une requête), pour ne pas le signaler à tort ; les autres films ne sont pas relus."""
+    import app.plex as plexmod
+    from app import badges
+    from app.plex import Plex
+    client, tmp, imp, _ = env
+    _fresh_data(client, tmp, imp, monkeypatch)
+    calls = {}
+    handler = _plex(tmp_path / "px", calls)
+    monkeypatch.setattr(deps, "make_emby", lambda cfg=None: Plex("http://plex:32400", "tok", transport=httpx.MockTransport(handler)))
+    client.put("/api/settings", json={"server_kind": "plex"})
+    fiche = ("GET", "/library/metadata/10")
+    client.post("/api/scan")
+    client.get("/api/items/10")  # fiche lue à l'ouverture : 4K, HDR, DV, Atmos
+    on = {"enabled": True, "show_4k": True, "show_hdr": True, "show_dv": True, "show_atmos": True}
+    db.add_history("10", "Dune", "tmdb:/a.jpg", "api", {"retouches": ["badges"], "badges": ["4K", "DV", "ATMOS"],
+                                                         "style": {"badges": on}, "source_copy": "10.jpg"})
+    monkeypatch.setattr(plexmod, "_qkey", lambda meta: "501:2000")  # fichier remplacé
+    n = calls["seen"].count(fiche)
+    assert client.post("/api/scan").json()["badges_new"] == 0
+    assert calls["seen"].count(fiche) == n + 1 and badges.state(catalog._by_id()) == {}
+    client.post("/api/scan")
+    assert calls["seen"].count(fiche) == n + 1  # gardée tant que les fichiers ne changent pas

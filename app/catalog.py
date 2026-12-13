@@ -8,7 +8,7 @@ import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel
 
-from . import config, db, deps, notify
+from . import badges, config, db, deps, notify
 from .deps import _cache, log
 from .errors import UserError
 from .importer import INDEX
@@ -169,7 +169,12 @@ def _scan(auto: bool = False):
         counts[r["type"]] = counts.get(r["type"], 0) + 1
     new = [{**rows[i], "display": _display(rows[i])} for i in rows.keys() - before] if before else []
     new.sort(key=lambda r: r["display"].casefold())
-    return {"total": len(rows), "counts": counts, "new": new}
+    try:
+        redo = badges.after_scan(config.load())
+    except Exception:  # le scan est fait : les badges à refaire seront revus au prochain
+        log.exception("Badges à refaire")
+        redo = []
+    return {"total": len(rows), "counts": counts, "new": new, "badges_new": redo}
 
 
 class AutoScan:
@@ -203,6 +208,7 @@ class AutoScan:
             db.meta_set("auto_scan_error", None)
             cfg = config.load()  # pas de notification pour une médiathèque coupée
             notify.new_titles(cfg, [n for n in r["new"] if n["library"] not in set(cfg.get("skip_libraries") or [])])
+            notify.badges_redo(cfg, r["badges_new"])
             return True
         except Exception as e:  # Emby injoignable, clé refusée… : on réessaiera au prochain passage
             msg = str(e) or type(e).__name__
@@ -295,14 +301,18 @@ class Filters(BaseModel):
     status: str = "all"
     missing: bool = False  # sans affiche dans Emby
     new: bool = False  # apparus depuis NEW_DAYS jours
+    badges: bool = False  # badges de qualité à refaire
     sort: str = "alpha"
 
 
-def _walk(by_id: dict, f: Filters, keep_id: str | None = None):
+def _walk(by_id: dict, f: Filters, keep_id: str | None = None, redo: dict | None = None):
     """Parcourt les titres dans l'ordre de la grille et donne, pour chacun qui passe le type et la recherche :
     (titre, statut, affiches importées, passe la bibliothèque, passe les cases, passe le statut).
-    keep_id : ce titre passe toujours (fiche ouverte dont le statut a changé)."""
+    keep_id : ce titre passe toujours (fiche ouverte dont le statut a changé). redo : films aux badges à refaire
+    (badges.state), lus ici si la case est cochée."""
     applied, decided = db.applied_item_ids(), db.decisions()
+    if f.badges and redo is None:
+        redo = badges.state(by_id)
     qn = f.q.lower().strip()
     for it in _sorted(list(by_id.values()), f.sort if f.sort in SORTS else "alpha", by_id):
         keep = it["id"] == keep_id
@@ -312,7 +322,8 @@ def _walk(by_id: dict, f: Filters, keep_id: str | None = None):
             continue
         s, matches = _status(it, by_id, applied, decided)
         lib_ok = keep or not f.library or it["library"] == f.library
-        flags_ok = keep or ((not f.missing or not it["has_primary"]) and (not f.new or _is_new(it)))
+        flags_ok = keep or ((not f.missing or not it["has_primary"]) and (not f.new or _is_new(it))
+                            and (not f.badges or it["id"] in redo))
         yield it, s, matches, lib_ok, flags_ok, keep or _keep(s, f.status)
 
 

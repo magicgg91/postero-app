@@ -61,6 +61,10 @@ for (const theme of ["light", "dark"]) {
       await audit(page, `${tag}, fiche`);
     }
 
+    await page.goto(BASE + "/?status=all&badges=1");  // panneau des badges de qualité à refaire
+    await page.waitForSelector("#badges-panel:not([hidden])");
+    await audit(page, `${tag}, badges à refaire`);
+
     await page.goto(BASE + "/");
     await visible(page, "[data-tab=lot]").click();
     await audit(page, `${tag}, Lot`);

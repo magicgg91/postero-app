@@ -131,7 +131,7 @@ const STATUS_LIST = [["todo", "À traiter"], ["redhead", "Importée"], ["done", 
 const KIND = { Movie: "film", Series: "série", Season: "saison", BoxSet: "collection" };
 // Libellés des types et catégories de médiathèques ; les types affichés sont ceux qu'Emby renvoie.
 const KINDS = { Movie: "Films", Series: "Séries", Season: "Saisons", BoxSet: "Collections" };
-const F = { type: "", lib: "", status: "todo", q: "", page: 1, rows: 10, cols: 6, n: 60, sort: "alpha", missing: false, new: false };
+const F = { type: "", lib: "", status: "todo", q: "", page: 1, rows: 10, cols: 6, n: 60, sort: "alpha", missing: false, new: false, badges: false };
 const SORTS = ["alpha", "added", "year", "year_asc"];
 let lastTotal = 0;
 
@@ -146,6 +146,7 @@ function readUrl() {
   F.sort = SORTS.includes(sort) ? sort : "alpha";
   F.missing = u.get("missing") === "1";
   F.new = u.get("new") === "1";
+  F.badges = u.get("badges") === "1";
   $("#f-sort").value = F.sort;
   F.page = Math.max(1, parseInt(u.get("page"), 10) || 1);
   const rows = Number(u.get("rows")) || stored;
@@ -199,6 +200,7 @@ function writeUrl(push) {
   if (F.q) u.set("q", F.q);
   if (F.missing) u.set("missing", "1");
   if (F.new) u.set("new", "1");
+  if (F.badges) u.set("badges", "1");
   if (F.sort !== "alpha") u.set("sort", F.sort);
   if (F.page > 1) u.set("page", String(F.page));
   if (F.rows !== 10) u.set("rows", String(F.rows));
@@ -354,6 +356,8 @@ function renderFilters(d) {
   const phone = matchMedia("(max-width:999px)").matches;  // libellés courts : les deux cases sur une ligne
   const more = [["missing", phone ? "Sans affiche" : `Sans affiche dans ${SRV}`, `Titres sans image principale dans ${SRV}`],
     ["new", phone ? `Nouveaux ${d.new_days} j` : `Nouveaux (${d.new_days} jours)`, `Titres apparus au scan depuis moins de ${d.new_days} jours`]];
+  // Badges de qualité à refaire : la case n'apparaît que s'il y en a (ou si elle est cochée).
+  if (d.counts.badges || F.badges) more.push(["badges", "Badges à refaire", "Films dont la qualité a changé depuis la pose de leur affiche (4K, HDR, Dolby Vision, Atmos)"]);
   $("#f-more").replaceChildren(...more.map(([k, label, title]) =>
     el("button", { type: "button", class: "fbtn check", title, "aria-pressed": String(F[k]), onclick: () => setFilter(k, !F[k]) },
       el("span", { class: "box", "aria-hidden": "true" }), el("span", { class: "lbl" }, label),
@@ -396,7 +400,7 @@ function tile(it) {
 async function loadItems() {
   const p = new URLSearchParams(/** @type {any} */ ({
     type: F.type, library: F.lib, q: F.q, status: F.status, limit: F.n, offset: (F.page - 1) * F.n,
-    missing: F.missing, new: F.new, sort: F.sort,
+    missing: F.missing, new: F.new, badges: F.badges, sort: F.sort,
   }));
   skeletons(F.n);
   const d = await api("/api/items?" + p);
@@ -411,13 +415,14 @@ async function loadItems() {
   syncSearch(document.activeElement === $("#f-q"));
   $("#grid").replaceChildren(...d.items.map(tile));
   if (!d.total) {
-    $("#grid").replaceChildren(el("p", { class: "muted empty" }, F.q || F.type || F.lib || F.missing || F.new
+    $("#grid").replaceChildren(el("p", { class: "muted empty" }, F.q || F.type || F.lib || F.missing || F.new || F.badges
       ? "Aucun titre pour ces filtres."
       : `Aucun titre ici : lancez un scan ${SRV_DE} ou choisissez un autre statut.`));
   }
   renderPager($("#pager-top"), d.total, pages);
   renderPager($("#pager-bottom"), d.total, pages);
   renderQuick(d.total, pages);
+  if (F.badges || !$("#badges-panel").hidden) guard(loadBadges)();
 }
 
 function goPage(page) {
@@ -538,7 +543,7 @@ async function runScan() {
   if (other) { other.disabled = true; other.replaceChildren(label[0], "Scan en cours…"); }
   try {
     const r = await api("/api/scan", { method: "POST" });
-    toast(`${r.total} titre(s) lus dans ${SRV}`, true);
+    toast(`${r.total} titre(s) lus dans ${SRV}` + (r.badges_new ? ` · ${plural(r.badges_new, "affiche")} aux badges à refaire` : ""), true);
     F.page = 1;
     writeUrl(false);
     await loadItems();
@@ -725,6 +730,7 @@ async function openDrawer(id, push = true) {
   srcSummary();
   $("#d-title").textContent = d.display;
   $("#d-meta").textContent = [d.year, KIND[d.type], quality(d).join(" ").replace("DV", "Dolby Vision").replace("ATMOS", "Atmos")].filter(Boolean).join(" · ");
+  showBadgesNotice(d);
   const t = d.target;
   $("#d-target").textContent = t.api_only || (t.error ? "Écriture impossible : " + t.error
     : `Fichier visé : ${t.dir}/${t.file}${t.dir_exists ? "" : " (dossier introuvable pour l'outil)"}`);
@@ -765,7 +771,7 @@ async function loadNeighbors(id) {
   for (const k of ["prev", "next"]) { $("#d-" + k).disabled = true; $("#d-" + k).title = ""; }
   $("#d-pos").textContent = "";
   $("#a-go-next").disabled = true;
-  const p = new URLSearchParams(/** @type {any} */ ({ type: F.type, library: F.lib, q: F.q, status: F.status, missing: F.missing, new: F.new, sort: F.sort }));
+  const p = new URLSearchParams(/** @type {any} */ ({ type: F.type, library: F.lib, q: F.q, status: F.status, missing: F.missing, new: F.new, badges: F.badges, sort: F.sort }));
   const d = await api(`/api/items/${id}/neighbors?` + p);
   if (req !== NB.req) return;
   Object.assign(NB, { prev: d.prev, next: d.next });
@@ -1860,7 +1866,7 @@ const nf = (n) => n.toLocaleString("fr-FR");
 // Ouvre la grille sur une bibliothèque et un statut (un clic sur un chiffre de la couverture).
 function goList(lib, status, missing = false) {
   $('#nav button[data-tab="items"]').click();
-  Object.assign(F, { lib, status, missing, new: false, q: "", type: "", page: 1 });
+  Object.assign(F, { lib, status, missing, new: false, badges: false, q: "", type: "", page: 1 });
   $("#f-q").value = ""; $("#f-q-clear").hidden = true;
   document.querySelectorAll("#f-type button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === "")));
   writeUrl(true);
@@ -2148,6 +2154,92 @@ $("#ib-go").addEventListener("click", guard(async () => {
   if (r.dry_run) showBatchPlan(r); else $("#ib-go").disabled = $("#ib-sim").disabled = true;
 }));
 
+
+// --- Badges de qualité à refaire (choix du 13 décembre 2026) ------------------------------
+// Un film dont la qualité a changé depuis la pose de son affiche (passé en 4K, en Dolby Vision…) : les badges
+// écrits dans l'image ne sont plus les bons. Ceux posés depuis cette version se refont d'un clic (même image
+// d'origine, même style) ; les plus anciens se refont à la main.
+const BQ = (keys) => (keys || []).map((k) => ({ DV: "Dolby Vision", ATMOS: "Atmos" })[k] || k).join(" · ") || "aucun badge";
+const BD = { info: null, timer: null };
+function showBadgesJob(st) {
+  const on = st.running || st.finished;
+  $("#bd-prog").hidden = !on;
+  if (!on) { $("#bd-err").replaceChildren(); return; }
+  $("#bd-pbar").max = st.total || 1; $("#bd-pbar").value = st.done;
+  const ok = st.done - st.errors.length;
+  $("#bd-txt").textContent = st.running ? ` ${st.done} / ${st.total} affiches…`
+    : ` Terminé : ${plural(ok, "affiche")} refaite${ok > 1 ? "s" : ""}${st.errors.length ? `, ${st.errors.length} en échec` : ""}.`;
+  $("#bd-err").replaceChildren(...st.errors.map((e) => el("li", {}, `${e.name} : ${e.message}`)));
+}
+async function loadBadges() {
+  if (!F.badges) { $("#badges-panel").hidden = true; clearTimeout(BD.timer); return; }
+  const d = BD.info = await api("/api/badges");
+  const n = d.redo.length, m = d.manual.length;
+  $("#badges-panel").hidden = false;
+  $("#bd-info").textContent = (n
+    ? `${plural(n, "affiche")} se refai${n > 1 ? "ont" : "t"} d'un clic : même image d'origine, même style, badges d'après la qualité actuelle du film.`
+    : m ? "Aucune affiche à refaire d'un clic." : "Aucun badge à refaire : toutes les affiches suivies sont à jour.")
+    + (n && d.dry_run ? " Mode simulation activé : « Refaire » ne fera qu'une simulation." : "");
+  $("#bd-manual").hidden = !m;
+  $("#bd-manual").textContent = `${plural(m, "affiche")} posée${m > 1 ? "s" : ""} avant le suivi des badges (style inconnu) : `
+    + "à refaire à la main, depuis la fiche du film ou avec Remplir en lot.";
+  $("#bd-go").textContent = n > 1 ? `Refaire les ${n} affiches…` : "Refaire l'affiche…";
+  $("#bd-sim").hidden = $("#bd-go").hidden = !n && !d.state.running;
+  $("#bd-go").disabled = $("#bd-sim").disabled = !n || d.state.running;
+  showBadgesJob(d.state);
+  if (d.state.running) pollBadges();
+}
+function pollBadges() {
+  clearTimeout(BD.timer);
+  BD.timer = setTimeout(guard(async () => {
+    const d = await api("/api/badges");
+    showBadgesJob(d.state);
+    if (d.state.running) return pollBadges();
+    toast("Badges refaits", !d.state.errors.length);
+    await loadItems();
+  }), 1000);
+}
+function showBadgesPlan(r) {
+  $("#bd-plan").replaceChildren(
+    el("p", {}, `Simulation : ${plural(r.titles, "affiche")} serai${r.titles > 1 ? "en" : ""}t refaite${r.titles > 1 ? "s" : ""}. Rien n'a été écrit.`),
+    el("ul", { class: "ib-list" }, ...r.plan.map((x) => el("li", { class: x.error ? "err" : "" }, el("b", {}, x.name),
+      ` : ${x.written} → ${x.wanted}`, x.target ? el("div", { class: "muted" }, "→ " + x.target) : "",
+      x.error ? el("div", {}, "Écriture impossible : " + x.error) : ""))));
+}
+$("#bd-sim").addEventListener("click", guard(async () => showBadgesPlan(await api("/api/badges/redo", { json: { dry_run: true } }))));
+$("#bd-go").addEventListener("click", guard(async () => {
+  const n = BD.info?.redo.length;
+  if (!n) return;
+  if (!BD.info.dry_run && !confirm(`Refaire ${plural(n, "affiche")} avec les badges d'après la qualité actuelle des films ?\n\nMême image d'origine et même style ; les affiches en place sont sauvegardées et chaque pose va au journal.`)) return;
+  $("#bd-plan").replaceChildren();
+  const r = await api("/api/badges/redo", { json: {} });
+  if (r.dry_run) return showBadgesPlan(r);
+  $("#bd-go").disabled = $("#bd-sim").disabled = true;
+  showBadgesJob({ running: true, total: r.titles, done: 0, errors: [] });
+  pollBadges();
+}));
+// Fiche d'un film signalé : ce qui change, et « Refaire cette affiche » si elle se refait d'un clic.
+function showBadgesNotice(d) {
+  const b = d.badges_redo, box = $("#d-badges");
+  box.hidden = !b;
+  if (!b) return box.replaceChildren();
+  const was = b.redo ? b.written : b.was, now = b.redo ? b.wanted : b.now;
+  const text = el("p", {}, el("b", {}, "Badges à refaire. "),
+    `Sur l'affiche : ${BQ(was)}. D'après le film aujourd'hui : ${BQ(now)}.`,
+    b.redo ? "" : " Cette affiche a été posée avant le suivi des badges : posez-la de nouveau pour les mettre à jour.");
+  if (!b.redo) return box.replaceChildren(text);
+  const go = el("button", { type: "button", onclick: guard(async () => {
+    go.disabled = true;
+    try {
+      const r = await api("/api/badges/redo", { json: { ids: [d.id] } });
+      if (r.dry_run) return toast(`Simulation : l'affiche serait refaite avec ${BQ(b.wanted)}. Rien n'a été écrit.`, true);
+      toast("Affiche refaite avec ses nouveaux badges", true);
+      await openDrawer(d.id, false);
+      guard(loadItems)();
+    } finally { go.disabled = false; }
+  }) }, "Refaire cette affiche");
+  box.replaceChildren(text, go);
+}
 
 // Titres disparus d'Emby : journal, sauvegardes et images ajoutées qui ne servent plus.
 // Un titre du même nom encore présent n'est pas coché d'office (il a peut-être changé d'identifiant dans Emby).
@@ -2551,7 +2643,7 @@ function settingsSummaries(s) {
   const n = s.path_map.length, x = (s.exclude_dirs || []).length + (s.exclude_dirs_env || []).length;
   sum("files", `${plural(n, "correspondance")} · ${plural(x, "dossier")} exclu${x > 1 ? "s" : ""}`);
   sum("write", { file: "Fichier", api: `Envoi à ${SRV}`, both: `Fichier et envoi à ${SRV}` }[s.write_mode] + (s.dry_run ? " · simulation" : ""));
-  sum("notify", s.notify_url_set ? [s.notify_new && "nouveaux titres", s.notify_errors && "erreurs"].filter(Boolean).join(" et ") || "adresse enregistrée" : "aucune adresse");
+  sum("notify", s.notify_url_set ? [s.notify_new && "nouveaux titres", s.notify_badges && "badges à refaire", s.notify_errors && "erreurs"].filter(Boolean).join(" et ") || "adresse enregistrée" : "aucune adresse");
   lookSummary();
 }
 async function toolSummaries() {
@@ -2601,19 +2693,20 @@ function renderQuick(total, pages) {
   // Téléphone (choix B du 8 décembre 2026) : pas de ligne de raccourcis ; si des filtres de la feuille sont actifs
   // (le statut est déjà le titre, le type a ses onglets), une ligne de texte les rappelle.
   // La toucher ouvre la feuille ; « Effacer » retire ces filtres-là.
-  const parts = [F.lib, F.missing && "Sans affiche", F.new && "Nouveaux"].filter(Boolean);
+  const parts = [F.lib, F.missing && "Sans affiche", F.new && "Nouveaux", F.badges && "Badges à refaire"].filter(Boolean);
   $("#quick").hidden = !parts.length;
   $("#quick").replaceChildren(...(parts.length ? [
     el("button", { type: "button", class: "q-open", onclick: () => openSheet() }, "Filtres : ", el("b", {}, parts.join(" · "))),
     el("button", { type: "button", class: "q-clear", onclick: () => {
-      Object.assign(F, { lib: "", missing: false, new: false, page: 1 });
+      Object.assign(F, { lib: "", missing: false, new: false, badges: false, page: 1 });
       writeUrl(true);
       guard(loadItems)();
     } }, "Effacer")] : []));
   // Pastille du bouton Filtres : les filtres actifs qu'on ne voit pas (le type a ses onglets sur petit écran).
-  const n = [F.status !== "todo", !!F.lib, F.missing, F.new, !small.matches && !!F.type].filter(Boolean).length;
+  const n = [F.status !== "todo", !!F.lib, F.missing, F.new, F.badges, !small.matches && !!F.type].filter(Boolean).length;
   for (const c of document.querySelectorAll("#filters-open .count")) { c.hidden = !n; c.textContent = String(n); }
-  $("#filters-open").setAttribute("aria-label", n ? `Filtres (${n} actif${n > 1 ? "s" : ""})` : "Filtres");
+  // Le nombre affiché doit être un mot du nom lu (« (2 » ne l'est pas pour axe) : « Filtres : 2 actifs ».
+  $("#filters-open").setAttribute("aria-label", n ? `Filtres : ${n} actif${n > 1 ? "s" : ""}` : "Filtres");
   $("#sheet-done").textContent = total ? `Voir ${fmt(total)} titre${total > 1 ? "s" : ""}` : "Aucun titre";
 }
 
@@ -2660,7 +2753,7 @@ document.addEventListener("touchmove", (e) => {
   if (e.cancelable) e.preventDefault();
 }, { passive: false });
 $("#f-reset").addEventListener("click", () => {
-  Object.assign(F, { status: "todo", lib: "", type: "", missing: false, new: false, page: 1 });
+  Object.assign(F, { status: "todo", lib: "", type: "", missing: false, new: false, badges: false, page: 1 });
   document.querySelectorAll("#f-type button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === "")));
   writeUrl(true);
   guard(loadItems)();

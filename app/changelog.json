@@ -1,4 +1,11 @@
 {"entries": [
+ {"version": 66, "date": "2026-12-13", "items": [
+  {"kind": "new", "text": "Badges à refaire : un film passé en 4K, en Dolby Vision ou en Atmos après la pose de son affiche est repéré au scan. Filtre « Badges à refaire » dans les titres."},
+  {"kind": "new", "text": "Ces affiches se refont d'un clic, seules ou toutes ensemble : même image, même style, nouveaux badges."},
+  {"kind": "better", "text": "Les affiches posées avant cette version sont aussi suivies, mais se refont à la main."},
+  {"kind": "new", "text": "Notification après un scan automatique quand des badges sont à refaire (case dans Réglages › Notifications)."},
+  {"kind": "fix", "text": "Sur téléphone, le bouton Filtres annonce correctement le nombre de filtres actifs."}
+ ]},
  {"version": 65, "date": "2026-12-13", "items": [
   {"kind": "better", "text": "Après une mise à jour de Postero, une page restée ouverte passe d'elle-même à la nouvelle version, au bon moment : jamais pendant une saisie ou avec une fiche ouverte."},
   {"kind": "new", "text": "Réglages › À propos : « Vider le cache de l'application », en secours si l'affichage reste sur une ancienne version. Les réglages de l'appareil sont gardés."},

@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
 from .. import config, db, deps, fanart, notify, paths, tpdb
+from ..badges import state as badges_state  # « badges » est aussi un paramètre de la liste
 from ..catalog import (
     NEW_DAYS,
     SCAN_LOCK,
@@ -41,25 +42,28 @@ def scan():
     with SCAN_LOCK:  # un seul scan à la fois (bouton et scan automatique)
         r = _scan()
         r.pop("new", None)
+        r["badges_new"] = len(r["badges_new"])
         return r
 
 
 @router.get("/api/items")
 def list_items(type: str = "", library: str = "", q: str = "", status: str = "all", missing: bool = False,
-               new: bool = False, sort: str = "alpha", limit: int = 60, offset: int = 0):
+               new: bool = False, badges: bool = False, sort: str = "alpha", limit: int = 60, offset: int = 0):
     by_id = _by_id()
     # Les saisons ne sont pas une catégorie (choix du 9 décembre 2026) : la grille d'une médiathèque de séries
     # ne montre que les séries, les saisons sont comptées à côté (« 310 · 1 599 saisons ») et s'ouvrent depuis
     # la fiche de leur série. type=Season les liste encore (ancien lien, API).
-    f = Filters(type="" if type != "Season" else type, library=library, q=q, status=status, missing=missing, new=new, sort=sort)
+    f = Filters(type="" if type != "Season" else type, library=library, q=q, status=status, missing=missing, new=new,
+                badges=badges, sort=sort)
+    redo = badges_state(by_id)
     out = []
     # Compteurs de la barre latérale, chacun avec les autres filtres : par statut, par médiathèque (sans le type :
     # toutes les catégories restent dans le panneau), saisons par médiathèque, et pour les cases « sans affiche »
     # et « nouveaux » (sans compter ces deux cases elles-mêmes).
-    counts = {"todo": 0, "redhead": 0, "done": 0, "ignored": 0, "all": 0, "missing": 0, "new": 0}
+    counts = {"todo": 0, "redhead": 0, "done": 0, "ignored": 0, "all": 0, "missing": 0, "new": 0, "badges": 0}
     lib_counts: dict[str, int] = {}
     lib_seasons: dict[str, int] = {}
-    for it, s, matches, lib_ok, flags_ok, status_ok in _walk(by_id, f):
+    for it, s, matches, lib_ok, flags_ok, status_ok in _walk(by_id, f, redo=redo):
         season = it["type"] == "Season" and type != "Season"
         if flags_ok and status_ok:
             c = lib_seasons if season else lib_counts
@@ -69,12 +73,14 @@ def list_items(type: str = "", library: str = "", q: str = "", status: str = "al
         if status_ok:
             counts["missing"] += not it["has_primary"]
             counts["new"] += _is_new(it)
+            counts["badges"] += it["id"] in redo
         if not flags_ok:
             continue
         for k in ("todo", "redhead", "done", "ignored", "all"):
             counts[k] += _keep(s, k)
         if status_ok:
-            out.append({**it, "display": _display(it), "status": s, "redhead": len(matches), "new": _is_new(it)})
+            out.append({**it, "display": _display(it), "status": s, "redhead": len(matches), "new": _is_new(it),
+                        "badges_redo": it["id"] in redo})
     page = out[offset: offset + limit]
     _season_badges(page, by_id)
     return {"total": len(out), "items": page, **_libraries(by_id), "counts": counts, "lib_counts": lib_counts,
@@ -127,19 +133,20 @@ def item_detail(item_id: str):
         target = {"error": str(e)}
     except LookupError as e:
         target = {"api_only": str(e)}
+    redo = badges_state({item_id: it}, cfg).get(item_id)
     return {**it, "display": _display(it), "status": s, "redhead": matches, "target": target,
-            "applied_count": len(db.active_history(item_id))}
+            "applied_count": len(db.active_history(item_id)), "badges_redo": redo}
 
 
 @router.get("/api/items/{item_id}/neighbors")
 def item_neighbors(item_id: str, type: str = "", library: str = "", q: str = "", status: str = "all",
-                   missing: bool = False, new: bool = False, sort: str = "alpha"):
+                   missing: bool = False, new: bool = False, badges: bool = False, sort: str = "alpha"):
     """Titres précédent et suivant dans la liste filtrée (même ordre que la grille, toutes pages confondues).
     Le titre ouvert reste dans la liste même s'il ne passe plus le filtre (statut changé après un enregistrement)."""
     by_id = _by_id()
     if item_id not in by_id:
         raise HTTPException(404, "Titre inconnu")
-    f = Filters(type=type, library=library, q=q, status=status, missing=missing, new=new, sort=sort)
+    f = Filters(type=type, library=library, q=q, status=status, missing=missing, new=new, badges=badges, sort=sort)
     # Comme la grille : sans les saisons (sauf type=Season), mais la saison ouverte depuis sa série y reste.
     seq = [it for it, _s, _m, lib_ok, flags_ok, status_ok in _walk(by_id, f, keep_id=item_id)
            if lib_ok and flags_ok and status_ok and (it["type"] != "Season" or type == "Season" or it["id"] == item_id)]
