@@ -195,7 +195,7 @@ def test_render_text_stroke_changes_pixels():
     t = {"text": "TEST", "size": 200, "color": "#ffffff", "position": "middle", "shadow": False}
     plain = Image.open(io.BytesIO(render.render(b.getvalue(), {"texts": [t]})))
     stroked = Image.open(io.BytesIO(render.render(b.getvalue(), {"texts": [{**t, "stroke": 8, "stroke_color": "#ff0000"}]})))
-    reds = lambda im: sum(1 for p in im.resize((250, 375)).getdata() if p[0] > 180 and p[1] < 90)  # noqa: E731
+    reds = lambda im: sum(1 for p in im.resize((250, 375)).get_flattened_data() if p[0] > 180 and p[1] < 90)  # noqa: E731
     assert reds(plain) == 0 and reds(stroked) > 50
 
 
@@ -216,7 +216,7 @@ def test_season_text():
 
 def test_render_season_layer_draws_only_when_enabled():
     t = {"text": "SAISON {n}", "number": 2, "size": 200, "color": "#ff0000", "position": "middle", "shadow": False}
-    reds = lambda data: sum(1 for p in Image.open(io.BytesIO(data)).resize((250, 375)).getdata()  # noqa: E731
+    reds = lambda data: sum(1 for p in Image.open(io.BytesIO(data)).resize((250, 375)).get_flattened_data()  # noqa: E731
                             if p[0] > 180 and p[1] < 90)
     assert reds(render.render(_blank(), {"season": {**t, "enabled": False}})) == 0
     assert reds(render.render(_blank(), {"season": {**t, "enabled": True}})) > 50
@@ -236,7 +236,7 @@ def test_render_logo_replaces_text_1():
     style = {"texts": [{"text": "TITRE", "size": 200, "color": "#ff0000", "position": "bottom", "shadow": False}],
              "logo": {"enabled": True, "width": 50, "height": 20, "position": "middle", "shadow": False}}
     im = Image.open(io.BytesIO(render.render(_blank(), style, _logo_png())))
-    px = list(im.resize((250, 375)).getdata())
+    px = list(im.resize((250, 375)).get_flattened_data())
     greens = sum(1 for p in px if p[1] > 150 and p[0] < 80 and p[2] < 80)
     reds = sum(1 for p in px if p[0] > 180 and p[1] < 90)
     assert greens > 500 and reds == 0  # logo posé, texte 1 retiré
@@ -248,7 +248,7 @@ def test_render_logo_replaces_text_1():
     for data, s in ((None, style), (_logo_png(), {**style, "logo": {**style["logo"], "enabled": False}}),
                     (b"pas une image", style)):
         im = Image.open(io.BytesIO(render.render(_blank(), s, data)))
-        assert sum(1 for p in im.resize((250, 375)).getdata() if p[0] > 180 and p[1] < 90) > 50
+        assert sum(1 for p in im.resize((250, 375)).get_flattened_data() if p[0] > 180 and p[1] < 90) > 50
 
 
 def test_render_logo_single_color_and_shadow():
@@ -263,7 +263,7 @@ def test_render_logo_single_color_and_shadow():
 
 def test_render_badges_in_a_corner():
     base = {"enabled": True, "items": ["4K", "DV"], "size": 40, "bg": "#ff0000", "opacity": 100, "corner": "top-right"}
-    red = lambda im, box: sum(1 for p in im.crop(box).getdata() if p[0] > 180 and p[1] < 90)  # noqa: E731
+    red = lambda im, box: sum(1 for p in im.crop(box).get_flattened_data() if p[0] > 180 and p[1] < 90)  # noqa: E731
     im = Image.open(io.BytesIO(render.render(_blank(), {"badges": base})))
     assert red(im, (500, 0, 1000, 200)) > 2000 and red(im, (0, 0, 500, 1500)) == 0
     im = Image.open(io.BytesIO(render.render(_blank(), {"badges": {**base, "corner": "bottom-left"}})))

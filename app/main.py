@@ -14,12 +14,13 @@ import httpx
 from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel
 
 from . import auth, changelog, config, db, fanart, fonts, manual, notify, paths, render, tpdb
 from .emby import Emby
 from .plex import Plex
+from .images import open_image
 from .importer import EXT as IMPORT_EXT
 from .importer import INDEX
 from .tmdb import IMG, PATH_RE, Tmdb, logos_from, posters_from
@@ -102,6 +103,11 @@ async def revalidate_ui(request: Request, call_next):
 @app.exception_handler(ValueError)
 async def value_error(_, exc: ValueError):
     return JSONResponse({"detail": str(exc)}, status_code=400)
+
+
+@app.exception_handler(UnidentifiedImageError)
+async def unreadable_image(_, exc: UnidentifiedImageError):
+    return JSONResponse({"detail": "Image illisible : JPEG, PNG ou WebP seulement"}, status_code=400)
 
 
 @app.exception_handler(httpx.HTTPStatusError)
@@ -816,7 +822,7 @@ def _import_path(rel: str) -> Path:
 @app.get("/api/import/image")
 def import_image(rel: str, w: int = 300):
     p = _import_path(rel)
-    im = Image.open(p).convert("RGB")
+    im = open_image(p).convert("RGB")
     im.thumbnail((max(50, min(w, 1000)), 3000))
     buf = io.BytesIO()
     im.save(buf, "JPEG", quality=82)
@@ -899,7 +905,7 @@ def manual_delete(ref: str):
 
 @app.get("/api/manual/image")
 def manual_image(ref: str, w: int = 300):
-    im = Image.open(manual.path(ref)).convert("RGB")
+    im = open_image(manual.path(ref)).convert("RGB")
     im.thumbnail((max(50, min(w, 1000)), 3000))
     buf = io.BytesIO()
     im.save(buf, "JPEG", quality=82)
@@ -987,7 +993,7 @@ def item_fanart(item_id: str, languages: str = "", refresh: bool = False):
 @app.get("/api/tpdb/image/{pid}")
 def tpdb_image(pid: int, w: int = 300):
     data = tpdb.fetch_image(pid, config.load())
-    im = Image.open(io.BytesIO(data)).convert("RGB")
+    im = open_image(io.BytesIO(data)).convert("RGB")
     im.thumbnail((max(50, min(w, 1000)), 3000))
     buf = io.BytesIO()
     im.save(buf, "JPEG", quality=82)
@@ -1133,7 +1139,7 @@ def _prepare(data: bytes, style: dict | None, cfg: dict | None = None):
     """Retourne (octets, extension, type MIME) à écrire."""
     if style is not None:
         return render.render(data, style, _logo_bytes(style, cfg or config.load())), ".jpg", "image/jpeg"
-    fmt = Image.open(io.BytesIO(data)).format
+    fmt = open_image(io.BytesIO(data)).format
     if fmt == "JPEG":
         return data, ".jpg", "image/jpeg"
     if fmt == "PNG":
@@ -1254,7 +1260,7 @@ def _thumb_path(h: dict, which: str) -> Path:
 
 def _save_thumb(h: dict, which: str, data: bytes) -> bool:
     try:
-        im = Image.open(io.BytesIO(data))
+        im = open_image(io.BytesIO(data))
         im.thumbnail(THUMB)
         if im.mode != "RGB":
             im = im.convert("RGB")

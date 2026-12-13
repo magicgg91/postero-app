@@ -704,7 +704,7 @@ def test_logos_in_candidates_and_preview(env, monkeypatch):
              "logo": {"enabled": True, "ref": "/fr.png", "width": 60, "height": 20, "position": "middle", "shadow": False}}
     src = {"kind": "emby", "ref": "10"}
     im = Image.open(io.BytesIO(client.post("/api/preview", json={"source": src, "style": style}).content))
-    px = list(im.getdata())
+    px = list(im.get_flattened_data())
     assert sum(1 for p in px if p[1] > 150 and p[0] < 80) > 200 and sum(1 for p in px if p[0] > 180 and p[1] < 90) == 0
     for bad in ("/vec.svg", "../x.png", "http://evil/x.png"):
         r = client.post("/api/preview", json={"source": src, "style": {**style, "logo": {**style["logo"], "ref": bad}}})
@@ -722,7 +722,7 @@ def test_season_poster_from_series_with_number(env):
                                         "mode": "file"}).json()
     assert r["dry_run"] is False
     written = Image.open(Path(r["detail"]["file"]["written"]))
-    assert sum(1 for p in written.resize((250, 375)).getdata() if p[0] > 180 and p[1] < 90) > 50
+    assert sum(1 for p in written.resize((250, 375)).get_flattened_data() if p[0] > 180 and p[1] < 90) > 50
     assert client.get("/api/history").json()[0]["source"] == "emby:20"
 
 
@@ -1108,7 +1108,7 @@ def test_disabled_text_is_not_drawn(env):
     client.post("/api/scan")
     src = {"kind": "emby", "ref": "10"}
     red = lambda style: sum(1 for p in Image.open(io.BytesIO(client.post(  # noqa: E731
-        "/api/preview", json={"source": src, "style": style}).content)).getdata() if p[0] > 180 and p[1] < 90 and p[2] < 90)
+        "/api/preview", json={"source": src, "style": style}).content)).get_flattened_data() if p[0] > 180 and p[1] < 90 and p[2] < 90)
     text = {"text": "DUNE", "size": 200, "color": "#ff0000", "position": "middle", "shadow": False}
     assert red({"texts": [text]}) > 200
     assert red({"texts": [{**text, "enabled": False}]}) == 0

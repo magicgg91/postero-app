@@ -5,6 +5,7 @@ import re
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 from . import fonts
+from .images import open_image
 
 W, H = 1000, 1500
 QUALITY = 95
@@ -34,7 +35,7 @@ def _clamp(v, lo, hi, default):
 
 
 def open_source(data: bytes) -> Image.Image:
-    im = Image.open(io.BytesIO(data))
+    im = open_image(io.BytesIO(data))
     return ImageOps.exif_transpose(im).convert("RGB")
 
 
@@ -149,7 +150,7 @@ def season_text(s: dict) -> str:
 
 def open_logo(data: bytes) -> Image.Image:
     """Logo en RGBA, sans les bords transparents."""
-    im = Image.open(io.BytesIO(data))
+    im = open_image(io.BytesIO(data))
     im.load()
     im = im.convert("RGBA")
     box = im.getchannel("A").getbbox()
@@ -258,7 +259,7 @@ def render(data: bytes, style: dict | None, logo: bytes | None = None) -> bytes:
 
 
 def thumbnail(jpeg: bytes, width: int = 500) -> bytes:
-    im = Image.open(io.BytesIO(jpeg))
+    im = open_image(io.BytesIO(jpeg))
     im.thumbnail((width, width * 3))
     out = io.BytesIO()
     im.save(out, "JPEG", quality=85)

@@ -18,6 +18,7 @@ import httpx
 from PIL import Image
 
 from . import config
+from .images import open_image
 
 MAX_BYTES = 25 * 1024 * 1024
 MAX_REDIRECTS = 5
@@ -77,7 +78,7 @@ def check_image(data: bytes) -> tuple[str, int, int]:
     if len(data) > MAX_BYTES:
         raise ValueError("Image trop lourde (25 Mo au plus)")
     try:
-        im = Image.open(io.BytesIO(data))
+        im = open_image(io.BytesIO(data))
         fmt, (w, h) = im.format, im.size
         im.verify()
     except (OSError, ValueError, Image.DecompressionBombError):
@@ -120,7 +121,7 @@ def list_for(item_id: str) -> list[dict]:
     for p in sorted(d.glob("*"), key=lambda p: p.stat().st_mtime, reverse=True) if d.is_dir() else []:
         if p.suffix in FORMATS.values() and re.fullmatch(r"[0-9a-f]{16}", p.stem):
             try:
-                with Image.open(p) as im:
+                with open_image(p) as im:
                     w, h = im.size
             except OSError:
                 continue
