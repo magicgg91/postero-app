@@ -52,7 +52,8 @@ Pour construire l'image vous-même : clonez le dépôt, remplacez la ligne `imag
 | `volumes` | `./data` : réglages, base, sauvegardes, polices (`data/fonts`). `./import` : vos affiches à importer. Médias en lecture et écriture, **aux mêmes chemins que dans Emby, Jellyfin ou Plex** (sinon, correspondances de chemins dans les Réglages). |
 | `APP_PASSWORD` | Mot de passe de l'interface. |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME`, `OIDC_ALLOWED_USERS`, `OIDC_ALLOWED_GROUPS` | Connexion OIDC (Authelia, Authentik, Pocket ID…). Adresse de retour : `<PUBLIC_URL>/auth/callback`. |
-| `PUBLIC_URL` | Adresse publique (OIDC, liens des notifications). |
+| `PUBLIC_URL` | Adresse publique (OIDC, liens des notifications). En `https://`, le cookie de session n'est envoyé qu'en HTTPS. |
+| `FORWARDED_ALLOW_IPS` | Derrière un reverse proxy : son adresse IP. Postero voit alors l'adresse réelle des visiteurs (blocage après 5 mots de passe faux) et le HTTPS. |
 | `SESSION_DAYS`, `SESSION_SECRET` | Durée et clé des sessions. |
 | `MEDIA_SERVER` | Serveur au premier lancement : `emby` (par défaut), `jellyfin` ou `plex`. |
 | `EMBY_URL`, `EMBY_API_KEY`, `TMDB_API_KEY`, `FANART_API_KEY` | Valeurs initiales des réglages. Pour Jellyfin et Plex aussi, `EMBY_URL` et `EMBY_API_KEY` donnent son URL et sa clé (pour Plex, le jeton). |
@@ -60,6 +61,8 @@ Pour construire l'image vous-même : clonez le dépôt, remplacez la ligne `imag
 | `EXCLUDE_DIRS` | Dossiers à ignorer, séparés par `;` (nom ou chemin complet sur le serveur). |
 | `POSTERO_UPDATE_CHECK` | `off` : ne plus chercher de nouvelle version sur GitHub (une demande par heure au plus, activée par défaut ; rien ne se met à jour tout seul). |
 | `TZ` | Fuseau horaire. |
+
+Sauvegarde : copiez tout le dossier `data/`, Postero arrêté (base `app.db` et ses fichiers `-wal` et `-shm`, réglages, clé des sessions, anciennes affiches). Gardez-le sur un disque local, pas sur un partage réseau.
 
 Sans `APP_PASSWORD` ni OIDC, l'interface est ouverte à quiconque l'atteint. La clé du serveur est une clé d'administrateur : n'exposez pas Postero sur Internet sans connexion ni HTTPS.
 
