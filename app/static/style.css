@@ -451,6 +451,7 @@ button[data-tab="settings"] .nav-dot { position:absolute; top:6px; left:calc(50%
 .ab-card { border:1px solid var(--line); border-radius:14px; background:var(--card); }
 .ab-z { padding:14px 16px; display:grid; gap:10px; } .ab-z + .ab-z { border-top:1px solid var(--line); }
 .ab-z[hidden] { display:none; }
+.ab-cache { gap:4px; justify-items:start; } .ab-cache .muted { font-size:13px; }
 .ab-v { display:flex; align-items:center; gap:10px; flex-wrap:wrap; min-height:32px; }
 .ab-lbl { flex:1; font-size:15px; }
 .ab-lbl a { color:var(--text); font-family:ui-monospace, Menlo, Consolas, monospace; font-size:14px; text-decoration:underline; text-underline-offset:3px; }

@@ -81,8 +81,16 @@ document.body.dataset.tab = "items";
 // Boutons d'onglet : le menu, et Réglages en bas du menu sur ordinateur.
 // Sur téléphone, Import et Journal sont rangés dans les Réglages : l'onglet Réglages reste allumé.
 const UNDER_SETTINGS = ["import", "history"];
+// Nouvelle version de l'interface (voir checkUpdate, en fin de fichier) : empreinte de cette page, celle de ce script.
+const UPDATE = {
+  version: new URL($('script[src*="/static/app.js"]').getAttribute("src"), location.href).searchParams.get("v"),
+  ready: false,
+  last: Date.now(),
+};
+const AFTER_UPDATE = "postero.tab-after-update";
 function setTab(tab) {
   if (S.model && !$("#drawer").hidden && modelDirty() && !confirm(MODEL_LEAVE)) return;
+  if (UPDATE.ready) { reloadForUpdate(tab); return; }  // nouvelle version : on change d'écran en rechargeant
   if (!$("#drawer").hidden) closeDrawer(false);
   // Hors des Réglages, le serveur affiché redevient celui qui est enregistré (choix non enregistré abandonné).
   if (tab !== "settings") { try { setServer(localStorage.getItem("postero.srv")); } catch (_) { /* rien */ } }
@@ -681,6 +689,7 @@ function showDrawer(on) {
       : o.id && document.querySelector(`#grid .tile[data-id="${CSS.escape(o.id)}"]`));
     (back || $("#grid .tile") || $("#grid"))?.focus({ preventScroll: true });
     drawerOpener = null;
+    if (UPDATE.ready) setTimeout(reloadIfQuiet);  // fiche fermée : bon moment pour passer à la nouvelle version
   }
 }
 
@@ -3281,6 +3290,60 @@ $("#lr-go").addEventListener("click", guard(() => lotApply(false)));
 // Page « hors ligne » quand le serveur ne répond pas (rien d'autre n'est gardé, voir /sw.js). Le navigateur
 // n'accepte un service worker qu'en HTTPS ou sur localhost : ailleurs, rien ne se passe.
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+
+// Nouvelle version de Postero pendant que la page est ouverte (onglet ou appli laissés ouverts des jours) : la page
+// compare son empreinte (le ?v= de ce script) à celle du serveur, au retour sur l'onglet (au plus toutes les 5 min)
+// et toutes les heures. Ça marche aussi sans service worker (accès en http sur le réseau local). Si elle a changé,
+// la page se recharge : tout de suite sur un écran calme, sinon au prochain changement d'écran (setTab), à la
+// fermeture de la fiche, ou quand l'onglet passe en arrière-plan sur un écran calme. Jamais pendant une saisie.
+async function checkUpdate() {
+  UPDATE.last = Date.now();
+  if (UPDATE.ready || !UPDATE.version) return;
+  try {
+    const r = await fetch("/api/health", { cache: "no-store" });
+    const v = r.ok ? (await r.json()).version : null;
+    if (v && v !== UPDATE.version) { UPDATE.ready = true; reloadIfQuiet(); }
+  } catch (_) { /* serveur injoignable : on réessaiera */ }
+}
+// Écran calme : la grille des titres (son état est dans l'adresse : filtres, recherche, page), sans fiche, fenêtre,
+// feuille de filtres ni champ en cours de saisie (la recherche exceptée).
+function quietScreen() {
+  const a = document.activeElement;
+  return document.body.dataset.tab === "items" && $("#drawer").hidden && !document.querySelector("dialog[open]")
+    && !document.body.classList.contains("sheet-open")
+    && !(a instanceof HTMLElement && a.matches("input:not([type=search]), textarea, select, [contenteditable]"));
+}
+function reloadIfQuiet() {
+  if (UPDATE.ready && quietScreen()) reloadForUpdate("items");
+}
+// Rechargement : la page rouvre ensuite le même écran (seule la grille garde son état dans l'adresse).
+function reloadForUpdate(tab) {
+  try { sessionStorage.setItem(AFTER_UPDATE, tab); } catch (_) { /* rien */ }
+  location.reload();
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) reloadIfQuiet();
+  else if (Date.now() - UPDATE.last > 5 * 60_000) checkUpdate();
+});
+setInterval(checkUpdate, 60 * 60_000);
+{
+  let tab = null;
+  try { tab = sessionStorage.getItem(AFTER_UPDATE); sessionStorage.removeItem(AFTER_UPDATE); } catch (_) { /* rien */ }
+  if (tab && tab !== "items" && $("#tab-" + tab)) setTab(tab);
+}
+
+// Secours (Réglages › À propos) : efface les caches de Postero et son service worker, puis recharge. Les réglages
+// gardés sur l'appareil (localStorage) restent.
+$("#ab-clear").addEventListener("click", guard(async () => {
+  if ("caches" in window) {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter((k) => k.startsWith("postero-")).map((k) => caches.delete(k)));
+  }
+  if ("serviceWorker" in navigator) {
+    for (const reg of await navigator.serviceWorker.getRegistrations()) await reg.unregister();
+  }
+  reloadForUpdate(document.body.dataset.tab || "items");
+}));
 
 // Lien d'évitement : va à la fiche ouverte, sinon à la première vignette, sinon au contenu de la page.
 $(".skip").addEventListener("click", (e) => {
