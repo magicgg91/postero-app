@@ -1,4 +1,5 @@
 """API et interface web de l'outil de remplacement d'affiches Emby."""
+import hashlib
 import io
 import os
 import posixpath
@@ -7,6 +8,7 @@ import logging
 import threading
 import time
 from collections import OrderedDict
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlencode, urlparse
@@ -15,6 +17,7 @@ import httpx
 from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel
 
@@ -28,7 +31,22 @@ from .tmdb import IMG, PATH_RE, Tmdb, logos_from, posters_from
 from .errors import UserError
 
 STATIC = Path(__file__).parent / "static"
-app = FastAPI(title="Postero")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Démarrage : dossier de données, base, index des imports, scan automatique. Arrêt : le scan automatique
+    s'arrête et les tâches de fond finissent le titre en cours."""
+    check_data_dir()
+    db.init()
+    changelog.init_news(existing_install=_has_data())
+    INDEX.build(config.load()["import_dir"])
+    BgJob.STOP.clear()
+    AUTO.start()
+    yield
+    AUTO.stop.set()
+    BgJob.stop_all()
+
+
+app = FastAPI(title="Postero", lifespan=lifespan)
 
 
 def make_emby(cfg: dict | None = None) -> Emby | Plex:
@@ -123,9 +141,22 @@ async def revalidate_ui(request: Request, call_next):
     Sans cela, il peut garder une ancienne feuille de style des heures après une mise à jour."""
     resp = await call_next(request)
     p = request.url.path
-    if p in ("/", "/manifest.webmanifest") or (p.startswith("/static/") and p.endswith((".css", ".js", ".html"))):
+    if p.startswith("/static/") and resp.status_code == 200 and (
+            request.query_params.get("v") or p.startswith(("/static/fonts/", "/static/icons/"))):
+        # Adresse versionnée (?v=empreinte) ou fichier qui ne change pas : gardé un an sans revérifier.
+        resp.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
+    elif p in ("/", "/manifest.webmanifest", "/sw.js") or (
+            p.startswith("/static/") and p.endswith((".css", ".js", ".html"))):
         resp.headers.setdefault("Cache-Control", "no-cache")
+    if not p.startswith("/static/"):
+        resp.headers.setdefault("X-Robots-Tag", "noindex, nofollow")  # outil privé : jamais dans les moteurs
     return resp
+
+
+# Compression des réponses texte (JSON, pages, scripts) ; les images et polices sont déjà compressées.
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6,
+                   exclude_content_types=DEFAULT_EXCLUDED_CONTENT_TYPES + (
+                       "image/jpeg", "image/png", "image/webp", "font/woff2"))
 
 
 # En-têtes de sécurité sur toutes les réponses. Scripts : seulement ceux de Postero ; images : Postero, et les
@@ -207,21 +238,7 @@ def check_data_dir() -> None:
 log = logging.getLogger("postero")
 
 
-@app.on_event("startup")
-def startup():
-    check_data_dir()
-    db.init()
-    changelog.init_news(existing_install=_has_data())
-    INDEX.build(config.load()["import_dir"])
-    AUTO.start()
-
-
-@app.on_event("shutdown")
-def shutdown():
-    AUTO.stop.set()
-
-
-@app.get("/api/health")
+@app.api_route("/api/health", methods=["GET", "HEAD"])
 def health():
     return {"ok": True}
 
@@ -1473,8 +1490,13 @@ class BgJob:
     """Une tâche de fond à la fois par sorte : progression lue par l'interface, un titre en échec n'arrête pas
     les autres."""
 
+    STOP = threading.Event()  # arrêt du serveur : chaque tâche finit le titre en cours, puis s'arrête
+    ALL: list["BgJob"] = []
+
     def __init__(self, name: str):
         self.name = name
+        self.thread: threading.Thread | None = None
+        BgJob.ALL.append(self)
         self.lock = threading.Lock()
         self.state = {"running": False, "library": "", "total": 0, "done": 0, "entries": 0, "errors": [],
                       "started": None, "finished": None}
@@ -1490,10 +1512,18 @@ class BgJob:
                 raise HTTPException(409, "Une tâche de ce genre est déjà en cours")
             self.state.update(running=True, library=library, total=len(todo), done=0, entries=0, errors=[],
                               started=time.time(), finished=None)
-        threading.Thread(target=self._run, args=(todo, work), name=f"postero-{self.name}", daemon=True).start()
+        self.thread = threading.Thread(target=self._run, args=(todo, work), name=f"postero-{self.name}", daemon=True)
+        self.thread.start()
 
     def _run(self, todo: list[dict], work) -> None:
         for t in todo:
+            if BgJob.STOP.is_set():
+                log.warning("%s interrompue par l'arrêt de Postero (%s titres restants)", self.name,
+                            self.state["total"] - self.state["done"])
+                with self.lock:
+                    self.state["errors"].append({"name": "Arrêt de Postero",
+                                                 "message": "tâche interrompue : relancez-la pour finir"})
+                break
             try:
                 n = work(t)
                 with self.lock:
@@ -1506,6 +1536,16 @@ class BgJob:
                 self.state["done"] += 1
         with self.lock:
             self.state.update(running=False, finished=time.time())
+
+
+    @classmethod
+    def stop_all(cls, timeout: float = 8.0) -> None:
+        """Demande l'arrêt puis attend (8 s au plus, sous le délai de « docker stop ») le titre en cours."""
+        cls.STOP.set()
+        end = time.time() + timeout
+        for job in cls.ALL:
+            if job.thread and job.thread.is_alive():
+                job.thread.join(max(0.0, end - time.time()))
 
 
 # Revient à l'affiche d'avant Postero pour tous les titres d'une bibliothèque (ou de toutes), en tâche de fond.
@@ -1897,9 +1937,11 @@ def _backup_paths(h: dict) -> list[Path]:
 
 def _prunable(days: int) -> list[dict]:
     rows = db.all_history()
+    by_item: dict[str, list[dict]] = {}
+    for r in rows:  # une seule passe (le journal peut compter des dizaines de milliers d'entrées)
+        by_item.setdefault(r["item_id"], []).append(r)
     keep: set[int] = set()
-    for item in {r["item_id"] for r in rows}:
-        mine = [r for r in rows if r["item_id"] == item]
+    for mine in by_item.values():
         keep.add(mine[0]["id"])
         active = [r for r in mine if not r["restored"]]
         if active:
@@ -2003,17 +2045,19 @@ class OrphansIn(BaseModel):
 def orphans_delete(body: OrphansIn):
     current = {e["item_id"] for e in _orphans()["orphans"]}
     removed = files = size = 0
+    history: dict[str, list[dict]] = {}
+    for h in db.all_history():  # lu une fois, pas une fois par titre
+        history.setdefault(h["item_id"], []).append(h)
     for item_id in body.item_ids:
         if item_id not in current or not manual.ID_RE.match(item_id):
             continue  # n'efface jamais un titre encore présent dans Emby
-        for h in db.all_history():
-            if h["item_id"] == item_id:
-                for w in ("before", "after"):
-                    p = _thumb_path(h, w)
-                    if p.is_file():
-                        size += p.stat().st_size
-                        p.unlink()
-                        files += 1
+        for h in history.get(item_id, []):
+            for w in ("before", "after"):
+                p = _thumb_path(h, w)
+                if p.is_file():
+                    size += p.stat().st_size
+                    p.unlink()
+                    files += 1
         for sub in ("backups", "manual"):
             d = config.DATA_DIR / sub / item_id
             if d.is_dir():
@@ -2043,7 +2087,7 @@ def _secure(request: Request) -> bool:
 
 
 def _login_page(request: Request) -> HTMLResponse:
-    return HTMLResponse((STATIC / "login.html").read_text(), headers={"Cache-Control": "no-store"})
+    return HTMLResponse(page_html("login.html"), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/auth/login")
@@ -2154,9 +2198,31 @@ def me(request: Request):
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
-@app.get("/")
+_ASSET_RE = re.compile(r'((?:src|href)="/static/[^"?]+\.(?:js|css))"')
+_pages: dict[str, str] = {}
+
+
+def _asset_version() -> str:
+    """Empreinte des scripts et feuilles de style : change à chaque mise à jour de l'interface."""
+    h = hashlib.sha256()
+    for f in sorted(STATIC.iterdir()):
+        if f.suffix in (".js", ".css"):
+            h.update(f.name.encode() + f.read_bytes())
+    return h.hexdigest()[:10]
+
+
+def page_html(name: str) -> str:
+    """Page de l'interface avec ses scripts et sa feuille de style en adresse versionnée (?v=…) : le navigateur
+    les garde en cache sans revérifier, et une mise à jour change l'adresse."""
+    if name not in _pages:
+        v = _asset_version()
+        _pages[name] = _ASSET_RE.sub(lambda m: f'{m.group(1)}?v={v}"', (STATIC / name).read_text())
+    return _pages[name]
+
+
+@app.api_route("/", methods=["GET", "HEAD"])
 def index():
-    return FileResponse(STATIC / "index.html")
+    return HTMLResponse(page_html("index.html"))
 
 
 @app.get("/manifest.webmanifest")

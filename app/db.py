@@ -2,15 +2,23 @@
 import json
 import sqlite3
 import time
+from contextlib import contextmanager
 
 from . import config
 
 
-def conn() -> sqlite3.Connection:
+@contextmanager
+def conn():
+    """Connexion le temps d'un bloc « with » : validée (ou annulée sur erreur), puis toujours fermée.
+    Plusieurs fils écrivent (scan automatique, lots, requêtes) : on attend jusqu'à 15 s qu'un autre ait fini."""
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    c = sqlite3.connect(config.DATA_DIR / "app.db")
+    c = sqlite3.connect(config.DATA_DIR / "app.db", timeout=15)
     c.row_factory = sqlite3.Row
-    return c
+    try:
+        with c:
+            yield c
+    finally:
+        c.close()
 
 
 def init() -> None:
@@ -39,6 +47,11 @@ def init() -> None:
                           ("qkey", "TEXT"), ("qdone", "TEXT")):
             if col not in cols:
                 c.execute(f"ALTER TABLE items ADD COLUMN {col} {kind}")
+        c.execute("CREATE INDEX IF NOT EXISTS history_item ON history(item_id)")
+    with conn() as c:
+        # Journal WAL : les lectures (l'interface) n'attendent pas les écritures (scan, lots). Réglage gardé
+        # dans le fichier de la base ; posé hors transaction.
+        c.execute("PRAGMA journal_mode=WAL")
 
 
 def meta_get(key: str, default=None):

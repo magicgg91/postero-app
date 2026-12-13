@@ -169,4 +169,7 @@ def undo_write(info: dict) -> None:
         Path(w).unlink()
     for b in info.get("backups", []):
         if Path(b["backup"]).exists():  # absente si un nettoyage des sauvegardes l'a retirée
-            shutil.copy2(b["backup"], b["path"])
+            dest = Path(b["path"])
+            tmp = dest.with_name(f".{dest.name}.tmp")
+            shutil.copy2(b["backup"], tmp)  # copie complète d'abord : une coupure ne laisse pas d'image tronquée
+            os.replace(tmp, dest)

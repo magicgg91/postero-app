@@ -95,3 +95,88 @@ def test_only_messages_written_for_people_reach_the_browser(env, monkeypatch):
         raise UserError("Titre invalide")
     monkeypatch.setattr(main.manual, "list_for", nice)
     assert client.get("/api/items/10/manual").json() == {"detail": "Titre invalide"}
+
+
+# --- fiabilité et performances (FIAB-01, FIAB-03, PERF-01, PERF-03, PERF-04, COMP-01, SEO-01) ---------------
+
+def test_db_connections_closed_and_wal(env):
+    """FIAB-01 : chaque bloc ferme sa connexion ; la base est en mode WAL (lectures pendant les écritures)."""
+    import sqlite3
+    from app import db
+    with db.conn() as c:
+        assert c.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    with pytest.raises(sqlite3.ProgrammingError):
+        c.execute("SELECT 1")
+    with db.conn() as c:
+        assert c.execute("SELECT 1 FROM sqlite_master WHERE name='history_item'").fetchone()
+
+
+def test_background_job_stops_on_shutdown():
+    """FIAB-03 : à l'arrêt, une tâche de fond s'arrête avant le titre suivant et le dit."""
+    import threading
+    from app.main import BgJob
+    gate, started, seen = threading.Event(), threading.Event(), []
+
+    def work(t):
+        seen.append(t["name"])
+        started.set()
+        gate.wait(5)
+        return 1
+
+    BgJob.STOP.clear()  # un test précédent a pu arrêter l'application
+    job = BgJob("essai")
+    try:
+        job.start("L1", [{"name": "a"}, {"name": "b"}, {"name": "c"}], work)
+        assert started.wait(5)
+        BgJob.STOP.set()
+        gate.set()
+        BgJob.stop_all(timeout=5)
+        snap = job.snapshot()
+        assert seen == ["a"] and not snap["running"]
+        assert snap["errors"][-1]["message"].startswith("tâche interrompue")
+    finally:
+        BgJob.STOP.clear()
+        BgJob.ALL.remove(job)
+
+
+def test_prunable_is_linear(env, monkeypatch):
+    """PERF-04 : le tri des sauvegardes à nettoyer reste rapide avec un gros journal."""
+    import time as _t
+    from app import main
+    rows = [{"id": i, "item_id": str(i % 2000), "restored": 0, "ts": 0, "detail": {}} for i in range(40000, 0, -1)]
+    monkeypatch.setattr(main.db, "all_history", lambda: rows)
+    monkeypatch.setattr(main, "_backup_paths", lambda r: [])
+    t0 = _t.perf_counter()
+    assert main._prunable(30) == []
+    assert _t.perf_counter() - t0 < 1
+
+
+def test_gzip_and_head(env):
+    """PERF-01 : réponses texte compressées, images non ; COMP-01 : HEAD sur / et /api/health."""
+    client = env[0]
+    r = client.get("/static/app.js", headers={"accept-encoding": "gzip"})
+    assert r.headers.get("content-encoding") == "gzip"
+    r = client.get("/static/icons/icon-512.png", headers={"accept-encoding": "gzip"})
+    assert r.status_code == 200 and "content-encoding" not in r.headers
+    for path in ("/", "/api/health"):
+        assert client.head(path).status_code == 200
+
+
+def test_versioned_assets_cached_for_long(env):
+    """PERF-03 : scripts et styles en adresse versionnée, gardés un an ; la page elle-même revérifiée."""
+    import re as _re
+    client = env[0]
+    page = client.get("/")
+    assert page.headers["cache-control"] == "no-cache"
+    urls = _re.findall(r'(?:src|href)="(/static/[^"]+\.(?:js|css)\?v=[0-9a-f]+)"', page.text)
+    assert {u.split("?")[0] for u in urls} >= {"/static/app.js", "/static/style.css", "/static/boot.js"}
+    assert "immutable" in client.get(urls[0]).headers["cache-control"]
+    assert client.get("/static/app.js").headers["cache-control"] == "no-cache"
+    assert "immutable" in client.get("/static/fonts/inter-latin.woff2").headers["cache-control"]
+
+
+def test_never_indexed(env):
+    """SEO-01 : les moteurs de recherche n'indexent pas Postero."""
+    client = env[0]
+    assert 'name="robots" content="noindex, nofollow"' in client.get("/").text
+    assert client.get("/api/health").headers["x-robots-tag"] == "noindex, nofollow"
