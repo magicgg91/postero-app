@@ -1,0 +1,68 @@
+"""Faux serveur Emby pour le test de bout en bout (tests/e2e) : quelques films, séries, saisons et une collection,
+des affiches générées. Aucune donnée réelle, aucun accès réseau."""
+import io
+import random
+
+from fastapi import FastAPI, Request, Response
+from PIL import Image, ImageDraw
+
+app = FastAPI()
+NAMES = ["Alien", "Amélie", "Arrival", "Avatar", "Coco", "Drive", "Dune", "Fargo", "Gravity", "Heat", "Her",
+         "Inception", "Interstellar", "Jaws", "Joker", "Logan", "Memento", "Nope", "Parasite", "Soul", "Tenet", "Up"]
+MOVIES = [{"Id": str(100 + i), "Type": "Movie", "Name": n, "ProductionYear": 1990 + i, "Path": f"/media/films/{n}/{n}.mkv",
+           "DateCreated": f"2026-{1 + i % 12:02d}-{1 + i % 27:02d}T10:00:00Z", "ImageTags": {"Primary": "t"} if i % 7 else {}}
+          for i, n in enumerate(NAMES)]
+MOVIES[0]["MediaStreams"] = [{"Type": "Video", "Width": 3840, "Height": 2160, "VideoRange": "HDR", "DisplayTitle": "4K HDR"}]
+SHOWS = []
+for i, n in enumerate(["Andor", "Dark", "Severance"]):
+    sid = str(500 + i)
+    SHOWS.append({"Id": sid, "Type": "Series", "Name": n, "ProductionYear": 2015 + i, "Path": f"/media/series/{n}",
+                  "ImageTags": {"Primary": "t"}})
+    for k in (1, 2):
+        SHOWS.append({"Id": f"{sid}{k}", "Type": "Season", "Name": f"Season {k}", "IndexNumber": k, "SeriesId": sid,
+                      "ParentId": sid, "SeriesName": n, "Path": f"/media/series/{n}/Season {k}", "ImageTags": {"Primary": "t"}})
+BOXSETS = [{"Id": "900", "Type": "BoxSet", "Name": "Alien Collection", "Path": "/config/collections/Alien [boxset]",
+            "ImageTags": {}}]
+LIBS = [("L1", "Films", "movies"), ("L2", "Séries", "tvshows"), ("L9", "Collections", "boxsets")]
+ROWS = {"L1": MOVIES, "L2": SHOWS, "L9": BOXSETS}
+
+
+@app.get("/emby/System/Info")
+def system_info():
+    return {"ServerName": "Essai", "Version": "4.10.2.0"}
+
+
+@app.get("/emby/Library/VirtualFolders")
+def libraries():
+    return [{"Name": n, "CollectionType": t, "ItemId": i} for i, n, t in LIBS]
+
+
+@app.get("/emby/Items")
+def items(ParentId: str = "", IncludeItemTypes: str = "", StartIndex: int = 0, Limit: int = 1000):
+    rows = ROWS.get(ParentId) or (BOXSETS if IncludeItemTypes == "BoxSet" else [])
+    return {"Items": rows[StartIndex:StartIndex + Limit], "TotalRecordCount": len(rows)}
+
+
+@app.get("/emby/Items/{iid}/Images/Primary")
+def image(iid: str):
+    r = random.Random(iid)
+    c = tuple(r.randint(20, 160) for _ in range(3))
+    im = Image.new("RGB", (400, 600), c)
+    d = ImageDraw.Draw(im)
+    for _ in range(5):
+        x, y = r.randint(0, 250), r.randint(0, 450)
+        d.rectangle([x, y, x + r.randint(40, 150), y + r.randint(40, 150)], outline=tuple(min(255, v + 80) for v in c), width=6)
+    b = io.BytesIO()
+    im.save(b, "JPEG")
+    return Response(b.getvalue(), media_type="image/jpeg")
+
+
+@app.post("/emby/Items/{iid}/Images/Primary")
+async def upload_image(iid: str, request: Request):
+    await request.body()
+    return Response(status_code=204)
+
+
+@app.post("/emby/Items/{iid}/Refresh")
+def refresh(iid: str):
+    return Response(status_code=204)
