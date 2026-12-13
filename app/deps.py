@@ -1,0 +1,171 @@
+"""Services partagés par les routes : clients des serveurs et des sources, tâches de fond, dossier de données."""
+import hashlib
+import logging
+import os
+import re
+import threading
+import time
+from collections import OrderedDict
+from pathlib import Path
+
+import httpx
+from fastapi import HTTPException, Request
+
+from . import config, db, fanart
+from .emby import Emby
+from .plex import Plex
+from .tmdb import Tmdb
+
+STATIC = Path(__file__).parent / "static"
+
+
+def make_emby(cfg: dict | None = None) -> Emby | Plex:
+    """Client du serveur choisi dans les Réglages. Plex a son propre client, avec la même interface."""
+    cfg = cfg or config.load()
+    kind = config.server_kind(cfg.get("server_kind"))
+    if kind == "plex":
+        return Plex(cfg["emby_url"], cfg["emby_key"])
+    return Emby(cfg["emby_url"], cfg["emby_key"], kind=kind)
+
+
+def _detect_other(cfg: dict, emby) -> str | None:
+    """Type du serveur qui répond quand ce n'est pas celui choisi : Plex derrière un choix Emby ou Jellyfin,
+    ou l'inverse. None si rien ne répond comme un autre serveur connu."""
+    try:
+        if emby.kind == "plex":
+            return Emby(cfg["emby_url"], "-", transport=getattr(emby.c, "_transport", None)).detect()
+        return Plex(cfg["emby_url"], "-", transport=getattr(emby.c, "_transport", None)).detect()
+    except (ValueError, httpx.HTTPError):
+        return None
+
+
+def make_tmdb(cfg: dict | None = None) -> Tmdb:
+    cfg = cfg or config.load()
+    return Tmdb(cfg["tmdb_key"])
+
+
+def client_ip(request: Request) -> str:
+    """Adresse du visiteur (celle que donne le reverse proxy s'il est déclaré dans FORWARDED_ALLOW_IPS)."""
+    return request.client.host if request.client else "?"
+
+
+def _https(request: Request) -> bool:
+    return request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").split(",")[0].strip() == "https"
+
+
+def check_data_dir() -> None:
+    """Arrête le démarrage avec un message clair si le dossier de données n'est pas accessible en écriture."""
+    d = config.DATA_DIR
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        probe = d / ".ecriture-test"
+        probe.write_bytes(b"")
+        probe.unlink()
+    except OSError as e:
+        uid, gid = os.getuid(), os.getgid()
+        raise RuntimeError(
+            f"Impossible d'écrire dans {d} ({e.strerror or e}). Le conteneur tourne avec l'utilisateur {uid}:{gid} : "
+            f"donnez-lui le dossier monté sur {d}, par exemple avec « sudo chown -R {uid}:{gid} data import » "
+            "dans le dossier du docker-compose.yml, puis relancez le conteneur."
+        ) from None
+
+
+log = logging.getLogger("postero")
+
+
+def _has_data() -> bool:
+    """Installation déjà utilisée (titres scannés, affiches posées ou réglages enregistrés) ?"""
+    with db.conn() as c:
+        used = c.execute("SELECT EXISTS(SELECT 1 FROM items) OR EXISTS(SELECT 1 FROM history)").fetchone()[0]
+    return bool(used) or db.meta_get("libraries") is not None or (config.DATA_DIR / "settings.json").exists()
+
+
+def make_fanart(cfg: dict | None = None) -> fanart.Fanart:
+    return fanart.Fanart((cfg or config.load())["fanart_key"])
+
+
+_cache: OrderedDict[str, bytes] = OrderedDict()
+
+
+class BgJob:
+    """Une tâche de fond à la fois par sorte : progression lue par l'interface, un titre en échec n'arrête pas
+    les autres."""
+
+    STOP = threading.Event()  # arrêt du serveur : chaque tâche finit le titre en cours, puis s'arrête
+    ALL: list["BgJob"] = []
+
+    def __init__(self, name: str):
+        self.name = name
+        self.thread: threading.Thread | None = None
+        BgJob.ALL.append(self)
+        self.lock = threading.Lock()
+        self.state = {"running": False, "library": "", "total": 0, "done": 0, "entries": 0, "errors": [],
+                      "started": None, "finished": None}
+
+    def snapshot(self) -> dict:
+        with self.lock:
+            return dict(self.state, errors=list(self.state["errors"]))
+
+    def start(self, library: str, todo: list[dict], work) -> None:
+        """work(t) traite un élément et rend un nombre (entrées annulées, affiches posées)."""
+        with self.lock:
+            if self.state["running"]:
+                raise HTTPException(409, "Une tâche de ce genre est déjà en cours")
+            self.state.update(running=True, library=library, total=len(todo), done=0, entries=0, errors=[],
+                              started=time.time(), finished=None)
+        self.thread = threading.Thread(target=self._run, args=(todo, work), name=f"postero-{self.name}", daemon=True)
+        self.thread.start()
+
+    def _run(self, todo: list[dict], work) -> None:
+        for t in todo:
+            if BgJob.STOP.is_set():
+                log.warning("%s interrompue par l'arrêt de Postero (%s titres restants)", self.name,
+                            self.state["total"] - self.state["done"])
+                with self.lock:
+                    self.state["errors"].append({"name": "Arrêt de Postero",
+                                                 "message": "tâche interrompue : relancez-la pour finir"})
+                break
+            try:
+                n = work(t)
+                with self.lock:
+                    self.state["entries"] += n or 0
+            except Exception as e:
+                log.warning("%s : %s impossible : %s", self.name, t["name"], e)
+                with self.lock:
+                    self.state["errors"].append({"name": t["name"], "message": str(e) or type(e).__name__})
+            with self.lock:
+                self.state["done"] += 1
+        with self.lock:
+            self.state.update(running=False, finished=time.time())
+
+
+    @classmethod
+    def stop_all(cls, timeout: float = 8.0) -> None:
+        """Demande l'arrêt puis attend (8 s au plus, sous le délai de « docker stop ») le titre en cours."""
+        cls.STOP.set()
+        end = time.time() + timeout
+        for job in cls.ALL:
+            if job.thread and job.thread.is_alive():
+                job.thread.join(max(0.0, end - time.time()))
+
+
+_ASSET_RE = re.compile(r'((?:src|href)="/static/[^"?]+\.(?:js|css))"')
+_pages: dict[str, str] = {}
+
+
+def _asset_version() -> str:
+    """Empreinte des scripts et feuilles de style : change à chaque mise à jour de l'interface."""
+    h = hashlib.sha256()
+    for f in sorted(STATIC.iterdir()):
+        if f.suffix in (".js", ".css"):
+            h.update(f.name.encode() + f.read_bytes())
+    return h.hexdigest()[:10]
+
+
+def page_html(name: str) -> str:
+    """Page de l'interface avec ses scripts et sa feuille de style en adresse versionnée (?v=…) : le navigateur
+    les garde en cache sans revérifier, et une mise à jour change l'adresse."""
+    if name not in _pages:
+        v = _asset_version()
+        _pages[name] = _ASSET_RE.sub(lambda m: f'{m.group(1)}?v={v}"', (STATIC / name).read_text())
+    return _pages[name]

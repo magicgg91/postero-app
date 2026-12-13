@@ -1,0 +1,378 @@
+"""Titres du serveur multimédia : scan, statut de chaque titre, filtres et tri de la grille."""
+import re
+import threading
+import time
+from pathlib import Path
+
+import httpx
+from fastapi import HTTPException
+from pydantic import BaseModel
+
+from . import config, db, deps, notify
+from .deps import _cache, log
+from .errors import UserError
+from .importer import INDEX
+
+
+def _public(cfg: dict | None = None) -> dict:
+    """Réglages pour le navigateur, avec l'état du scan (dernier passage, prochain passage automatique)."""
+    out = config.public(cfg)
+    out["scan"] = {"last": db.meta_get("last_scan"), "auto_error": db.meta_get("auto_scan_error"), "next": _next_scan(out)}
+    return out
+
+
+def _next_scan(cfg: dict | None = None) -> float | None:
+    """Prochain scan automatique (jamais avant maintenant), ou None si le scan automatique est coupé."""
+    every = (cfg or config.load())["scan_every"]
+    if not every:
+        return None
+    last = db.meta_get("last_scan")
+    return max((last or time.time()) + every * 3600, time.time())
+
+
+def _why(e: Exception) -> str:
+    """Cause d'un échec de connexion, en quelques mots."""
+    if isinstance(e, httpx.HTTPStatusError):
+        code = e.response.status_code
+        if code in (401, 403):
+            return f"clé refusée ({code})"
+        if code == 404:
+            return "adresse introuvable (404)"
+        return f"erreur {code} du serveur"
+    if isinstance(e, httpx.TimeoutException):
+        return "pas de réponse"
+    if isinstance(e, httpx.ConnectError):
+        return "serveur injoignable"
+    if isinstance(e, httpx.InvalidURL | httpx.UnsupportedProtocol):
+        return "adresse invalide"
+    msg = str(e) or type(e).__name__
+    if "non renseignée" in msg:  # le service est déjà nommé à côté
+        return "URL non renseignée" if msg.startswith("URL") else "clé non renseignée"
+    if "refusée" in msg:
+        return "clé refusée"
+    return msg
+
+
+def _quality(it: dict) -> list[str]:
+    """Badges de qualité d'un film, d'après ses flux dans Emby : 4K, HDR, DV (Dolby Vision), ATMOS."""
+    if it.get("Type") != "Movie":
+        return []
+    out = set()
+    for st in it.get("MediaStreams") or []:
+        kind = (st.get("Type") or "").lower()
+        text = " ".join(str(st.get(k) or "") for k in (
+            "DisplayTitle", "Title", "VideoRange", "VideoRangeType", "ExtendedVideoType", "ExtendedVideoSubType",
+            "ExtendedVideoSubTypeDescription", "Profile", "Codec")).lower()
+        if kind == "video":
+            if (st.get("Width") or 0) >= 3800 or (st.get("Height") or 0) >= 2100 or re.search(r"\b(4k|2160p|uhd)\b", text):
+                out.add("4K")
+            if re.search(r"dolby ?vision|\bdovi\b", text):
+                out.add("DV")
+            if re.search(r"\bhdr|\bhlg\b", text):
+                out.add("HDR")
+        elif kind == "audio" and "atmos" in text:
+            out.add("ATMOS")
+    return [q for q in ("4K", "HDR", "DV", "ATMOS") if q in out]
+
+
+def _row(it: dict, library: str) -> dict:
+    pi = it.get("ProviderIds") or {}
+    tmdb = next((v for k, v in pi.items() if k.lower() == "tmdb"), None)
+    tvdb = next((v for k, v in pi.items() if k.lower() == "tvdb"), None)
+    is_season = it["Type"] == "Season"
+    parent = (it.get("SeriesId") if is_season else None) or it.get("ParentId") or ""
+    return {
+        "id": str(it["Id"]),
+        "type": it["Type"],
+        "name": it.get("Name") or "",
+        "original": it.get("OriginalTitle") or "",
+        "year": it.get("ProductionYear"),
+        "path": it.get("Path") or "",
+        "tmdb": int(tmdb) if str(tmdb or "").isdigit() else None,
+        "tvdb": int(tvdb) if str(tvdb or "").isdigit() else None,
+        "parent_id": str(parent),
+        "idx": it.get("IndexNumber"),
+        "library": library,
+        "series_name": it.get("SeriesName") or it.get("Name") or "",
+        "has_primary": 1 if (it.get("ImageTags") or {}).get("Primary") else 0,
+        "added": it.get("DateCreated") or "",
+        "quality": ",".join(_quality(it)),
+        "qkey": it.get("_qkey") or "",  # Plex : signature des fichiers du film, pour sa qualité complète
+    }
+
+
+def _full_quality(it: dict, cfg: dict | None = None) -> dict:
+    """Plex : le scan ne lit que la liste (4K seulement). HDR, Dolby Vision et Atmos sont lus dans la fiche du film
+    quand il le faut (titre ouvert, lot avec badges), une fois, puis gardés tant que ses fichiers ne changent pas."""
+    cfg = cfg or config.load()
+    if cfg["server_kind"] != "plex" or it.get("type") != "Movie" or not it.get("qkey") or it.get("qdone") == it["qkey"]:
+        return it
+    try:
+        q = ",".join(_quality({"Type": "Movie", "MediaStreams": deps.make_emby(cfg).streams_of(it["id"])}))
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return it  # serveur injoignable : la qualité de la liste reste, relue à la prochaine ouverture
+    db.set_quality(it["id"], q, it["qkey"])
+    return {**it, "quality": q, "qdone": it["qkey"]}
+
+
+SCAN_LOCK = threading.Lock()
+# Types de titres dont Postero sait poser l'affiche, dans l'ordre des filtres. Tout le reste (médiathèques, leurs noms,
+# leur contenu, les types présents) vient d'Emby à chaque scan.
+TYPES = ("Movie", "Series", "Season", "BoxSet")
+
+
+def _read_libraries(emby) -> list[dict]:
+    """Médiathèques d'Emby et leur type (movies, tvshows, boxsets, playlists…), gardés pour Réglages > Emby :
+    lus à chaque scan et dès le test de la connexion, avant tout scan."""
+    libs = emby.libraries()
+    if not isinstance(libs, list):
+        raise UserError(f"Réponse inattendue {config.server_de()} pour les médiathèques")
+    db.meta_set("libraries", [lib.get("Name", "") for lib in libs])
+    db.meta_set("library_kinds", {lib.get("Name", ""): (lib.get("CollectionType") or "").lower() for lib in libs})
+    return libs
+
+
+def _scan(auto: bool = False):
+    """Relit les bibliothèques d'Emby. Chaque scan, réussi ou non, est noté (durée, titres ajoutés et retirés)."""
+    t0 = time.time()
+    try:
+        emby = deps.make_emby()
+        rows: dict[str, dict] = {}
+        names: list[str] = []  # médiathèques d'Emby, dans son ordre
+        kinds: dict[str, str] = {}  # leur type dans Emby (movies, tvshows, boxsets, playlists…)
+        boxsets = None  # médiathèque des collections d'Emby
+        # Chaque médiathèque est interrogée sur tous les types connus : son contenu dit ce qu'elle est.
+        # Celles qui n'en ont aucun (vidéos perso, listes de lecture, musique…) sont signalées « non gérées ».
+        for lib in _read_libraries(emby):
+            name, parent = lib.get("Name", ""), lib.get("ItemId") or lib.get("Id")
+            names.append(name)
+            kinds[name] = (lib.get("CollectionType") or "").lower()
+            if (lib.get("CollectionType") or "").lower() == "boxsets":
+                boxsets = name
+            if not parent:
+                continue
+            for it in emby.items(",".join(TYPES), parent_id=parent, streams=True):
+                rows.setdefault(str(it["Id"]), _row(it, name))
+        # Collections (sagas) : toujours dans la médiathèque des collections d'Emby, même vues dans une autre.
+        for r in rows.values():
+            if r["type"] == "BoxSet" and boxsets:
+                r["library"] = boxsets
+        before = {i["id"] for i in db.all_items()}
+        db.replace_items(list(rows.values()))
+    except Exception as e:
+        db.add_scan(t0, time.time() - t0, None, None, None, str(e) or type(e).__name__, auto)
+        raise
+    db.add_scan(t0, time.time() - t0, len(rows), len(rows.keys() - before), len(before - rows.keys()), None, auto)
+    db.meta_set("last_scan", time.time())
+    counts = {}
+    for r in rows.values():
+        counts[r["type"]] = counts.get(r["type"], 0) + 1
+    new = [{**rows[i], "display": _display(rows[i])} for i in rows.keys() - before] if before else []
+    new.sort(key=lambda r: r["display"].casefold())
+    return {"total": len(rows), "counts": counts, "new": new}
+
+
+class AutoScan:
+    """Scan automatique d'Emby toutes les N heures (Réglages, désactivé par défaut). Vérifie chaque minute
+    si le dernier scan, automatique ou manuel, est assez ancien ; une erreur est gardée pour les Réglages."""
+
+    def __init__(self):
+        self.stop = threading.Event()
+        self.thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        if self.thread and self.thread.is_alive():
+            return
+        self.stop.clear()
+        self.thread = threading.Thread(target=self._loop, name="postero-auto-scan", daemon=True)
+        self.thread.start()
+
+    def due(self, now: float | None = None) -> bool:
+        every = config.load()["scan_every"]
+        if not every:
+            return False
+        last = max(db.meta_get("last_scan") or 0, db.meta_get("auto_scan_try") or 0)
+        return (now or time.time()) - last >= every * 3600
+
+    def run_once(self) -> bool:
+        """Lance le scan s'il est dû ; True si un scan a eu lieu."""
+        if not self.due() or not SCAN_LOCK.acquire(blocking=False):
+            return False
+        try:
+            r = _scan(auto=True)
+            db.meta_set("auto_scan_error", None)
+            cfg = config.load()  # pas de notification pour une médiathèque coupée
+            notify.new_titles(cfg, [n for n in r["new"] if n["library"] not in set(cfg.get("skip_libraries") or [])])
+            return True
+        except Exception as e:  # Emby injoignable, clé refusée… : on réessaiera au prochain passage
+            msg = str(e) or type(e).__name__
+            if not db.meta_get("auto_scan_error"):  # une seule notification jusqu'au prochain scan réussi
+                notify.error(config.load(), f"scan automatique {config.server_de()} raté", msg)
+            db.meta_set("auto_scan_error", {"at": time.time(), "message": msg})
+            db.meta_set("auto_scan_try", time.time())  # pas de nouvel essai avant la prochaine échéance
+            log.warning("Scan automatique d'Emby impossible : %s", e)
+            return False
+        finally:
+            SCAN_LOCK.release()
+
+    def _loop(self) -> None:
+        while not self.stop.wait(60):
+            try:
+                self.run_once()
+            except Exception:  # la boucle ne doit jamais s'arrêter
+                log.exception("Scan automatique")
+
+
+AUTO = AutoScan()
+
+
+def _by_id(skipped: bool = False):
+    """Titres connus, sans ceux des dossiers exclus (variable EXCLUDE_DIRS et réglages) ni des médiathèques
+    coupées dans Réglages > Emby (skipped=True les garde) : appliqué à la lecture, un changement de règle
+    prend effet tout de suite, sans nouveau scan."""
+    cfg = config.load()
+    rules = config.exclude_rules(cfg)
+    skip = set() if skipped else set(cfg.get("skip_libraries") or [])
+    return {i["id"]: i for i in db.all_items()
+            if i["library"] not in skip and not (rules and config.excluded(i["path"], rules))}
+
+
+def _display(it: dict) -> str:
+    if it["type"] == "Season":
+        return f"{it['series_name']} — {it['name']}"
+    return it["name"]
+
+
+def _status(it, by_id, applied, decided):
+    series = by_id.get(it.get("parent_id") or "") if it["type"] == "Season" else None
+    matches = INDEX.match(it, series)
+    if decided.get(it["id"]) == "ignored":
+        s = "ignored"
+    elif it["id"] in applied:
+        s = "done"
+    elif matches:
+        s = "redhead"
+    else:
+        s = "todo"
+    return s, matches
+
+
+def _keep(s: str, want: str) -> bool:
+    """Le statut s passe-t-il le filtre want ? « À traiter » comprend les titres qui ont une affiche importée."""
+    return want == "all" or s == want or (want == "todo" and s == "redhead")
+
+
+NEW_DAYS = 7  # un titre apparu au scan depuis moins de 7 jours est « nouveau »
+SORTS = ("alpha", "added", "year", "year_asc")
+
+
+def _is_new(it: dict) -> bool:
+    return (it.get("first_seen") or 0) > time.time() - NEW_DAYS * 86400
+
+
+def _year(it: dict, by_id: dict):
+    y = it.get("year")
+    if not y and it["type"] == "Season":  # une saison sans année prend celle de sa série
+        y = (by_id.get(it.get("parent_id") or "") or {}).get("year")
+    return y
+
+
+def _sorted(items: list[dict], sort: str, by_id: dict) -> list[dict]:
+    """Ordre de la grille. La base rend l'ordre alphabétique ; les autres tris sont stables (à égalité, alphabétique)."""
+    if sort == "added":  # ajout récent d'abord (date d'ajout dans Emby)
+        return sorted(items, key=lambda it: it.get("added") or "", reverse=True)
+    if sort == "year":  # année récente d'abord, titres sans année à la fin
+        return sorted(items, key=lambda it: (_year(it, by_id) is not None, _year(it, by_id) or 0), reverse=True)
+    if sort == "year_asc":
+        return sorted(items, key=lambda it: (_year(it, by_id) is None, _year(it, by_id) or 0))
+    return items
+
+
+class Filters(BaseModel):
+    type: str = ""
+    library: str = ""
+    q: str = ""
+    status: str = "all"
+    missing: bool = False  # sans affiche dans Emby
+    new: bool = False  # apparus depuis NEW_DAYS jours
+    sort: str = "alpha"
+
+
+def _walk(by_id: dict, f: Filters, keep_id: str | None = None):
+    """Parcourt les titres dans l'ordre de la grille et donne, pour chacun qui passe le type et la recherche :
+    (titre, statut, affiches importées, passe la bibliothèque, passe les cases, passe le statut).
+    keep_id : ce titre passe toujours (fiche ouverte dont le statut a changé)."""
+    applied, decided = db.applied_item_ids(), db.decisions()
+    qn = f.q.lower().strip()
+    for it in _sorted(list(by_id.values()), f.sort if f.sort in SORTS else "alpha", by_id):
+        keep = it["id"] == keep_id
+        if not keep and f.type and it["type"] != f.type:
+            continue
+        if not keep and qn and qn not in _display(it).lower() and qn not in (it["original"] or "").lower():
+            continue
+        s, matches = _status(it, by_id, applied, decided)
+        lib_ok = keep or not f.library or it["library"] == f.library
+        flags_ok = keep or ((not f.missing or not it["has_primary"]) and (not f.new or _is_new(it)))
+        yield it, s, matches, lib_ok, flags_ok, keep or _keep(s, f.status)
+
+
+def _season_badges(page: list[dict], by_id: dict):
+    """Pour chaque série de la page : ses saisons et celles qui restent à traiter (badge de la vignette)."""
+    series = {it["id"]: it for it in page if it["type"] == "Series"}
+    if not series:
+        return
+    applied, decided = db.applied_item_ids(), db.decisions()
+    for it in series.values():
+        it["seasons"], it["seasons_todo"] = 0, 0
+    for s in by_id.values():
+        if s["type"] == "Season" and s["parent_id"] in series:
+            it = series[s["parent_id"]]
+            it["seasons"] += 1
+            it["seasons_todo"] += _keep(_status(s, by_id, applied, decided)[0], "todo")
+
+
+def _libraries(by_id: dict) -> dict:
+    """Médiathèques d'Emby (ordre d'Emby) avec les types qu'elles contiennent, et types présents. Les médiathèques
+    non gérées ou coupées n'y sont pas : elles sont listées dans Réglages > Emby (/api/emby/libraries)."""
+    kinds: dict[str, set] = {}
+    for it in by_id.values():
+        kinds.setdefault(it["library"], set()).add(it["type"])
+    order = db.meta_get("libraries") or []
+    names = [n for n in order if n in kinds] + sorted((n for n in kinds if n not in order), key=str.casefold)
+    present = set().union(*kinds.values()) if kinds else set()
+    return {"libraries": names, "lib_types": {n: [t for t in TYPES if t in kinds[n]] for n in names},
+            "types": [t for t in TYPES if t in present and t != "Season"]}
+
+
+VIDEO_KINDS = ("movies", "tvshows", "boxsets", "mixed", "")  # types d'Emby qui peuvent contenir films ou séries
+
+
+def _collection_query(name: str) -> str:
+    """« Dune - Saga », « Alien Collection » : TMDB cherche mieux sans le mot « collection » ou « saga »."""
+    q = re.sub(r"(?i)[\s:–—-]*\b(collection|saga|la saga|trilogie|trilogy|anthologie)\b[\s:–—-]*", " ", name).strip()
+    return q or name
+
+
+def _import_path(rel: str) -> Path:
+    root = Path(config.load()["import_dir"]).resolve()
+    p = (root / rel).resolve()
+    try:
+        p.relative_to(root)
+    except ValueError:
+        raise UserError("Chemin d'import invalide") from None
+    if not p.is_file():
+        raise UserError("Fichier d'import introuvable")
+    return p
+
+
+def _forget_imports() -> None:
+    """Un fichier d'import remplacé sous le même nom ne doit pas resservir l'ancienne image gardée en mémoire."""
+    for k in [k for k in _cache if k.startswith("import:")]:
+        del _cache[k]
+
+
+def _known_item(item_id: str) -> dict:
+    it = _by_id().get(item_id)
+    if not it:
+        raise HTTPException(404, "Titre inconnu")
+    return it

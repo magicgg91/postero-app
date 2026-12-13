@@ -4,7 +4,7 @@ import io
 import pytest
 from PIL import Image
 
-from app import manual, render
+from app import db, manual, posters, render
 from test_api import env  # noqa: F401  (fixture : faux serveur Emby)
 
 
@@ -87,13 +87,13 @@ def test_only_messages_written_for_people_reach_the_browser(env, monkeypatch):
 
     def boom(item_id):
         raise ValueError("chemin interne /srv/app/secret.py ligne 12")
-    monkeypatch.setattr(main.manual, "list_for", boom)
+    monkeypatch.setattr(manual, "list_for", boom)
     r = client.get("/api/items/10/manual")
     assert r.status_code == 400 and r.json() == {"detail": "Requête invalide"}
 
     def nice(item_id):
         raise UserError("Titre invalide")
-    monkeypatch.setattr(main.manual, "list_for", nice)
+    monkeypatch.setattr(manual, "list_for", nice)
     assert client.get("/api/items/10/manual").json() == {"detail": "Titre invalide"}
 
 
@@ -114,7 +114,7 @@ def test_db_connections_closed_and_wal(env):
 def test_background_job_stops_on_shutdown():
     """FIAB-03 : à l'arrêt, une tâche de fond s'arrête avant le titre suivant et le dit."""
     import threading
-    from app.main import BgJob
+    from app.deps import BgJob
     gate, started, seen = threading.Event(), threading.Event(), []
 
     def work(t):
@@ -142,12 +142,12 @@ def test_background_job_stops_on_shutdown():
 def test_prunable_is_linear(env, monkeypatch):
     """PERF-04 : le tri des sauvegardes à nettoyer reste rapide avec un gros journal."""
     import time as _t
-    from app import main
+    from app import posters
     rows = [{"id": i, "item_id": str(i % 2000), "restored": 0, "ts": 0, "detail": {}} for i in range(40000, 0, -1)]
-    monkeypatch.setattr(main.db, "all_history", lambda: rows)
-    monkeypatch.setattr(main, "_backup_paths", lambda r: [])
+    monkeypatch.setattr(db, "all_history", lambda: rows)
+    monkeypatch.setattr(posters, "_backup_paths", lambda r: [])
     t0 = _t.perf_counter()
-    assert main._prunable(30) == []
+    assert posters._prunable(30) == []
     assert _t.perf_counter() - t0 < 1
 
 
