@@ -6,6 +6,8 @@ Tout se règle par variables d'environnement (compose) :
   OIDC_NAME (libellé du bouton), OIDC_SCOPES, OIDC_ALLOWED_USERS, OIDC_ALLOWED_GROUPS, OIDC_GROUPS_CLAIM.
 - PUBLIC_URL : adresse publique de Postero (adresse de retour OIDC, cookie « Secure » en HTTPS).
 - SESSION_SECRET, SESSION_DAYS : clé de signature (sinon générée dans data/) et durée d'une session.
+- FORWARDED_ALLOW_IPS (lu par uvicorn) : adresse du reverse proxy, pour que le freinage des essais voie l'adresse
+  de chaque visiteur et non celle du proxy.
 Sans APP_PASSWORD ni OIDC, l'interface reste ouverte, comme avant.
 """
 import base64
@@ -22,7 +24,7 @@ from urllib.parse import urlencode
 import httpx
 import jwt
 
-from . import config
+from . import config, db
 
 COOKIE = "postero_session"
 FLOW_COOKIE = "postero_oidc"  # état de la connexion OIDC en cours (10 minutes)
@@ -110,13 +112,27 @@ def unsign(token: str | None, purpose: str) -> dict | None:
 
 
 # --- sessions -----------------------------------------------------------------------
+# Chaque session a un identifiant (sid) et la « génération » des sessions au moment de la connexion.
+# Se déconnecter retire ce sid (gardé jusqu'à son expiration) ; « Déconnecter toutes les sessions »
+# passe à la génération suivante : les cookies plus anciens ne valent plus rien, même volés.
 def _pw_tag() -> str:
-    """Empreinte courte du mot de passe : le changer ferme les sessions ouvertes avec l'ancien."""
-    return hashlib.sha256(("postero:" + password()).encode()).hexdigest()[:16]
+    """Empreinte du mot de passe, liée à la clé de signature : le changer ferme les sessions ouvertes avec
+    l'ancien, et le cookie ne permet pas de retrouver le mot de passe hors ligne."""
+    return hmac.new(_secret(), b"pw:" + password().encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def _generation() -> int:
+    return int(db.meta_get("session_gen", 0) or 0)
+
+
+def _revoked() -> dict:
+    now = time.time()
+    return {k: v for k, v in (db.meta_get("revoked_sessions", {}) or {}).items() if v > now}
 
 
 def new_session(user: str, via: str) -> str:
-    data = {"u": user, "via": via, "exp": int(time.time()) + session_days() * 86400}
+    data = {"u": user, "via": via, "exp": int(time.time()) + session_days() * 86400,
+            "sid": secrets.token_urlsafe(12), "g": _generation()}
     if via == "password":
         data["pw"] = _pw_tag()
     return sign(data, "session")
@@ -124,25 +140,38 @@ def new_session(user: str, via: str) -> str:
 
 def read_session(token: str | None) -> dict | None:
     s = unsign(token, "session")
-    if not s:
+    if not s or not s.get("sid") or s.get("g") != _generation() or s["sid"] in _revoked():
         return None
-    if s.get("via") == "password" and (not password() or s.get("pw") != _pw_tag()):
+    if s.get("via") == "password" and (not password() or not hmac.compare_digest(str(s.get("pw", "")), _pw_tag())):
         return None
     if s.get("via") == "oidc" and not oidc_enabled():
         return None
     return s
 
 
-def check_basic(header: str) -> bool:
-    """En-tête « Authorization: Basic » avec APP_PASSWORD : gardé pour les scripts."""
-    pw = password()
-    if not pw or not header.lower().startswith("basic "):
-        return False
+def revoke(token: str | None) -> None:
+    """Déconnexion : ce cookie ne vaut plus rien, même s'il a été copié."""
+    s = unsign(token, "session")
+    if s and s.get("sid"):
+        with _key_lock:
+            db.meta_set("revoked_sessions", {**_revoked(), s["sid"]: s.get("exp", time.time() + 86400 * 365)})
+
+
+def revoke_all() -> None:
+    """Ferme toutes les sessions ouvertes, sur tous les appareils."""
+    with _key_lock:
+        db.meta_set("session_gen", _generation() + 1)
+        db.meta_set("revoked_sessions", {})
+
+
+def basic_password(header: str) -> str | None:
+    """Mot de passe donné par un en-tête « Authorization: Basic » (scripts), sinon None."""
+    if not password() or not header.lower().startswith("basic "):
+        return None
     try:
-        _, _, given = base64.b64decode(header[6:]).decode().partition(":")
+        return base64.b64decode(header[6:]).decode().partition(":")[2]
     except (ValueError, UnicodeDecodeError):
-        return False
-    return secrets.compare_digest(given.encode(), pw.encode())
+        return ""
 
 
 def safe_next(target: str | None) -> str:
@@ -153,27 +182,51 @@ def safe_next(target: str | None) -> str:
 
 
 # --- mot de passe : freinage des essais ----------------------------------------------
+# Formulaire et en-tête Basic comptent ensemble. Par adresse : 5 échecs en 5 minutes bloquent cette adresse.
+# Pour tous : 50 échecs en 5 minutes bloquent tout le monde (essais venus de nombreuses adresses).
 _fails: dict[str, list[float]] = {}
-MAX_FAILS, WINDOW = 5, 300
+_all_fails: list[float] = []
+MAX_FAILS, WINDOW, MAX_ALL_FAILS, MAX_IPS = 5, 300, 50, 10000
+_fails_lock = threading.Lock()
+
+
+def _prune(now: float) -> None:
+    _all_fails[:] = [t for t in _all_fails if now - t < WINDOW]
+    if len(_fails) > 1000:
+        for ip in [ip for ip, ts in _fails.items() if not ts or now - ts[-1] >= WINDOW]:
+            del _fails[ip]
+    while len(_fails) > MAX_IPS:  # garde-fou mémoire : les plus anciennes adresses partent
+        del _fails[next(iter(_fails))]
 
 
 def password_wait(ip: str) -> int:
     """Secondes à attendre avant un nouvel essai (0 : autorisé)."""
     now = time.time()
-    recent = [t for t in _fails.get(ip, []) if now - t < WINDOW]
-    _fails[ip] = recent
-    if len(recent) < MAX_FAILS:
-        return 0
-    return int(WINDOW - (now - recent[-MAX_FAILS])) + 1
+    with _fails_lock:
+        _prune(now)
+        recent = [t for t in _fails.get(ip, []) if now - t < WINDOW]
+        if recent:
+            _fails[ip] = recent
+        else:
+            _fails.pop(ip, None)
+        waits = [0]
+        if len(recent) >= MAX_FAILS:
+            waits.append(int(WINDOW - (now - recent[-MAX_FAILS])) + 1)
+        if len(_all_fails) >= MAX_ALL_FAILS:
+            waits.append(int(WINDOW - (now - _all_fails[-MAX_ALL_FAILS])) + 1)
+        return max(waits)
 
 
 def password_ok(ip: str, given: str) -> bool:
     pw = password()
     ok = bool(pw) and secrets.compare_digest(given.encode(), pw.encode())
-    if ok:
-        _fails.pop(ip, None)
-    else:
-        _fails.setdefault(ip, []).append(time.time())
+    with _fails_lock:
+        if ok:
+            _fails.pop(ip, None)
+        else:
+            now = time.time()
+            _fails.setdefault(ip, []).append(now)
+            _all_fails.append(now)
     return ok
 
 

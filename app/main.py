@@ -1,6 +1,7 @@
 """API et interface web de l'outil de remplacement d'affiches Emby."""
 import io
 import os
+import posixpath
 import re
 import logging
 import threading
@@ -56,17 +57,36 @@ def make_tmdb(cfg: dict | None = None) -> Tmdb:
 
 # --- sécurité / erreurs -------------------------------------------------------
 # Chemins ouverts sans session : page de connexion et ce qu'elle charge, santé du conteneur.
-PUBLIC = ("/auth/", "/api/health", "/static/style.css", "/static/login.js", "/static/icons/", "/manifest.webmanifest")
+# Accessible sans connexion (page de connexion et ce qu'elle charge). Comparé au chemin normalisé : un chemin
+# avec « .. » ou « // » n'est jamais public.
+PUBLIC_PATHS = {"/api/health", "/static/style.css", "/static/login.js", "/manifest.webmanifest",
+                "/sw.js", "/static/offline.html"}
+PUBLIC_PREFIXES = ("/auth/", "/static/icons/", "/static/fonts/")
+UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def _is_public_path(path: str) -> bool:
+    if posixpath.normpath(path) != path.rstrip("/") and path != "/":
+        return False
+    return path in PUBLIC_PATHS or path.startswith(PUBLIC_PREFIXES)
 
 
 def _same_origin(request: Request) -> bool:
-    """Requête qui modifie quelque chose : refusée si elle vient d'un autre site (en-tête Origin du navigateur)."""
-    origin = request.headers.get("origin")
-    if request.method in ("GET", "HEAD", "OPTIONS") or not origin:
+    """Requête qui modifie quelque chose : refusée si elle vient d'un autre site. Le navigateur le dit par
+    l'en-tête Origin, ou à défaut Sec-Fetch-Site ; sans l'un ni l'autre, ce n'est pas un navigateur (script)."""
+    if request.method not in UNSAFE:
         return True
+    origin = request.headers.get("origin")
+    if origin is None:
+        return request.headers.get("sec-fetch-site", "same-origin") in ("same-origin", "none")
     host = urlparse(origin).netloc
     public = urlparse(os.environ.get("PUBLIC_URL") or "").netloc
     return host in {request.headers.get("host", ""), public} - {""}
+
+
+def client_ip(request: Request) -> str:
+    """Adresse du visiteur (celle que donne le reverse proxy s'il est déclaré dans FORWARDED_ALLOW_IPS)."""
+    return request.client.host if request.client else "?"
 
 
 @app.middleware("http")
@@ -74,15 +94,22 @@ async def require_login(request: Request, call_next):
     path = request.url.path
     if not _same_origin(request):
         return JSONResponse({"detail": "Requête venue d'un autre site refusée"}, status_code=403)
-    if not auth.enabled() or path.startswith(PUBLIC):
+    if not auth.enabled() or _is_public_path(path):
         return await call_next(request)
     sess = auth.read_session(request.cookies.get(auth.COOKIE))
     if sess:
         request.state.user = sess
         return await call_next(request)
-    if auth.check_basic(request.headers.get("authorization", "")):  # scripts : en-tête Basic avec APP_PASSWORD
-        request.state.user = {"u": "script", "via": "basic"}
-        return await call_next(request)
+    given = auth.basic_password(request.headers.get("authorization", ""))
+    if given is not None:  # scripts : en-tête Basic avec APP_PASSWORD, freiné comme le formulaire
+        ip = client_ip(request)
+        wait = auth.password_wait(ip)
+        if wait:
+            return JSONResponse({"detail": f"Trop d'essais : réessayez dans {wait} s"}, status_code=429,
+                                headers={"Retry-After": str(wait)})
+        if auth.password_ok(ip, given):
+            request.state.user = {"u": "script", "via": "basic"}
+            return await call_next(request)
     if path.startswith("/api/"):
         return JSONResponse({"detail": "Connexion nécessaire"}, status_code=401)
     target = path + (f"?{request.url.query}" if request.url.query else "")
@@ -1961,7 +1988,10 @@ def _base(request: Request) -> str:
 
 
 def _secure(request: Request) -> bool:
-    return (os.environ.get("PUBLIC_URL") or str(request.base_url)).startswith("https://")
+    """Cookie « Secure » dès que la page est servie en HTTPS : PUBLIC_URL, adresse vue par uvicorn, ou en-tête
+    X-Forwarded-Proto du reverse proxy (même non déclaré : demander Secure en trop ne présente aucun risque)."""
+    return (os.environ.get("PUBLIC_URL", "").startswith("https://") or request.url.scheme == "https"
+            or request.headers.get("x-forwarded-proto", "").split(",")[0].strip() == "https")
 
 
 def _login_page(request: Request) -> HTMLResponse:
@@ -1999,7 +2029,7 @@ async def login_password(request: Request):
     next_url = str(form.get("next") or "/")
     if not auth.password():
         return _login_error("La connexion par mot de passe n'est pas activée", next_url)
-    ip = request.client.host if request.client else "?"
+    ip = client_ip(request)
     wait = auth.password_wait(ip)
     if wait:
         return _login_error(f"Trop d'essais : réessayez dans {wait} s", next_url)
@@ -2037,8 +2067,18 @@ def login_callback(request: Request, code: str = "", state: str = "", error: str
 
 
 @app.post("/auth/logout")
-def logout():
+def logout(request: Request):
+    auth.revoke(request.cookies.get(auth.COOKIE))
     r = RedirectResponse("/auth/login", status_code=303)
+    r.delete_cookie(auth.COOKIE, path="/")
+    return r
+
+
+@app.post("/api/sessions/logout-all")
+def logout_all():
+    """Ferme toutes les sessions, sur tous les appareils (celle-ci comprise)."""
+    auth.revoke_all()
+    r = JSONResponse({"ok": True})
     r.delete_cookie(auth.COOKIE, path="/")
     return r
 

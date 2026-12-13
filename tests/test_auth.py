@@ -31,6 +31,7 @@ def client(monkeypatch):
               "OIDC_ALLOWED_GROUPS", "PUBLIC_URL", "SESSION_SECRET"):
         monkeypatch.delenv(k, raising=False)
     auth._fails.clear()
+    auth._all_fails.clear()
     auth._discovery.clear()
     with TestClient(main.app, follow_redirects=False) as c:
         yield c
@@ -202,3 +203,94 @@ def test_cross_site_writes_refused(client, monkeypatch):
     assert client.put("/api/settings", json={}, headers={"Origin": "http://testserver"}).status_code == 200
     monkeypatch.setenv("PUBLIC_URL", "https://postero.example.com")
     assert client.put("/api/settings", json={}, headers={"Origin": "https://postero.example.com"}).status_code == 200
+
+
+# --- correctifs de l'audit de décembre 2026 ------------------------------------------------
+def test_basic_header_is_throttled_too(client, monkeypatch):
+    """SEC-03 : l'en-tête Basic compte les échecs comme le formulaire, et attend comme lui."""
+    monkeypatch.setenv("APP_PASSWORD", "s3cret")
+    bad = "Basic " + base64.b64encode(b"x:faux").decode()
+    good = "Basic " + base64.b64encode(b"x:s3cret").decode()
+    for _ in range(auth.MAX_FAILS):
+        assert client.get("/api/items", headers={"Authorization": bad}).status_code == 401
+    r = client.get("/api/items", headers={"Authorization": good})
+    assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
+    assert "Trop+d%27essais" in _login_pw(client, "s3cret").headers["location"]  # formulaire bloqué aussi
+
+
+def test_failures_from_many_addresses_slow_everyone(monkeypatch):
+    """SEC-04 : 50 échecs venus de 50 adresses bloquent aussi une nouvelle adresse ; la mémoire reste bornée."""
+    monkeypatch.setenv("APP_PASSWORD", "s3cret")
+    auth._fails.clear()
+    auth._all_fails.clear()
+    for i in range(auth.MAX_ALL_FAILS):
+        assert auth.password_wait(f"10.0.0.{i}") == 0
+        auth.password_ok(f"10.0.0.{i}", "faux")
+    assert auth.password_wait("10.9.9.9") > 0
+    auth._all_fails.clear()
+    assert auth.password_wait("10.9.9.9") == 0
+    monkeypatch.setattr(auth, "MAX_IPS", 20)
+    for i in range(30):
+        auth.password_ok(f"10.1.0.{i}", "faux")
+    auth.password_wait("x")
+    assert len(auth._fails) <= 20
+
+
+def _cookie_data(cookie: str) -> dict:
+    import json
+    body = cookie.rpartition(".")[0]
+    return json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+
+
+def test_cookie_does_not_reveal_the_password(client, monkeypatch):
+    """SEC-05 : l'empreinte du mot de passe dans le cookie dépend de la clé secrète."""
+    monkeypatch.setenv("APP_PASSWORD", "s3cret")
+    data = _cookie_data(_login_pw(client, "s3cret").cookies[auth.COOKIE])
+    assert data["pw"] != hashlib.sha256(b"postero:s3cret").hexdigest()[:16]
+    assert data["pw"] not in hashlib.sha256(b"s3cret").hexdigest()
+
+
+def test_logout_revokes_the_cookie_and_all_devices(client, monkeypatch):
+    """SEC-06 : un cookie copié ne sert plus après la déconnexion ; « tous les appareils » ferme les autres."""
+    monkeypatch.setenv("APP_PASSWORD", "s3cret")
+    stolen = _login_pw(client, "s3cret").cookies[auth.COOKIE]
+    client.post("/auth/logout")
+    client.cookies.set(auth.COOKIE, stolen)
+    assert client.get("/api/items").status_code == 401
+    phone = _login_pw(client, "s3cret").cookies[auth.COOKIE]
+    client.cookies.clear()
+    pc = _login_pw(client, "s3cret").cookies[auth.COOKIE]
+    assert client.get("/api/items").status_code == 200
+    assert client.post("/api/sessions/logout-all").json() == {"ok": True}
+    for c in (phone, pc):
+        client.cookies.set(auth.COOKIE, c)
+        assert client.get("/api/items").status_code == 401
+    client.cookies.clear()
+    _login_pw(client, "s3cret")  # une nouvelle connexion marche
+    assert client.get("/api/items").status_code == 200
+
+
+def test_cookie_is_secure_behind_an_https_proxy(client, monkeypatch):
+    """SEC-08 : derrière un reverse proxy HTTPS, le cookie est « Secure » même sans PUBLIC_URL."""
+    monkeypatch.setenv("APP_PASSWORD", "s3cret")
+    plain = client.post("/auth/password", data={"password": "s3cret"})
+    assert "secure" not in plain.headers["set-cookie"].lower()
+    tls = client.post("/auth/password", data={"password": "s3cret"}, headers={"X-Forwarded-Proto": "https"})
+    assert "secure" in tls.headers["set-cookie"].lower()
+
+
+def test_cross_site_without_origin_is_refused(client, monkeypatch):
+    """SEC-11 : sans Origin, l'en-tête Sec-Fetch-Site du navigateur suffit à refuser ; un script passe."""
+    monkeypatch.setenv("APP_PASSWORD", "s3cret")
+    _login_pw(client, "s3cret")
+    assert client.post("/api/scan", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    assert client.post("/api/scan", headers={"Sec-Fetch-Site": "same-site"}).status_code == 403
+    assert client.post("/auth/logout", headers={"Sec-Fetch-Site": "same-origin"}).status_code == 303
+
+
+def test_public_paths_cannot_be_reached_with_dot_dot(client, monkeypatch):
+    """SEC-15 : « /static/icons/../app.js » n'ouvre pas l'application sans connexion."""
+    monkeypatch.setenv("APP_PASSWORD", "s3cret")
+    assert client.get("/static/icons/icon-192.png").status_code == 200
+    for path in ("/static/icons/../app.js", "/static/icons/%2e%2e/app.js", "/auth/../static/app.js"):
+        assert client.get(path).status_code in (303, 404), path

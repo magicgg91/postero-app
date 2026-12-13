@@ -2131,6 +2131,11 @@ async function loadAccount() {
   $("#me").dataset.tip = m.user || "";
 }
 loadAccount().catch(() => {});
+$("#logout-all").addEventListener("click", async () => {
+  if (!confirm("Fermer toutes les sessions, sur tous les appareils ? Il faudra se reconnecter partout.")) return;
+  await api("/api/sessions/logout-all", { method: "POST" });
+  location.href = "/auth/login";
+});
 async function loadSettings() {
   loadBackups().catch(() => {});
   loadAccount().catch(() => {});
