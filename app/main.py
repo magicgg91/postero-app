@@ -9,7 +9,7 @@ from urllib.parse import urlencode, urlparse
 
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import UnidentifiedImageError
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
@@ -185,7 +185,8 @@ async def http_error(_, exc: httpx.HTTPError):
 
 @app.api_route("/api/health", methods=["GET", "HEAD"])
 def health():
-    return {"ok": True}
+    # version : empreinte de l'interface ; la page ouverte la compare à la sienne pour se recharger après une mise à jour.
+    return {"ok": True, "version": deps._asset_version()}
 
 
 for _r in (r_settings, r_items, r_imports, r_posters, r_history, r_lot, r_auth):
@@ -203,8 +204,9 @@ def index():
 
 @app.get("/sw.js")
 def service_worker():
-    # À la racine pour couvrir tout le site ; ne garde que la page « hors ligne » (voir sw.js).
-    return FileResponse(STATIC / "sw.js", media_type="text/javascript")
+    # À la racine pour couvrir tout le site ; ne garde que la page « hors ligne » (voir sw.js), dans un cache
+    # nommé d'après l'empreinte de l'interface.
+    return Response(deps.service_worker_js(), media_type="text/javascript")
 
 
 @app.api_route("/robots.txt", methods=["GET", "HEAD"])

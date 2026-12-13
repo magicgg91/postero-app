@@ -153,13 +153,25 @@ _ASSET_RE = re.compile(r'((?:src|href)="/static/[^"?]+\.(?:js|css))"')
 _pages: dict[str, str] = {}
 
 
+_version: list[str] = []
+
+
 def _asset_version() -> str:
-    """Empreinte des scripts et feuilles de style : change à chaque mise à jour de l'interface."""
-    h = hashlib.sha256()
-    for f in sorted(STATIC.iterdir()):
-        if f.suffix in (".js", ".css"):
-            h.update(f.name.encode() + f.read_bytes())
-    return h.hexdigest()[:10]
+    """Empreinte de l'interface (scripts, feuilles de style, pages) : change à chaque mise à jour. Calculée une fois :
+    les fichiers ne changent pas tant que Postero tourne. Sert aux adresses versionnées (?v=), au service worker et à
+    la page déjà ouverte, qui la compare à celle de /api/health pour se recharger après une mise à jour."""
+    if not _version:
+        h = hashlib.sha256()
+        for f in sorted(STATIC.iterdir()):
+            if f.suffix in (".js", ".css", ".html"):
+                h.update(f.name.encode() + f.read_bytes())
+        _version.append(h.hexdigest()[:10])
+    return _version[0]
+
+
+def service_worker_js() -> str:
+    """sw.js avec l'empreinte de l'interface : une mise à jour change sw.js, que le navigateur installe alors."""
+    return (STATIC / "sw.js").read_text().replace('const VERSION = "dev";', f'const VERSION = "{_asset_version()}";', 1)
 
 
 def page_html(name: str) -> str:

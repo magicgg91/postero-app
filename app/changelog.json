@@ -1,4 +1,9 @@
 {"entries": [
+ {"version": 64, "date": "2026-12-13", "items": [
+  {"kind": "better", "text": "Après une mise à jour de Postero, une page restée ouverte passe d'elle-même à la nouvelle version, au bon moment : jamais pendant une saisie ou avec une fiche ouverte."},
+  {"kind": "new", "text": "Réglages › À propos : « Vider le cache de l'application », en secours si l'affichage reste sur une ancienne version. Les réglages de l'appareil sont gardés."},
+  {"kind": "fix", "text": "La page « hors ligne » prend la nouvelle apparence après une mise à jour."}
+ ]},
  {"version": 59, "date": "2026-12-13", "items": [
   {"kind": "fix", "text": "Les polices sont envoyées avec leur bon type, sans être compressées pour rien."},
   {"kind": "better", "text": "Postero répond à robots.txt : les moteurs de recherche sont tous refusés."},

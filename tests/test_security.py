@@ -205,3 +205,20 @@ def test_service_worker_and_offline_page(env, monkeypatch):
     assert r.headers["cache-control"] == "no-cache" and "cache.put" not in r.text  # rien gardé au passage
     assert client.get("/static/offline.html").status_code == 200
     assert client.get("/api/items").status_code == 401
+
+
+def test_open_page_learns_about_updates(env):
+    """Une page ouverte se recharge après une mise à jour : /api/health donne l'empreinte de l'interface, la même que
+    le ?v= de la page ; sw.js la porte (cache nommé par version), donc une mise à jour change sw.js."""
+    import re as _re
+
+    from app import deps
+    client = env[0]
+    v = client.get("/api/health").json()["version"]
+    assert _re.fullmatch(r"[0-9a-f]{10}", v) and v == deps._asset_version()
+    assert f"/static/app.js?v={v}" in client.get("/").text
+    sw = client.get("/sw.js")
+    assert sw.headers["cache-control"] == "no-cache" and "javascript" in sw.headers["content-type"]
+    assert f'const VERSION = "{v}";' in sw.text and 'const VERSION = "dev"' not in sw.text
+    assert '"postero-offline-" + VERSION' in sw.text and 'cache: "reload"' in sw.text
+    assert 'id="ab-clear"' in client.get("/").text
