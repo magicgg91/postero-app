@@ -30,7 +30,7 @@ def test_import_image_refuses_other_formats(env):
 
 
 def test_security_headers_everywhere(env):
-    """SEC-07 : CSP, anti-cadre, nosniff… sur les pages, l'API et les erreurs ; HSTS seulement en HTTPS."""
+    """SEC-07 : CSP, anti-cadre, nosniff… sur les pages, l'API et les erreurs ; jamais de HSTS (laissé au proxy)."""
     client = env[0]
     for path in ("/", "/api/items", "/api/nope", "/static/app.js"):
         h = client.get(path).headers
@@ -38,7 +38,20 @@ def test_security_headers_everywhere(env):
         assert h["x-content-type-options"] == "nosniff" and h["x-frame-options"] == "DENY"
         assert h["referrer-policy"] == "same-origin" and "camera=()" in h["permissions-policy"]
         assert "strict-transport-security" not in h
-    assert "max-age" in client.get("/", headers={"X-Forwarded-Proto": "https"}).headers["strict-transport-security"]
+    assert "strict-transport-security" not in client.get("/", headers={"X-Forwarded-Proto": "https"}).headers
+
+
+def test_robots_txt_and_font_type(env, monkeypatch):
+    """robots.txt public qui interdit tout ; polices en font/woff2, jamais recompressées."""
+    monkeypatch.setenv("APP_PASSWORD", "secret")
+    anon = env[0]
+    assert anon.get("/api/items").status_code == 401  # sans session
+    r = anon.get("/robots.txt")
+    assert r.status_code == 200 and r.text == "User-agent: *\nDisallow: /\n"
+    assert anon.head("/robots.txt").status_code == 200
+    r = anon.get("/static/fonts/inter-latin.woff2", headers={"Accept-Encoding": "gzip"})
+    assert r.status_code == 200 and r.headers["content-type"] == "font/woff2"
+    assert "content-encoding" not in r.headers
 
 
 def test_pages_have_no_inline_script_and_no_third_party_font():

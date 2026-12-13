@@ -1,6 +1,7 @@
 """Application web de Postero (affiches pour Emby, Jellyfin et Plex) : démarrage, sécurité (session, origine,
 en-têtes), erreurs et pages. Les routes de l'API sont dans app/routes, une par domaine ; la logique partagée dans
 deps (clients, tâches de fond), catalog (titres, scan) et posters (rendu, écriture, journal)."""
+import mimetypes
 import os
 import posixpath
 from contextlib import asynccontextmanager
@@ -8,14 +9,14 @@ from urllib.parse import urlencode, urlparse
 
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import UnidentifiedImageError
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 
 from . import auth, changelog, config, db, deps
 from .catalog import AUTO
-from .deps import STATIC, BgJob, _has_data, _https, client_ip, log, page_html
+from .deps import STATIC, BgJob, _has_data, client_ip, log, page_html
 from .errors import UserError
 from .importer import INDEX
 from .routes import auth as r_auth
@@ -44,12 +45,16 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="Postero", lifespan=lifespan)
 
+# L'image Python « slim » n'a pas /etc/mime.types : sans cela, les polices partent en application/octet-stream
+# (et compressées pour rien, le woff2 l'étant déjà).
+mimetypes.add_type("font/woff2", ".woff2")
+
 
 # Chemins ouverts sans session : page de connexion et ce qu'elle charge, santé du conteneur.
 # Accessible sans connexion (page de connexion et ce qu'elle charge). Comparé au chemin normalisé : un chemin
 # avec « .. » ou « // » n'est jamais public.
 PUBLIC_PATHS = {"/api/health", "/static/style.css", "/static/login.js", "/static/boot.js", "/manifest.webmanifest",
-                "/sw.js", "/static/offline.html"}
+                "/sw.js", "/static/offline.html", "/robots.txt"}
 PUBLIC_PREFIXES = ("/auth/", "/static/icons/", "/static/fonts/")
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -148,8 +153,7 @@ async def security_headers(request: Request, call_next):
     resp = await call_next(request)
     for k, v in SECURITY_HEADERS.items():
         resp.headers.setdefault(k, v)
-    if _https(request):  # HSTS n'a de sens (et n'est lu) qu'en HTTPS
-        resp.headers.setdefault("Strict-Transport-Security", "max-age=15552000")
+    # Pas de HSTS ici : c'est au reverse proxy, qui tient le certificat, de l'envoyer (sinon l'en-tête est en double).
     return resp
 
 
@@ -201,6 +205,12 @@ def index():
 def service_worker():
     # À la racine pour couvrir tout le site ; ne garde que la page « hors ligne » (voir sw.js).
     return FileResponse(STATIC / "sw.js", media_type="text/javascript")
+
+
+@app.api_route("/robots.txt", methods=["GET", "HEAD"])
+def robots():
+    # Outil privé : aucun moteur, comme le dit déjà l'en-tête X-Robots-Tag.
+    return PlainTextResponse("User-agent: *\nDisallow: /\n")
 
 
 @app.get("/manifest.webmanifest")

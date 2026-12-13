@@ -1,4 +1,9 @@
 {"entries": [
+ {"version": 59, "date": "2026-12-13", "items": [
+  {"kind": "fix", "text": "Les polices sont envoyées avec leur bon type, sans être compressées pour rien."},
+  {"kind": "better", "text": "Postero répond à robots.txt : les moteurs de recherche sont tous refusés."},
+  {"kind": "better", "text": "Postero n'envoie plus l'en-tête HSTS : réglez-le dans votre reverse proxy, qui gère le HTTPS."}
+ ]},
  {"version": 58, "date": "2026-12-13", "items": [
   {"kind": "fix", "text": "Docker : l'image tourne de nouveau comme avant la version 50. Postero redémarre sans changer les droits de vos dossiers ; la ligne user du docker-compose reste possible."}
  ]},
