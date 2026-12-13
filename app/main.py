@@ -25,6 +25,7 @@ from .images import open_image
 from .importer import EXT as IMPORT_EXT
 from .importer import INDEX
 from .tmdb import IMG, PATH_RE, Tmdb, logos_from, posters_from
+from .errors import UserError
 
 STATIC = Path(__file__).parent / "static"
 app = FastAPI(title="Postero")
@@ -161,8 +162,13 @@ async def security_headers(request: Request, call_next):
 
 
 @app.exception_handler(ValueError)
-async def value_error(_, exc: ValueError):
-    return JSONResponse({"detail": str(exc)}, status_code=400)
+async def value_error(request: Request, exc: ValueError):
+    """Message montré tel quel s'il a été écrit pour la personne (UserError) ; sinon un message neutre, et le détail
+    au journal du conteneur."""
+    if isinstance(exc, UserError):
+        return JSONResponse({"detail": str(exc)}, status_code=400)
+    log.warning("requête refusée (%s %s) : %r", request.method, request.url.path, exc)
+    return JSONResponse({"detail": "Requête invalide"}, status_code=400)
 
 
 @app.exception_handler(UnidentifiedImageError)
@@ -323,11 +329,11 @@ def test_settings(part: str = "", kind: str = ""):
             # répondrait mal ou pas du tout, avec un message trompeur.
             found = emby.detect() or _detect_other(cfg, emby)
             if found and found != emby.kind:
-                raise ValueError(f"Ce serveur est un {config.SERVERS[found][0]}, pas un {config.server_name(cfg)}")
+                raise UserError(f"Ce serveur est un {config.SERVERS[found][0]}, pas un {config.server_name(cfg)}")
             info = emby.ping()
             # Page publique muette : Jellyfin se nomme aussi dans /System/Info (Emby y répond sans nom de produit).
             if not found and emby.kind == "emby" and "jellyfin" in str(info.get("ProductName") or "").lower():
-                raise ValueError(f"Ce serveur est un Jellyfin, pas un {config.server_name(cfg)}")
+                raise UserError(f"Ce serveur est un Jellyfin, pas un {config.server_name(cfg)}")
             out["emby"] = {"ok": True, "detail": f"{info.get('ServerName', config.server_name(cfg))} {info.get('Version', '')}".strip()}
             try:  # médiathèques et types lus dès le test, pour Réglages > Emby (un échec ici ne change pas le test)
                 _read_libraries(emby)
@@ -436,7 +442,7 @@ def _read_libraries(emby) -> list[dict]:
     lus à chaque scan et dès le test de la connexion, avant tout scan."""
     libs = emby.libraries()
     if not isinstance(libs, list):
-        raise ValueError(f"Réponse inattendue {config.server_de()} pour les médiathèques")
+        raise UserError(f"Réponse inattendue {config.server_de()} pour les médiathèques")
     db.meta_set("libraries", [lib.get("Name", "") for lib in libs])
     db.meta_set("library_kinds", {lib.get("Name", ""): (lib.get("CollectionType") or "").lower() for lib in libs})
     return libs
@@ -873,9 +879,9 @@ def _import_path(rel: str) -> Path:
     try:
         p.relative_to(root)
     except ValueError:
-        raise ValueError("Chemin d'import invalide")
+        raise UserError("Chemin d'import invalide")
     if not p.is_file():
-        raise ValueError("Fichier d'import introuvable")
+        raise UserError("Fichier d'import introuvable")
     return p
 
 
@@ -903,17 +909,27 @@ def _forget_imports() -> None:
 
 @app.post("/api/import/upload")
 async def import_upload(files: list[UploadFile] = File(...)):
+    """Affiches déposées dans le dossier d'import : 25 Mo au plus chacune, et de vraies images JPEG, PNG ou WebP."""
     root = Path(config.load()["import_dir"])
     root.mkdir(parents=True, exist_ok=True)
-    saved = 0
+    saved, refused = 0, []
     for f in files:
         name = Path(f.filename or "").name
         if not name or Path(name).suffix.lower() not in IMPORT_EXT or name.startswith("."):
+            refused.append({"name": name or "?", "reason": "extension non prise en charge"})
             continue
-        (root / name).write_bytes(await f.read())
+        data = await f.read(manual.MAX_BYTES + 1)
+        try:
+            manual.check_image(data)
+        except ValueError as e:
+            refused.append({"name": name, "reason": str(e)})
+            continue
+        tmp = root / f".{name}.part"
+        tmp.write_bytes(data)
+        tmp.replace(root / name)
         saved += 1
     _forget_imports()
-    return {"saved": saved, "count": INDEX.build(str(root))}
+    return {"saved": saved, "refused": refused, "count": INDEX.build(str(root))}
 
 
 @app.get("/api/import/stats")
@@ -944,7 +960,7 @@ def manual_from_url(item_id: str, body: ManualUrlIn):
     try:
         data = manual.download(body.url)
     except httpx.HTTPError as e:
-        raise ValueError(f"Téléchargement impossible : {type(e).__name__}")
+        raise UserError(f"Téléchargement impossible : {type(e).__name__}")
     return manual.save(item_id, data)
 
 
@@ -1008,7 +1024,7 @@ class NotifyTestIn(BaseModel):
 def notify_test(body: NotifyTestIn):
     targets = notify.urls({"notify_url": body.urls}) or notify.urls(config.load())
     if not targets:
-        raise ValueError("Aucune adresse de notification")
+        raise UserError("Aucune adresse de notification")
     ok, detail = notify._send(targets, "Postero : notification de test", "Les notifications de Postero arrivent bien ici.")
     return {"ok": ok, "detail": detail}
 
@@ -1103,9 +1119,9 @@ class PresetRename(BaseModel):
 def rename_preset(name: str, body: PresetRename):
     new = body.name.strip()[:60]
     if not new:
-        raise ValueError("Nom du modèle attendu")
+        raise UserError("Nom du modèle attendu")
     if not db.rename_preset(name, new):
-        raise ValueError(f"Aucun modèle « {name} »" if name not in db.presets() else f"Un modèle porte déjà le nom « {new} »")
+        raise UserError(f"Aucun modèle « {name} »" if name not in db.presets() else f"Un modèle porte déjà le nom « {new} »")
     return {"ok": True}
 
 
@@ -1131,7 +1147,7 @@ def fetch_source(src: Source, cfg: dict) -> bytes:
         return _cache[key]
     if src.kind == "tmdb":
         if not PATH_RE.match(src.ref):
-            raise ValueError("Référence TMDB invalide")
+            raise UserError("Référence TMDB invalide")
         r = httpx.get(f"{IMG}original{src.ref}", timeout=60)
         r.raise_for_status()
         data = r.content
@@ -1145,11 +1161,11 @@ def fetch_source(src: Source, cfg: dict) -> bytes:
         data = SAMPLE_POSTER.read_bytes()
     elif src.kind == "tpdb":
         if not src.ref.isdigit():
-            raise ValueError("Référence ThePosterDB invalide")
+            raise UserError("Référence ThePosterDB invalide")
         data = tpdb.fetch_image(int(src.ref), cfg)
     else:
         if not manual.ID_RE.match(src.ref):  # identifiant Emby : le titre lui-même ou sa série
-            raise ValueError("Référence Emby invalide")
+            raise UserError("Référence Emby invalide")
         data, _ = make_emby(cfg).get_image(src.ref, "Primary")
     if src.kind != "emby":
         _cache[key] = data
@@ -1172,10 +1188,10 @@ def _logo_bytes(style: dict | None, cfg: dict, sample: bool = False) -> bytes | 
         return None
     if ref == "sample":
         if not sample:
-            raise ValueError("Le logo d'exemple sert seulement à l'aperçu des modèles")
+            raise UserError("Le logo d'exemple sert seulement à l'aperçu des modèles")
         return SAMPLE_LOGO.read_bytes()
     if not PATH_RE.match(ref) or not ref.lower().endswith(".png"):
-        raise ValueError("Référence de logo invalide")
+        raise UserError("Référence de logo invalide")
     return fetch_source(Source(kind="tmdb", ref=ref), cfg)
 
 
@@ -1235,7 +1251,7 @@ def _retouches(style: dict | None) -> list[str]:
 def _apply_item(it: dict, by_id: dict, source: Source, style: dict | None, mode: str, dry: bool, cfg: dict) -> dict:
     """Pose une affiche sur un titre (ou, en simulation, dit ce qui serait écrit)."""
     if source.kind == "sample":
-        raise ValueError("L'affiche d'exemple ne se pose pas sur un titre")
+        raise UserError("L'affiche d'exemple ne se pose pas sur un titre")
     data = fetch_source(source, cfg)
     out, ext, ctype = _prepare(data, style, cfg)
     if it["type"] == "BoxSet":
@@ -1420,9 +1436,9 @@ def restore(hid: int):
     if not h:
         raise HTTPException(404, "Entrée inconnue")
     if h["restored"]:
-        raise ValueError("Déjà restaurée")
+        raise UserError("Déjà restaurée")
     if h["detail"].get("pruned"):
-        raise ValueError("Les sauvegardes de cette entrée ont été supprimées par un nettoyage : "
+        raise UserError("Les sauvegardes de cette entrée ont été supprimées par un nettoyage : "
                          "« Revenir à l'origine », sur la page du titre, remet toujours l'affiche d'avant Postero")
     cfg = config.load()
     emby = make_emby(cfg) if (h["detail"].get("emby_backup") or cfg["refresh_after"]) else None
@@ -1448,7 +1464,7 @@ def _restore_item(item_id: str, cfg: dict, emby: Emby | None = None) -> int:
 def restore_original(item_id: str):
     """Revient à l'affiche d'avant Postero : annule toutes les opérations non annulées, de la plus récente à la plus ancienne."""
     if not db.active_history(item_id):
-        raise ValueError("Aucune affiche posée par Postero à annuler pour ce titre")
+        raise UserError("Aucune affiche posée par Postero à annuler pour ce titre")
     return {"ok": True, "restored": _restore_item(item_id, config.load())}
 
 
@@ -1530,7 +1546,7 @@ def restore_all(body: LibraryJobIn):
         return {"dry_run": True, "titles": len(todo), "entries": sum(t["entries"] for t in todo),
                 "names": sorted(t["name"] for t in todo)[:50]}
     if not todo:
-        raise ValueError("Aucune affiche posée par Postero à annuler dans cette médiathèque")
+        raise UserError("Aucune affiche posée par Postero à annuler dans cette médiathèque")
     emby = make_emby(cfg) if cfg["refresh_after"] else None
     RESTORE_JOB.start(body.library, todo, lambda t: _restore_item(t["id"], cfg, emby))
     return {"dry_run": False, "started": True, "titles": len(todo)}
@@ -1582,7 +1598,7 @@ def import_batch(body: LibraryJobIn):
             plan.append(row)
         return {"dry_run": True, "mode": mode, "titles": len(todo), "plan": plan, "skipped": skipped}
     if not todo:
-        raise ValueError("Aucune affiche importée à poser dans cette médiathèque")
+        raise UserError("Aucune affiche importée à poser dans cette médiathèque")
 
     def work(t):
         _apply_item(by_id[t["id"]], by_id, Source(kind="import", ref=t["rel"]), None, mode, False, cfg)
@@ -1734,12 +1750,12 @@ def lot_analyse(p: LotParams):
     cfg = config.load()
     use_tmdb, use_fanart = _lot_engines(cfg, p.engine, p.type)
     if not (use_tmdb or use_fanart):
-        raise ValueError("Aucun moteur disponible : activez TMDB ou Fanart.tv (avec sa clé) dans les Réglages"
+        raise UserError("Aucun moteur disponible : activez TMDB ou Fanart.tv (avec sa clé) dans les Réglages"
                          if p.type != "BoxSet" or p.engine != "fanart" else "Fanart.tv n'a pas d'affiches de collections")
     by_id = _by_id()
     todo = _lot_titles(by_id, p)
     if not todo:
-        raise ValueError("Aucun titre ne correspond à ces critères")
+        raise UserError("Aucun titre ne correspond à ces critères")
     tm = make_tmdb(cfg) if use_tmdb else None
     fa = make_fanart(cfg) if use_fanart else None
     with LOT_ANALYSE.lock:
@@ -1793,13 +1809,13 @@ def _lot_image(kind: str, ref: str) -> bytes:
         return _lot_small[key]
     if kind == "tmdb":
         if not PATH_RE.match(ref):
-            raise ValueError("Référence TMDB invalide")
+            raise UserError("Référence TMDB invalide")
         r = httpx.get(f"{IMG}w500{ref}", timeout=30)
         r.raise_for_status()
         data = r.content
     else:
         if not fanart.URL_RE.match(ref):
-            raise ValueError("Référence Fanart.tv invalide")
+            raise UserError("Référence Fanart.tv invalide")
         r = httpx.get(ref.replace("/fanart/", "/preview/", 1), timeout=30)
         r.raise_for_status()
         data = r.content
@@ -1817,7 +1833,7 @@ def lot_preview(body: LotPreviewIn):
     logo = None
     if lo.get("enabled") and lo.get("ref"):
         if not PATH_RE.match(lo["ref"]) or not lo["ref"].lower().endswith(".png"):
-            raise ValueError("Référence de logo invalide")
+            raise UserError("Référence de logo invalide")
         logo = _lot_image("tmdb", lo["ref"])
     out = render.render(data, body.style or {}, logo)
     return Response(render.thumbnail(out, 360), media_type="image/jpeg", headers={"Cache-Control": "max-age=600"})
@@ -1842,7 +1858,7 @@ def lot_apply(body: LotApplyIn):
         raise HTTPException(409, "L'analyse est encore en cours")
     todo = [{"id": x.id, "name": _display(by_id[x.id]), "src": x.source, "style": x.style} for x in body.items if x.id in by_id]
     if not todo:
-        raise ValueError("Aucune affiche cochée")
+        raise UserError("Aucune affiche cochée")
     dry = cfg["dry_run"] if body.dry_run is None else body.dry_run
     mode = cfg["write_mode"]
     if dry:
@@ -1917,7 +1933,7 @@ class PruneIn(BaseModel):
 @app.post("/api/backups/prune")
 def backups_prune(body: PruneIn):
     if body.older_than_days < 30:
-        raise ValueError("Seules les sauvegardes de plus de 30 jours peuvent être supprimées")
+        raise UserError("Seules les sauvegardes de plus de 30 jours peuvent être supprimées")
     files = size = 0
     for r in _prunable(body.older_than_days):
         src = _thumb_source(r, "before")
@@ -2038,8 +2054,13 @@ def login_page(request: Request, next: str = "/"):
 
 
 @app.get("/auth/methods")
-def login_methods():
-    return auth.methods()
+def login_methods(request: Request):
+    """Ce que propose la page de connexion, et le message d'erreur de la dernière tentative (lu une fois)."""
+    msg = auth.unsign(request.cookies.get(MSG_COOKIE), "login-msg")
+    r = JSONResponse({**auth.methods(), "error": (msg or {}).get("m", "")})
+    if MSG_COOKIE in request.cookies:
+        r.delete_cookie(MSG_COOKIE, path="/auth/")
+    return r
 
 
 def _logged_in(request: Request, user: str, via: str, next_url: str) -> Response:
@@ -2050,9 +2071,17 @@ def _logged_in(request: Request, user: str, via: str, next_url: str) -> Response
     return r
 
 
+MSG_COOKIE = "postero_msg"
+
+
 def _login_error(message: str, next_url: str = "/") -> RedirectResponse:
-    return RedirectResponse("/auth/login?" + urlencode({"error": message, "next": auth.safe_next(next_url)}),
-                            status_code=303)
+    """Retour à la page de connexion avec un message. Le texte passe par un cookie signé (2 minutes), jamais par
+    l'adresse : personne ne peut faire afficher un faux message par un lien."""
+    r = RedirectResponse("/auth/login?" + urlencode({"error": "1", "next": auth.safe_next(next_url)}),
+                         status_code=303)
+    r.set_cookie(MSG_COOKIE, auth.sign({"m": message, "exp": int(time.time()) + 120}, "login-msg"), max_age=120,
+                 httponly=True, samesite="lax", path="/auth/")
+    return r
 
 
 @app.post("/auth/password")

@@ -575,9 +575,11 @@ def _png(w=400, h=600):
     return b.getvalue()
 
 
-def test_manual_download_is_safe():
+def test_manual_download_is_safe(monkeypatch):
     """Adresse publique seulement, redirections revérifiées, taille limitée, vraie image."""
     from app import manual
+    for k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+        monkeypatch.delenv(k, raising=False)
     public = lambda host, port: [(2, 1, 6, "", ("93.184.216.34", 0))]  # noqa: E731
     local = lambda host, port: [(2, 1, 6, "", ("192.168.1.10", 0))]  # noqa: E731
     resolver = lambda host, port: (local if host in ("nas.lan", "127.0.0.1") else public)(host, port)  # noqa: E731
@@ -591,8 +593,15 @@ def test_manual_download_is_safe():
             return httpx.Response(200, content=b"x" * (manual.MAX_BYTES + 10))
         return httpx.Response(404)
 
-    t = httpx.MockTransport(handler)
+    seen = []
+    t = httpx.MockTransport(lambda req: seen.append((req.url.host, req.headers["host"], req.extensions.get("sni_hostname"))) or handler(req))
     assert manual.download("https://example.org/ok.png", transport=t, resolve=resolver) == _png()
+    # l'adresse vérifiée est celle contactée (pas de seconde résolution du nom) ; le nom reste pour Host et TLS
+    assert seen[-1] == ("93.184.216.34", "example.org", "example.org")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.lan:3128")  # derrière un proxy, c'est lui qui résout le nom
+    assert manual.download("https://example.org/ok.png", transport=t, resolve=resolver) == _png()
+    assert seen[-1][0] == "example.org"
+    monkeypatch.delenv("HTTPS_PROXY")
     for url, msg in [("http://nas.lan/a.png", "publiques"), ("http://127.0.0.1/a.png", "publiques"),
                      ("https://example.org/redir", "publiques"), ("ftp://example.org/a.png", "http"),
                      ("file:///etc/passwd", "http"), ("https://example.org/big", "lourde"),

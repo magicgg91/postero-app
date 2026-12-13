@@ -6,6 +6,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 from . import fonts
 from .images import open_image
+from .errors import UserError
 
 W, H = 1000, 1500
 QUALITY = 95
@@ -155,7 +156,7 @@ def open_logo(data: bytes) -> Image.Image:
     im = im.convert("RGBA")
     box = im.getchannel("A").getbbox()
     if not box:
-        raise ValueError("Logo vide")
+        raise UserError("Logo vide")
     return im.crop(box)
 
 

@@ -3,8 +3,8 @@
   const q = new URLSearchParams(location.search);
   const next = q.get("next") || "/";
   const $ = (s) => document.querySelector(s);
-  if (q.get("error")) { $("#login-error").textContent = q.get("error"); $("#login-error").hidden = false; }
   const m = await (await fetch("/auth/methods")).json();
+  if (m.error) { $("#login-error").textContent = m.error; $("#login-error").hidden = false; }
   if (!m.enabled) { location.replace("/"); return; }
   if (m.password) {
     $("#login-pw").hidden = false;

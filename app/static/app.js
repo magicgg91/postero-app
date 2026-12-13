@@ -1761,6 +1761,37 @@ async function loadImportInfo() {
   IB.refresh().catch(() => {});
 }
 
+// Dépôt de fichiers (glisser ou choisir) et réindexation du dossier.
+async function uploadImports(list) {
+  const files = [...list].filter((f) => f.type.startsWith("image/") || /\.(jpe?g|png|webp)$/i.test(f.name));
+  if (!files.length) { toast("Aucune image JPEG, PNG ou WebP à ajouter"); return; }
+  const fd = new FormData();
+  for (const f of files) fd.append("files", f, f.name);
+  $("#import-info").textContent = `Envoi de ${plural(files.length, "fichier")}…`;
+  try {
+    const r = await api("/api/import/upload", { method: "POST", body: fd });
+    const bad = r.refused.map((x) => `${x.name} (${x.reason})`).join(", ");
+    toast(`${plural(r.saved, "affiche")} ajoutée${r.saved > 1 ? "s" : ""}` + (bad ? ` ; refusé : ${bad}` : ""), !bad);
+  } finally {
+    await loadImportInfo();
+    loadItems().catch(() => {});
+  }
+}
+$("#files").addEventListener("change", (e) => { uploadImports(e.target.files).catch((x) => toast(x.message)); e.target.value = ""; });
+const drop = $("#drop");
+drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", (e) => {
+  e.preventDefault(); drop.classList.remove("over");
+  uploadImports(e.dataTransfer.files).catch((x) => toast(x.message));
+});
+$("#rescan").addEventListener("click", async () => {
+  const r = await api("/api/import/rescan", { method: "POST" });
+  toast(`${plural(r.count, "fichier")} indexé${r.count > 1 ? "s" : ""}`, true);
+  await loadImportInfo();
+  loadItems().catch(() => {});
+});
+
 // --- journal ------------------------------------------------------------------
 // Une ligne par affiche posée : miniature d'avant → miniature d'après, titre (ouvre sa page), date, source, mode.
 const SRC_LABEL = { tpdb: "ThePosterDB", tmdb: "TMDB", fanart: "Fanart.tv", import: "Import", manual: "Image ajoutée", get emby() { return `Image ${SRV_DE} retouchée`; } };

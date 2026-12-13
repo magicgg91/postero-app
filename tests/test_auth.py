@@ -55,7 +55,8 @@ def test_password_login_session_and_logout(client, monkeypatch):
     assert client.get("/static/icons/icon-192.png").status_code == 200  # la page de connexion a son icône
     assert client.get("/static/app.js").status_code == 303  # mais pas l'application
     assert client.get("/auth/login").status_code == 200
-    assert client.get("/auth/methods").json() == {"enabled": True, "password": True, "oidc": False, "oidc_name": "SSO"}
+    assert client.get("/auth/methods").json() == {"enabled": True, "password": True, "oidc": False, "oidc_name": "SSO",
+                                                  "error": ""}
 
     r = _login_pw(client, "faux")
     assert r.status_code == 303 and "error=" in r.headers["location"] and auth.COOKIE not in r.cookies
@@ -88,7 +89,7 @@ def test_password_basic_header_and_throttling(client, monkeypatch):
     for _ in range(auth.MAX_FAILS):
         _login_pw(client, "faux")
     r = _login_pw(client, "s3cret")  # même le bon mot de passe attend après 5 échecs
-    assert "Trop+d%27essais" in r.headers["location"] and auth.COOKIE not in r.cookies
+    assert "Trop d'essais" in client.get("/auth/methods").json()["error"] and auth.COOKIE not in r.cookies
 
 
 class FakeIdp:
@@ -173,14 +174,14 @@ def test_oidc_rejects_bad_responses(client, idp, breakage, message):
     r = client.get("/auth/callback", params={"code": "bad" if breakage == "code" else "good-code",
                                              "state": "x" if breakage == "state" else state})
     assert r.status_code == 303 and r.headers["location"].startswith("/auth/login?error=")
-    assert message in parse_qs(urlparse(r.headers["location"]).query)["error"][0]
+    assert message in client.get("/auth/methods").json()["error"]
     assert auth.COOKIE not in r.cookies
     assert client.get("/api/items").status_code == 401
 
 
 def test_oidc_allowed_users_and_groups(client, idp, monkeypatch):
     monkeypatch.setenv("OIDC_ALLOWED_USERS", "quelquun")
-    err = lambda r: parse_qs(urlparse(r.headers["location"]).query).get("error", [""])[0]  # noqa: E731
+    err = lambda r: client.get("/auth/methods").json()["error"] if "error=" in r.headers["location"] else ""  # noqa: E731
     assert "pas autorisé" in err(_oidc_login(client, idp))
     monkeypatch.setenv("OIDC_ALLOWED_USERS", "G@example.org")  # majuscules ignorées, email accepté
     assert _oidc_login(client, idp).headers["location"] == "/?q=x"
@@ -215,7 +216,8 @@ def test_basic_header_is_throttled_too(client, monkeypatch):
         assert client.get("/api/items", headers={"Authorization": bad}).status_code == 401
     r = client.get("/api/items", headers={"Authorization": good})
     assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
-    assert "Trop+d%27essais" in _login_pw(client, "s3cret").headers["location"]  # formulaire bloqué aussi
+    _login_pw(client, "s3cret")
+    assert "Trop d'essais" in client.get("/auth/methods").json()["error"]  # formulaire bloqué aussi
 
 
 def test_failures_from_many_addresses_slow_everyone(monkeypatch):
@@ -294,3 +296,15 @@ def test_public_paths_cannot_be_reached_with_dot_dot(client, monkeypatch):
     assert client.get("/static/icons/icon-192.png").status_code == 200
     for path in ("/static/icons/../app.js", "/static/icons/%2e%2e/app.js", "/auth/../static/app.js"):
         assert client.get(path).status_code in (303, 404), path
+
+
+def test_login_message_cannot_be_forged_by_a_link(client, monkeypatch):
+    """SEC-16 : le message affiché vient d'un cookie signé par Postero, lu une seule fois ; pas de l'adresse."""
+    monkeypatch.setenv("APP_PASSWORD", "s3cret")
+    client.get("/auth/login", params={"error": "Votre compte est bloqué, appelez le 01 23 45 67 89"})
+    assert client.get("/auth/methods").json()["error"] == ""
+    _login_pw(client, "faux")
+    assert client.get("/auth/methods").json()["error"] == "Mot de passe incorrect"
+    assert client.get("/auth/methods").json()["error"] == ""  # lu une fois
+    client.cookies.set("postero_msg", "eyJtIjoiZmF1eCJ9.AAAA", path="/auth/")
+    assert client.get("/auth/methods").json()["error"] == ""

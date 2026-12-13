@@ -16,6 +16,8 @@ from urllib.parse import quote
 
 import httpx
 
+from .errors import UserError
+
 # Type des titres pour /library/sections/{id}/all et pour le verrou (thumb.locked).
 TYPE_NUM = {"movie": 1, "show": 2, "season": 3, "episode": 4, "collection": 18}
 KIND = {"movie": "movies", "show": "tvshows", "artist": "music", "photo": "photos"}
@@ -87,9 +89,9 @@ class Plex:
     def __init__(self, url: str, key: str, transport=None, kind: str = "plex"):
         base = (url or "").strip().rstrip("/")
         if not base:
-            raise ValueError("URL de Plex non renseignée")
+            raise UserError("URL de Plex non renseignée")
         if not key:
-            raise ValueError("Jeton de Plex non renseigné")
+            raise UserError("Jeton de Plex non renseigné")
         self.c = httpx.Client(
             base_url=base,
             headers={"X-Plex-Token": key, "Accept": "application/json", "X-Plex-Product": "Postero",
@@ -237,7 +239,7 @@ class Plex:
         m = self._meta(item_id)
         sec, typ = m.get("librarySectionID"), TYPE_NUM.get(m.get("type") or "")
         if not sec or not typ:
-            raise ValueError("Titre inconnu de Plex")
+            raise UserError("Titre inconnu de Plex")
         self.c.put(f"/library/sections/{sec}/all", params={"type": typ, "id": item_id, "thumb.locked": 1 if on else 0}).raise_for_status()
 
     def refresh(self, item_id: str) -> None:
