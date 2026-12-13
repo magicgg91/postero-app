@@ -11,14 +11,20 @@
 /* Mode clair : choisi dans les réglages (par appareil), ou celui du système quand le choix est « Système ».
    Les dégradés posés sur les affiches restent sombres dans les deux modes. */
 :root[data-theme="light"] { --bg:#f5f5f8; --side:#ececf1; --card:#ffffff; --card2:#eeeef3; --line:#d9d9e1; --text:#17171c; --muted:#5d5d6a;
-  --accent:#0d9488; --accent-ink:#ffffff; --ok:#4d7c0f; --ok-ink:#ffffff; --warn:#b45309; --ignored:#a1a1aa;
+  --accent:#0f766e; --accent-ink:#ffffff; --ok:#4d7c0f; --ok-ink:#ffffff; --warn:#b45309; --ignored:#a1a1aa;
   --err:#dc2626; --skel1:#e7e7ed; --skel2:#f3f3f7; --ring:#f5f5f8aa; --shadow:#0002;
   --toast-err:#fdecec; --toast-err-line:#f2a7a7; --toast-ok:#e7f6ec; --toast-ok-line:#8fd0a2; color-scheme:light; }
 @media (prefers-color-scheme: light) { :root:not([data-theme]) { --bg:#f5f5f8; --side:#ececf1; --card:#ffffff; --card2:#eeeef3; --line:#d9d9e1; --text:#17171c; --muted:#5d5d6a;
-  --accent:#0d9488; --accent-ink:#ffffff; --ok:#4d7c0f; --ok-ink:#ffffff; --warn:#b45309; --ignored:#a1a1aa;
+  --accent:#0f766e; --accent-ink:#ffffff; --ok:#4d7c0f; --ok-ink:#ffffff; --warn:#b45309; --ignored:#a1a1aa;
   --err:#dc2626; --skel1:#e7e7ed; --skel2:#f3f3f7; --ring:#f5f5f8aa; --shadow:#0002;
   --toast-err:#fdecec; --toast-err-line:#f2a7a7; --toast-ok:#e7f6ec; --toast-ok-line:#8fd0a2; color-scheme:light; } }
 * { box-sizing: border-box; }
+/* Lien d'évitement : premier arrêt de la touche Tab, visible seulement au focus. */
+.skip { position:fixed; left:12px; top:-60px; z-index:1000; padding:10px 14px; border-radius:10px; background:var(--accent); color:var(--accent-ink); font-weight:700; text-decoration:none; }
+.skip:focus { top:calc(12px + env(safe-area-inset-top)); outline:2px solid var(--text); outline-offset:2px; }
+main:focus { outline:none; }
+/* Texte pour les lecteurs d'écran seulement. */
+.sr-only { position:absolute !important; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap; border:0; }
 body { margin:0; font:14px/1.45 Inter, system-ui, sans-serif; background:var(--bg); color:var(--text); }
 /* La page ne défile jamais sur le côté : seules les rangées de pastilles le font, sans entraîner la page à leur bout. */
 html { overflow-x:hidden; }
@@ -36,7 +42,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline:2px so
 .muted { color:var(--muted); } code { background:var(--card); padding:1px 5px; border-radius:4px; }
 
 /* Menu : barre du haut sur mobile, barre latérale sur ordinateur (voir plus bas). */
-.side, .side-scroll { display:contents; }
+.side, .side-panel, .side-scroll { display:contents; }
 .side-foot, .side-resize, #tip { display:none; }
 /* Écran d'accueil de l'iPhone : la page passe sous la barre d'état et l'encoche, on garde ces zones libres. */
 body { padding-left:env(safe-area-inset-left); padding-right:env(safe-area-inset-right); }
@@ -44,6 +50,9 @@ header { display:flex; align-items:center; gap:16px; padding:calc(10px + env(saf
 .brand { font-family:var(--title); font-weight:700; font-size:22px; letter-spacing:-.5px; }
 .brand > span:last-child, .brand a > span:last-child { color:var(--accent); }
 .brand a { color:inherit; text-decoration:none; } /* le logo ramène à l'accueil */
+/* Logo dessiné en CSS : « postero. » (« p. » en barre étroite) est une image de texte ; le lien se nomme
+   « Postero, accueil » sans que la forme courte contredise ce nom. */
+#home .b-p::before { content:"p"; } #home .b-rest::before { content:"ostero"; } #home .b-dot::before { content:"."; }
 .src-head, .src-sum { display:none; }
 #nav { display:flex; gap:2px; overflow-x:auto; }
 #nav button { display:flex; align-items:center; gap:8px; background:none; border:0; color:var(--muted); padding:8px 10px; border-radius:10px; white-space:nowrap; }
@@ -66,7 +75,7 @@ body:not([data-tab="items"]) #filters, body.modal-open #filters { display:none; 
 .fcat:hover { background:var(--card); color:var(--text); }
 .fcat[aria-pressed="true"] { background:var(--card2); color:var(--accent); }
 .fcat[aria-pressed="true"] .n { color:var(--muted); }
-.fbtn .n small, .fcat .n small { font-size:11px; opacity:.8; }
+.fbtn .n small, .fcat .n small { font-size:11px; }
 /* Médiathèque de séries : le nom passe à la ligne plutôt que d'être coupé par « · 1 599 saisons » */
 .fbtn:has(.n small) { height:auto; min-height:38px; padding-top:6px; padding-bottom:6px; }
 .fbtn:has(.n small) .lbl { white-space:normal; overflow-wrap:anywhere; }
@@ -77,7 +86,7 @@ body:not([data-tab="items"]) #filters, body.modal-open #filters { display:none; 
 .tile .sbadge.ok { color:var(--ok); }
 .tile .sbadge .w { display:none; } :root[data-tiles="l"] .tile .sbadge .w { display:inline; }  /* « saisons » en grandes vignettes */
 @media (max-width:999px) { .tile .sbadge .w { display:none !important; } .tile .sbadge { font-size:11px; padding:2px 7px; top:8px; left:8px; } }
-.tile .new-badge + .sbadge { top:36px; }
+.tile .new-badge ~ .sbadge { top:36px; }
 /* Fiche : la série puis ses saisons */
 .family { display:flex; align-items:center; gap:6px; overflow-x:auto; scrollbar-width:thin; margin:12px 0 0; padding:8px; border-radius:14px; background:var(--card); border:1px solid var(--line); }
 .family .fam { flex:none; display:flex; align-items:center; gap:10px; padding:5px 12px 5px 5px; border:1px solid transparent; border-radius:11px; background:none; color:var(--text); text-align:left; cursor:pointer; }
@@ -147,6 +156,7 @@ main { padding:14px 14px 32px; max-width:1680px; margin:0 auto; }
 .tile:hover, .tile:focus-visible { transform:scale(1.03); box-shadow:0 14px 34px #000a, 0 0 0 2px var(--accent); z-index:1; }
 .tile img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; opacity:1; transition:opacity .25s ease; }
 .tile.skel img { opacity:0; }
+.tile .fallback::before { content:attr(data-t); }
 .tile .fallback { display:none; position:absolute; left:12px; right:12px; bottom:12px; font-family:var(--title); font-weight:700; font-size:20px; line-height:1.05; }
 .tile.noimg .fallback { display:block; }
 .tile .dot { position:absolute; top:10px; right:10px; width:12px; height:12px; border-radius:4px; box-shadow:0 0 0 3px var(--ring); }
@@ -216,7 +226,6 @@ button.small { height:34px; padding:0 12px; font-size:13px; }
 .tabs button[aria-selected="true"] { background:var(--card2); color:var(--text); font-weight:600; box-shadow:0 1px 0 var(--shadow); }
 .tabs .n { color:var(--muted); font-weight:500; font-variant-numeric:tabular-nums; margin-left:2px; }
 .tabs .n:empty { display:none; }
-.tabs button.empty:not([aria-selected="true"]) { opacity:.55; }
 .lang { display:flex; align-items:center; gap:8px; } .lang select { flex:1; height:34px; }
 
 .thumbs { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px; }
@@ -276,8 +285,10 @@ button.linkish { background:none; border:0; padding:0; color:var(--accent); text
 @container (max-width:359px) { .insp-preset { flex-wrap:wrap; } .insp-preset select { flex-basis:100%; } .insp-preset button { flex:1; } }
 .insp .raw { display:flex; align-items:center; gap:10px; padding:14px 16px 6px; font-weight:600; cursor:pointer; }
 .insp input[type=checkbox] { width:18px; height:18px; margin:0; accent-color:var(--accent); flex:none; }
+#d-title:focus { outline:none; } /* reçoit le focus à l'ouverture de la fiche, sans être une commande */
 #style { display:grid; gap:8px; padding:8px 12px 4px; }
-#style.off { opacity:.45; }
+/* Affiche telle quelle : le style reste modifiable, montré en gris (sans baisser le contraste du texte). */
+#style.off { filter:grayscale(1); }
 /* Blocs en cartes : un seul ouvert à la fois, encadré de la couleur d'accent. */
 #style details { border:1px solid var(--line); border-radius:12px; background:var(--bg); overflow:hidden; }
 #style details[open] { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
@@ -298,7 +309,7 @@ button.linkish { background:none; border:0; padding:0; color:var(--accent); text
   box-shadow:0 1px 3px #0004; transition:transform .15s; }
 :is(.insp, .set-card) input.sw:checked { background:var(--accent); } :is(.insp, .set-card) input.sw:checked::after { transform:translateX(18px); }
 :is(.insp, .set-card) input.sw:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-#style details.off .fields > * { opacity:.5; }
+#style details.off .fields > * { filter:grayscale(1); }
 #style .ta-wrap { position:relative; display:block; }
 #style .ta-wrap textarea { padding-right:40px; }
 #style .ta-wrap .clear { position:absolute; top:7px; right:7px; width:26px; height:26px; min-width:0; padding:0; border:0; border-radius:50%;
@@ -312,7 +323,7 @@ button.linkish { background:none; border:0; padding:0; color:var(--accent); text
 .insp-tabs button { height:32px; padding:0 12px; border-radius:999px; font-size:13px; display:inline-flex; gap:7px; align-items:center; background:var(--card2); }
 .insp-tabs button[aria-selected="true"] { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
 .insp-tabs button[aria-selected="true"] .dot { background:#fff; opacity:.6; } .insp-tabs button[aria-selected="true"] .dot.lit { opacity:1; }
-.insp.as-tabs #style details:not(.on) { display:none; }
+.insp.as-tabs #style .sec:has(> details:not(.on)) { display:none; }
 .insp.as-tabs #style details[open] { border-color:var(--line); box-shadow:none; }
 .insp.as-tabs #style details[open] summary { background:none; cursor:default; }
 .insp.as-tabs #style summary::after { display:none; }
@@ -420,7 +431,7 @@ body.login { min-height:100vh; min-height:100dvh; display:grid; grid-template-co
 .pill { display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:999px; font-size:12px; font-weight:600; line-height:16px; white-space:nowrap; text-decoration:none; }
 .pill[hidden] { display:none; }
 .pill.acc { color:var(--accent); background:color-mix(in srgb, var(--accent) 15%, transparent); }
-.pill.warn { color:#d97706; background:color-mix(in srgb, #f59e0b 16%, transparent); }
+.pill.warn { color:color-mix(in srgb, var(--warn) 80%, var(--text)); background:color-mix(in srgb, var(--warn) 14%, transparent); }
 .pill.grey { color:var(--muted); background:var(--card2); font-weight:500; }
 a.pill.warn:hover { text-decoration:underline; }
 .nav-dot, .toc-dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--accent); }
@@ -502,6 +513,12 @@ select.has-seg { display:none; }
 .seg-note, .seg-hint { color:var(--muted); font-size:13px; font-weight:400; }
 .set-card label.check { flex-direction:row-reverse; justify-content:space-between; gap:14px; }
 #backups label.inline:has(.segset) { display:grid; gap:6px; flex:1 1 100%; }
+/* Interrupteur d'un bloc repliable : hors du <summary> (pas de commande dans une commande), posé sur sa ligne
+   à la place gardée par .sw-slot (bord 1 px + marge du summary ; à droite : marge, chevron et écart). */
+.sec { position:relative; display:grid; }
+.sw-slot { width:42px; height:24px; flex:none; }
+.sec > input.sec-sw { position:absolute; right:33px; top:12px; z-index:1; }
+.sec:has(> .src-blk) > input.sec-sw { top:13px; }
 .src-blk { border:1px solid var(--line); border-radius:12px; background:var(--bg); overflow:hidden; }
 .src-blk[open] { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
 .src-blk summary { display:flex; align-items:center; gap:12px; padding:12px 14px; font-weight:700; cursor:pointer; list-style:none; }
@@ -511,7 +528,7 @@ select.has-seg { display:none; }
 .src-blk[open] summary { background:color-mix(in srgb, var(--accent) 12%, transparent); }
 .src-blk[open] summary::after { transform:rotate(90deg); }
 .src-blk .blk-body { display:grid; gap:12px; padding:12px 14px 14px; }
-.src-blk.off .blk-body > * { opacity:.5; }
+.src-blk.off .blk-body > * { filter:grayscale(1); }
 /* Enregistrer reste à portée en faisant défiler les parties du formulaire. */
 /* Liste des Réglages et sous-pages : téléphone seulement (voir le bloc « max-width:999px »). */
 .set-menu, .sub-head, .m-back, .set-head { display:none; }
@@ -670,7 +687,9 @@ label.inline { display:flex; gap:6px; align-items:center; }
   .sm-chev { width:18px; height:18px; flex:none; color:var(--muted); fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   .sm-badge { background:var(--accent); color:var(--accent-ink); font-size:12px; font-weight:700; border-radius:10px; padding:1px 8px; }
   #tab-settings:not([data-sub]) .set-layout { display:none; }
-  #tab-settings[data-sub] > h2, #tab-settings[data-sub] .set-menu, #tab-settings[data-sub] .set-card:not(.cur) { display:none; }
+  #tab-settings[data-sub] .set-menu, #tab-settings[data-sub] .set-card:not(.cur) { display:none; }
+  /* Sous-page : le titre « Réglages » n'est plus montré, mais reste le titre de niveau 2 au-dessus de la partie. */
+  #tab-settings[data-sub] > h2 { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
   #tab-settings[data-sub]:not([data-form]) .set-save { display:none; }
   /* Enregistrer seulement en haut ; en bas, « Tester la connexion » ou « Tester les clés » là où il y en a. */
   .set-save button[type=submit] { display:none; }
@@ -686,10 +705,13 @@ label.inline { display:flex; gap:6px; align-items:center; }
   .m-back { display:inline-flex; margin:0 0 4px -4px; }
   /* Dans une sous-page, la barre du site laisse la place au retour. */
   body:is([data-tab="import"], [data-tab="history"], [data-tab="settings"][data-setsub]):not(.modal-open) header { display:contents; }
-  body:is([data-tab="import"], [data-tab="history"], [data-tab="settings"][data-setsub]):not(.modal-open) header > :not(#nav) { display:none; }
+  body:is([data-tab="import"], [data-tab="history"], [data-tab="settings"][data-setsub]):not(.modal-open) header > :not(#nav, .brand) { display:none; }
   /* Liste : la barre du site laisse la place à la ligne de recherche. */
   body[data-tab="items"]:not(.modal-open) header { display:contents; }
-  body[data-tab="items"]:not(.modal-open) header > :not(#nav) { display:none; }
+  body[data-tab="items"]:not(.modal-open) header > :not(#nav, .brand) { display:none; }
+  /* Le logo n'est pas montré ici, mais la page garde son titre de niveau 1 pour les lecteurs d'écran. */
+  body:is([data-tab="import"], [data-tab="history"], [data-tab="settings"][data-setsub]):not(.modal-open) header > .brand,
+  body[data-tab="items"]:not(.modal-open) header > .brand { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
   body[data-tab="items"] main { padding-top:0; }
   /* Barre du haut, fixe : statut en titre, loupe, thème, Filtres ; les types dessous. La loupe met le champ à la place de la ligne. */
   .tools { position:sticky; top:0; z-index:6; flex-wrap:wrap; gap:2px; margin:0 -14px; padding:calc(6px + env(safe-area-inset-top)) 14px 0;
@@ -960,13 +982,13 @@ label.inline { display:flex; gap:6px; align-items:center; }
 .lq-v { flex:1; display:flex; gap:6px; flex-wrap:wrap; }
 .lq-val, .lq-chev { display:none; }
 .lq-pill { padding:5px 12px; border-radius:999px; border:1px solid var(--line); background:none; font-size:13px; white-space:nowrap; color:var(--text); }
-.lq-pill.on { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 16%, transparent); color:var(--accent); font-weight:600; }
+.lq-pill.on { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 16%, transparent); color:color-mix(in srgb, var(--accent) 75%, var(--text)); font-weight:600; }
 .lq-pill:disabled { opacity:.45; cursor:default; }
 .lq-pill:disabled:hover { border-color:var(--line); }
 .lq-pn { color:var(--muted); font-weight:400; margin-left:5px; font-variant-numeric:tabular-nums; }
-.lq-pill.on .lq-pn { color:inherit; opacity:.8; }
+.lq-pill.on .lq-pn { color:inherit; }
 .lq-side { position:sticky; top:16px; border:1px solid var(--line); border-radius:16px; background:var(--card); padding:16px; display:grid; gap:14px; }
-.lq-side h4 { margin:0; font-size:12px; text-transform:uppercase; letter-spacing:1px; color:var(--muted); font-weight:600; }
+.lq-side h3 { margin:0; font-size:12px; text-transform:uppercase; letter-spacing:1px; color:var(--muted); font-weight:600; }
 .lq-prev { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
 .lq-prev img { width:100%; aspect-ratio:2/3; object-fit:cover; border-radius:8px; background:var(--card2); }
 .lq-cap { font-size:12.5px; color:var(--muted); }
@@ -1100,3 +1122,9 @@ button.md-add:hover { color:var(--accent); border-color:var(--accent); }
 #nd-form label { font-size:12.5px; color:var(--muted); font-weight:600; margin-bottom:5px; }
 #nd-form input { height:40px; border-radius:10px; font-size:16px; width:100%; box-sizing:border-box; }
 body:not([data-srv="plex"]) .plex-only { display:none !important; }
+
+/* Mouvement réduit demandé par le système : plus d'animations ni de transitions (tiroir, feuilles, survol…). */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration:.01ms !important; animation-iteration-count:1 !important;
+    transition-duration:.01ms !important; scroll-behavior:auto !important; }
+}

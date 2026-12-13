@@ -255,7 +255,7 @@ function renderPager(box, total, pages) {
     box.replaceChildren(
       el("span", { class: "pages" },
         btn("‹", F.page - 1, { "aria-label": "Page précédente" }),
-        el("button", { type: "button", class: "cur", "aria-label": `Page ${F.page} sur ${pages} : aller à une page`,
+        el("button", { type: "button", class: "cur", "aria-label": `${F.page} / ${fmt(pages)} : aller à une page`,
           onclick: () => { box.classList.add("jumping"); input.value = ""; input.classList.remove("bad"); input.focus(); } }, `${F.page} / ${fmt(pages)}`),
         btn("›", F.page + 1, { "aria-label": "Page suivante" })),
       jump,
@@ -267,9 +267,9 @@ function renderPager(box, total, pages) {
     el("span", { class: "info muted" }, `${first}–${last} sur ${total} titre(s) · page ${F.page} sur ${pages}`),
     el("span", { class: "pages" },
       small ? "" : btn("«", 1, { title: "Première page", "aria-label": "Première page" }),
-      btn(small ? "‹" : "‹ Précédent", F.page - 1, { "aria-label": "Page précédente" }),
+      btn(small ? "‹" : "‹ Précédent", F.page - 1, { "aria-label": small ? "Page précédente" : null }),
       ...nums,
-      btn(small ? "›" : "Suivant ›", F.page + 1, { "aria-label": "Page suivante" }),
+      btn(small ? "›" : "Suivant ›", F.page + 1, { "aria-label": small ? "Page suivante" : null }),
       small ? "" : btn("»", pages, { title: `Dernière page (${pages})`, "aria-label": "Dernière page" })));
 }
 
@@ -357,24 +357,27 @@ function skeletons(n) {
 function tile(it) {
   const kind = KIND[it.type] || "";
   const label = STATUS[it.status] + (it.status === "redhead" && it.redhead > 1 ? ` (${it.redhead})` : "");
-  const t = el("button", { type: "button", class: "tile skel", onclick: () => openDrawer(it.id),
-    "aria-label": `${it.display}${it.year ? ` (${it.year})` : ""}, ${kind}, ${label}${it.new ? ", nouveau" : ""}`
-      + (it.seasons ? `, ${it.seasons_todo ? `${plural(it.seasons_todo, "saison")} à traiter` : "saisons à jour"}` : "") },
+  // Nom accessible = textes visibles de la vignette (titre, catégorie · année, saisons, « Nouveau ») suivis du statut
+  // en texte masqué : la commande vocale trouve la vignette par ce qui y est écrit. Le titre de secours (sans image)
+  // est dessiné en CSS (data-t) pour ne pas être lu deux fois.
+  const sep = () => el("span", { class: "sr-only" }, ", ");
+  const t = el("button", { type: "button", class: "tile skel", "data-id": it.id, onclick: () => openDrawer(it.id) },
     el("img", { loading: "lazy", alt: "", src: `/api/emby-image/${it.id}?w=300`,
       onload: () => t.classList.remove("skel"),
       onerror: (e) => { e.target.remove(); t.classList.remove("skel"); t.classList.add("noimg"); } }),
-    el("span", { class: "fallback", "aria-hidden": "true" }, it.display),
+    el("span", { class: "fallback", "data-t": it.display, "aria-hidden": "true" }),
     el("span", { class: "dot st-" + it.status, title: label, "aria-hidden": "true" }),
-    it.new ? el("span", { class: "new-badge", "aria-hidden": "true" }, "Nouveau") : "",
+    // Catégorie puis année (choix B du 9 décembre 2026) ; le statut est la pastille de couleur.
+    el("span", { class: "over" },
+      el("span", { class: "t" }, it.display), sep(),
+      el("span", { class: "m" }, [kind && kind[0].toUpperCase() + kind.slice(1), it.year].filter(Boolean).join(" · "))),
+    it.new ? [sep(), el("span", { class: "new-badge" }, "Nouveau")] : "",
     // Série : ses saisons qui restent à traiter (elles ne sont plus dans la grille, choix du 9 décembre 2026).
     // « 2 à traiter », « ✓ à jour » ; le mot « saisons » s'ajoute en grandes vignettes sur ordinateur.
-    it.seasons ? el("span", { class: "sbadge" + (it.seasons_todo ? "" : " ok"), "aria-hidden": "true" },
+    it.seasons ? [sep(), el("span", { class: "sbadge" + (it.seasons_todo ? "" : " ok") },
       ...(it.seasons_todo ? [`${it.seasons_todo}`, el("span", { class: "w" }, ` saison${it.seasons_todo > 1 ? "s" : ""}`), " à traiter"]
-        : ["✓", el("span", { class: "w" }, ` saison${it.seasons > 1 ? "s" : ""}`), " à jour"])) : "",
-    el("span", { class: "over", "aria-hidden": "true" },
-      el("span", { class: "t" }, it.display),
-      // Catégorie puis année (choix B du 9 décembre 2026) ; le statut est la pastille de couleur.
-      el("span", { class: "m" }, [kind && kind[0].toUpperCase() + kind.slice(1), it.year].filter(Boolean).join(" · "))));
+        : [el("span", { "aria-hidden": "true" }, "✓"), el("span", { class: "w" }, ` saison${it.seasons > 1 ? "s" : ""}`), " à jour"]))] : "",
+    el("span", { class: "sr-only" }, `, ${label}`));
   return t;
 }
 
@@ -500,7 +503,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-  if (!$("#drawer").hidden && !e.target.closest("input, select, textarea, [contenteditable]")) {
+  if (!$("#drawer").hidden && !e.target.closest("input, select, textarea, [contenteditable], [role=tab]")) {
     if (S.model) return;
     if (e.key === "ArrowLeft") goNeighbor("prev");
     if (e.key === "ArrowRight") goNeighbor("next");
@@ -651,14 +654,30 @@ function thumb(kind, ref, src, caption) {
 new ResizeObserver(([e]) => document.documentElement.style.setProperty("--head-h", e.target.offsetHeight + "px"))
   .observe($("header"));
 let scrollBefore = 0;
+// La fiche remplace la grille (le menu reste à côté sur ordinateur) : le focus va sur son titre à l'ouverture,
+// puis revient à la vignette (ou au bouton) d'où elle a été ouverte, sinon au début de la grille.
+let drawerOpener = null;
 function showDrawer(on) {
   const open = !$("#drawer").hidden;
   if (on === open) return;
-  if (on) scrollBefore = window.scrollY;
+  if (on) {
+    scrollBefore = window.scrollY;
+    const a = document.activeElement;
+    drawerOpener = a && a !== document.body ? { el: a, id: a.dataset?.id } : null;
+  }
   $("#drawer").hidden = !on;
+  $("#contenu").hidden = on;  // un seul contenu principal à la fois : la fiche ou la page
   if (!on && S.model) endModel();
   document.body.classList.toggle("modal-open", on);
   window.scrollTo(0, on ? 0 : scrollBefore);
+  if (on) $("#d-title").focus({ preventScroll: true });
+  else {
+    const o = drawerOpener;
+    const back = o && (o.el.isConnected && o.el.offsetParent ? o.el
+      : o.id && document.querySelector(`#grid .tile[data-id="${CSS.escape(o.id)}"]`));
+    (back || $("#grid .tile") || $("#grid"))?.focus({ preventScroll: true });
+    drawerOpener = null;
+  }
 }
 
 function closeDrawer(useHistory = true) {
@@ -760,6 +779,7 @@ function showTab(k, byUser = false) {
   S.tab = k;
   for (const t of SOURCES) {
     $("#t-" + t).setAttribute("aria-selected", String(t === k));
+    $("#t-" + t).tabIndex = t === k ? 0 : -1;  // un seul arrêt de Tab ; les flèches passent d'un onglet à l'autre
     $("#p-" + t).hidden = t !== k;
   }
 }
@@ -776,6 +796,16 @@ function setCount(k, n) {
 $(".tabs").addEventListener("click", (e) => {
   const b = e.target.closest("[role=tab]");
   if (b) showTab(b.dataset.src, true);
+});
+// Clavier : flèches gauche et droite, Début et Fin, comme les onglets du Journal (onglets masqués sautés).
+$(".tabs").addEventListener("keydown", (e) => {
+  const tabs = [...document.querySelectorAll(".tabs [role=tab]:not([hidden])")];
+  const i = tabs.indexOf(e.target.closest("[role=tab]"));
+  const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+  if (to == null || !tabs.length) return;
+  e.preventDefault();
+  const b = tabs[(to + tabs.length) % tabs.length];
+  showTab(b.dataset.src, true); b.focus();
 });
 
 // Curseur avant / après : le champ « range », ou un glisser directement sur l'image.
@@ -1069,19 +1099,20 @@ const logoOn = () => S.style.logo.enabled && !!S.style.logo.ref;
 let HINTS = [], ACTIVE = [];
 function hints() {
   document.querySelectorAll("#style summary .hint").forEach((h, i) => { h.textContent = HINTS[i] ? HINTS[i]() : ""; });
-  for (const box of ["#style > details > summary", "#style .insp-tabs button"]) {
+  for (const box of ["#style > .sec > details > summary", "#style .insp-tabs button"]) {
     document.querySelectorAll(box).forEach((b, i) => b.querySelector(".dot")?.classList.toggle("lit", !!ACTIVE[i]?.()));
   }
   // Couche coupée : ses réglages restent modifiables, grisés.
-  document.querySelectorAll("#style > details").forEach((d) => { const i = d.querySelector("summary .sw"); d.classList.toggle("off", !!i && !i.checked); });
+  document.querySelectorAll("#style > .sec").forEach((x) => { const i = x.querySelector(":scope > .sw"); x.lastChild.classList.toggle("off", !!i && !i.checked); });
 }
 function section(title, active, hint, toggle, ...body) {
   HINTS.push(hint);
   ACTIVE.push(active);
-  // Toucher l'interrupteur ne replie ni ne déplie le bloc.
-  if (toggle) toggle.addEventListener("click", (e) => e.stopPropagation());
+  // L'interrupteur est posé sur la ligne du bloc, mais hors du <summary> (une commande dans une autre n'est pas
+  // annoncée par les lecteurs d'écran) : sa place y est gardée par .sw-slot.
   const d = el("details", { "data-sec": title },
-    el("summary", {}, el("span", { class: "name" }, el("i", { class: "dot", "aria-hidden": "true" }), title), el("span", { class: "hint" }), toggle || ""),
+    el("summary", {}, el("span", { class: "name" }, el("i", { class: "dot", "aria-hidden": "true" }), title), el("span", { class: "hint" }),
+      toggle ? el("span", { class: "sw-slot", "aria-hidden": "true" }) : ""),
     el("div", { class: "fields" }, ...body));
   d.addEventListener("toggle", () => {
     if (d.open) openSec(title);
@@ -1090,12 +1121,13 @@ function section(title, active, hint, toggle, ...body) {
       else openSec(null);
     }
   });
-  return d;
+  if (toggle) toggle.classList.add("sec-sw");
+  return el("div", { class: "sec" }, toggle || "", d);
 }
 // Ouvre un bloc et referme les autres ; null : tous fermés (en cartes seulement). Le bloc choisi est
 // retenu d'un titre à l'autre.
 function openSec(name) {
-  const secs = [...document.querySelectorAll("#style > details")];
+  const secs = [...document.querySelectorAll("#style > .sec > details")];
   if (!secs.length) return;
   if (name == null && inspLayout() === "tabs") name = secs[0].dataset.sec;
   if (name != null && !secs.some((d) => d.dataset.sec === name)) name = secs[0].dataset.sec;
@@ -1114,7 +1146,7 @@ function applyInspLayout() {
   $(".insp").classList.toggle("as-tabs", tabs);
   const nav = $("#style .insp-tabs");
   if (nav) nav.hidden = !tabs;
-  if (tabs && !document.querySelector("#style > details.on")) openSec(S.sec);
+  if (tabs && !document.querySelector("#style > .sec > details.on")) openSec(S.sec);
 }
 // Réglages communs d'une couche de texte (textes 1 et 2, numéro de saison).
 function textFields(t) {
@@ -2699,11 +2731,8 @@ document.querySelectorAll("select[data-seg]").forEach(segmented);
 // Type de serveur : les libellés suivent le choix tout de suite (enregistré avec le reste des réglages).
 form.elements.server_kind.addEventListener("change", (e) => setServer(e.target.value, false));
 // Sources d'affiches : l'interrupteur sur la ligne du bloc ne le replie pas ; source coupée, réglages grisés.
-function srcBlocks() { document.querySelectorAll(".src-blk").forEach((d) => d.classList.toggle("off", !d.querySelector("summary .sw").checked)); }
-document.querySelectorAll(".src-blk summary .sw").forEach((i) => {
-  i.addEventListener("click", (e) => e.stopPropagation());
-  i.addEventListener("change", srcBlocks);
-});
+function srcBlocks() { document.querySelectorAll(".sec > .src-blk").forEach((d) => d.classList.toggle("off", !d.parentElement.querySelector(":scope > .sw").checked)); }
+document.querySelectorAll(".sec > .sw").forEach((i) => i.addEventListener("change", srcBlocks));
 
 
 // --- à propos et quoi de neuf (choix du 10 décembre 2026) ----------------------------------------------------------
@@ -3247,3 +3276,11 @@ $("#lr-go").addEventListener("click", guard(() => lotApply(false)));
 // Page « hors ligne » quand le serveur ne répond pas (rien d'autre n'est gardé, voir /sw.js). Le navigateur
 // n'accepte un service worker qu'en HTTPS ou sur localhost : ailleurs, rien ne se passe.
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+
+// Lien d'évitement : va à la fiche ouverte, sinon à la première vignette, sinon au contenu de la page.
+$(".skip").addEventListener("click", (e) => {
+  e.preventDefault();
+  const to = !$("#drawer").hidden ? $("#d-title") : !$("#tab-items").hidden && $("#grid .tile") || $("#contenu");
+  to.focus();
+  to.scrollIntoView({ block: "nearest" });
+});
