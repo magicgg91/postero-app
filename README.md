@@ -50,8 +50,8 @@ Pour construire l'image vous-même : clonez le dépôt, remplacez la ligne `imag
 | `ports` | Port de l'interface (`8099`). |
 | `healthcheck` | Déjà dans l'image (`/api/health`, toutes les 30 s) : rien à écrire. À ajouter seulement pour changer une valeur (exemple en commentaire dans le compose ; le port du test reste `8000`) ou pour la couper (`healthcheck: { disable: true }`). |
 | `volumes` | `./data` : réglages, base, sauvegardes, polices (`data/fonts`). `./import` : vos affiches à importer. Médias en lecture et écriture, **aux mêmes chemins que dans Emby, Jellyfin ou Plex** (sinon, correspondances de chemins dans les Réglages). |
-| `APP_PASSWORD` | Mot de passe de l'interface. |
-| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME`, `OIDC_ALLOWED_USERS`, `OIDC_ALLOWED_GROUPS` | Connexion OIDC (Authelia, Authentik, Pocket ID…). Adresse de retour : `<PUBLIC_URL>/auth/callback`. |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME`, `OIDC_ALLOWED_USERS`, `OIDC_ALLOWED_GROUPS` | Connexion OIDC (Authelia, Authentik, Pocket ID…), en plus du compte local. Adresse de retour : `<PUBLIC_URL>/auth/callback`. |
+| `LOCAL_AUTH` | `off` : pas de compte local, connexion par OIDC seulement. Sans OIDC, Postero refuse de démarrer. |
 | `PUBLIC_URL` | Adresse publique (OIDC, liens des notifications). En `https://`, le cookie de session n'est envoyé qu'en HTTPS. |
 | `FORWARDED_ALLOW_IPS` | Derrière un reverse proxy : son adresse IP. Postero voit alors l'adresse réelle des visiteurs (blocage après 5 mots de passe faux) et le HTTPS. |
 | `SESSION_DAYS`, `SESSION_SECRET` | Durée et clé des sessions. |
@@ -64,7 +64,17 @@ Pour construire l'image vous-même : clonez le dépôt, remplacez la ligne `imag
 
 Sauvegarde : copiez tout le dossier `data/`, Postero arrêté (base `app.db` et ses fichiers `-wal` et `-shm`, réglages, clé des sessions, anciennes affiches). Gardez-le sur un disque local, pas sur un partage réseau.
 
-Sans `APP_PASSWORD` ni OIDC, l'interface est ouverte à quiconque l'atteint. La clé du serveur est une clé d'administrateur : n'exposez pas Postero sur Internet sans connexion ni HTTPS.
+## Connexion
+
+Au premier lancement, Postero demande de créer le compte administrateur (nom et mot de passe). OIDC peut s'y ajouter, et le compte local peut être lié à un compte OIDC (Réglages › Compte). Les scripts passent un en-tête Basic avec le nom et le mot de passe.
+
+Mot de passe oublié :
+
+```bash
+docker exec -it postero postero-reset
+```
+
+La clé du serveur est une clé d'administrateur : n'exposez pas Postero sur Internet sans HTTPS.
 
 ## Licence
 

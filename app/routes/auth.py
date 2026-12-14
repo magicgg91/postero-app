@@ -1,13 +1,15 @@
-"""Routes : connexion (mot de passe, OIDC), déconnexion, compte."""
+"""Routes : création du compte, connexion (compte local, OIDC), déconnexion, réglages du compte."""
 import os
 import time
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Body, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from starlette.concurrency import run_in_threadpool
 
 from .. import auth
 from ..deps import _https, client_ip, log, page_html
+from ..errors import UserError
 
 router = APIRouter()
 
@@ -29,7 +31,7 @@ def _login_page(request: Request) -> HTMLResponse:
 
 @router.get("/auth/login")
 def login_page(request: Request, next: str = "/"):
-    if not auth.enabled() or auth.read_session(request.cookies.get(auth.COOKIE)):
+    if auth.read_session(request.cookies.get(auth.COOKIE)):
         return RedirectResponse(auth.safe_next(next), status_code=303)
     return _login_page(request)
 
@@ -65,29 +67,53 @@ def _login_error(message: str, next_url: str = "/") -> RedirectResponse:
     return r
 
 
+@router.post("/auth/setup")
+async def setup(request: Request):
+    """Premier démarrage : création du compte administrateur, puis session ouverte."""
+    form = await request.form()
+    next_url = str(form.get("next") or "/")
+    if not auth.needs_setup():
+        return _login_error("Le compte administrateur existe déjà : connectez-vous", next_url)
+    try:
+        user = await run_in_threadpool(auth.create_account, str(form.get("user") or ""),
+                                       str(form.get("password") or ""), str(form.get("confirm") or ""))
+    except auth.AccountError as e:
+        return _login_error(str(e), next_url)
+    log.info("compte administrateur créé : %s (depuis %s)", user, client_ip(request))
+    return _logged_in(request, user, "local", next_url)
+
+
 @router.post("/auth/password")
 async def login_password(request: Request):
     form = await request.form()
     next_url = str(form.get("next") or "/")
-    if not auth.password():
-        return _login_error("La connexion par mot de passe n'est pas activée", next_url)
+    if not auth.local_enabled():
+        return _login_error("La connexion par compte local est désactivée (LOCAL_AUTH=off)", next_url)
+    if auth.needs_setup():
+        return _login_error("Créez d'abord le compte administrateur", next_url)
     ip = client_ip(request)
     wait = auth.password_wait(ip)
     if wait:
         return _login_error(f"Trop d'essais : réessayez dans {wait} s", next_url)
-    if not auth.password_ok(ip, str(form.get("password") or "")):
-        log.warning("connexion refusée (mot de passe) depuis %s", ip)
-        return _login_error("Mot de passe incorrect", next_url)
-    return _logged_in(request, "admin", "password", next_url)
+    if not await run_in_threadpool(auth.password_ok, ip, str(form.get("user") or ""), str(form.get("password") or "")):
+        log.warning("connexion refusée (compte local) depuis %s", ip)
+        return _login_error("Nom d'utilisateur ou mot de passe incorrect", next_url)
+    return _logged_in(request, auth.account()["user"], "local", next_url)
 
 
 @router.get("/auth/oidc")
-def login_oidc(request: Request, next: str = "/"):
+def login_oidc(request: Request, next: str = "/", link: bool = False):
+    """Connexion OIDC ; avec link=1, liaison du compte OIDC au compte local (depuis une session locale)."""
     if not auth.oidc_enabled():
         return _login_error("La connexion OIDC n'est pas configurée", next)
+    if link and (auth.read_session(request.cookies.get(auth.COOKIE)) or {}).get("via") != "local":
+        return RedirectResponse(_account_page("denied"), status_code=303)
     try:
-        url, flow = auth.start(_base(request), next)
+        url, flow = auth.start(_base(request), next, link=link)
     except auth.OidcError as e:
+        if link:
+            log.warning("liaison OIDC impossible : %s", e)
+            return RedirectResponse(_account_page("error"), status_code=303)
         return _login_error(str(e), next)
     r = RedirectResponse(url, status_code=303)
     r.set_cookie(auth.FLOW_COOKIE, flow, max_age=auth.FLOW_TTL, httponly=True, samesite="lax",
@@ -99,13 +125,38 @@ def login_oidc(request: Request, next: str = "/"):
 def login_callback(request: Request, code: str = "", state: str = "", error: str = "", error_description: str = ""):
     if error:
         return _login_error(f"Connexion refusée par le fournisseur : {error_description or error}")
+    linking = (auth.unsign(request.cookies.get(auth.FLOW_COOKIE), "oidc-flow") or {}).get("link")
     try:
-        user, next_url = auth.finish(_base(request), code, state, request.cookies.get(auth.FLOW_COOKIE))
+        res = auth.finish(_base(request), code, state, request.cookies.get(auth.FLOW_COOKIE))
     except auth.OidcError as e:
-        log.warning("connexion OIDC refusée : %s", e)
+        log.warning("%s OIDC refusée : %s", "liaison" if linking else "connexion", e)
+        if linking:
+            return _flow_done(RedirectResponse(_account_page("error"), status_code=303))
         return _login_error(str(e))
-    log.info("connexion OIDC : %s", user)
-    return _logged_in(request, user, "oidc", next_url)
+    if res.get("link"):
+        # La liaison demande une session du compte local, encore valable au retour du fournisseur.
+        if (auth.read_session(request.cookies.get(auth.COOKIE)) or {}).get("via") != "local":
+            return _flow_done(RedirectResponse(_account_page("denied"), status_code=303))
+        auth.link_oidc(res["ident"])
+        log.info("compte local lié au compte OIDC %s", res["ident"]["name"])
+        return _flow_done(RedirectResponse(_account_page("linked"), status_code=303))
+    log.info("connexion OIDC : %s%s", res["user"], " (compte lié)" if res["linked"] else "")
+    if res["linked"]:
+        r = RedirectResponse(auth.safe_next(res["next"]), status_code=303)
+        r.set_cookie(auth.COOKIE, auth.new_linked_session(), max_age=auth.session_days() * 86400,
+                     httponly=True, samesite="lax", secure=_secure(request), path="/")
+        return _flow_done(r)
+    return _logged_in(request, res["user"], "oidc", res["next"])
+
+
+def _account_page(result: str) -> str:
+    """Retour aux Réglages › Compte après une liaison : un code fixe, jamais un texte venu de l'adresse."""
+    return "/?" + urlencode({"account": result})
+
+
+def _flow_done(r: Response) -> Response:
+    r.delete_cookie(auth.FLOW_COOKIE, path="/auth/")
+    return r
 
 
 @router.post("/auth/logout")
@@ -128,4 +179,69 @@ def logout_all():
 @router.get("/api/me")
 def me(request: Request):
     u = getattr(request.state, "user", None)
-    return {"auth": auth.enabled(), "user": u.get("u") if u else None, "via": u.get("via") if u else None}
+    return {"auth": True, "user": u.get("u") if u else None, "via": u.get("via") if u else None}
+
+
+@router.get("/api/account")
+def account_info(request: Request):
+    """Réglages › Compte : le compte local, la connexion OIDC et sa liaison (rien de secret)."""
+    acc = auth.account()
+    u = getattr(request.state, "user", None) or {}
+    issuer = urlparse(os.environ.get("OIDC_ISSUER", "")).netloc
+    return {"local": auth.local_enabled(), "user": acc["user"] if acc else None,
+            "created": acc.get("created") if acc else None,
+            "oidc": auth.oidc_enabled(), "oidc_name": os.environ.get("OIDC_NAME") or "SSO",
+            "oidc_issuer": issuer if auth.oidc_enabled() else "",
+            "linked": (acc.get("oidc") or {}).get("name") if acc else None,
+            "via": u.get("via"), "linked_session": bool(u.get("linked"))}
+
+
+def _need_local(request: Request) -> None:
+    if not auth.local_enabled() or not auth.account():
+        raise UserError("La connexion par compte local est désactivée (LOCAL_AUTH=off)")
+
+
+@router.post("/api/account/password")
+def change_password(request: Request, body: dict = Body(...)):
+    """Nouveau mot de passe, avec l'actuel (freiné comme la connexion). Les autres appareils connectés par le
+    compte local sont déconnectés ; celui-ci reçoit une nouvelle session."""
+    _need_local(request)
+    ip = client_ip(request)
+    wait = auth.password_wait(ip)
+    if wait:
+        raise HTTPException(429, f"Trop d'essais : réessayez dans {wait} s")
+    if not auth.password_ok(ip, auth.account()["user"], str(body.get("current") or "")):
+        raise HTTPException(403, "Mot de passe actuel incorrect")
+    try:
+        auth.set_password(str(body.get("password") or ""), str(body.get("confirm") or ""))
+    except auth.AccountError as e:
+        raise UserError(str(e)) from e
+    log.info("mot de passe du compte local changé depuis %s", ip)
+    r = JSONResponse({"ok": True})
+    if (getattr(request.state, "user", None) or {}).get("via") == "local":
+        r.set_cookie(auth.COOKIE, auth.new_session(auth.account()["user"], "local"),
+                     max_age=auth.session_days() * 86400, httponly=True, samesite="lax", secure=_secure(request),
+                     path="/")
+    return r
+
+
+@router.post("/api/account/name")
+def rename_account(request: Request, body: dict = Body(...)):
+    _need_local(request)
+    try:
+        return {"user": auth.rename(str(body.get("user") or ""))}
+    except auth.AccountError as e:
+        raise UserError(str(e)) from e
+
+
+@router.post("/api/account/unlink")
+def unlink_account(request: Request):
+    """Retire la liaison OIDC : les sessions qu'elle a ouvertes se ferment."""
+    if not auth.account():
+        raise UserError("Aucun compte local")
+    auth.link_oidc(None)
+    log.info("liaison OIDC du compte local retirée")
+    r = JSONResponse({"ok": True})
+    if (getattr(request.state, "user", None) or {}).get("linked"):
+        r.delete_cookie(auth.COOKIE, path="/")
+    return r

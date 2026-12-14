@@ -12,6 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import UnidentifiedImageError
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 
 from . import auth, changelog, config, db, deps
@@ -35,6 +36,12 @@ async def lifespan(_app: FastAPI):
     s'arrête et les tâches de fond finissent le titre en cours."""
     deps.check_data_dir()
     db.init()
+    try:
+        for w in auth.check_config():
+            log.warning(w)
+    except RuntimeError as e:
+        log.error("%s", e)
+        raise
     changelog.init_news(existing_install=_has_data())
     INDEX.build(config.load()["import_dir"])
     BgJob.STOP.clear()
@@ -84,21 +91,21 @@ async def require_login(request: Request, call_next):
     path = request.url.path
     if not _same_origin(request):
         return JSONResponse({"detail": "Requête venue d'un autre site refusée"}, status_code=403)
-    if not auth.enabled() or _is_public_path(path):
+    if _is_public_path(path):
         return await call_next(request)
     sess = auth.read_session(request.cookies.get(auth.COOKIE))
     if sess:
         request.state.user = sess
         return await call_next(request)
-    given = auth.basic_password(request.headers.get("authorization", ""))
-    if given is not None:  # scripts : en-tête Basic avec APP_PASSWORD, freiné comme le formulaire
+    given = auth.basic_credentials(request.headers.get("authorization", ""))
+    if given is not None:  # scripts : en-tête Basic nom:mot de passe du compte local, freiné comme le formulaire
         ip = client_ip(request)
         wait = auth.password_wait(ip)
         if wait:
             return JSONResponse({"detail": f"Trop d'essais : réessayez dans {wait} s"}, status_code=429,
                                 headers={"Retry-After": str(wait)})
-        if auth.password_ok(ip, given):
-            request.state.user = {"u": "script", "via": "basic"}
+        if await run_in_threadpool(auth.password_ok, ip, *given):  # scrypt : hors de la boucle
+            request.state.user = {"u": auth.account()["user"], "via": "basic"}
             return await call_next(request)
     if path.startswith("/api/"):
         return JSONResponse({"detail": "Connexion nécessaire"}, status_code=401)

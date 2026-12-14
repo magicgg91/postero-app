@@ -26,6 +26,9 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
 COPY app ./app
+# Mot de passe oublié : docker exec -it postero postero-reset
+RUN printf '#!/bin/sh\ncd /srv && exec python -m app.reset_password "$@"\n' > /usr/local/bin/postero-reset \
+ && chmod 755 /usr/local/bin/postero-reset
 COPY --from=commit /COMMIT ./COMMIT
 
 EXPOSE 8000

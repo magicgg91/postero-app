@@ -19,10 +19,8 @@ services:
     # Ou pour le couper : healthcheck: { disable: true }
     environment:
       TZ: Europe/Paris
-      # Connexion (voir le README). Sans l'une ou l'autre, l'interface est ouverte.
-      # Mot de passe :
-      # APP_PASSWORD: "changez-moi"
-      # OIDC (Authelia, Authentik, Pocket ID, Keycloak…), adresse de retour : <PUBLIC_URL>/auth/callback
+      # Connexion (voir le README) : le compte administrateur se crée au premier lancement.
+      # OIDC en plus (Authelia, Authentik, Pocket ID, Keycloak…), adresse de retour : <PUBLIC_URL>/auth/callback
       # PUBLIC_URL: "https://postero.example.com"
       # Derrière un reverse proxy (Traefik, Caddy, Nginx…) : son adresse IP, pour voir l'adresse réelle des visiteurs.
       # FORWARDED_ALLOW_IPS: "172.18.0.2"
@@ -32,6 +30,7 @@ services:
       # OIDC_NAME: "Authelia"
       # OIDC_ALLOWED_USERS: "guillaume"
       # OIDC_ALLOWED_GROUPS: "postero"
+      # LOCAL_AUTH: "off"   # OIDC seulement, sans compte local
       # Optionnel : valeurs initiales, modifiables ensuite dans l'interface.
       # MEDIA_SERVER: "emby"  # emby, jellyfin ou plex
       # EMBY_URL: "http://emby:8096"   # URL d'Emby, de Jellyfin ou de Plex

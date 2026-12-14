@@ -2284,22 +2284,100 @@ $("#bk-prune").addEventListener("click", guard(async () => {
 // --- réglages -----------------------------------------------------------------
 const form = $("#settings");
 // Compte connecté : dans les Réglages, et en bas du menu sur ordinateur (avec la déconnexion).
+// Il y a toujours une connexion : compte local (un seul, créé au premier démarrage) et/ou OIDC, qui peut lui être lié.
+const VIA = { local: "compte local", oidc: "OIDC", basic: "en-tête Basic" };
 async function loadAccount() {
-  const m = await api("/api/me");
-  $("#account").hidden = !m.auth;
-  $("#me").hidden = !m.auth;
-  $('.set-toc [data-go="account"]').hidden = !m.auth;
-  $('.set-menu [data-go="account"]').hidden = !m.auth;
-  const via = { oidc: "par OIDC", password: "par mot de passe", basic: "par en-tête Basic" }[m.via] || "";
+  const [m, a] = await Promise.all([api("/api/me"), api("/api/account")]);
+  $("#account").hidden = false;
+  $("#me").hidden = false;
+  $('.set-toc [data-go="account"]').hidden = false;
+  $('.set-menu [data-go="account"]').hidden = false;
+  const via = m.via === "oidc" && a.linked_session ? `OIDC, compte ${a.linked} lié` : VIA[m.via] || "";
   $("#account-who").textContent = m.user ? `Connecté : ${m.user} (${via}).` : "";
-  $("#sum-account").textContent = m.user ? `${m.user} · ${via.replace(/^par /, "")}` : "";
-  if (!m.auth) return;
+  $("#sum-account").textContent = m.user ? `${m.user} · ${VIA[m.via] || ""}` : "";
   $("#me .avatar").textContent = (m.user || "?").trim()[0] || "?";
   $("#me-name").textContent = m.user || "";
-  $("#me-via").textContent = { oidc: "OIDC", password: "Mot de passe", basic: "En-tête Basic" }[m.via] || "";
+  $("#me-via").textContent = { local: "Compte local", oidc: "OIDC", basic: "En-tête Basic" }[m.via] || "";
   $("#me").dataset.tip = m.user || "";
+  // Compte local : absent avec LOCAL_AUTH=off.
+  const local = a.local && !!a.user;
+  $("#acc-local").hidden = !local;
+  $("#acc-pw-h").hidden = $("#acc-pw").hidden = $("#acc-reset").hidden = !local;
+  if (!local) $("#acc-rename").hidden = true;
+  if (local) {
+    const d = a.created ? ` · créé le ${new Date(a.created * 1000).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" })}` : "";
+    $("#acc-local-tx").textContent = a.user + d;
+    $("#acc-pw [name=username]").value = a.user;
+  }
+  // OIDC : réglé dans le compose ; la liaison au compte local se fait d'ici, depuis une session du compte local.
+  $("#acc-oidc-h").hidden = $("#acc-oidc").hidden = $("#acc-oidc-note").hidden = !a.oidc;
+  if (a.oidc) {
+    $("#acc-oidc-name").textContent = a.oidc_name;
+    const parts = [a.oidc_issuer, a.linked ? `compte lié : ${a.linked}` : (local ? "aucun compte lié" : "")].filter(Boolean);
+    $("#acc-oidc-tx").textContent = parts.join(" · ");
+    $("#acc-link").hidden = !local || !!a.linked || m.via !== "local";
+    $("#acc-unlink").hidden = !a.linked;
+    $("#acc-oidc-note").textContent = !local
+      ? "Seule connexion possible : le compte local est désactivé (LOCAL_AUTH=off)."
+      : a.linked
+        ? `Le compte ${a.linked} chez ${a.oidc_name} ouvre une session de ${a.user}, même s'il n'est pas dans les utilisateurs autorisés.`
+        : m.via === "local"
+          ? `En complément du compte local. Lier votre compte ${a.oidc_name} permet d'entrer avec lui sous le nom ${a.user}.`
+          : "En complément du compte local. Pour lier un compte OIDC, connectez-vous avec le compte local.";
+  }
 }
-loadAccount().catch(() => {});
+const accRes = new URLSearchParams(location.search).get("account");
+if (accRes) {  // retour du fournisseur OIDC après une liaison : code fixe, jamais un texte venu de l'adresse
+  const u = new URL(location.href);
+  u.searchParams.delete("account");
+  history.replaceState(history.state, "", u);
+}
+loadAccount().then(() => {
+  if (!accRes) return;
+  const msg = { linked: ["Compte OIDC lié au compte local", true], error: ["La liaison OIDC a échoué : voir le journal du conteneur", false],
+    denied: ["Connectez-vous avec le compte local pour lier un compte OIDC", false] }[accRes];
+  setTab("settings");
+  openSub("account");
+  if (msg) toast(msg[0], msg[1]);
+}).catch(() => {});
+$("#acc-rename-open").addEventListener("click", () => {
+  const f = $("#acc-rename");
+  f.hidden = false;
+  f.user.value = $("#acc-pw [name=username]").value;
+  f.user.focus();
+  f.user.select();
+});
+$("#acc-rename-cancel").addEventListener("click", () => { $("#acc-rename").hidden = true; });
+$("#acc-rename").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    const r = await api("/api/account/name", { json: { user: e.target.user.value } });
+    $("#acc-rename").hidden = true;
+    toast(`Compte renommé : ${r.user}`, true);
+    await loadAccount();
+  } catch (err) { toast(err.message); }
+});
+$("#acc-pw").addEventListener("input", (e) => {
+  const f = $("#acc-pw");
+  if (e.target === f.password || e.target === f.confirm) f.confirm.setCustomValidity(f.confirm.value && f.confirm.value !== f.password.value ? "Les deux mots de passe sont différents" : "");
+});
+$("#acc-pw").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  try {
+    await api("/api/account/password", { json: { current: f.current.value, password: f.password.value, confirm: f.confirm.value } });
+    f.reset();
+    toast("Mot de passe changé. Les autres appareils sont déconnectés.", true);
+    await loadAccount();
+  } catch (err) { toast(err.message); }
+});
+$("#acc-link").addEventListener("click", () => { location.href = "/auth/oidc?" + new URLSearchParams({ link: "1", next: "/" }); });
+$("#acc-unlink").addEventListener("click", async () => {
+  if (!confirm("Délier le compte OIDC ? Les sessions qu'il a ouvertes sous le compte local seront fermées.")) return;
+  await api("/api/account/unlink", { method: "POST" });
+  toast("Compte OIDC délié", true);
+  await loadAccount();
+});
 $("#logout-all").addEventListener("click", async () => {
   if (!confirm("Fermer toutes les sessions, sur tous les appareils ? Il faudra se reconnecter partout.")) return;
   await api("/api/sessions/logout-all", { method: "POST" });
