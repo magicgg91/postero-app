@@ -184,6 +184,16 @@ def read_session(token: str | None) -> dict | None:
     return None  # ancienne session « password » (APP_PASSWORD), ou OIDC retiré
 
 
+def is_admin(sess: dict | None) -> bool:
+    """Administrateur : le compte local (session locale, en-tête Basic, ou compte OIDC lié). Sans compte local
+    (LOCAL_AUTH=off, rien de créé), chaque compte OIDC autorisé l'est, n'ayant personne au-dessus de lui."""
+    if not sess:
+        return False
+    if sess.get("via") in ("local", "basic") or sess.get("linked"):
+        return True
+    return sess.get("via") == "oidc" and account() is None
+
+
 def revoke(token: str | None) -> None:
     """Déconnexion : ce cookie ne vaut plus rien, même s'il a été copié."""
     s = unsign(token, "session")
