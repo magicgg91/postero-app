@@ -1,14 +1,17 @@
-"""Authentification : page de connexion, session par cookie signé, mot de passe et/ou OIDC.
+"""Authentification : page de connexion, session par cookie signé, compte local et/ou OIDC.
 
-Tout se règle par variables d'environnement (compose) :
-- APP_PASSWORD : mot de passe local.
+Il n'y a jamais d'interface sans connexion. Le compte administrateur local (un seul) se crée sur la page de
+connexion au premier démarrage ; son mot de passe est gardé haché (scrypt) dans la base. Le reste se règle par
+variables d'environnement (compose) :
+- LOCAL_AUTH=off : pas de compte local, seulement OIDC (refusé sans OIDC : le conteneur ne démarre pas).
 - OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET : connexion OIDC (code d'autorisation avec PKCE).
   OIDC_NAME (libellé du bouton), OIDC_SCOPES, OIDC_ALLOWED_USERS, OIDC_ALLOWED_GROUPS, OIDC_GROUPS_CLAIM.
+  Le compte local peut être lié à un compte OIDC : ce compte-là ouvre alors une session du compte local.
 - PUBLIC_URL : adresse publique de Postero (adresse de retour OIDC, cookie « Secure » en HTTPS).
 - SESSION_SECRET, SESSION_DAYS : clé de signature (sinon générée dans data/) et durée d'une session.
 - FORWARDED_ALLOW_IPS (lu par uvicorn) : adresse du reverse proxy, pour que le freinage des essais voie l'adresse
   de chaque visiteur et non celle du proxy.
-Sans APP_PASSWORD ni OIDC, l'interface reste ouverte, comme avant.
+Mot de passe oublié : « docker exec -it postero postero-reset » (app/reset_password.py).
 """
 import base64
 import hashlib
@@ -39,22 +42,37 @@ def _list(name: str) -> list[str]:
     return [x.strip() for x in re.split(r"[;,\n]", _env(name)) if x.strip()]
 
 
-def password() -> str:
-    return os.environ.get("APP_PASSWORD") or ""
-
-
 def oidc_enabled() -> bool:
     return bool(_env("OIDC_ISSUER") and _env("OIDC_CLIENT_ID"))
 
 
-def enabled() -> bool:
-    return bool(password()) or oidc_enabled()
+def local_enabled() -> bool:
+    """Compte local : toujours, sauf LOCAL_AUTH=off avec OIDC configuré (sans OIDC, check_config refuse)."""
+    return _env("LOCAL_AUTH", "on").lower() not in ("off", "false", "0", "no", "non")
+
+
+def check_config() -> list[str]:
+    """Au démarrage : il faut au moins un mode de connexion. Retourne les avertissements à journaliser."""
+    if not local_enabled() and not oidc_enabled():
+        raise RuntimeError("LOCAL_AUTH=off sans OIDC : Postero a besoin d'au moins un mode de connexion. "
+                           "Retirez LOCAL_AUTH=off, ou configurez OIDC_ISSUER et OIDC_CLIENT_ID.")
+    warn = []
+    if os.environ.get("APP_PASSWORD"):
+        warn.append("APP_PASSWORD n'est plus utilisé : le compte administrateur se crée sur la page de connexion. "
+                    "Retirez la variable du compose.")
+    return warn
+
+
+def needs_setup() -> bool:
+    """Premier démarrage : la page de connexion propose de créer le compte administrateur."""
+    return local_enabled() and account() is None
 
 
 def methods() -> dict:
     """Ce que la page de connexion propose (rien de secret)."""
-    return {"enabled": enabled(), "password": bool(password()),
-            "oidc": oidc_enabled(), "oidc_name": _env("OIDC_NAME", "SSO")}
+    setup = needs_setup()
+    return {"setup": setup, "password": local_enabled() and not setup,
+            "oidc": oidc_enabled() and not setup, "oidc_name": _env("OIDC_NAME", "SSO")}
 
 
 def session_days() -> int:
@@ -116,9 +134,10 @@ def unsign(token: str | None, purpose: str) -> dict | None:
 # Se déconnecter retire ce sid (gardé jusqu'à son expiration) ; « Déconnecter toutes les sessions »
 # passe à la génération suivante : les cookies plus anciens ne valent plus rien, même volés.
 def _pw_tag() -> str:
-    """Empreinte du mot de passe, liée à la clé de signature : le changer ferme les sessions ouvertes avec
+    """Empreinte du mot de passe haché, liée à la clé de signature : le changer ferme les sessions ouvertes avec
     l'ancien, et le cookie ne permet pas de retrouver le mot de passe hors ligne."""
-    return hmac.new(_secret(), b"pw:" + password().encode(), hashlib.sha256).hexdigest()[:32]
+    acc = account()
+    return hmac.new(_secret(), b"pw:" + (acc or {}).get("hash", "").encode(), hashlib.sha256).hexdigest()[:32]
 
 
 def _generation() -> int:
@@ -133,20 +152,36 @@ def _revoked() -> dict:
 def new_session(user: str, via: str) -> str:
     data = {"u": user, "via": via, "exp": int(time.time()) + session_days() * 86400,
             "sid": secrets.token_urlsafe(12), "g": _generation()}
-    if via == "password":
+    if via == "local":
         data["pw"] = _pw_tag()
     return sign(data, "session")
 
 
+def new_linked_session() -> str:
+    """Session ouverte par le compte OIDC lié au compte local : elle vaut tant que la liaison existe."""
+    return sign({"u": "", "via": "oidc", "linked": _link_tag(), "exp": int(time.time()) + session_days() * 86400,
+                 "sid": secrets.token_urlsafe(12), "g": _generation()}, "session")
+
+
 def read_session(token: str | None) -> dict | None:
+    """Session valable, avec le nom à afficher (celui du compte local s'il a été renommé depuis)."""
     s = unsign(token, "session")
     if not s or not s.get("sid") or s.get("g") != _generation() or s["sid"] in _revoked():
         return None
-    if s.get("via") == "password" and (not password() or not hmac.compare_digest(str(s.get("pw", "")), _pw_tag())):
-        return None
-    if s.get("via") == "oidc" and not oidc_enabled():
-        return None
-    return s
+    via = s.get("via")
+    if via == "local":
+        acc = account()
+        if not local_enabled() or not acc or not hmac.compare_digest(str(s.get("pw", "")), _pw_tag()):
+            return None
+        return {**s, "u": acc["user"]}
+    if via == "oidc" and oidc_enabled():
+        if s.get("linked"):
+            acc = account()
+            if not acc or not acc.get("oidc") or not hmac.compare_digest(str(s["linked"]), _link_tag()):
+                return None
+            return {**s, "u": acc["user"]}
+        return s
+    return None  # ancienne session « password » (APP_PASSWORD), ou OIDC retiré
 
 
 def revoke(token: str | None) -> None:
@@ -164,14 +199,15 @@ def revoke_all() -> None:
         db.meta_set("revoked_sessions", {})
 
 
-def basic_password(header: str) -> str | None:
-    """Mot de passe donné par un en-tête « Authorization: Basic » (scripts), sinon None."""
-    if not password() or not header.lower().startswith("basic "):
+def basic_credentials(header: str) -> tuple[str, str] | None:
+    """Nom et mot de passe donnés par un en-tête « Authorization: Basic » (scripts), sinon None."""
+    if not local_enabled() or not header.lower().startswith("basic "):
         return None
     try:
-        return base64.b64decode(header[6:]).decode().partition(":")[2]
+        user, _, pw = base64.b64decode(header[6:]).decode().partition(":")
     except (ValueError, UnicodeDecodeError):
-        return ""
+        return "", ""
+    return user, pw
 
 
 def safe_next(target: str | None) -> str:
@@ -217,9 +253,11 @@ def password_wait(ip: str) -> int:
         return max(waits)
 
 
-def password_ok(ip: str, given: str) -> bool:
-    pw = password()
-    ok = bool(pw) and secrets.compare_digest(given.encode(), pw.encode())
+def password_ok(ip: str, user: str, given: str) -> bool:
+    """Nom et mot de passe du compte local ; un échec compte pour le freinage."""
+    acc = account() if local_enabled() else None
+    ok = bool(acc) and check_password(given, acc["hash"])  # haché même pour un mauvais nom : même durée
+    ok = ok and acc is not None and secrets.compare_digest(user.strip().casefold().encode(), acc["user"].casefold().encode())
     with _fails_lock:
         if ok:
             _fails.pop(ip, None)
@@ -228,6 +266,104 @@ def password_ok(ip: str, given: str) -> bool:
             _fails.setdefault(ip, []).append(now)
             _all_fails.append(now)
     return ok
+
+
+# --- compte local --------------------------------------------------------------------
+# Un seul compte, gardé dans la table meta : {"user", "hash", "created", "oidc": {"iss", "sub", "name"} ou absent}.
+PW_MIN, PW_MAX, USER_MAX = 12, 1024, 64
+_SCRYPT = {"n": 2 ** 14, "r": 8, "p": 1}
+
+
+def account() -> dict | None:
+    a = db.meta_get("account")
+    return a if isinstance(a, dict) and a.get("user") and a.get("hash") else None
+
+
+def hash_password(pw: str) -> str:
+    salt = os.urandom(16)
+    h = hashlib.scrypt(pw.encode(), salt=salt, dklen=32, **_SCRYPT)
+    return f"scrypt${_SCRYPT['n']}${_SCRYPT['r']}${_SCRYPT['p']}${_b64(salt)}${_b64(h)}"
+
+
+def check_password(pw: str, stored: str) -> bool:
+    try:
+        _, n, r, p, salt, h = stored.split("$")
+        got = hashlib.scrypt(pw.encode(), salt=_unb64(salt), n=int(n), r=int(r), p=int(p), dklen=32)
+        return hmac.compare_digest(got, _unb64(h))
+    except ValueError:
+        return False
+
+
+class AccountError(ValueError):
+    pass
+
+
+def clean_user(user: str) -> str:
+    user = " ".join(str(user or "").split())
+    if not user:
+        raise AccountError("Choisissez un nom d'utilisateur")
+    if len(user) > USER_MAX or ":" in user or any(ord(ch) < 32 for ch in user):
+        raise AccountError(f"Nom d'utilisateur : {USER_MAX} caractères au plus, sans « : »")
+    return user
+
+
+def check_new_password(pw: str, confirm: str) -> str:
+    if len(pw) < PW_MIN:
+        raise AccountError(f"Mot de passe trop court : {PW_MIN} caractères au moins")
+    if len(pw) > PW_MAX:
+        raise AccountError(f"Mot de passe trop long : {PW_MAX} caractères au plus")
+    if pw != confirm:
+        raise AccountError("Les deux mots de passe sont différents")
+    return pw
+
+
+def create_account(user: str, pw: str, confirm: str) -> str:
+    """Premier démarrage : crée le compte administrateur. Refusé s'il existe déjà."""
+    user, pw = clean_user(user), check_new_password(pw, confirm)
+    h = hash_password(pw)
+    with _key_lock:
+        if account():
+            raise AccountError("Le compte administrateur existe déjà : connectez-vous")
+        db.meta_set("account", {"user": user, "hash": h, "created": int(time.time())})
+    return user
+
+
+def set_password(pw: str, confirm: str) -> None:
+    """Nouveau mot de passe : les sessions locales ouvertes avec l'ancien ne valent plus rien."""
+    h = hash_password(check_new_password(pw, confirm))
+    with _key_lock:
+        acc = account()
+        if not acc:
+            raise AccountError("Aucun compte local")
+        db.meta_set("account", {**acc, "hash": h})
+
+
+def rename(user: str) -> str:
+    user = clean_user(user)
+    with _key_lock:
+        acc = account()
+        if not acc:
+            raise AccountError("Aucun compte local")
+        db.meta_set("account", {**acc, "user": user})
+    return user
+
+
+def link_oidc(ident: dict | None) -> None:
+    """Lie le compte local à un compte OIDC (ou retire la liaison avec None)."""
+    with _key_lock:
+        acc = account()
+        if not acc:
+            raise AccountError("Aucun compte local")
+        acc = {k: v for k, v in acc.items() if k != "oidc"}
+        if ident:
+            acc["oidc"] = {"iss": ident["iss"], "sub": ident["sub"], "name": ident["name"]}
+        db.meta_set("account", acc)
+
+
+def _link_tag() -> str:
+    """Empreinte de la liaison OIDC : la retirer ou la changer ferme les sessions qu'elle a ouvertes."""
+    o = (account() or {}).get("oidc") or {}
+    return hmac.new(_secret(), f"link:{o.get('iss', '')}|{o.get('sub', '')}".encode(), hashlib.sha256).hexdigest()[:32]
 
 
 # --- OIDC ---------------------------------------------------------------------------
@@ -269,7 +405,7 @@ def redirect_uri(request_base: str) -> str:
     return f"{base}/auth/callback"
 
 
-def start(request_base: str, next_url: str) -> tuple[str, str]:
+def start(request_base: str, next_url: str, link: bool = False) -> tuple[str, str]:
     """Adresse du fournisseur et cookie d'état (state, nonce, vérificateur PKCE)."""
     doc = discovery()
     state, nonce, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(24), secrets.token_urlsafe(48)
@@ -278,7 +414,7 @@ def start(request_base: str, next_url: str) -> tuple[str, str]:
     params = {"response_type": "code", "client_id": _env("OIDC_CLIENT_ID"), "redirect_uri": redirect_uri(request_base),
               "scope": scopes, "state": state, "nonce": nonce,
               "code_challenge": challenge, "code_challenge_method": "S256"}
-    flow = sign({"state": state, "nonce": nonce, "v": verifier, "next": safe_next(next_url),
+    flow = sign({"state": state, "nonce": nonce, "v": verifier, "next": safe_next(next_url), "link": link,
                  "exp": int(time.time()) + FLOW_TTL}, "oidc-flow")
     return f"{doc['authorization_endpoint']}?{urlencode(params)}", flow
 
@@ -311,8 +447,9 @@ def _groups(claims: dict) -> set[str]:
     return {str(x).lower() for x in g if x is not None}
 
 
-def finish(request_base: str, code: str, state: str, flow_cookie: str | None) -> tuple[str, str]:
-    """Échange le code, vérifie le jeton et les droits. Retourne (utilisateur, adresse de retour)."""
+def finish(request_base: str, code: str, state: str, flow_cookie: str | None) -> dict:
+    """Échange le code, vérifie le jeton et les droits. Retourne {"user", "next", "linked"} ; pour une liaison
+    demandée depuis les Réglages, {"link": True, "ident": {"iss", "sub", "name"}, "next"}."""
     flow = unsign(flow_cookie, "oidc-flow")
     if not flow or not state or not hmac.compare_digest(flow["state"], state):
         raise OidcError("Connexion expirée ou ouverte dans un autre navigateur : recommencez")
@@ -332,6 +469,14 @@ def finish(request_base: str, code: str, state: str, flow_cookie: str | None) ->
     if not tokens.get("id_token"):
         raise OidcError("Réponse OIDC sans id_token (le scope « openid » est-il demandé ?)")
     claims = _verify_id_token(tokens["id_token"], doc, flow["nonce"])
+    ident = {"iss": str(claims.get("iss") or ""), "sub": str(claims["sub"]),
+             "name": str(claims.get("preferred_username") or claims.get("email") or claims["sub"])}
+    if flow.get("link"):
+        return {"link": True, "ident": ident, "next": flow["next"]}
+    acc = account()
+    lk = (acc or {}).get("oidc")
+    if lk and lk.get("iss") == ident["iss"] and lk.get("sub") == ident["sub"]:
+        return {"user": acc["user"], "linked": True, "next": flow["next"]}  # compte lié : toujours autorisé
 
     want_groups = {g.lower() for g in _list("OIDC_ALLOWED_GROUPS")}
     if want_groups and not _groups(claims) and doc.get("userinfo_endpoint") and tokens.get("access_token"):
@@ -350,5 +495,4 @@ def finish(request_base: str, code: str, state: str, flow_cookie: str | None) ->
         raise OidcError("Ce compte n'est pas autorisé à utiliser Postero")
     if want_groups and not allowed_users and not _groups(claims) & want_groups:
         raise OidcError("Ce compte n'est dans aucun des groupes autorisés")
-    user = claims.get("preferred_username") or claims.get("email") or claims["sub"]
-    return str(user), flow["next"]
+    return {"user": ident["name"], "linked": False, "next": flow["next"]}

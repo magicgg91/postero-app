@@ -1,5 +1,6 @@
 #!/bin/bash
-# Lance un faux Emby et Postero sur des dossiers temporaires, fait un scan, puis le parcours a11y.mjs.
+# Lance un faux Emby et Postero sur des dossiers temporaires, crée le compte administrateur par la page du premier
+# démarrage (a11y.mjs setup), fait un scan, puis le parcours a11y.mjs (connexion comprise).
 # Usage : tests/e2e/run.sh (depuis la racine du dépôt ; Python et les paquets npm de tests/e2e installés).
 set -euo pipefail
 PY=${PYTHON:-python}
@@ -10,7 +11,9 @@ trap cleanup EXIT
 (cd tests/e2e && exec "$PY" -m uvicorn fake_emby:app --port 8196 --log-level warning) & EMBY_PID=$!
 DATA_DIR="$TMP/data" IMPORT_DIR="$TMP/import" "$PY" -m uvicorn app.main:app --port 8100 --log-level warning & APP_PID=$!
 for _ in $(seq 1 60); do curl -sf -o /dev/null http://127.0.0.1:8100/api/health && curl -sf -o /dev/null http://127.0.0.1:8196/emby/System/Info && break; sleep 0.5; done
-H=(-H "Content-Type: application/json" -H "Origin: http://127.0.0.1:8100")
+export E2E_USER=admin E2E_PW="mot de passe des essais"
+node tests/e2e/a11y.mjs setup
+H=(-H "Content-Type: application/json" -H "Origin: http://127.0.0.1:8100" -u "$E2E_USER:$E2E_PW")
 curl -sf -X PUT http://127.0.0.1:8100/api/settings "${H[@]}" -d '{"emby_url":"http://127.0.0.1:8196","emby_key":"essai"}' -o /dev/null
 curl -sf -X POST http://127.0.0.1:8100/api/scan "${H[@]}" -o /dev/null
 node tests/e2e/a11y.mjs

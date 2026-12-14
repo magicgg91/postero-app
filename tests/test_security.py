@@ -41,9 +41,8 @@ def test_security_headers_everywhere(env):
     assert "strict-transport-security" not in client.get("/", headers={"X-Forwarded-Proto": "https"}).headers
 
 
-def test_robots_txt_and_font_type(env, monkeypatch):
+def test_robots_txt_and_font_type(env, anonymous):
     """robots.txt public qui interdit tout ; polices en font/woff2, jamais recompressées."""
-    monkeypatch.setenv("APP_PASSWORD", "secret")
     anon = env[0]
     assert anon.get("/api/items").status_code == 401  # sans session
     r = anon.get("/robots.txt")
@@ -195,10 +194,9 @@ def test_never_indexed(env):
     assert client.get("/api/health").headers["x-robots-tag"] == "noindex, nofollow"
 
 
-def test_service_worker_and_offline_page(env, monkeypatch):
+def test_service_worker_and_offline_page(env, anonymous):
     """PWA-01 : /sw.js à la racine (portée sur tout le site) et page hors ligne, accessibles sans session ;
     le service worker ne garde jamais l'API."""
-    monkeypatch.setenv("APP_PASSWORD", "secret")
     client = env[0]
     r = client.get("/sw.js")
     assert r.status_code == 200 and "javascript" in r.headers["content-type"]

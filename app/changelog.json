@@ -1,4 +1,11 @@
 {"entries": [
+ {"version": 67, "date": "2026-12-14", "items": [
+  {"kind": "new", "text": "Postero n'est plus jamais ouvert sans connexion : au premier lancement, il demande de créer le compte administrateur (nom et mot de passe)."},
+  {"kind": "new", "text": "Réglages › Compte : renommer le compte, changer le mot de passe (les autres appareils sont déconnectés), lier un compte OIDC."},
+  {"kind": "new", "text": "Le compte lié ouvre une session du compte administrateur. LOCAL_AUTH=off retire le compte local quand OIDC est réglé."},
+  {"kind": "new", "text": "Mot de passe oublié : docker exec -it postero postero-reset."},
+  {"kind": "better", "text": "APP_PASSWORD n'est plus utilisé : retirez-le du compose et créez le compte à la prochaine ouverture."}
+ ]},
  {"version": 66, "date": "2026-12-13", "items": [
   {"kind": "new", "text": "Badges à refaire : un film passé en 4K, en Dolby Vision ou en Atmos après la pose de son affiche est repéré au scan. Filtre « Badges à refaire » dans les titres."},
   {"kind": "new", "text": "Ces affiches se refont d'un clic, seules ou toutes ensemble : même image, même style, nouveaux badges."},

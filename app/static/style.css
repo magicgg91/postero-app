@@ -394,6 +394,16 @@ body.login { min-height:100vh; min-height:100dvh; display:grid; grid-template-co
 .login-icon { width:84px; height:84px; border-radius:20px; box-shadow:0 10px 28px var(--shadow); }
 .login-box .brand { font-size:32px; line-height:1; margin:4px 0 0; }
 .login-sub { margin:-4px 0 8px; color:var(--muted); font-size:14px; }
+.login-welcome { margin:0; font-size:18px; }
+/* Réglages › Compte */
+.acc-row { display:flex; gap:10px; align-items:center; padding:12px 14px; border:1px solid var(--line); border-radius:12px; background:var(--bg); }
+.acc-row[hidden], .acc-form[hidden], #account h4[hidden], .acc-note[hidden] { display:none; }
+.acc-tx { flex:1; min-width:0; display:grid; gap:2px; } .acc-tx b { font-size:14px; } .acc-tx small { color:var(--muted); font-size:12.5px; overflow-wrap:anywhere; }
+.acc-form { display:grid; gap:12px; max-width:none; }
+.acc-form label { display:grid; gap:6px; font-size:13px; font-weight:600; color:var(--muted); }
+.set-card .acc-note { margin:0; }
+.set-card code { font-family:ui-monospace, monospace; font-size:12.5px; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:1px 6px; overflow-wrap:anywhere; }
+.login-hint { margin:-4px 0 0; color:var(--muted); font-size:12.5px; line-height:1.4; }
 .login-box form { width:100%; max-width:none; text-align:left; display:grid; gap:12px; }
 .login-box label { display:grid; gap:6px; font-size:13px; font-weight:600; color:var(--muted); }
 .login-box input { height:46px; font-size:16px; padding:0 14px; border-radius:10px; background:var(--bg); color:var(--text); }

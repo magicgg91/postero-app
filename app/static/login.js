@@ -1,17 +1,32 @@
 // @ts-check
-// Page de connexion : affiche le mot de passe et/ou le bouton OIDC selon la configuration du serveur.
+// Page de connexion : création du compte administrateur au premier démarrage, sinon compte local et/ou bouton OIDC,
+// selon la configuration du serveur.
 (async () => {
   const q = new URLSearchParams(location.search);
   const next = q.get("next") || "/";
+  /** @type {(s: string) => any} */
   const $ = (s) => document.querySelector(s);
   const m = await (await fetch("/auth/methods")).json();
   if (m.error) { $("#login-error").textContent = m.error; $("#login-error").hidden = false; }
-  if (!m.enabled) { location.replace("/"); return; }
+  if (m.setup) {
+    document.title = "Bienvenue · Postero";
+    $("#login-welcome").hidden = false;
+    $("#login-sub").textContent = "Créez le compte administrateur. Il protège Postero, qui peut écrire dans la médiathèque.";
+    const f = $("#login-setup");
+    f.hidden = false;
+    f.querySelector("[name=next]").value = next;
+    const pw = f.querySelector("[name=password]"), confirm = f.querySelector("[name=confirm]");
+    const same = () => confirm.setCustomValidity(confirm.value && confirm.value !== pw.value ? "Les deux mots de passe sont différents" : "");
+    pw.addEventListener("input", same);
+    confirm.addEventListener("input", same);
+    f.querySelector("[name=user]").focus();
+    return;
+  }
   if (m.password) {
     $("#login-pw").hidden = false;
     $("#login-pw [name=next]").value = next;
     if (m.oidc) $("#login-pw button").classList.remove("primary");  // le bouton du fournisseur est le principal
-    else $("#login-pw [name=password]").focus();
+    else $("#login-pw [name=user]").focus();
   }
   if (m.oidc) {
     const a = $("#login-oidc");

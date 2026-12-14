@@ -1,5 +1,6 @@
-// Parcours de bout en bout avec axe-core : grille, fiche, Lot et chaque partie des Réglages, sur ordinateur et sur
-// iPhone 16, en thème clair et sombre. Échoue sur toute violation WCAG 2.2 AA (et bonne pratique grave), sur une
+// Parcours de bout en bout avec axe-core : création du compte (premier démarrage), connexion, grille, fiche, Lot et
+// chaque partie des Réglages, sur ordinateur et sur iPhone 16, en thème clair et sombre.
+// « node a11y.mjs setup » : seulement la page du premier démarrage, puis création du compte (E2E_USER, E2E_PW). Échoue sur toute violation WCAG 2.2 AA (et bonne pratique grave), sur une
 // erreur de la console, ou si le clavier perd le focus (lien d'évitement, ouverture et fermeture de la fiche).
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -8,6 +9,8 @@ import { chromium, devices } from "playwright";
 const require = createRequire(import.meta.url);
 const AXE = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 const BASE = process.env.BASE || "http://127.0.0.1:8100";
+const USER = process.env.E2E_USER || "admin", PW = process.env.E2E_PW || "mot de passe des essais";
+const SETUP = process.argv[2] === "setup";
 const problems = [];
 
 async function audit(page, name) {
@@ -39,6 +42,17 @@ for (const theme of ["light", "dark"]) {
     page.on("pageerror", (e) => problems.push(`${tag} : erreur JS : ${e.message}`));
 
     await page.goto(BASE + "/");
+    if (SETUP) {  // premier démarrage : toute page mène à la création du compte
+      await page.waitForSelector("#login-setup:not([hidden])");
+      await audit(page, `${tag}, création du compte`);
+      await ctx.close();
+      continue;
+    }
+    await page.waitForSelector("#login-pw:not([hidden])");
+    await audit(page, `${tag}, connexion`);
+    await page.fill("#login-pw [name=user]", USER);
+    await page.fill("#login-pw [name=password]", PW);
+    await page.click("#login-pw button[type=submit]");
     await page.waitForSelector("#grid .tile:not(.skel)");
     await audit(page, `${tag}, grille`);
 
@@ -68,7 +82,7 @@ for (const theme of ["light", "dark"]) {
     await page.goto(BASE + "/");
     await visible(page, "[data-tab=lot]").click();
     await audit(page, `${tag}, Lot`);
-    for (const part of ["set-emby", "set-sources", "set-look", "set-models", "backups", "set-about"]) {
+    for (const part of ["set-emby", "set-sources", "set-look", "set-models", "account", "backups", "set-about"]) {
       await page.goto(BASE + "/");
       await visible(page, "[data-tab=settings]").click();
       await page.waitForTimeout(200);
@@ -78,9 +92,21 @@ for (const theme of ["light", "dark"]) {
     await ctx.close();
   }
 }
+if (SETUP) {  // création du compte par le formulaire, comme une vraie première ouverture
+  const page = await (await browser.newContext()).newPage();
+  await page.goto(BASE + "/");
+  await page.fill("#login-setup [name=user]", USER);
+  await page.fill("#login-setup [name=password]", PW);
+  await page.fill("#login-setup [name=confirm]", PW);
+  await page.click("#login-setup button[type=submit]");
+  await page.waitForURL(BASE + "/");
+  const me = await (await page.request.get(BASE + "/api/me")).json();
+  if (me.user !== USER || me.via !== "local") problems.push(`création du compte : session inattendue ${JSON.stringify(me)}`);
+}
 await browser.close();
 if (problems.length) {
   console.error(problems.join("\n"));
   process.exit(1);
 }
-console.log("Accessibilité et clavier : aucun problème (2 appareils × 2 thèmes).");
+console.log(SETUP ? "Création du compte : aucun problème (2 appareils × 2 thèmes)."
+  : "Accessibilité et clavier : aucun problème (2 appareils × 2 thèmes).");
