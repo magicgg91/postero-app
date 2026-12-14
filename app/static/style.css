@@ -4,18 +4,18 @@
 @font-face { font-family:'Space Grotesk'; font-style:normal; font-weight:500 700; font-display:swap; src:url(/static/fonts/space-grotesk-latin-ext.woff2) format('woff2'); unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family:'Space Grotesk'; font-style:normal; font-weight:500 700; font-display:swap; src:url(/static/fonts/space-grotesk-latin.woff2) format('woff2'); unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 :root { --bg:#101014; --side:#131318; --card:#1a1a21; --card2:#1c1c23; --line:#2a2a33; --text:#ececf1; --muted:#a9a9b6;
-  --accent:#2dd4bf; --accent-ink:#032b26; --ok:#a3e635; --ok-ink:#1a2e05; --warn:#f5a623; --ignored:#52525b;
+  --accent:#2dd4bf; --accent-ink:#032b26; --ok:#a3e635; --ok-ink:#1a2e05; --warn:#f5a623; --ignored:#52525b; --info:#60a5fa;
   --err:#f87171; --skel1:#18181d; --skel2:#24242b; --ring:#101014aa; --shadow:#0006;
   --toast-err:#3a1d1d; --toast-err-line:#7a3030; --toast-ok:#16301f; --toast-ok-line:#2f7a4b; color-scheme:dark;
   --title:"Space Grotesk", Inter, system-ui, sans-serif; }
 /* Mode clair : choisi dans les réglages (par appareil), ou celui du système quand le choix est « Système ».
    Les dégradés posés sur les affiches restent sombres dans les deux modes. */
 :root[data-theme="light"] { --bg:#f5f5f8; --side:#ececf1; --card:#ffffff; --card2:#eeeef3; --line:#d9d9e1; --text:#17171c; --muted:#5d5d6a;
-  --accent:#0f766e; --accent-ink:#ffffff; --ok:#4d7c0f; --ok-ink:#ffffff; --warn:#b45309; --ignored:#a1a1aa;
+  --accent:#0f766e; --accent-ink:#ffffff; --ok:#4d7c0f; --ok-ink:#ffffff; --warn:#b45309; --ignored:#a1a1aa; --info:#2563eb;
   --err:#dc2626; --skel1:#e7e7ed; --skel2:#f3f3f7; --ring:#f5f5f8aa; --shadow:#0002;
   --toast-err:#fdecec; --toast-err-line:#f2a7a7; --toast-ok:#e7f6ec; --toast-ok-line:#8fd0a2; color-scheme:light; }
 @media (prefers-color-scheme: light) { :root:not([data-theme]) { --bg:#f5f5f8; --side:#ececf1; --card:#ffffff; --card2:#eeeef3; --line:#d9d9e1; --text:#17171c; --muted:#5d5d6a;
-  --accent:#0f766e; --accent-ink:#ffffff; --ok:#4d7c0f; --ok-ink:#ffffff; --warn:#b45309; --ignored:#a1a1aa;
+  --accent:#0f766e; --accent-ink:#ffffff; --ok:#4d7c0f; --ok-ink:#ffffff; --warn:#b45309; --ignored:#a1a1aa; --info:#2563eb;
   --err:#dc2626; --skel1:#e7e7ed; --skel2:#f3f3f7; --ring:#f5f5f8aa; --shadow:#0002;
   --toast-err:#fdecec; --toast-err-line:#f2a7a7; --toast-ok:#e7f6ec; --toast-ok-line:#8fd0a2; color-scheme:light; } }
 * { box-sizing: border-box; }
@@ -448,7 +448,9 @@ a.pill.warn:hover { text-decoration:underline; }
 .nav-dot[hidden], .toc-dot[hidden] { display:none; }
 .toc-dot { margin-left:8px; vertical-align:middle; }
 button[data-tab="settings"] { position:relative; }
-button[data-tab="settings"] .nav-dot { position:absolute; top:6px; left:calc(50% + 6px); }
+/* Point bleu en haut à droite de l'icône Réglages : une nouvelle version existe (administrateur seulement). */
+button[data-tab="settings"] .nav-dot { position:absolute; top:6px; left:calc(50% + 4px); width:9px; height:9px;
+  background:var(--info); box-shadow:0 0 0 2px var(--side); pointer-events:none; }
 #set-about, #set-news { gap:16px; }
 #set-about > h3, #set-news > h3 { display:none; }  /* le titre est déjà dans la barre du haut */
 #set-about { background:none; border:0; padding:0; }

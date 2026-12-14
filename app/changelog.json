@@ -1,4 +1,9 @@
 {"entries": [
+ {"version": 68, "date": "2026-12-14", "items": [
+  {"kind": "new", "text": "Un point bleu sur Réglages signale qu'une nouvelle version de Postero existe. Il reste jusqu'à son installation, pour l'administrateur seulement."},
+  {"kind": "better", "text": "Le point sur Réglages ne sert plus pour « Quoi de neuf » : le bandeau après une mise à jour suffit."},
+  {"kind": "fix", "text": "Réglages › À propos signale de nouveau une nouvelle version : la vérification ne se faisait plus depuis le 13 décembre."}
+ ]},
  {"version": 67, "date": "2026-12-14", "items": [
   {"kind": "new", "text": "Postero n'est plus jamais ouvert sans connexion : au premier lancement, il demande de créer le compte administrateur (nom et mot de passe)."},
   {"kind": "new", "text": "Réglages › Compte : renommer le compte, changer le mot de passe (les autres appareils sont déconnectés), lier un compte OIDC."},

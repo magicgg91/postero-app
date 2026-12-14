@@ -75,7 +75,7 @@ def test_first_start_creates_the_admin_account(client):
         assert auth.COOKIE not in r.cookies and msg in client.get("/auth/methods").json()["error"]
     r = setup("  guillaume ", PW, PW)
     assert r.status_code == 303 and r.headers["location"] == "/?q=x" and auth.COOKIE in r.cookies
-    assert client.get("/api/me").json() == {"auth": True, "user": "guillaume", "via": "local"}
+    assert client.get("/api/me").json() == {"auth": True, "user": "guillaume", "via": "local", "admin": True}
     assert client.get("/api/items").status_code == 200
     acc = db.meta_get("account")
     assert acc["hash"].startswith("scrypt$") and PW not in str(acc)  # jamais le mot de passe en clair
@@ -106,7 +106,7 @@ def test_password_login_session_and_logout(admin):
     assert r.headers["location"] == "/"  # pas de retour vers un autre site
     cookie = r.cookies[auth.COOKIE]
     assert "httponly" in r.headers["set-cookie"].lower() and "samesite=lax" in r.headers["set-cookie"].lower()
-    assert client.get("/api/me").json() == {"auth": True, "user": "guillaume", "via": "local"}
+    assert client.get("/api/me").json() == {"auth": True, "user": "guillaume", "via": "local", "admin": True}
     assert client.get("/api/items").status_code == 200
 
     # Cookie retouché : refusé ; mot de passe changé : les sessions ouvertes avec l'ancien sont fermées.
@@ -200,7 +200,7 @@ def test_oidc_login(client, idp):
     assert client.get("/auth/methods").json()["oidc_name"] == "Authelia"
     r = _oidc_login(client, idp)
     assert r.status_code == 303 and r.headers["location"] == "/?q=x"
-    assert client.get("/api/me").json() == {"auth": True, "user": "guillaume", "via": "oidc"}
+    assert client.get("/api/me").json() == {"auth": True, "user": "guillaume", "via": "oidc", "admin": True}
     assert client.get("/api/items").status_code == 200
 
 
@@ -404,7 +404,7 @@ def test_local_auth_off_with_oidc(admin, idp, monkeypatch):
     db.meta_set("account", None)
     assert client.get("/auth/methods").json()["setup"] is False  # pas d'écran de création sans compte local
     assert _oidc_login(client, idp).headers["location"] == "/?q=x"
-    assert client.get("/api/me").json() == {"auth": True, "user": "guillaume", "via": "oidc"}
+    assert client.get("/api/me").json() == {"auth": True, "user": "guillaume", "via": "oidc", "admin": True}
 
 
 def test_link_local_account_to_oidc(admin, idp, monkeypatch):
@@ -426,7 +426,7 @@ def test_link_local_account_to_oidc(admin, idp, monkeypatch):
     # Connexion avec le compte lié : session du compte local, malgré OIDC_ALLOWED_USERS.
     client.cookies.clear()
     assert _oidc_login(client, idp).headers["location"] == "/?q=x"
-    assert client.get("/api/me").json() == {"auth": True, "user": "admin", "via": "oidc"}
+    assert client.get("/api/me").json() == {"auth": True, "user": "admin", "via": "oidc", "admin": True}
     assert client.get("/api/account").json()["linked_session"] is True
     linked = client.cookies[auth.COOKIE]
     auth.rename("admin2")
@@ -447,7 +447,8 @@ def test_link_local_account_to_oidc(admin, idp, monkeypatch):
     idp.claims = {"preferred_username": "guillaume"}
     client.cookies.clear()
     _oidc_login(client, idp)
-    assert client.get("/api/me").json()["user"] == "guillaume"  # session OIDC ordinaire
+    me = client.get("/api/me").json()
+    assert me["user"] == "guillaume" and me["admin"] is False  # session OIDC ordinaire : pas l'administrateur
     assert client.get("/auth/oidc", params={"link": "1"}).headers["location"] == "/?account=denied"
 
 

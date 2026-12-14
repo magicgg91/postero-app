@@ -179,7 +179,8 @@ def logout_all():
 @router.get("/api/me")
 def me(request: Request):
     u = getattr(request.state, "user", None)
-    return {"auth": True, "user": u.get("u") if u else None, "via": u.get("via") if u else None}
+    return {"auth": True, "user": u.get("u") if u else None, "via": u.get("via") if u else None,
+            "admin": auth.is_admin(u)}
 
 
 @router.get("/api/account")

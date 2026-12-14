@@ -81,7 +81,7 @@ document.body.dataset.tab = "items";
 // Boutons d'onglet : le menu, et Réglages en bas du menu sur ordinateur.
 // Sur téléphone, Import et Journal sont rangés dans les Réglages : l'onglet Réglages reste allumé.
 const UNDER_SETTINGS = ["import", "history"];
-// Nouvelle version de l'interface (voir checkUpdate, en fin de fichier) : empreinte de cette page, celle de ce script.
+// Nouvelle version de l'interface (voir checkReload, en fin de fichier) : empreinte de cette page, celle de ce script.
 const UPDATE = {
   version: new URL($('script[src*="/static/app.js"]').getAttribute("src"), location.href).searchParams.get("v"),
   ready: false,
@@ -2286,8 +2286,12 @@ const form = $("#settings");
 // Compte connecté : dans les Réglages, et en bas du menu sur ordinateur (avec la déconnexion).
 // Il y a toujours une connexion : compte local (un seul, créé au premier démarrage) et/ou OIDC, qui peut lui être lié.
 const VIA = { local: "compte local", oidc: "OIDC", basic: "en-tête Basic" };
+let isAdmin = false;  // compte administrateur (voir renderUpdateDot)
 async function loadAccount() {
   const [m, a] = await Promise.all([api("/api/me"), api("/api/account")]);
+  const wasAdmin = isAdmin;
+  isAdmin = !!m.admin;
+  if (isAdmin && !wasAdmin) guard(watchUpdate)();
   $("#account").hidden = false;
   $("#me").hidden = false;
   $('.set-toc [data-go="account"]').hidden = false;
@@ -2961,7 +2965,6 @@ document.querySelectorAll('button[data-tab="settings"]').forEach((b) => b.append
 function refreshNews() {
   const n = changelogNews(NEWS);
   $("#news-bar").hidden = !n.banner;
-  document.querySelectorAll(".nav-dot").forEach((d) => (d.hidden = !n.dot));
   $("#about-dot").hidden = !n.dot;
   $("#ab-news-new").hidden = !n.dot;
   $("#ab-news-date").textContent = NEWS ? `Mise à jour du ${longDate(NEWS.date)}` : "";
@@ -2993,8 +2996,28 @@ async function checkUpdate(force) {
   if (!navigator.onLine) return renderAbout();
   updBusy = true; renderAbout();
   try { UPD = await api("/api/update-check" + (force ? "?force=1" : "")); } catch { UPD = { state: "indisponible" }; }
-  updBusy = false; renderAbout();
+  updBusy = false; renderAbout(); renderUpdateDot();
 }
+// Point sur Réglages (barre du téléphone, bas du menu sur ordinateur) : une nouvelle version existe. Pour
+// l'administrateur seulement (isAdmin, lu dans /api/me) ; il reste jusqu'à l'installation (rien à fermer) ;
+// « Quoi de neuf » n'en met pas.
+function renderUpdateDot() {
+  const on = isAdmin && UPD?.state === "ok" && !UPD.upToDate;
+  document.querySelectorAll('button[data-tab="settings"]').forEach((b) => {
+    b.querySelector(".nav-dot").hidden = !on;
+    if (on) b.setAttribute("aria-label", "Réglages, mise à jour disponible");
+    else if (b.classList.contains("nav-settings")) b.setAttribute("aria-label", "Réglages");
+    else b.removeAttribute("aria-label");
+  });
+}
+// Au chargement puis toutes les heures : le serveur garde la réponse de GitHub une heure (une demande au plus).
+async function watchUpdate() {
+  if (!isAdmin || !navigator.onLine) return;
+  try { UPD = await api("/api/update-check"); } catch { return; }
+  renderUpdateDot();
+  if (ABOUT) renderAbout();
+}
+setInterval(() => guard(watchUpdate)(), 60 * 60_000);
 function renderAbout() {
   if (!ABOUT) return;
   const v = aboutVersion({ ...ABOUT, result: UPD, busy: updBusy, online: navigator.onLine });
@@ -3467,7 +3490,8 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").cat
 // et toutes les heures. Ça marche aussi sans service worker (accès en http sur le réseau local). Si elle a changé,
 // la page se recharge : tout de suite sur un écran calme, sinon au prochain changement d'écran (setTab), à la
 // fermeture de la fiche, ou quand l'onglet passe en arrière-plan sur un écran calme. Jamais pendant une saisie.
-async function checkUpdate() {
+// Nom distinct de checkUpdate (À propos) : deux déclarations du même nom, la seconde remplaçait la première.
+async function checkReload() {
   UPDATE.last = Date.now();
   if (UPDATE.ready || !UPDATE.version) return;
   try {
@@ -3494,9 +3518,9 @@ function reloadForUpdate(tab) {
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) reloadIfQuiet();
-  else if (Date.now() - UPDATE.last > 5 * 60_000) checkUpdate();
+  else if (Date.now() - UPDATE.last > 5 * 60_000) checkReload();
 });
-setInterval(checkUpdate, 60 * 60_000);
+setInterval(checkReload, 60 * 60_000);
 {
   let tab = null;
   try { tab = sessionStorage.getItem(AFTER_UPDATE); sessionStorage.removeItem(AFTER_UPDATE); } catch (_) { /* rien */ }
