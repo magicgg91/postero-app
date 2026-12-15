@@ -45,6 +45,10 @@ def test_le_journal_livre_est_valide_et_a_jour():
     {"entries": [_entry(3, text="x" * 301)]},
     {"entries": [_entry(3, text="deux\nlignes")]},              # caractère de contrôle
     {"entries": [_entry(3, kind="autre")]},
+    {"entries": [_entry(3, en="")]},                            # traduction vide
+    {"entries": [_entry(3, en="<b>bold</b>")]},
+    {"entries": [_entry(3, en="x" * 301)]},
+    {"entries": [_entry(3, en=None)]},
     {"entries": [{"version": 3, "date": "2026-12-10", "items": []}]},
     {"entries": [{"version": 3, "date": "2026-12-10", "items": [{"kind": "fix", "text": "a"}] * 21}]},
 ])
@@ -56,6 +60,28 @@ def test_un_journal_abime_est_refuse_en_entier(bad):
 def test_les_champs_inconnus_sont_ecartes():
     raw = {"entries": [{**_entry(3, admin=True, extra="x"), "autre": 1}], "meta": 2}
     assert changelog.clean(raw) == [{"version": 3, "date": "2026-12-10", "items": [{"kind": "new", "text": "Une nouveauté."}]}]
+
+
+def test_toutes_les_lignes_du_journal_ont_une_traduction_anglaise():
+    missing = [(e["version"], it["text"]) for e in changelog.load() for it in e["items"] if not it.get("en")]
+    assert not missing
+
+
+def test_traduction_gardee_et_rendue_selon_la_langue():
+    raw = {"entries": [{"version": 3, "date": "2026-12-10", "items": [
+        {"kind": "new", "text": "Une nouveauté.", "en": " Something new. "},
+        {"kind": "fix", "text": "Une correction."},
+    ]}]}
+    entries = changelog.clean(raw)
+    assert entries[0]["items"] == [{"kind": "new", "text": "Une nouveauté.", "en": "Something new."},
+                                   {"kind": "fix", "text": "Une correction."}]
+    fr = changelog.localized(entries, "fr")
+    en = changelog.localized(entries, "en")
+    assert [it["text"] for it in fr[0]["items"]] == ["Une nouveauté.", "Une correction."]
+    assert [it["text"] for it in en[0]["items"]] == ["Something new.", "Une correction."]  # sans traduction : français
+    assert all("en" not in it for e in fr + en for it in e["items"])
+    assert (en[0]["version"], en[0]["date"]) == (3, "2026-12-10")
+    assert entries[0]["items"][0]["text"] == "Une nouveauté."  # l'original n'est pas modifié
 
 
 def test_vu_et_ferme_montent_seulement_et_jamais_au_dela(client):

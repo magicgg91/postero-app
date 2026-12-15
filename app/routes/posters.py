@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from .. import config, db, fonts, render
 from ..catalog import _by_id
 from ..errors import UserError
+from ..i18n import tr
 from ..posters import Source, _apply_item, _logo_bytes, _preset_style, fetch_source
 
 router = APIRouter()
@@ -44,9 +45,10 @@ class PresetRename(BaseModel):
 def rename_preset(name: str, body: PresetRename):
     new = body.name.strip()[:60]
     if not new:
-        raise UserError("Nom du modèle attendu")
+        raise UserError(tr("Nom du modèle attendu"))
     if not db.rename_preset(name, new):
-        raise UserError(f"Aucun modèle « {name} »" if name not in db.presets() else f"Un modèle porte déjà le nom « {new} »")
+        raise UserError(tr("Aucun modèle « {name} »", name=name) if name not in db.presets()
+                        else tr("Un modèle porte déjà le nom « {name} »", name=new))
     return {"ok": True}
 
 
@@ -77,6 +79,6 @@ def apply(body: ApplyIn):
     by_id = _by_id()
     it = by_id.get(body.item_id)
     if not it:
-        raise HTTPException(404, "Titre inconnu")
+        raise HTTPException(404, tr("Titre inconnu"))
     dry = cfg["dry_run"] if body.dry_run is None else body.dry_run
     return _apply_item(it, by_id, body.source, body.style, body.mode or cfg["write_mode"], dry, cfg)

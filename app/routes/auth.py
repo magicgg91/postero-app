@@ -7,9 +7,10 @@ from fastapi import APIRouter, Body, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
-from .. import auth
+from .. import auth, i18n
 from ..deps import _https, client_ip, log, page_html
 from ..errors import UserError
+from ..i18n import tr
 
 router = APIRouter()
 
@@ -26,7 +27,8 @@ def _secure(request: Request) -> bool:
 
 
 def _login_page(request: Request) -> HTMLResponse:
-    return HTMLResponse(page_html("login.html"), headers={"Cache-Control": "no-store"})
+    return HTMLResponse(page_html("login.html", i18n.current()),
+                        headers={"Cache-Control": "no-store", "Vary": "Accept-Language"})
 
 
 @router.get("/auth/login")
@@ -73,7 +75,7 @@ async def setup(request: Request):
     form = await request.form()
     next_url = str(form.get("next") or "/")
     if not auth.needs_setup():
-        return _login_error("Le compte administrateur existe déjà : connectez-vous", next_url)
+        return _login_error(tr("Le compte administrateur existe déjà : connectez-vous"), next_url)
     try:
         user = await run_in_threadpool(auth.create_account, str(form.get("user") or ""),
                                        str(form.get("password") or ""), str(form.get("confirm") or ""))
@@ -88,16 +90,16 @@ async def login_password(request: Request):
     form = await request.form()
     next_url = str(form.get("next") or "/")
     if not auth.local_enabled():
-        return _login_error("La connexion par compte local est désactivée (LOCAL_AUTH=off)", next_url)
+        return _login_error(tr("La connexion par compte local est désactivée (LOCAL_AUTH=off)"), next_url)
     if auth.needs_setup():
-        return _login_error("Créez d'abord le compte administrateur", next_url)
+        return _login_error(tr("Créez d'abord le compte administrateur"), next_url)
     ip = client_ip(request)
     wait = auth.password_wait(ip)
     if wait:
-        return _login_error(f"Trop d'essais : réessayez dans {wait} s", next_url)
+        return _login_error(tr("Trop d'essais : réessayez dans {wait} s", wait=wait), next_url)
     if not await run_in_threadpool(auth.password_ok, ip, str(form.get("user") or ""), str(form.get("password") or "")):
         log.warning("connexion refusée (compte local) depuis %s", ip)
-        return _login_error("Nom d'utilisateur ou mot de passe incorrect", next_url)
+        return _login_error(tr("Nom d'utilisateur ou mot de passe incorrect"), next_url)
     return _logged_in(request, auth.account()["user"], "local", next_url)
 
 
@@ -105,7 +107,7 @@ async def login_password(request: Request):
 def login_oidc(request: Request, next: str = "/", link: bool = False):
     """Connexion OIDC ; avec link=1, liaison du compte OIDC au compte local (depuis une session locale)."""
     if not auth.oidc_enabled():
-        return _login_error("La connexion OIDC n'est pas configurée", next)
+        return _login_error(tr("La connexion OIDC n'est pas configurée"), next)
     if link and (auth.read_session(request.cookies.get(auth.COOKIE)) or {}).get("via") != "local":
         return RedirectResponse(_account_page("denied"), status_code=303)
     try:
@@ -124,7 +126,7 @@ def login_oidc(request: Request, next: str = "/", link: bool = False):
 @router.get("/auth/callback")
 def login_callback(request: Request, code: str = "", state: str = "", error: str = "", error_description: str = ""):
     if error:
-        return _login_error(f"Connexion refusée par le fournisseur : {error_description or error}")
+        return _login_error(tr("Connexion refusée par le fournisseur : {error}", error=error_description or error))
     linking = (auth.unsign(request.cookies.get(auth.FLOW_COOKIE), "oidc-flow") or {}).get("link")
     try:
         res = auth.finish(_base(request), code, state, request.cookies.get(auth.FLOW_COOKIE))
@@ -194,12 +196,19 @@ def account_info(request: Request):
             "oidc": auth.oidc_enabled(), "oidc_name": os.environ.get("OIDC_NAME") or "SSO",
             "oidc_issuer": issuer if auth.oidc_enabled() else "",
             "linked": (acc.get("oidc") or {}).get("name") if acc else None,
-            "via": u.get("via"), "linked_session": bool(u.get("linked"))}
+            "via": u.get("via"), "linked_session": bool(u.get("linked")),
+            "lang": i18n.setting(), "lang_now": i18n.current()}
+
+
+@router.post("/api/account/lang")
+def set_language(body: dict = Body(...)):
+    """Langue de l'interface : auto (celle du navigateur), fr ou en. La page se recharge ensuite."""
+    return {"lang": i18n.set_setting(body.get("lang"))}
 
 
 def _need_local(request: Request) -> None:
     if not auth.local_enabled() or not auth.account():
-        raise UserError("La connexion par compte local est désactivée (LOCAL_AUTH=off)")
+        raise UserError(tr("La connexion par compte local est désactivée (LOCAL_AUTH=off)"))
 
 
 @router.post("/api/account/password")
@@ -210,9 +219,9 @@ def change_password(request: Request, body: dict = Body(...)):
     ip = client_ip(request)
     wait = auth.password_wait(ip)
     if wait:
-        raise HTTPException(429, f"Trop d'essais : réessayez dans {wait} s")
+        raise HTTPException(429, tr("Trop d'essais : réessayez dans {wait} s", wait=wait))
     if not auth.password_ok(ip, auth.account()["user"], str(body.get("current") or "")):
-        raise HTTPException(403, "Mot de passe actuel incorrect")
+        raise HTTPException(403, tr("Mot de passe actuel incorrect"))
     try:
         auth.set_password(str(body.get("password") or ""), str(body.get("confirm") or ""))
     except auth.AccountError as e:
@@ -239,7 +248,7 @@ def rename_account(request: Request, body: dict = Body(...)):
 def unlink_account(request: Request):
     """Retire la liaison OIDC : les sessions qu'elle a ouvertes se ferment."""
     if not auth.account():
-        raise UserError("Aucun compte local")
+        raise UserError(tr("Aucun compte local"))
     auth.link_oidc(None)
     log.info("liaison OIDC du compte local retirée")
     r = JSONResponse({"ok": True})

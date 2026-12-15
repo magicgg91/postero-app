@@ -8,6 +8,7 @@ import httpx
 
 from . import db
 from .errors import UserError
+from .i18n import tr
 
 API = "https://webservice.fanart.tv/v3"
 HOST = "assets.fanart.tv"
@@ -19,7 +20,7 @@ CACHE_DAYS = 7
 class Fanart:
     def __init__(self, key: str, transport=None):
         if not key:
-            raise UserError("Clé API Fanart.tv non renseignée (Réglages > Sources d'affiches)")
+            raise UserError(tr("Clé API Fanart.tv non renseignée (Réglages > Sources d'affiches)"))
         self.key = key
         self.c = httpx.Client(timeout=20, transport=transport, headers={"Accept": "application/json"})
 
@@ -27,7 +28,7 @@ class Fanart:
         """Vérifie la clé (bouton « Tester les clés ») : une requête sur un film connu, sans cache."""
         r = self.c.get(f"{API}/movies/603", params={"api_key": self.key})
         if r.status_code in (401, 403):
-            raise UserError("Clé Fanart.tv refusée")
+            raise UserError(tr("Clé Fanart.tv refusée"))
         r.raise_for_status()
 
     def get(self, kind: str, ident: int, refresh: bool = False) -> tuple[dict, bool]:
@@ -43,7 +44,7 @@ class Fanart:
             data = {}
         else:
             if r.status_code in (401, 403):
-                raise UserError("Clé Fanart.tv refusée")
+                raise UserError(tr("Clé Fanart.tv refusée"))
             r.raise_for_status()
             data = r.json() if isinstance(r.json(), dict) else {}
         db.tpdb_cache_put(key, data)
@@ -82,7 +83,7 @@ def posters(data: dict, field: str, languages: str, season: int | None = None) -
 
 def fetch_image(url: str, transport=None) -> bytes:
     if not URL_RE.match(url):
-        raise UserError("Référence Fanart.tv invalide")
+        raise UserError(tr("Référence Fanart.tv invalide"))
     r = httpx.get(url, timeout=60, transport=transport)
     r.raise_for_status()
     return r.content

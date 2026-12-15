@@ -8,6 +8,7 @@ import base64
 import httpx
 
 from .errors import UserError
+from .i18n import tr
 
 
 NAMES = {"emby": "Emby", "jellyfin": "Jellyfin"}
@@ -21,9 +22,9 @@ class Emby:
         if self.kind == "emby" and base.endswith("/emby"):
             base = base[:-5]
         if not base:
-            raise UserError(f"URL {OF[self.kind]} non renseignée")
+            raise UserError(tr("URL {de} non renseignée", de=OF[self.kind], name=NAMES[self.kind]))
         if not key:
-            raise UserError(f"Clé API {OF[self.kind]} non renseignée")
+            raise UserError(tr("Clé API {de} non renseignée", de=OF[self.kind], name=NAMES[self.kind]))
         self.prefix = "/emby" if self.kind == "emby" else ""
         auth = {"X-Emby-Token": key} if self.kind == "emby" else {"Authorization": f'MediaBrowser Token="{key}"'}
         self.c = httpx.Client(

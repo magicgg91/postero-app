@@ -11,7 +11,7 @@ from pathlib import Path
 import httpx
 from fastapi import HTTPException, Request
 
-from . import config, db, fanart
+from . import config, db, fanart, i18n
 from .emby import Emby
 from .plex import Plex
 from .tmdb import Tmdb
@@ -110,7 +110,7 @@ class BgJob:
         """work(t) traite un élément et rend un nombre (entrées annulées, affiches posées)."""
         with self.lock:
             if self.state["running"]:
-                raise HTTPException(409, "Une tâche de ce genre est déjà en cours")
+                raise HTTPException(409, i18n.tr("Une tâche de ce genre est déjà en cours"))
             self.state.update(running=True, library=library, total=len(todo), done=0, entries=0, errors=[],
                               started=time.time(), finished=None)
         self.thread = threading.Thread(target=self._run, args=(todo, work), name=f"postero-{self.name}", daemon=True)
@@ -122,8 +122,8 @@ class BgJob:
                 log.warning("%s interrompue par l'arrêt de Postero (%s titres restants)", self.name,
                             self.state["total"] - self.state["done"])
                 with self.lock:
-                    self.state["errors"].append({"name": "Arrêt de Postero",
-                                                 "message": "tâche interrompue : relancez-la pour finir"})
+                    self.state["errors"].append({"name": i18n.tr("Arrêt de Postero"),
+                                                 "message": i18n.tr("tâche interrompue : relancez-la pour finir")})
                 break
             try:
                 n = work(t)
@@ -165,6 +165,7 @@ def _asset_version() -> str:
         for f in sorted(STATIC.iterdir()):
             if f.suffix in (".js", ".css", ".html"):
                 h.update(f.name.encode() + f.read_bytes())
+        h.update(i18n.FILE.read_bytes())  # textes traduits : servis avec les pages
         _version.append(h.hexdigest()[:10])
     return _version[0]
 
@@ -174,10 +175,16 @@ def service_worker_js() -> str:
     return (STATIC / "sw.js").read_text().replace('const VERSION = "dev";', f'const VERSION = "{_asset_version()}";', 1)
 
 
-def page_html(name: str) -> str:
-    """Page de l'interface avec ses scripts et sa feuille de style en adresse versionnée (?v=…) : le navigateur
-    les garde en cache sans revérifier, et une mise à jour change l'adresse."""
-    if name not in _pages:
+def page_html(name: str, lang: str = "fr") -> str:
+    """Page de l'interface dans la langue voulue (voir i18n), avec ses scripts et sa feuille de style en adresse
+    versionnée (?v=…) : le navigateur les garde en cache sans revérifier, et une mise à jour change l'adresse.
+    En anglais, les textes de son script arrivent avec elle, juste avant lui."""
+    key = f"{name}:{lang}"
+    if key not in _pages:
         v = _asset_version()
-        _pages[name] = _ASSET_RE.sub(lambda m: f'{m.group(1)}?v={v}"', (STATIC / name).read_text())
-    return _pages[name]
+        html = i18n.translate_page((STATIC / name).read_text(), lang)
+        block = i18n.js_block(lang)
+        if block:
+            html = re.sub(r'(?=<script src="/static/(?:app|login)\.js")', lambda _: block, html, count=1)
+        _pages[key] = _ASSET_RE.sub(lambda m: f'{m.group(1)}?v={v}"', html)
+    return _pages[key]

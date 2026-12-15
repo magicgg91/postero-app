@@ -31,6 +31,7 @@ from ..catalog import (
     _walk,
 )
 from ..errors import UserError
+from ..i18n import tr
 from ..images import open_image
 from ..importer import INDEX
 from ..tmdb import brief, logos_from, posters_from
@@ -123,7 +124,7 @@ def item_detail(item_id: str):
     by_id = _by_id()
     it = by_id.get(item_id)
     if not it:
-        raise HTTPException(404, "Titre inconnu : lancer un scan")
+        raise HTTPException(404, tr("Titre inconnu : lancer un scan"))
     cfg = config.load()
     it = by_id[item_id] = _full_quality(it, cfg)
     applied, decided = db.applied_item_ids(), db.decisions()
@@ -131,9 +132,9 @@ def item_detail(item_id: str):
     target = None
     try:
         if it["type"] == "BoxSet":
-            raise LookupError(f"Collection {config.server_name(cfg)} : l'affiche est envoyée par l'API "
-                              f"{config.server_de(cfg)} seulement (pas de fichier), "
-                              "avec une sauvegarde de l'affiche actuelle.")
+            raise LookupError(tr("Collection {name} : l'affiche est envoyée par l'API {de} seulement (pas de fichier), "
+                                 "avec une sauvegarde de l'affiche actuelle.",
+                                 name=config.server_name(cfg), de=config.server_de(cfg)))
         t = paths.target_for(it, by_id, cfg["path_map"], cfg["movie_naming"], cfg["server_kind"])
         target = {"dir": str(t["dir"]), "file": t["base"] + ".jpg", "reason": t["reason"], "dir_exists": t["dir"].is_dir()}
     except ValueError as e:
@@ -154,7 +155,7 @@ def item_neighbors(item_id: str, type: str = "", library: str = "", q: str = "",
     Le titre ouvert reste dans la liste même s'il ne passe plus le filtre (statut changé après un enregistrement)."""
     by_id = _by_id()
     if item_id not in by_id:
-        raise HTTPException(404, "Titre inconnu")
+        raise HTTPException(404, tr("Titre inconnu"))
     f = Filters(type=type, library=library, q=q, status=status, missing=missing, new=new, badges=badges,
                 notmdb=notmdb, repose=repose, sort=sort)
     # Comme la grille : sans les saisons (sauf type=Season), mais la saison ouverte depuis sa série y reste.
@@ -174,7 +175,7 @@ def item_seasons(item_id: str):
     by_id = _by_id()
     it = by_id.get(item_id)
     if not it or it["type"] != "Series":
-        raise HTTPException(404, "Série inconnue")
+        raise HTTPException(404, tr("Série inconnue"))
     applied, decided = db.applied_item_ids(), db.decisions()
     rows = [s for s in by_id.values() if s["type"] == "Season" and s["parent_id"] == item_id]
     rows.sort(key=lambda s: (s["idx"] is None, s["idx"] if s["idx"] is not None else 0, s["name"]))
@@ -241,7 +242,7 @@ def candidates(item_id: str, languages: str = ""):
     by_id = _by_id()
     it = by_id.get(item_id)
     if not it:
-        raise HTTPException(404, "Titre inconnu")
+        raise HTTPException(404, tr("Titre inconnu"))
     cfg = config.load()
     series = by_id.get(it.get("parent_id") or "") if it["type"] == "Season" else None
     res = {"redhead": INDEX.match(it, series), "tmdb": [], "logos": [], "tmdb_error": None, "tmdb_id": None,
@@ -297,18 +298,18 @@ def tmdb_search(item_id: str, q: str = "", year: int | None = None):
     by_id = _by_id()
     it = by_id.get(item_id)
     if not it:
-        raise HTTPException(404, "Titre inconnu")
+        raise HTTPException(404, tr("Titre inconnu"))
     cfg = config.load()
     if not cfg["tmdb_enabled"]:
-        raise UserError("TMDB est coupé dans les Réglages")
+        raise UserError(tr("TMDB est coupé dans les Réglages"))
     q = q.strip()[:200]
     if not q:
-        raise UserError("Tapez un titre à chercher")
+        raise UserError(tr("Tapez un titre à chercher"))
     kind = _tmdb_kind(it)
     try:
         found = deps.make_tmdb(cfg).search(kind, q, year if kind != "collection" and year and 1800 < year < 2200 else None)
     except httpx.HTTPError as e:
-        raise UserError(f"TMDB ne répond pas : {str(e) or type(e).__name__}") from None
+        raise UserError(tr("TMDB ne répond pas : {error}", error=str(e) or type(e).__name__)) from None
     return {"results": [brief(r) for r in found[:12] if isinstance(r.get("id"), int)]}
 
 
@@ -322,22 +323,22 @@ def tmdb_set(item_id: str, body: TmdbMatchIn):
     by_id = _by_id()
     it = by_id.get(item_id)
     if not it:
-        raise HTTPException(404, "Titre inconnu")
+        raise HTTPException(404, tr("Titre inconnu"))
     base = _tmdb_base(it, by_id)
     if body.tmdb is None or body.tmdb == base.get("tmdb_emby"):  # celui d'Emby : rien à garder
         db.set_tmdb_match(base["id"], None)
         return {"ok": True}
     if body.tmdb <= 0:
-        raise UserError("Numéro TMDB invalide")
+        raise UserError(tr("Numéro TMDB invalide"))
     kind = _tmdb_kind(it)
     try:
         d = deps.make_tmdb().details(kind, body.tmdb)  # le numéro existe bien, et son nom pour l'encart
     except httpx.HTTPStatusError as e:
         if e.response.status_code == 404:
-            raise UserError("Numéro TMDB inconnu") from None
-        raise UserError(f"TMDB ne répond pas : {e.response.status_code}") from None
+            raise UserError(tr("Numéro TMDB inconnu")) from None
+        raise UserError(tr("TMDB ne répond pas : {error}", error=e.response.status_code)) from None
     except httpx.HTTPError as e:
-        raise UserError(f"TMDB ne répond pas : {str(e) or type(e).__name__}") from None
+        raise UserError(tr("TMDB ne répond pas : {error}", error=str(e) or type(e).__name__)) from None
     db.set_tmdb_match(base["id"], body.tmdb, d["title"], d["year"])
     db.tmdb_name_set(f"{kind}:{body.tmdb}", d["title"], d["year"])
     return {"ok": True}
@@ -348,7 +349,7 @@ def emby_image(item_id: str, w: int = 200):
     try:
         data, ctype = deps.make_emby().get_image(item_id, "Primary", max(50, min(w, 1000)))
     except (ValueError, httpx.HTTPError):
-        raise HTTPException(404, "Pas d'image") from None
+        raise HTTPException(404, tr("Pas d'image")) from None
     return Response(data, media_type=ctype, headers={"Cache-Control": "max-age=60"})
 
 
@@ -362,10 +363,10 @@ def item_tpdb(item_id: str, refresh: bool = False, page: int = 1):
     by_id = _by_id()
     it = by_id.get(item_id)
     if not it:
-        raise HTTPException(404, "Titre inconnu")
+        raise HTTPException(404, tr("Titre inconnu"))
     if it["type"] == "BoxSet":  # aucune requête pour une collection : le comportement ThePosterDB reste celui des titres
         return {"enabled": True, "user": cfg["tpdb_user"], "results": [], "unsupported": True,
-                "error": "ThePosterDB n'est pas interrogé pour les collections."}
+                "error": tr("ThePosterDB n'est pas interrogé pour les collections.")}
     series = by_id.get(it.get("parent_id") or "") if it["type"] == "Season" else None
     try:
         return {"enabled": True, "user": cfg["tpdb_user"],
@@ -375,7 +376,8 @@ def item_tpdb(item_id: str, refresh: bool = False, page: int = 1):
 
 
 tpdb.ON_PAUSE.append(lambda code: notify.error(
-    config.load(), "ThePosterDB en pause", f"ThePosterDB a refusé une requête ({code}) : connecteur en pause une heure."))
+    config.load(), tr("ThePosterDB en pause"),
+    tr("ThePosterDB a refusé une requête ({code}) : connecteur en pause une heure.", code=code)))
 
 
 class NotifyTestIn(BaseModel):
@@ -386,8 +388,9 @@ class NotifyTestIn(BaseModel):
 def notify_test(body: NotifyTestIn):
     targets = notify.urls({"notify_url": body.urls}) or notify.urls(config.load())
     if not targets:
-        raise UserError("Aucune adresse de notification")
-    ok, detail = notify._send(targets, "Postero : notification de test", "Les notifications de Postero arrivent bien ici.")
+        raise UserError(tr("Aucune adresse de notification"))
+    ok, detail = notify._send(targets, tr("Postero : notification de test"),
+                              tr("Les notifications de Postero arrivent bien ici."))
     return {"ok": ok, "detail": detail}
 
 
@@ -401,16 +404,16 @@ def item_fanart(item_id: str, languages: str = "", refresh: bool = False):
     by_id = _by_id()
     it = by_id.get(item_id)
     if not it:
-        raise HTTPException(404, "Titre inconnu")
+        raise HTTPException(404, tr("Titre inconnu"))
     out = {"enabled": True, "results": [], "error": None, "cached": False}
     if it["type"] == "BoxSet":
-        return {**out, "error": "Fanart.tv n'est pas interrogé pour les collections."}
+        return {**out, "error": tr("Fanart.tv n'est pas interrogé pour les collections.")}
     series = by_id.get(it.get("parent_id") or "") if it["type"] == "Season" else None
     base = series or it
     kind, ident = ("movies", base.get("tmdb")) if it["type"] == "Movie" else ("tv", base.get("tvdb"))
     if not ident:
-        return {**out, "error": "Numéro " + ("TMDB" if kind == "movies" else "TVDB") + f" inconnu dans {config.server_name(cfg)} : "
-                "Fanart.tv ne peut pas trouver ce titre."}
+        return {**out, "error": tr("Numéro {id} inconnu dans {server} : Fanart.tv ne peut pas trouver ce titre.",
+                                   id="TMDB" if kind == "movies" else "TVDB", server=config.server_name(cfg))}
     langs = config.tmdb_languages(languages or cfg["tmdb_languages"])
     try:
         data, cached = deps.make_fanart(cfg).get(kind, int(ident), refresh)

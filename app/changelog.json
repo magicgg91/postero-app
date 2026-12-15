@@ -1,268 +1,272 @@
 {"entries": [
+ {"version": 71, "date": "2026-12-15", "items": [
+  {"kind": "new", "text": "Postero existe en anglais : toute l'interface, les messages, les notifications et les Nouveautés.", "en": "Postero is now available in English: the whole interface, messages, notifications and What's new."},
+  {"kind": "new", "text": "Réglages › Compte › Langue de l'interface : celle du navigateur (par défaut), français ou anglais, pour tous les appareils.", "en": "Settings › Account › Interface language: the browser's (default), French or English, for all devices."}
+ ]},
  {"version": 70, "date": "2026-12-15", "items": [
-  {"kind": "new", "text": "Le scan repère les affiches posées par Postero puis remplacées par le serveur : case « À reposer » dans la grille, notification après un scan automatique."},
-  {"kind": "new", "text": "« Reposer » remet l'affiche de Postero telle qu'elle était écrite, d'un clic dans la fiche ou en lot ; « Garder celle du serveur » la laisse en place."},
-  {"kind": "better", "text": "Postero garde une copie de chaque affiche posée (dossier data/posed), pour pouvoir la reposer."}
+  {"kind": "new", "text": "Le scan repère les affiches posées par Postero puis remplacées par le serveur : case « À reposer » dans la grille, notification après un scan automatique.", "en": "The scan spots posters applied by Postero and then replaced by the server: \"To re-apply\" box in the grid, notification after an automatic scan."},
+  {"kind": "new", "text": "« Reposer » remet l'affiche de Postero telle qu'elle était écrite, d'un clic dans la fiche ou en lot ; « Garder celle du serveur » la laisse en place.", "en": "\"Re-apply\" puts Postero's poster back exactly as it was written, in one click from the title page or in batch. \"Keep the server's\" leaves it in place."},
+  {"kind": "better", "text": "Postero garde une copie de chaque affiche posée (dossier data/posed), pour pouvoir la reposer.", "en": "Postero keeps a copy of each poster it applies (data/posed folder), so it can re-apply it."}
  ]},
  {"version": 69, "date": "2026-12-15", "items": [
-  {"kind": "new", "text": "Fiche › TMDB : un encart dit à quel titre TMDB l'affiche correspond (d'après le serveur, deviné ou choisi). « Changer » cherche sur TMDB pour choisir le bon."},
-  {"kind": "new", "text": "Le titre choisi sert partout dans Postero (affiches TMDB et Fanart.tv, affiches importées, lot) ; pour une saison, il vaut pour toute la série. Rien n'est écrit dans le serveur."},
-  {"kind": "new", "text": "Filtre « Sans correspondance TMDB » dans la grille, pour retrouver les titres à corriger."}
+  {"kind": "new", "text": "Fiche › TMDB : un encart dit à quel titre TMDB l'affiche correspond (d'après le serveur, deviné ou choisi). « Changer » cherche sur TMDB pour choisir le bon.", "en": "Title page › TMDB: a box shows which TMDB title the poster matches (from the server, guessed or chosen). \"Change\" searches TMDB to pick the right one."},
+  {"kind": "new", "text": "Le titre choisi sert partout dans Postero (affiches TMDB et Fanart.tv, affiches importées, lot) ; pour une saison, il vaut pour toute la série. Rien n'est écrit dans le serveur.", "en": "The chosen title is used everywhere in Postero (TMDB and Fanart.tv posters, imported posters, batch). For a season, it applies to the whole series. Nothing is written to the server."},
+  {"kind": "new", "text": "Filtre « Sans correspondance TMDB » dans la grille, pour retrouver les titres à corriger.", "en": "\"No TMDB match\" filter in the grid, to find the titles to fix."}
  ]},
  {"version": 68, "date": "2026-12-14", "items": [
-  {"kind": "new", "text": "Un point bleu sur Réglages signale qu'une nouvelle version de Postero existe. Il reste jusqu'à son installation, pour l'administrateur seulement."},
-  {"kind": "better", "text": "Le point sur Réglages ne sert plus pour « Quoi de neuf » : le bandeau après une mise à jour suffit."},
-  {"kind": "fix", "text": "Réglages › À propos signale de nouveau une nouvelle version : la vérification ne se faisait plus depuis le 13 décembre."}
+  {"kind": "new", "text": "Un point bleu sur Réglages signale qu'une nouvelle version de Postero existe. Il reste jusqu'à son installation, pour l'administrateur seulement.", "en": "A blue dot on Settings shows that a new version of Postero is out. It stays until you install it, for the administrator only."},
+  {"kind": "better", "text": "Le point sur Réglages ne sert plus pour « Quoi de neuf » : le bandeau après une mise à jour suffit.", "en": "The dot on Settings is no longer used for \"What's new\": the banner after an update is enough."},
+  {"kind": "fix", "text": "Réglages › À propos signale de nouveau une nouvelle version : la vérification ne se faisait plus depuis le 13 décembre.", "en": "Settings › About shows new versions again: the check had stopped working since December 13."}
  ]},
  {"version": 67, "date": "2026-12-14", "items": [
-  {"kind": "new", "text": "Postero n'est plus jamais ouvert sans connexion : au premier lancement, il demande de créer le compte administrateur (nom et mot de passe)."},
-  {"kind": "new", "text": "Réglages › Compte : renommer le compte, changer le mot de passe (les autres appareils sont déconnectés), lier un compte OIDC."},
-  {"kind": "new", "text": "Le compte lié ouvre une session du compte administrateur. LOCAL_AUTH=off retire le compte local quand OIDC est réglé."},
-  {"kind": "new", "text": "Mot de passe oublié : docker exec -it postero postero-reset."},
-  {"kind": "better", "text": "APP_PASSWORD n'est plus utilisé : retirez-le du compose et créez le compte à la prochaine ouverture."}
+  {"kind": "new", "text": "Postero n'est plus jamais ouvert sans connexion : au premier lancement, il demande de créer le compte administrateur (nom et mot de passe).", "en": "Postero never opens without signing in anymore: on first launch, it asks you to create the administrator account (name and password)."},
+  {"kind": "new", "text": "Réglages › Compte : renommer le compte, changer le mot de passe (les autres appareils sont déconnectés), lier un compte OIDC.", "en": "Settings › Account: rename the account, change the password (other devices are signed out), link an OIDC account."},
+  {"kind": "new", "text": "Le compte lié ouvre une session du compte administrateur. LOCAL_AUTH=off retire le compte local quand OIDC est réglé.", "en": "The linked account opens a session for the administrator account. LOCAL_AUTH=off removes the local account when OIDC is set up."},
+  {"kind": "new", "text": "Mot de passe oublié : docker exec -it postero postero-reset.", "en": "Forgot your password? docker exec -it postero postero-reset."},
+  {"kind": "better", "text": "APP_PASSWORD n'est plus utilisé : retirez-le du compose et créez le compte à la prochaine ouverture.", "en": "APP_PASSWORD is no longer used: remove it from your compose file and create the account the next time you open Postero."}
  ]},
  {"version": 66, "date": "2026-12-13", "items": [
-  {"kind": "new", "text": "Badges à refaire : un film passé en 4K, en Dolby Vision ou en Atmos après la pose de son affiche est repéré au scan. Filtre « Badges à refaire » dans les titres."},
-  {"kind": "new", "text": "Ces affiches se refont d'un clic, seules ou toutes ensemble : même image, même style, nouveaux badges."},
-  {"kind": "better", "text": "Les affiches posées avant cette version sont aussi suivies, mais se refont à la main."},
-  {"kind": "new", "text": "Notification après un scan automatique quand des badges sont à refaire (case dans Réglages › Notifications)."},
-  {"kind": "fix", "text": "Sur téléphone, le bouton Filtres annonce correctement le nombre de filtres actifs."}
+  {"kind": "new", "text": "Badges à refaire : un film passé en 4K, en Dolby Vision ou en Atmos après la pose de son affiche est repéré au scan. Filtre « Badges à refaire » dans les titres.", "en": "Badges to redo: a movie upgraded to 4K, Dolby Vision or Atmos after its poster was applied is spotted by the scan. \"Badges to redo\" filter in the titles."},
+  {"kind": "new", "text": "Ces affiches se refont d'un clic, seules ou toutes ensemble : même image, même style, nouveaux badges.", "en": "These posters can be redone in one click, one at a time or all together: same image, same style, new badges."},
+  {"kind": "better", "text": "Les affiches posées avant cette version sont aussi suivies, mais se refont à la main.", "en": "Posters applied before this version are tracked too, but must be redone by hand."},
+  {"kind": "new", "text": "Notification après un scan automatique quand des badges sont à refaire (case dans Réglages › Notifications).", "en": "Notification after an automatic scan when badges need redoing (checkbox in Settings › Notifications)."},
+  {"kind": "fix", "text": "Sur téléphone, le bouton Filtres annonce correctement le nombre de filtres actifs.", "en": "On phones, the Filters button now shows the right number of active filters."}
  ]},
  {"version": 65, "date": "2026-12-13", "items": [
-  {"kind": "better", "text": "Après une mise à jour de Postero, une page restée ouverte passe d'elle-même à la nouvelle version, au bon moment : jamais pendant une saisie ou avec une fiche ouverte."},
-  {"kind": "new", "text": "Réglages › À propos : « Vider le cache de l'application », en secours si l'affichage reste sur une ancienne version. Les réglages de l'appareil sont gardés."},
-  {"kind": "fix", "text": "La page « hors ligne » prend la nouvelle apparence après une mise à jour."}
+  {"kind": "better", "text": "Après une mise à jour de Postero, une page restée ouverte passe d'elle-même à la nouvelle version, au bon moment : jamais pendant une saisie ou avec une fiche ouverte.", "en": "After a Postero update, a page left open switches to the new version on its own, at the right moment: never while you are typing or have a title page open."},
+  {"kind": "new", "text": "Réglages › À propos : « Vider le cache de l'application », en secours si l'affichage reste sur une ancienne version. Les réglages de l'appareil sont gardés.", "en": "Settings › About: \"Clear app cache\", as a fallback if the display is stuck on an old version. Device settings are kept."},
+  {"kind": "fix", "text": "La page « hors ligne » prend la nouvelle apparence après une mise à jour.", "en": "The \"offline\" page gets the new look after an update."}
  ]},
  {"version": 59, "date": "2026-12-13", "items": [
-  {"kind": "fix", "text": "Les polices sont envoyées avec leur bon type, sans être compressées pour rien."},
-  {"kind": "better", "text": "Postero répond à robots.txt : les moteurs de recherche sont tous refusés."},
-  {"kind": "better", "text": "Postero n'envoie plus l'en-tête HSTS : réglez-le dans votre reverse proxy, qui gère le HTTPS."}
+  {"kind": "fix", "text": "Les polices sont envoyées avec leur bon type, sans être compressées pour rien.", "en": "Fonts are sent with the right type, without needless compression."},
+  {"kind": "better", "text": "Postero répond à robots.txt : les moteurs de recherche sont tous refusés.", "en": "Postero answers robots.txt: all search engines are turned away."},
+  {"kind": "better", "text": "Postero n'envoie plus l'en-tête HSTS : réglez-le dans votre reverse proxy, qui gère le HTTPS.", "en": "Postero no longer sends the HSTS header: set it in your reverse proxy, which handles HTTPS."}
  ]},
  {"version": 58, "date": "2026-12-13", "items": [
-  {"kind": "fix", "text": "Docker : l'image tourne de nouveau comme avant la version 50. Postero redémarre sans changer les droits de vos dossiers ; la ligne user du docker-compose reste possible."}
+  {"kind": "fix", "text": "Docker : l'image tourne de nouveau comme avant la version 50. Postero redémarre sans changer les droits de vos dossiers ; la ligne user du docker-compose reste possible.", "en": "Docker: the image runs the same way as before version 50 again. Postero restarts without changing your folder permissions. The user line in docker-compose still works."}
  ]},
  {"version": 50, "date": "2026-12-13", "items": [
-  {"kind": "better", "text": "Sécurité renforcée : connexion freinée après plusieurs mots de passe faux, même par script, et sessions mieux protégées."},
-  {"kind": "new", "text": "Réglages › Compte : « Déconnecter tous les appareils »."},
-  {"kind": "better", "text": "Après cette mise à jour, il faut se reconnecter une fois."},
-  {"kind": "better", "text": "Seules les images JPEG, PNG et WebP sont acceptées (import, ajout par adresse, envoi)."},
-  {"kind": "fix", "text": "Import : la zone de dépôt des fichiers et le bouton pour relire le dossier fonctionnent."},
-  {"kind": "better", "text": "Les polices sont livrées avec Postero : plus aucune requête vers Google."},
-  {"kind": "better", "text": "Interface plus rapide : réponses compressées et fichiers gardés en cache."},
-  {"kind": "new", "text": "Une page « hors ligne » s'affiche quand le serveur Postero ne répond pas."},
-  {"kind": "better", "text": "Accessibilité : meilleurs contrastes en mode clair, fiche utilisable au clavier, lien « Aller au contenu »."},
-  {"kind": "better", "text": "À l'arrêt de Postero, une tâche en cours finit le titre commencé."},
-  {"kind": "better", "text": "L'image Docker tourne avec l'utilisateur 1000, comme le docker-compose. Gardez la ligne user si vos médias appartiennent à un autre utilisateur."}
+  {"kind": "better", "text": "Sécurité renforcée : connexion freinée après plusieurs mots de passe faux, même par script, et sessions mieux protégées.", "en": "Stronger security: sign-in is slowed down after several wrong passwords, even from scripts, and sessions are better protected."},
+  {"kind": "new", "text": "Réglages › Compte : « Déconnecter tous les appareils ».", "en": "Settings › Account: \"Sign out all devices\"."},
+  {"kind": "better", "text": "Après cette mise à jour, il faut se reconnecter une fois.", "en": "After this update, you need to sign in again once."},
+  {"kind": "better", "text": "Seules les images JPEG, PNG et WebP sont acceptées (import, ajout par adresse, envoi).", "en": "Only JPEG, PNG and WebP images are accepted (import, add by URL, upload)."},
+  {"kind": "fix", "text": "Import : la zone de dépôt des fichiers et le bouton pour relire le dossier fonctionnent.", "en": "Import: the file drop zone and the button to re-read the folder work."},
+  {"kind": "better", "text": "Les polices sont livrées avec Postero : plus aucune requête vers Google.", "en": "Fonts ship with Postero: no more requests to Google."},
+  {"kind": "better", "text": "Interface plus rapide : réponses compressées et fichiers gardés en cache.", "en": "Faster interface: compressed responses and cached files."},
+  {"kind": "new", "text": "Une page « hors ligne » s'affiche quand le serveur Postero ne répond pas.", "en": "An \"offline\" page shows when the Postero server does not respond."},
+  {"kind": "better", "text": "Accessibilité : meilleurs contrastes en mode clair, fiche utilisable au clavier, lien « Aller au contenu ».", "en": "Accessibility: better contrast in light mode, title page usable with the keyboard, \"Skip to content\" link."},
+  {"kind": "better", "text": "À l'arrêt de Postero, une tâche en cours finit le titre commencé.", "en": "When Postero stops, a running task finishes the title it started."},
+  {"kind": "better", "text": "L'image Docker tourne avec l'utilisateur 1000, comme le docker-compose. Gardez la ligne user si vos médias appartiennent à un autre utilisateur.", "en": "The Docker image runs as user 1000, like the docker-compose. Keep the user line if your media belong to another user."}
  ]},
  {"version": 49, "date": "2026-12-11", "items": [
-  {"kind": "fix", "text": "Jellyfin 13 : le scan ne trouvait aucun titre, même avec une connexion OK. Les médiathèques sont maintenant bien reconnues."},
-  {"kind": "fix", "text": "Jellyfin : les titres sont lus au nom de l'administrateur, pour n'en oublier aucun (films et collections manquaient)."}
+  {"kind": "fix", "text": "Jellyfin 13 : le scan ne trouvait aucun titre, même avec une connexion OK. Les médiathèques sont maintenant bien reconnues.", "en": "Jellyfin 13: the scan found no titles, even with a working connection. Libraries are now recognized correctly."},
+  {"kind": "fix", "text": "Jellyfin : les titres sont lus au nom de l'administrateur, pour n'en oublier aucun (films et collections manquaient).", "en": "Jellyfin: titles are read as the administrator, so none are missed (movies and collections were missing)."}
  ]},
  {"version": 48, "date": "2026-12-11", "items": [
-  {"kind": "new", "text": "Réglages › Serveur : un bouton « Scanner » sous la liste des médiathèques, pour scanner juste après avoir testé ou enregistré la connexion."}
+  {"kind": "new", "text": "Réglages › Serveur : un bouton « Scanner » sous la liste des médiathèques, pour scanner juste après avoir testé ou enregistré la connexion.", "en": "Settings › Server: a \"Scan\" button below the library list, to scan right after testing or saving the connection."}
  ]},
  {"version": 47, "date": "2026-12-11", "items": [
-  {"kind": "new", "text": "Postero fonctionne aussi avec Plex : choisissez-le dans Réglages › Serveur et donnez son jeton."},
-  {"kind": "new", "text": "Avec Plex, l'affiche est écrite à côté du média, envoyée par l'API, ou les deux, comme pour Emby."},
-  {"kind": "new", "text": "Option Plex : verrouiller l'affiche envoyée, pour que Plex ne la remplace pas. Le verrou est levé au retour à l'origine."},
-  {"kind": "new", "text": "Badges avec Plex : le scan lit seulement le 4K. HDR, Dolby Vision et Atmos sont lus à l'ouverture d'un film, puis gardés."}
+  {"kind": "new", "text": "Postero fonctionne aussi avec Plex : choisissez-le dans Réglages › Serveur et donnez son jeton.", "en": "Postero also works with Plex: choose it in Settings › Server and enter its token."},
+  {"kind": "new", "text": "Avec Plex, l'affiche est écrite à côté du média, envoyée par l'API, ou les deux, comme pour Emby.", "en": "With Plex, the poster is written next to the media, sent through the API, or both, just like with Emby."},
+  {"kind": "new", "text": "Option Plex : verrouiller l'affiche envoyée, pour que Plex ne la remplace pas. Le verrou est levé au retour à l'origine.", "en": "Plex option: lock the uploaded poster so Plex does not replace it. The lock is removed when you restore the original."},
+  {"kind": "new", "text": "Badges avec Plex : le scan lit seulement le 4K. HDR, Dolby Vision et Atmos sont lus à l'ouverture d'un film, puis gardés.", "en": "Badges with Plex: the scan only reads 4K. HDR, Dolby Vision and Atmos are read when a movie is opened, then kept."}
  ]},
  {"version": 46, "date": "2026-12-11", "items": [
-  {"kind": "better", "text": "Postero est publié sous licence Apache 2.0."}
+  {"kind": "better", "text": "Postero est publié sous licence Apache 2.0.", "en": "Postero is released under the Apache 2.0 license."}
  ]},
  {"version": 45, "date": "2026-12-11", "items": [
-  {"kind": "new", "text": "Réglages › Modèles de style : chaque modèle se voit sur une affiche d'exemple, film ou saison."},
-  {"kind": "new", "text": "Un modèle se crée, se modifie, se renomme, se duplique ou se supprime depuis cette page."}
+  {"kind": "new", "text": "Réglages › Modèles de style : chaque modèle se voit sur une affiche d'exemple, film ou saison.", "en": "Settings › Style presets: each preset is shown on a sample poster, movie or season."},
+  {"kind": "new", "text": "Un modèle se crée, se modifie, se renomme, se duplique ou se supprime depuis cette page.", "en": "Presets can be created, edited, renamed, duplicated or deleted from this page."}
  ]},
  {"version": 44, "date": "2026-12-11", "items": [
-  {"kind": "better", "text": "Le docker-compose explique la vérification de l'état de Postero (healthcheck), déjà dans l'image, et comment la changer ou la couper."}
+  {"kind": "better", "text": "Le docker-compose explique la vérification de l'état de Postero (healthcheck), déjà dans l'image, et comment la changer ou la couper.", "en": "The docker-compose explains Postero's health check, already in the image, and how to change or turn it off."}
  ]},
  {"version": 43, "date": "2026-12-10", "items": [
-  {"kind": "better", "text": "Quoi de neuf : la date de chaque mise à jour est plus visible, en tête de son bloc."}
+  {"kind": "better", "text": "Quoi de neuf : la date de chaque mise à jour est plus visible, en tête de son bloc.", "en": "What's new: the date of each update is easier to see, at the top of its block."}
  ]},
  {"version": 42, "date": "2026-12-10", "items": [
-  {"kind": "fix", "text": "Le test de connexion vérifie le serveur choisi à l'écran, même avant d'enregistrer."},
-  {"kind": "fix", "text": "Un choix de serveur non enregistré ne reste plus affiché en quittant les Réglages."}
+  {"kind": "fix", "text": "Le test de connexion vérifie le serveur choisi à l'écran, même avant d'enregistrer.", "en": "The connection test checks the server chosen on screen, even before saving."},
+  {"kind": "fix", "text": "Un choix de serveur non enregistré ne reste plus affiché en quittant les Réglages.", "en": "An unsaved server choice no longer stays on screen when you leave Settings."}
  ]},
  {"version": 41, "date": "2026-12-10", "items": [
-  {"kind": "better", "text": "Les tests automatiques ne tournent plus deux fois : seulement sur les propositions de modification."}
+  {"kind": "better", "text": "Les tests automatiques ne tournent plus deux fois : seulement sur les propositions de modification.", "en": "Automated tests no longer run twice: only on pull requests."}
  ]},
  {"version": 40, "date": "2026-12-10", "items": [
-  {"kind": "new", "text": "L'image Docker est publiée sur GitHub : plus besoin de cloner le dépôt pour installer Postero."},
-  {"kind": "better", "text": "Mise à jour en deux commandes : docker compose pull, puis docker compose up -d."},
-  {"kind": "better", "text": "Les tests tournent automatiquement sur chaque proposition de modification."}
+  {"kind": "new", "text": "L'image Docker est publiée sur GitHub : plus besoin de cloner le dépôt pour installer Postero.", "en": "The Docker image is published on GitHub: no need to clone the repository to install Postero."},
+  {"kind": "better", "text": "Mise à jour en deux commandes : docker compose pull, puis docker compose up -d.", "en": "Update in two commands: docker compose pull, then docker compose up -d."},
+  {"kind": "better", "text": "Les tests tournent automatiquement sur chaque proposition de modification.", "en": "Tests run automatically on every pull request."}
  ]},
  {"version": 39, "date": "2026-12-10", "items": [
-  {"kind": "new", "text": "Postero marche aussi avec Jellyfin : choisissez Emby ou Jellyfin dans Réglages › Serveur."},
-  {"kind": "new", "text": "Le test de connexion vérifie le type du serveur."},
-  {"kind": "better", "text": "Le nom du serveur choisi s'affiche partout à la place d'« Emby »."}
+  {"kind": "new", "text": "Postero marche aussi avec Jellyfin : choisissez Emby ou Jellyfin dans Réglages › Serveur.", "en": "Postero also works with Jellyfin: choose Emby or Jellyfin in Settings › Server."},
+  {"kind": "new", "text": "Le test de connexion vérifie le type du serveur.", "en": "The connection test checks the server type."},
+  {"kind": "better", "text": "Le nom du serveur choisi s'affiche partout à la place d'« Emby ».", "en": "The name of the chosen server now shows everywhere instead of \"Emby\"."}
  ]},
  {"version": 38, "date": "2026-12-10", "items": [
-  {"kind": "new", "text": "Nouvelle page « Lot » : trouver des affiches pour toute une médiathèque d'un coup."},
-  {"kind": "new", "text": "Recherche sur TMDB et Fanart.tv, avec la langue, la taille minimale et un modèle au choix."},
-  {"kind": "new", "text": "Revue avant de poser : affiche actuelle et proposée côte à côte, à cocher une par une."}
+  {"kind": "new", "text": "Nouvelle page « Lot » : trouver des affiches pour toute une médiathèque d'un coup.", "en": "New \"Batch\" page: find posters for a whole library at once."},
+  {"kind": "new", "text": "Recherche sur TMDB et Fanart.tv, avec la langue, la taille minimale et un modèle au choix.", "en": "Search TMDB and Fanart.tv, with your choice of language, minimum size and preset."},
+  {"kind": "new", "text": "Revue avant de poser : affiche actuelle et proposée côte à côte, à cocher une par une.", "en": "Review before applying: current and suggested posters side by side, to check one by one."}
  ]},
  {"version": 37, "date": "2026-12-10", "items": [
-  {"kind": "new", "text": "Nouvelle page Réglages › À propos : version installée, liens du projet et sources d'affiches."},
-  {"kind": "new", "text": "« Quoi de neuf » : ce qui change à chaque mise à jour, annoncé par un bandeau."},
-  {"kind": "new", "text": "Postero signale quand une nouvelle version est disponible."}
+  {"kind": "new", "text": "Nouvelle page Réglages › À propos : version installée, liens du projet et sources d'affiches.", "en": "New Settings › About page: installed version, project links and poster sources."},
+  {"kind": "new", "text": "« Quoi de neuf » : ce qui change à chaque mise à jour, annoncé par un bandeau.", "en": "\"What's new\": what changes with each update, announced by a banner."},
+  {"kind": "new", "text": "Postero signale quand une nouvelle version est disponible.", "en": "Postero tells you when a new version is available."}
  ]},
  {"version": 36, "date": "2026-12-09", "items": [
-  {"kind": "fix", "text": "Le type des médiathèques s'affiche dès le test de connexion à Emby."},
-  {"kind": "better", "text": "Sur ordinateur, le panneau des filtres prend moins de place."},
-  {"kind": "better", "text": "Le statut « Affiche importée » s'appelle maintenant « Importée »."}
+  {"kind": "fix", "text": "Le type des médiathèques s'affiche dès le test de connexion à Emby.", "en": "Library types show as soon as the Emby connection is tested."},
+  {"kind": "better", "text": "Sur ordinateur, le panneau des filtres prend moins de place.", "en": "On desktop, the filter panel takes up less space."},
+  {"kind": "better", "text": "Le statut « Affiche importée » s'appelle maintenant « Importée ».", "en": "The \"Imported poster\" status is now called \"Imported\"."}
  ]},
  {"version": 35, "date": "2026-12-09", "items": [
-  {"kind": "better", "text": "Au survol d'une affiche : le type et l'année, sans répéter le statut."}
+  {"kind": "better", "text": "Au survol d'une affiche : le type et l'année, sans répéter le statut.", "en": "When hovering a poster: type and year, without repeating the status."}
  ]},
  {"version": 34, "date": "2026-12-09", "items": [
-  {"kind": "fix", "text": "Le titre reste lisible au survol des affiches claires."},
-  {"kind": "better", "text": "Plus de bouton « Choisir une affiche » : un clic sur l'affiche suffit."}
+  {"kind": "fix", "text": "Le titre reste lisible au survol des affiches claires.", "en": "The title stays readable when hovering light posters."},
+  {"kind": "better", "text": "Plus de bouton « Choisir une affiche » : un clic sur l'affiche suffit.", "en": "No more \"Choose a poster\" button: just click the poster."}
  ]},
  {"version": 33, "date": "2026-12-09", "items": [
-  {"kind": "new", "text": "Réglages › Emby liste vos médiathèques, et vous pouvez en ignorer une."},
-  {"kind": "new", "text": "La fiche d'une série montre ses saisons, et celle d'une saison sa série."},
-  {"kind": "better", "text": "Les saisons quittent la grille : chaque série indique combien restent à traiter."},
-  {"kind": "better", "text": "Sur ordinateur, Films, Séries et Collections se choisissent dans la liste des médiathèques."},
-  {"kind": "better", "text": "« Bibliothèque » devient « Médiathèque », comme dans Emby."}
+  {"kind": "new", "text": "Réglages › Emby liste vos médiathèques, et vous pouvez en ignorer une.", "en": "Settings › Emby lists your libraries, and you can ignore one."},
+  {"kind": "new", "text": "La fiche d'une série montre ses saisons, et celle d'une saison sa série.", "en": "A series page shows its seasons, and a season page shows its series."},
+  {"kind": "better", "text": "Les saisons quittent la grille : chaque série indique combien restent à traiter.", "en": "Seasons leave the grid: each series shows how many are left to do."},
+  {"kind": "better", "text": "Sur ordinateur, Films, Séries et Collections se choisissent dans la liste des médiathèques.", "en": "On desktop, Movies, Series and Collections are picked from the library list."},
+  {"kind": "better", "text": "« Bibliothèque » devient « Médiathèque », comme dans Emby.", "en": "Libraries now use the same name as in Emby."}
  ]},
  {"version": 32, "date": "2026-12-08", "items": [
-  {"kind": "better", "text": "Les médiathèques et leurs types viennent directement d'Emby, avec leurs vrais noms."},
-  {"kind": "fix", "text": "Sur ordinateur, les pastilles de type ne sont plus coupées."},
-  {"kind": "fix", "text": "Sur iPhone, la barre du bas reste en place sur les pages courtes."}
+  {"kind": "better", "text": "Les médiathèques et leurs types viennent directement d'Emby, avec leurs vrais noms.", "en": "Libraries and their types come straight from Emby, with their real names."},
+  {"kind": "fix", "text": "Sur ordinateur, les pastilles de type ne sont plus coupées.", "en": "On desktop, type chips are no longer cut off."},
+  {"kind": "fix", "text": "Sur iPhone, la barre du bas reste en place sur les pages courtes.", "en": "On iPhone, the bottom bar stays in place on short pages."}
  ]},
  {"version": 31, "date": "2026-12-08", "items": [
-  {"kind": "better", "text": "Le Journal indique la date du prochain scan automatique."},
-  {"kind": "better", "text": "Sur téléphone, le bouton Restaurer du Journal prend moins de place."},
-  {"kind": "fix", "text": "Sur iPhone, les sous-pages des Réglages commencent bien en haut."}
+  {"kind": "better", "text": "Le Journal indique la date du prochain scan automatique.", "en": "The Log shows the date of the next automatic scan."},
+  {"kind": "better", "text": "Sur téléphone, le bouton Restaurer du Journal prend moins de place.", "en": "On phones, the Restore button in the Log takes up less space."},
+  {"kind": "fix", "text": "Sur iPhone, les sous-pages des Réglages commencent bien en haut.", "en": "On iPhone, Settings subpages now start at the top."}
  ]},
  {"version": 30, "date": "2026-12-08", "items": [
-  {"kind": "new", "text": "Sur téléphone, le choix de l'affiche se replie pour laisser la place aux retouches."},
-  {"kind": "new", "text": "Le logo ramène à l'accueil."},
-  {"kind": "new", "text": "Chaque source d'affiches peut être activée ou coupée."},
-  {"kind": "better", "text": "Les Réglages utilisent des boutons et des interrupteurs, plus simples que les menus."}
+  {"kind": "new", "text": "Sur téléphone, le choix de l'affiche se replie pour laisser la place aux retouches.", "en": "On phones, the poster picker folds away to make room for edits."},
+  {"kind": "new", "text": "Le logo ramène à l'accueil.", "en": "The logo takes you back home."},
+  {"kind": "new", "text": "Chaque source d'affiches peut être activée ou coupée.", "en": "Each poster source can be turned on or off."},
+  {"kind": "better", "text": "Les Réglages utilisent des boutons et des interrupteurs, plus simples que les menus.", "en": "Settings use buttons and switches, simpler than menus."}
  ]},
  {"version": 29, "date": "2026-12-08", "items": [
-  {"kind": "new", "text": "Chaque retouche a un interrupteur : on la coupe sans perdre ses réglages."},
-  {"kind": "new", "text": "Une croix vide un texte d'un geste."}
+  {"kind": "new", "text": "Chaque retouche a un interrupteur : on la coupe sans perdre ses réglages.", "en": "Each edit has a switch: turn it off without losing its settings."},
+  {"kind": "new", "text": "Une croix vide un texte d'un geste.", "en": "A cross clears a text field in one tap."}
  ]},
  {"version": 28, "date": "2026-12-08", "items": [
-  {"kind": "fix", "text": "Sur téléphone, une seule navigation entre les pages, sous les affiches."}
+  {"kind": "fix", "text": "Sur téléphone, une seule navigation entre les pages, sous les affiches.", "en": "On phones, a single navigation bar between pages, below the posters."}
  ]},
  {"version": 27, "date": "2026-12-08", "items": [
-  {"kind": "better", "text": "Sur téléphone, les filtres actifs sont rappelés sous les types, avec « Effacer »."}
+  {"kind": "better", "text": "Sur téléphone, les filtres actifs sont rappelés sous les types, avec « Effacer ».", "en": "On phones, active filters are shown below the types, with \"Clear\"."}
  ]},
  {"version": 26, "date": "2026-12-08", "items": [
-  {"kind": "fix", "text": "Sur iPhone, la feuille des filtres ne fait plus bouger la page derrière."}
+  {"kind": "fix", "text": "Sur iPhone, la feuille des filtres ne fait plus bouger la page derrière.", "en": "On iPhone, the filter sheet no longer moves the page behind it."}
  ]},
  {"version": 25, "date": "2026-12-08", "items": [
-  {"kind": "better", "text": "Le test de connexion donne un résultat clair : vert si tout va bien, rouge avec la cause sinon."},
-  {"kind": "better", "text": "Sur ordinateur, Import et Journal passent en bas du menu."},
-  {"kind": "better", "text": "Sur téléphone, la loupe ouvre la recherche et la feuille des filtres est plus courte."}
+  {"kind": "better", "text": "Le test de connexion donne un résultat clair : vert si tout va bien, rouge avec la cause sinon.", "en": "The connection test gives a clear result: green if all is well, red with the cause otherwise."},
+  {"kind": "better", "text": "Sur ordinateur, Import et Journal passent en bas du menu.", "en": "On desktop, Import and Log move to the bottom of the menu."},
+  {"kind": "better", "text": "Sur téléphone, la loupe ouvre la recherche et la feuille des filtres est plus courte.", "en": "On phones, the magnifier opens search and the filter sheet is shorter."}
  ]},
  {"version": 24, "date": "2026-12-08", "items": [
-  {"kind": "better", "text": "Sur ordinateur, le scan, le tri, l'affichage et les pages tiennent sur une ligne."},
-  {"kind": "better", "text": "Sur ordinateur, le panneau des filtres reste toujours affiché."}
+  {"kind": "better", "text": "Sur ordinateur, le scan, le tri, l'affichage et les pages tiennent sur une ligne.", "en": "On desktop, scan, sort, display and pages fit on one line."},
+  {"kind": "better", "text": "Sur ordinateur, le panneau des filtres reste toujours affiché.", "en": "On desktop, the filter panel is always shown."}
  ]},
  {"version": 23, "date": "2026-12-08", "items": [
-  {"kind": "better", "text": "Sur ordinateur, les Réglages s'affichent une partie à la fois, avec Enregistrer en haut."}
+  {"kind": "better", "text": "Sur ordinateur, les Réglages s'affichent une partie à la fois, avec Enregistrer en haut.", "en": "On desktop, Settings show one section at a time, with Save at the top."}
  ]},
  {"version": 22, "date": "2026-12-08", "items": [
-  {"kind": "better", "text": "Un modèle de style garde la mise en forme des textes, plus leur contenu."},
-  {"kind": "better", "text": "Sur téléphone, Import et Journal se trouvent dans les Réglages."},
-  {"kind": "better", "text": "Le Journal est rangé en onglets : affiches posées, couverture et scans."},
-  {"kind": "better", "text": "ThePosterDB : plus d'artiste préféré imposé par défaut."}
+  {"kind": "better", "text": "Un modèle de style garde la mise en forme des textes, plus leur contenu.", "en": "A style preset keeps the text formatting, no longer the text itself."},
+  {"kind": "better", "text": "Sur téléphone, Import et Journal se trouvent dans les Réglages.", "en": "On phones, Import and Log are in Settings."},
+  {"kind": "better", "text": "Le Journal est rangé en onglets : affiches posées, couverture et scans.", "en": "The Log is organized in tabs: applied posters, coverage and scans."},
+  {"kind": "better", "text": "ThePosterDB : plus d'artiste préféré imposé par défaut.", "en": "ThePosterDB: no more default favorite artist."}
  ]},
  {"version": 21, "date": "2026-12-08", "items": [
-  {"kind": "fix", "text": "La page de connexion s'affiche correctement sur ordinateur."}
+  {"kind": "fix", "text": "La page de connexion s'affiche correctement sur ordinateur.", "en": "The sign-in page displays correctly on desktop."}
  ]},
  {"version": 19, "date": "2026-12-08", "items": [
-  {"kind": "new", "text": "Sur ordinateur, un menu d'icônes et un panneau de filtres à côté de la grille."},
-  {"kind": "better", "text": "Sur téléphone, Films, Séries et Collections passent en onglets sous la recherche."}
+  {"kind": "new", "text": "Sur ordinateur, un menu d'icônes et un panneau de filtres à côté de la grille.", "en": "On desktop, an icon menu and a filter panel next to the grid."},
+  {"kind": "better", "text": "Sur téléphone, Films, Séries et Collections passent en onglets sous la recherche.", "en": "On phones, Movies, Series and Collections become tabs below the search."}
  ]},
  {"version": 18, "date": "2026-12-08", "items": [
-  {"kind": "fix", "text": "La dernière ligne de la grille est toujours complète."},
-  {"kind": "better", "text": "La fiche d'un titre est mieux rangée, avec les retouches en blocs ou en onglets."}
+  {"kind": "fix", "text": "La dernière ligne de la grille est toujours complète.", "en": "The last row of the grid is always full."},
+  {"kind": "better", "text": "La fiche d'un titre est mieux rangée, avec les retouches en blocs ou en onglets.", "en": "The title page is better organized, with edits in blocks or tabs."}
  ]},
  {"version": 17, "date": "2026-12-08", "items": [
-  {"kind": "new", "text": "Appliquer en une fois les affiches importées d'une médiathèque."},
-  {"kind": "new", "text": "Une série et toutes ses saisons d'un coup, avec le même style."},
-  {"kind": "new", "text": "Fanart.tv devient une source d'affiches."},
-  {"kind": "new", "text": "Notifications des nouveaux titres et des erreurs (ntfy, Telegram, Discord…)."},
-  {"kind": "new", "text": "Les collections d'Emby sont prises en charge."},
-  {"kind": "new", "text": "Badges de qualité : 4K, HDR, Dolby Vision…"}
+  {"kind": "new", "text": "Appliquer en une fois les affiches importées d'une médiathèque.", "en": "Apply all imported posters of a library at once."},
+  {"kind": "new", "text": "Une série et toutes ses saisons d'un coup, avec le même style.", "en": "A series and all its seasons at once, with the same style."},
+  {"kind": "new", "text": "Fanart.tv devient une source d'affiches.", "en": "Fanart.tv is now a poster source."},
+  {"kind": "new", "text": "Notifications des nouveaux titres et des erreurs (ntfy, Telegram, Discord…).", "en": "Notifications for new titles and errors (ntfy, Telegram, Discord…)."},
+  {"kind": "new", "text": "Les collections d'Emby sont prises en charge.", "en": "Emby collections are supported."},
+  {"kind": "new", "text": "Badges de qualité : 4K, HDR, Dolby Vision…", "en": "Quality badges: 4K, HDR, Dolby Vision…"}
  ]},
  {"version": 16, "date": "2026-12-08", "items": [
-  {"kind": "new", "text": "Numéro de saison en grand sur les affiches de saison."},
-  {"kind": "new", "text": "Le logo du titre peut remplacer le texte."},
-  {"kind": "new", "text": "Le Journal montre où en est chaque médiathèque."},
-  {"kind": "new", "text": "Revenir aux affiches d'origine de toute une médiathèque."}
+  {"kind": "new", "text": "Numéro de saison en grand sur les affiches de saison.", "en": "Large season number on season posters."},
+  {"kind": "new", "text": "Le logo du titre peut remplacer le texte.", "en": "The title logo can replace the text."},
+  {"kind": "new", "text": "Le Journal montre où en est chaque médiathèque.", "en": "The Log shows the progress of each library."},
+  {"kind": "new", "text": "Revenir aux affiches d'origine de toute une médiathèque.", "en": "Restore the original posters of a whole library."}
  ]},
  {"version": 15, "date": "2026-12-08", "items": [
-  {"kind": "new", "text": "Les affiches TMDB trop petites sont mises de côté (réglable)."},
-  {"kind": "new", "text": "Texte : contour, taille automatique et sous-titre à la ligne."},
-  {"kind": "new", "text": "Ajouter une image depuis la fiche : adresse, fichier ou copier-coller."},
-  {"kind": "new", "text": "Les titres disparus d'Emby sont repérés."}
+  {"kind": "new", "text": "Les affiches TMDB trop petites sont mises de côté (réglable).", "en": "TMDB posters that are too small are set aside (adjustable)."},
+  {"kind": "new", "text": "Texte : contour, taille automatique et sous-titre à la ligne.", "en": "Text: outline, automatic size and subtitle on its own line."},
+  {"kind": "new", "text": "Ajouter une image depuis la fiche : adresse, fichier ou copier-coller.", "en": "Add an image from the title page: URL, file or copy-paste."},
+  {"kind": "new", "text": "Les titres disparus d'Emby sont repérés.", "en": "Titles removed from Emby are detected."}
  ]},
  {"version": 14, "date": "2026-12-08", "items": [
-  {"kind": "fix", "text": "Sur iPhone, la page ne glisse plus sur le côté."}
+  {"kind": "fix", "text": "Sur iPhone, la page ne glisse plus sur le côté.", "en": "On iPhone, the page no longer slides sideways."}
  ]},
  {"version": 13, "date": "2026-12-08", "items": [
-  {"kind": "better", "text": "Sur téléphone, la recherche et les filtres restent à portée en faisant défiler."},
-  {"kind": "better", "text": "Les affiches TMDB sans texte passent en premier."}
+  {"kind": "better", "text": "Sur téléphone, la recherche et les filtres restent à portée en faisant défiler.", "en": "On phones, search and filters stay within reach while scrolling."},
+  {"kind": "better", "text": "Les affiches TMDB sans texte passent en premier.", "en": "Textless TMDB posters come first."}
  ]},
  {"version": 12, "date": "2026-12-08", "items": [
-  {"kind": "new", "text": "Taille des vignettes au choix."},
-  {"kind": "new", "text": "Le menu de gauche se règle en largeur et se replie."},
-  {"kind": "new", "text": "Bouton clair / sombre toujours à portée de main."},
-  {"kind": "better", "text": "Les Réglages sont rangés par sujet."},
-  {"kind": "fix", "text": "La page de connexion retrouve sa mise en forme."}
+  {"kind": "new", "text": "Taille des vignettes au choix.", "en": "Choose the thumbnail size."},
+  {"kind": "new", "text": "Le menu de gauche se règle en largeur et se replie.", "en": "The left menu can be resized and collapsed."},
+  {"kind": "new", "text": "Bouton clair / sombre toujours à portée de main.", "en": "Light / dark button always at hand."},
+  {"kind": "better", "text": "Les Réglages sont rangés par sujet.", "en": "Settings are grouped by topic."},
+  {"kind": "fix", "text": "La page de connexion retrouve sa mise en forme.", "en": "The sign-in page gets its layout back."}
  ]},
  {"version": 11, "date": "2026-12-08", "items": [
-  {"kind": "new", "text": "Connexion par mot de passe ou par OIDC (Authelia, Authentik…)."},
-  {"kind": "better", "text": "Le cadre est activé par défaut."},
-  {"kind": "better", "text": "Les réglages de style sont gardés d'une affiche à l'autre."},
-  {"kind": "fix", "text": "Sur téléphone, les filtres ne font plus défiler toute la page."}
+  {"kind": "new", "text": "Connexion par mot de passe ou par OIDC (Authelia, Authentik…).", "en": "Sign in with a password or with OIDC (Authelia, Authentik…)."},
+  {"kind": "better", "text": "Le cadre est activé par défaut.", "en": "The frame is on by default."},
+  {"kind": "better", "text": "Les réglages de style sont gardés d'une affiche à l'autre.", "en": "Style settings are kept from one poster to the next."},
+  {"kind": "fix", "text": "Sur téléphone, les filtres ne font plus défiler toute la page.", "en": "On phones, filters no longer scroll the whole page."}
  ]},
  {"version": 10, "date": "2026-12-08", "items": [
-  {"kind": "new", "text": "« Enregistrer et suivant » pour enchaîner les titres."},
-  {"kind": "new", "text": "Scan automatique d'Emby, avec un badge sur les nouveaux titres."},
-  {"kind": "new", "text": "Postero s'installe comme une application sur l'iPhone."},
-  {"kind": "new", "text": "Le Journal montre l'affiche avant et après."},
-  {"kind": "new", "text": "Mode clair."},
-  {"kind": "new", "text": "Filtres « Sans affiche » et « Nouveaux », tri par date d'ajout ou par année."},
-  {"kind": "new", "text": "ThePosterDB : « Voir plus » pour afficher d'autres affiches."},
-  {"kind": "new", "text": "Les anciennes sauvegardes d'affiches peuvent être nettoyées."}
+  {"kind": "new", "text": "« Enregistrer et suivant » pour enchaîner les titres.", "en": "\"Save and next\" to move through titles one after another."},
+  {"kind": "new", "text": "Scan automatique d'Emby, avec un badge sur les nouveaux titres.", "en": "Automatic Emby scan, with a badge on new titles."},
+  {"kind": "new", "text": "Postero s'installe comme une application sur l'iPhone.", "en": "Postero installs like an app on iPhone."},
+  {"kind": "new", "text": "Le Journal montre l'affiche avant et après.", "en": "The Log shows the poster before and after."},
+  {"kind": "new", "text": "Mode clair.", "en": "Light mode."},
+  {"kind": "new", "text": "Filtres « Sans affiche » et « Nouveaux », tri par date d'ajout ou par année.", "en": "\"No poster\" and \"New\" filters, sort by date added or by year."},
+  {"kind": "new", "text": "ThePosterDB : « Voir plus » pour afficher d'autres affiches.", "en": "ThePosterDB: \"See more\" to show more posters."},
+  {"kind": "new", "text": "Les anciennes sauvegardes d'affiches peuvent être nettoyées.", "en": "Old poster backups can be cleaned up."}
  ]},
  {"version": 9, "date": "2026-12-08", "items": [
-  {"kind": "fix", "text": "Dans la fiche, les onglets des sources ne débordent plus."}
+  {"kind": "fix", "text": "Dans la fiche, les onglets des sources ne débordent plus.", "en": "On the title page, source tabs no longer overflow."}
  ]},
  {"version": 8, "date": "2026-12-08", "items": [
-  {"kind": "new", "text": "Choisissez les dossiers à laisser de côté."},
-  {"kind": "better", "text": "Nouvelle fiche d'un titre : sources en onglets et comparaison avant / après."}
+  {"kind": "new", "text": "Choisissez les dossiers à laisser de côté.", "en": "Choose folders to skip."},
+  {"kind": "better", "text": "Nouvelle fiche d'un titre : sources en onglets et comparaison avant / après.", "en": "New title page: sources in tabs and before / after comparison."}
  ]},
  {"version": 7, "date": "2026-12-08", "items": [
-  {"kind": "new", "text": "Un × pour vider la recherche."}
+  {"kind": "new", "text": "Un × pour vider la recherche.", "en": "A × to clear the search."}
  ]},
  {"version": 6, "date": "2026-12-08", "items": [
-  {"kind": "better", "text": "Nouvelle page Titres : une grille d'affiches avec les filtres sur le côté."},
-  {"kind": "new", "text": "Boutons Précédent et Suivant dans la fiche."},
-  {"kind": "better", "text": "Après Enregistrer, un message clair : « Enregistré » ou l'erreur."}
+  {"kind": "better", "text": "Nouvelle page Titres : une grille d'affiches avec les filtres sur le côté.", "en": "New Titles page: a grid of posters with filters on the side."},
+  {"kind": "new", "text": "Boutons Précédent et Suivant dans la fiche.", "en": "Previous and Next buttons on the title page."},
+  {"kind": "better", "text": "Après Enregistrer, un message clair : « Enregistré » ou l'erreur.", "en": "After Save, a clear message: \"Saved\" or the error."}
  ]},
  {"version": 5, "date": "2026-12-08", "items": [
-  {"kind": "fix", "text": "ThePosterDB trouve les affiches de tous les artistes pour un titre."}
+  {"kind": "fix", "text": "ThePosterDB trouve les affiches de tous les artistes pour un titre.", "en": "ThePosterDB finds posters from all artists for a title."}
  ]},
  {"version": 4, "date": "2026-12-08", "items": [
-  {"kind": "fix", "text": "La recherche ThePosterDB fonctionne à nouveau."}
+  {"kind": "fix", "text": "La recherche ThePosterDB fonctionne à nouveau.", "en": "ThePosterDB search works again."}
  ]},
  {"version": 3, "date": "2026-12-08", "items": [
-  {"kind": "new", "text": "Revenir à l'affiche d'origine d'un titre."},
-  {"kind": "new", "text": "Un titre ignoré peut être remis à traiter."},
-  {"kind": "better", "text": "La fiche d'un titre s'ouvre par-dessus la liste."},
-  {"kind": "better", "text": "Affichage plus grand sur ordinateur."}
+  {"kind": "new", "text": "Revenir à l'affiche d'origine d'un titre.", "en": "Restore the original poster of a title."},
+  {"kind": "new", "text": "Un titre ignoré peut être remis à traiter.", "en": "An ignored title can be put back in To do."},
+  {"kind": "better", "text": "La fiche d'un titre s'ouvre par-dessus la liste.", "en": "The title page opens on top of the list."},
+  {"kind": "better", "text": "Affichage plus grand sur ordinateur.", "en": "Larger display on desktop."}
  ]},
  {"version": 2, "date": "2026-12-08", "items": [
-  {"kind": "new", "text": "Liste des titres en pages, avec le nombre de titres par page au choix."},
-  {"kind": "fix", "text": "Message clair au démarrage quand le dossier de données n'est pas accessible."}
+  {"kind": "new", "text": "Liste des titres en pages, avec le nombre de titres par page au choix.", "en": "Title list in pages, with your choice of titles per page."},
+  {"kind": "fix", "text": "Message clair au démarrage quand le dossier de données n'est pas accessible.", "en": "Clear message at startup when the data folder is not accessible."}
  ]}
 ]}

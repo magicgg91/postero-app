@@ -13,6 +13,7 @@ from .catalog import _display, _import_path
 from .deps import STATIC, _cache
 from .emby import Emby
 from .errors import UserError
+from .i18n import tr
 from .images import open_image
 from .tmdb import IMG, PATH_RE
 
@@ -46,7 +47,7 @@ def fetch_source(src: Source, cfg: dict) -> bytes:
         return _cache[key]
     if src.kind == "tmdb":
         if not PATH_RE.match(src.ref):
-            raise UserError("Référence TMDB invalide")
+            raise UserError(tr("Référence TMDB invalide"))
         r = httpx.get(f"{IMG}original{src.ref}", timeout=60)
         r.raise_for_status()
         data = r.content
@@ -60,11 +61,11 @@ def fetch_source(src: Source, cfg: dict) -> bytes:
         data = SAMPLE_POSTER.read_bytes()
     elif src.kind == "tpdb":
         if not src.ref.isdigit():
-            raise UserError("Référence ThePosterDB invalide")
+            raise UserError(tr("Référence ThePosterDB invalide"))
         data = tpdb.fetch_image(int(src.ref), cfg)
     else:
         if not manual.ID_RE.match(src.ref):  # identifiant Emby : le titre lui-même ou sa série
-            raise UserError("Référence Emby invalide")
+            raise UserError(tr("Référence Emby invalide"))
         data, _ = deps.make_emby(cfg).get_image(src.ref, "Primary")
     if src.kind != "emby":
         _cache[key] = data
@@ -82,10 +83,10 @@ def _logo_bytes(style: dict | None, cfg: dict, sample: bool = False) -> bytes | 
         return None
     if ref == "sample":
         if not sample:
-            raise UserError("Le logo d'exemple sert seulement à l'aperçu des modèles")
+            raise UserError(tr("Le logo d'exemple sert seulement à l'aperçu des modèles"))
         return SAMPLE_LOGO.read_bytes()
     if not PATH_RE.match(ref) or not ref.lower().endswith(".png"):
-        raise UserError("Référence de logo invalide")
+        raise UserError(tr("Référence de logo invalide"))
     return fetch_source(Source(kind="tmdb", ref=ref), cfg)
 
 
@@ -122,7 +123,7 @@ def _apply_item(it: dict, by_id: dict, source: Source, style: dict | None, mode:
     telle qu'elle était écrite (« À reposer ») ; le journal reprend les retouches et le suivi des badges de cette
     pose-là."""
     if source.kind == "sample":
-        raise UserError("L'affiche d'exemple ne se pose pas sur un titre")
+        raise UserError(tr("L'affiche d'exemple ne se pose pas sur un titre"))
     fresh = data is None
     data = fetch_source(source, cfg) if fresh else data
     out, ext, ctype = _prepare(data, style, cfg)
@@ -356,7 +357,7 @@ def _orphans() -> dict:
     out = []
     for e in found.values():
         files, size = _files_size(e.pop("paths"))
-        e.update(files=files, bytes=size, name=e["name"] or "Titre inconnu",
+        e.update(files=files, bytes=size, name=e["name"] or tr("Titre inconnu"),
                  same_name=bool(e["name"]) and e["name"].casefold() in names)
         out.append(e)
     out.sort(key=lambda e: -e["last"])

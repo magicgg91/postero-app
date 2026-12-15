@@ -10,6 +10,7 @@ from .. import config, db, deps, manual, paths
 from ..catalog import Filters, _by_id, _display, _walk
 from ..deps import BgJob
 from ..errors import UserError
+from ..i18n import tr
 from ..posters import (
     Source,
     _apply_item,
@@ -49,13 +50,13 @@ def get_history():
 def history_thumb(hid: int, which: Literal["before", "after"]):
     h = db.get_history(hid)
     if not h:
-        raise HTTPException(404, "Entrée inconnue")
+        raise HTTPException(404, tr("Entrée inconnue"))
     p = _thumb_path(h, which)
     if not p.is_file():
         src = _thumb_source(h, which)
         data = src.read_bytes() if src else (_thumb_from_emby(h) if which == "after" else None)
         if not data or not _save_thumb(h, which, data):
-            raise HTTPException(404, "Pas de miniature")
+            raise HTTPException(404, tr("Pas de miniature"))
     return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
 
 
@@ -63,12 +64,12 @@ def history_thumb(hid: int, which: Literal["before", "after"]):
 def restore(hid: int):
     h = db.get_history(hid)
     if not h:
-        raise HTTPException(404, "Entrée inconnue")
+        raise HTTPException(404, tr("Entrée inconnue"))
     if h["restored"]:
-        raise UserError("Déjà restaurée")
+        raise UserError(tr("Déjà restaurée"))
     if h["detail"].get("pruned"):
-        raise UserError("Les sauvegardes de cette entrée ont été supprimées par un nettoyage : "
-                         "« Revenir à l'origine », sur la page du titre, remet toujours l'affiche d'avant Postero")
+        raise UserError(tr("Les sauvegardes de cette entrée ont été supprimées par un nettoyage : "
+                           "« Revenir à l'origine », sur la page du titre, remet toujours l'affiche d'avant Postero"))
     cfg = config.load()
     emby = deps.make_emby(cfg) if (h["detail"].get("emby_backup") or cfg["refresh_after"]) else None
     _undo(h, cfg, emby)
@@ -80,7 +81,7 @@ def restore(hid: int):
 def restore_original(item_id: str):
     """Revient à l'affiche d'avant Postero : annule toutes les opérations non annulées, de la plus récente à la plus ancienne."""
     if not db.active_history(item_id):
-        raise UserError("Aucune affiche posée par Postero à annuler pour ce titre")
+        raise UserError(tr("Aucune affiche posée par Postero à annuler pour ce titre"))
     return {"ok": True, "restored": _restore_item(item_id, config.load())}
 
 
@@ -122,7 +123,7 @@ def restore_all(body: LibraryJobIn):
         return {"dry_run": True, "titles": len(todo), "entries": sum(t["entries"] for t in todo),
                 "names": sorted(t["name"] for t in todo)[:50]}
     if not todo:
-        raise UserError("Aucune affiche posée par Postero à annuler dans cette médiathèque")
+        raise UserError(tr("Aucune affiche posée par Postero à annuler dans cette médiathèque"))
     emby = deps.make_emby(cfg) if cfg["refresh_after"] else None
     RESTORE_JOB.start(body.library, todo, lambda t: _restore_item(t["id"], cfg, emby))
     return {"dry_run": False, "started": True, "titles": len(todo)}
@@ -174,7 +175,7 @@ def import_batch(body: LibraryJobIn):
             plan.append(row)
         return {"dry_run": True, "mode": mode, "titles": len(todo), "plan": plan, "skipped": skipped}
     if not todo:
-        raise UserError("Aucune affiche importée à poser dans cette médiathèque")
+        raise UserError(tr("Aucune affiche importée à poser dans cette médiathèque"))
 
     def work(t):
         _apply_item(by_id[t["id"]], by_id, Source(kind="import", ref=t["rel"]), None, mode, False, cfg)
@@ -203,7 +204,7 @@ class PruneIn(BaseModel):
 @router.post("/api/backups/prune")
 def backups_prune(body: PruneIn):
     if body.older_than_days < 30:
-        raise UserError("Seules les sauvegardes de plus de 30 jours peuvent être supprimées")
+        raise UserError(tr("Seules les sauvegardes de plus de 30 jours peuvent être supprimées"))
     files = size = 0
     for r in _prunable(body.older_than_days):
         src = _thumb_source(r, "before")

@@ -7,6 +7,7 @@ import unicodedata
 from pathlib import Path
 
 from .errors import UserError
+from .i18n import tr
 
 VIDEO_EXT = {".mkv", ".mp4", ".avi", ".m4v", ".mov", ".wmv", ".ts", ".m2ts", ".mpg", ".mpeg", ".iso", ".webm"}
 IMG_EXT = (".jpg", ".jpeg", ".png", ".gif", ".tbn")
@@ -59,7 +60,7 @@ def target_for(item: dict, items_by_id: dict, path_map: list[dict], movie_naming
     if t == "Movie":
         local = map_path(item["path"], path_map)
         if not local:
-            raise UserError("Le serveur ne donne aucun chemin pour ce film")
+            raise UserError(tr("Le serveur ne donne aucun chemin pour ce film"))
         f = Path(local)
         directory, stem = f.parent, f.stem
         shared = {"poster": False, "name": True}.get(movie_naming)
@@ -68,55 +69,56 @@ def target_for(item: dict, items_by_id: dict, path_map: list[dict], movie_naming
         if shared and plex:
             base = stem
             names = [stem, f"{stem}-poster", f"{stem}-cover", f"{stem}-default", f"{stem}-movie"]
-            reason = "dossier partagé : nom du fichier vidéo"
+            reason = tr("dossier partagé : nom du fichier vidéo")
         elif shared:
             base = f"{stem}-poster"
             names = [stem, f"{stem}-poster", f"{stem}-cover", f"{stem}-default", f"{stem}-movie"]
-            reason = "dossier partagé : nom du fichier vidéo + -poster"
+            reason = tr("dossier partagé : nom du fichier vidéo + -poster")
         else:
             base = "poster"
             names = [stem, f"{stem}-poster", f"{stem}-cover", f"{stem}-default", f"{stem}-movie",
                      "folder", "poster", "cover", "default", "movie"]
-            reason = "dossier dédié au film : poster"
+            reason = tr("dossier dédié au film : poster")
     elif t == "Series":
         local = map_path(item["path"], path_map)
         if not local:
-            raise UserError("Le serveur ne donne aucun chemin pour cette série")
+            raise UserError(tr("Le serveur ne donne aucun chemin pour cette série"))
         directory = Path(local)
         base = "poster"
         names = ["folder", "poster", "cover", "default", "show"]
-        reason = "dossier de la série : poster"
+        reason = tr("dossier de la série : poster")
     elif t == "Season":
         series = items_by_id.get(item.get("parent_id") or "")
         src = (series or item)["path"]
         local = map_path(src, path_map)
         if not local:
-            raise UserError("Le serveur ne donne aucun chemin pour cette saison")
+            raise UserError(tr("Le serveur ne donne aucun chemin pour cette saison"))
         directory = Path(local)
         if not series:  # pas de série connue : on remonte d'un niveau depuis le dossier de saison
             directory = directory.parent
         n = item.get("idx")
         if n is None:
-            raise UserError("Numéro de saison inconnu")
+            raise UserError(tr("Numéro de saison inconnu"))
         if plex:
             own = map_path(item.get("path") or "", path_map) if series else None
             if n == 0:
-                base, names, reason = "season-specials-poster", ["season-specials-poster"], "dossier de la série : season-specials-poster"
+                base, names = "season-specials-poster", ["season-specials-poster"]
+                reason = tr("dossier de la série : season-specials-poster")
             elif own and Path(own) != directory:
                 directory = Path(own)
                 base = f"Season{n:02d}"
                 names = [base, f"season{n:02d}-poster", "poster"]
-                reason = "dossier de la saison : SeasonNN"
+                reason = tr("dossier de la saison : SeasonNN")
             else:
                 base = f"season{n:02d}"
                 names = [base, f"season{n:02d}-poster"]
-                reason = "dossier de la série : seasonNN"
+                reason = tr("dossier de la série : seasonNN")
             return {"dir": directory, "base": base, "names": names, "reason": reason}
         base = "season-specials-poster" if n == 0 else f"season{n:02d}-poster"
         names = [base]
-        reason = "dossier de la série : seasonNN-poster"
+        reason = tr("dossier de la série : seasonNN-poster")
     else:
-        raise UserError(f"Type non pris en charge : {t}")
+        raise UserError(tr("Type non pris en charge : {type}", type=t))
     return {"dir": directory, "base": base, "names": names, "reason": reason}
 
 
@@ -148,7 +150,8 @@ def write_poster(target: dict, data: bytes, ext: str, backup_dir: Path) -> dict:
     """Sauvegarde les images concurrentes, puis écrit le nouveau fichier. Retourne ce qu'il faut pour annuler."""
     d: Path = target["dir"]
     if not d.is_dir():
-        raise UserError(f"Dossier introuvable pour l'outil : {d} (vérifier les volumes et la correspondance de chemins)")
+        raise UserError(tr("Dossier introuvable pour l'outil : {dir} "
+                           "(vérifier les volumes et la correspondance de chemins)", dir=d))
     final = d / f"{target['base']}{ext}"
     backups = []
     for f in existing_conflicts(target):
