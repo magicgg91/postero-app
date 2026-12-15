@@ -10,6 +10,7 @@ from .. import config, manual
 from ..catalog import _forget_imports, _import_path, _known_item
 from ..deps import _cache
 from ..errors import UserError
+from ..i18n import tr
 from ..images import open_image
 from ..importer import EXT as IMPORT_EXT
 from ..importer import INDEX
@@ -43,7 +44,7 @@ async def import_upload(files: list[UploadFile] = File(...)):
     for f in files:
         name = Path(f.filename or "").name
         if not name or Path(name).suffix.lower() not in IMPORT_EXT or name.startswith("."):
-            refused.append({"name": name or "?", "reason": "extension non prise en charge"})
+            refused.append({"name": name or "?", "reason": tr("extension non prise en charge")})
             continue
         data = await f.read(manual.MAX_BYTES + 1)
         try:
@@ -79,7 +80,7 @@ def manual_from_url(item_id: str, body: ManualUrlIn):
     try:
         data = manual.download(body.url)
     except httpx.HTTPError as e:
-        raise UserError(f"Téléchargement impossible : {type(e).__name__}") from None
+        raise UserError(tr("Téléchargement impossible : {error}", error=type(e).__name__)) from None
     return manual.save(item_id, data)
 
 

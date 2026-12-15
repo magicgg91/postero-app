@@ -2,6 +2,12 @@
 // Page de connexion : création du compte administrateur au premier démarrage, sinon compte local et/ou bouton OIDC,
 // selon la configuration du serveur.
 (async () => {
+  // Textes anglais envoyés avec la page (voir app/i18n.py) ; le texte français sert de clé.
+  /** @type {Record<string, string>} */
+  let I18N = {};
+  try { I18N = JSON.parse(document.getElementById("i18n")?.textContent || "{}"); } catch (_) { /* français */ }
+  /** @param {string} s */
+  const L = (s) => I18N[s] ?? s;
   const q = new URLSearchParams(location.search);
   const next = q.get("next") || "/";
   /** @type {(s: string) => any} */
@@ -9,14 +15,14 @@
   const m = await (await fetch("/auth/methods")).json();
   if (m.error) { $("#login-error").textContent = m.error; $("#login-error").hidden = false; }
   if (m.setup) {
-    document.title = "Bienvenue · Postero";
+    document.title = L("Bienvenue · Postero");
     $("#login-welcome").hidden = false;
-    $("#login-sub").textContent = "Créez le compte administrateur. Il protège Postero, qui peut écrire dans la médiathèque.";
+    $("#login-sub").textContent = L("Créez le compte administrateur. Il protège Postero, qui peut écrire dans la médiathèque.");
     const f = $("#login-setup");
     f.hidden = false;
     f.querySelector("[name=next]").value = next;
     const pw = f.querySelector("[name=password]"), confirm = f.querySelector("[name=confirm]");
-    const same = () => confirm.setCustomValidity(confirm.value && confirm.value !== pw.value ? "Les deux mots de passe sont différents" : "");
+    const same = () => confirm.setCustomValidity(confirm.value && confirm.value !== pw.value ? L("Les deux mots de passe sont différents") : "");
     pw.addEventListener("input", same);
     confirm.addEventListener("input", same);
     f.querySelector("[name=user]").focus();

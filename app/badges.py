@@ -14,6 +14,7 @@ import re
 from pathlib import Path
 
 from . import config, db, render
+from .i18n import tr
 
 ORDER = ("4K", "HDR", "DV", "ATMOS")
 SHOW = {"4K": "show_4k", "HDR": "show_hdr", "DV": "show_dv", "ATMOS": "show_atmos"}
@@ -119,4 +120,4 @@ def after_scan(cfg: dict) -> list[dict]:
 
 
 def labels(keys: list[str] | None) -> str:
-    return " · ".join(LABEL[k] for k in keys or []) or "aucun badge"
+    return " · ".join(LABEL[k] for k in keys or []) or tr("aucun badge")

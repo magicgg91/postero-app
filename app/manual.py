@@ -21,6 +21,7 @@ from PIL import Image
 from . import config
 from .images import open_image
 from .errors import UserError
+from .i18n import tr
 
 MAX_BYTES = 25 * 1024 * 1024
 MAX_REDIRECTS = 5
@@ -38,19 +39,19 @@ def root() -> Path:
 def _check_host(host: str, resolve=socket.getaddrinfo) -> str:
     """Adresse IP vérifiée du site (toutes ses adresses doivent être publiques) : c'est elle qu'on contacte."""
     if not host:
-        raise UserError("Adresse invalide")
+        raise UserError(tr("Adresse invalide"))
     try:
         infos = resolve(host, None)
     except (socket.gaierror, UnicodeError):
-        raise UserError(f"Adresse introuvable : {host}") from None
+        raise UserError(tr("Adresse introuvable : {host}", host=host)) from None
     ips = []
     for info in infos:
         ip = ipaddress.ip_address(info[4][0].split("%")[0])
         if not ip.is_global or ip.is_multicast:
-            raise UserError("Adresse refusée : seules les adresses publiques sont acceptées")
+            raise UserError(tr("Adresse refusée : seules les adresses publiques sont acceptées"))
         ips.append(ip)
     if not ips:
-        raise UserError(f"Adresse introuvable : {host}")
+        raise UserError(tr("Adresse introuvable : {host}", host=host))
     return str(ips[0])
 
 
@@ -75,7 +76,7 @@ def download(url: str, transport=None, resolve=socket.getaddrinfo) -> bytes:
         for _ in range(MAX_REDIRECTS + 1):
             parts = urlsplit(url)
             if parts.scheme not in ("http", "https"):
-                raise UserError("Seules les adresses http et https sont acceptées")
+                raise UserError(tr("Seules les adresses http et https sont acceptées"))
             ip = _check_host(parts.hostname or "", resolve)
             r = c.send(_pinned(c, url, ip), stream=True)
             try:
@@ -83,41 +84,41 @@ def download(url: str, transport=None, resolve=socket.getaddrinfo) -> bytes:
                     url = urljoin(url, r.headers.get("location", ""))
                     continue
                 if r.status_code != 200:
-                    raise UserError(f"Le site a répondu {r.status_code}")
+                    raise UserError(tr("Le site a répondu {code}", code=r.status_code))
                 size = int(r.headers.get("content-length") or 0)
                 if size > MAX_BYTES:
-                    raise UserError("Image trop lourde (25 Mo au plus)")
+                    raise UserError(tr("Image trop lourde (25 Mo au plus)"))
                 buf = bytearray()
                 for chunk in r.iter_bytes():
                     buf += chunk
                     if len(buf) > MAX_BYTES:
-                        raise UserError("Image trop lourde (25 Mo au plus)")
+                        raise UserError(tr("Image trop lourde (25 Mo au plus)"))
                 return bytes(buf)
             finally:
                 r.close()
-    raise UserError("Trop de redirections")
+    raise UserError(tr("Trop de redirections"))
 
 
 def check_image(data: bytes) -> tuple[str, int, int]:
     """(extension, largeur, hauteur) d'une image JPEG, PNG ou WebP valide, sinon ValueError."""
     if len(data) > MAX_BYTES:
-        raise UserError("Image trop lourde (25 Mo au plus)")
+        raise UserError(tr("Image trop lourde (25 Mo au plus)"))
     try:
         im = open_image(io.BytesIO(data))
         fmt, (w, h) = im.format, im.size
         im.verify()
     except (OSError, ValueError, Image.DecompressionBombError):
-        raise UserError("Ce n'est pas une image lisible (JPEG, PNG ou WebP)") from None
+        raise UserError(tr("Ce n'est pas une image lisible (JPEG, PNG ou WebP)")) from None
     if fmt not in FORMATS:
-        raise UserError("Format non pris en charge : JPEG, PNG ou WebP seulement")
+        raise UserError(tr("Format non pris en charge : JPEG, PNG ou WebP seulement"))
     if min(w, h) < MIN_SIDE:
-        raise UserError(f"Image trop petite ({w}×{h})")
+        raise UserError(tr("Image trop petite ({w}×{h})", w=w, h=h))
     return FORMATS[fmt], w, h
 
 
 def save(item_id: str, data: bytes) -> dict:
     if not ID_RE.match(item_id):
-        raise UserError("Titre invalide")
+        raise UserError(tr("Titre invalide"))
     ext, w, h = check_image(data)
     digest = hashlib.sha256(data).hexdigest()[:16]
     d = root() / item_id
@@ -131,10 +132,10 @@ def save(item_id: str, data: bytes) -> dict:
 def path(ref: str) -> Path:
     m = REF_RE.match(ref or "")
     if not m:
-        raise UserError("Référence d'image ajoutée invalide")
+        raise UserError(tr("Référence d'image ajoutée invalide"))
     found = sorted((root() / m.group(1)).glob(m.group(2) + ".*"))
     if not found:
-        raise UserError("Image ajoutée introuvable")
+        raise UserError(tr("Image ajoutée introuvable"))
     return found[0]
 
 

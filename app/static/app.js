@@ -15,10 +15,30 @@ const el = (tag, attrs = {}, ...kids) => {
   return e;
 };
 
+// Langue de l'interface (Réglages › Compte) : le serveur envoie la page traduite et, en anglais, les textes de ce
+// fichier dans <script id="i18n"> ; le texte français sert de clé. L("Texte {nom}", { nom }) ou L`Texte ${x}`
+// (les ${…} deviennent {0}, {1}…) ; {srv} et {de} donnent le nom du serveur (« Emby », « d'Emby »).
+const LANG = document.documentElement.lang === "en" ? "en" : "fr";
+const LOCALE = LANG === "en" ? (navigator.language?.startsWith("en") ? navigator.language : "en-GB") : "fr-FR";
+/** @type {Record<string, string>} */
+const I18N = (() => { try { return JSON.parse(document.getElementById("i18n")?.textContent || "{}"); } catch (_) { return {}; } })();
+/** @param {string | TemplateStringsArray} s @param {...any} v @returns {string} */
+function L(s, ...v) {
+  const key = typeof s === "string" ? s : s.reduce((a, p, i) => a + "{" + (i - 1) + "}" + p);
+  const vals = typeof s === "string" ? (v[0] || {}) : v;
+  return (I18N[key] ?? key).replace(/\{(\w+)\}/g, (m, k) => (k in vals ? String(vals[k])
+    : k === "srv" ? SRV : k === "de" ? SRV_DE : m));
+}
+/** Nombre et mot accordé : n<=1 au singulier en français, n==1 seulement en anglais. Les deux formes sont des clés.
+ * @param {number} n @param {string} one @param {string} many */
+const nt = (n, one, many, more = {}) => L(LANG === "en" ? (n === 1 ? one : many) : (n > 1 ? many : one), { n: fmtN(n), ...more });
+const fmtN = (n) => Number(n).toLocaleString(LOCALE);
+
 // Serveur multimédia (Réglages > Serveur) : son nom remplace « Emby » dans toute l'interface. Les textes fixes
 // le portent dans <span class="srv"> (nom) ou <span class="srv-de"> (« d'Emby », « de Jellyfin »), les options
 // dans data-srv et les boutons dans data-seg (« {S} »). Gardé sur l'appareil pour s'afficher dès le chargement.
-const SERVERS = { emby: ["Emby", "d'Emby"], jellyfin: ["Jellyfin", "de Jellyfin"], plex: ["Plex", "de Plex"] };
+const SERVERS = LANG === "en" ? { emby: ["Emby", "Emby"], jellyfin: ["Jellyfin", "Jellyfin"], plex: ["Plex", "Plex"] }
+  : { emby: ["Emby", "d'Emby"], jellyfin: ["Jellyfin", "de Jellyfin"], plex: ["Plex", "de Plex"] };
 let SRV = "Emby", SRV_DE = "d'Emby";
 function setServer(kind, keep = true) {
   const k = SERVERS[kind] ? kind : "emby";
@@ -31,13 +51,13 @@ function setServer(kind, keep = true) {
   // Plex lit l'affiche d'un film rangé avec d'autres au nom exact du fichier vidéo, sans « -poster ».
   const mn = document.querySelector("#settings [name=movie_naming]");
   if (mn) {
-    mn.dataset.seg = k === "plex" ? "Auto|poster.jpg|nom" : "Auto|poster.jpg|nom-poster";
-    mn.options[2].textContent = k === "plex" ? "Toujours nom-du-film.jpg" : "Toujours nom-du-film-poster.jpg";
+    mn.dataset.seg = k === "plex" ? L("Auto|poster.jpg|nom") : L("Auto|poster.jpg|nom-poster");
+    mn.options[2].textContent = k === "plex" ? L("Toujours nom-du-film.jpg") : L("Toujours nom-du-film-poster.jpg");
   }
   document.querySelectorAll("select.has-seg").forEach((x) => x._segLabels?.());
   // Plex : un jeton plutôt qu'une clé, son port, et ses réglages propres (.plex-only).
   document.body.dataset.srv = k;
-  document.querySelectorAll(".key-lbl").forEach((e) => (e.textContent = k === "plex" ? "Jeton" : "Clé API"));
+  document.querySelectorAll(".key-lbl").forEach((e) => (e.textContent = k === "plex" ? L("Jeton") : L("Clé API")));
   const url = document.querySelector("#settings [name=emby_url]");
   if (url) url.placeholder = `http://${k}:${k === "plex" ? 32400 : 8096}`;
 }
@@ -55,7 +75,7 @@ async function api(path, opts = {}) {
   const r = await fetch(path, o);
   if (r.status === 401) {  // session expirée : retour à la page de connexion, puis ici
     location.href = "/auth/login?" + new URLSearchParams({ next: location.pathname + location.search });
-    throw new Error("Connexion nécessaire");
+    throw new Error(L("Connexion nécessaire"));
   }
   if (!r.ok) {
     let d = r.statusText;
@@ -125,12 +145,12 @@ $("#home").addEventListener("click", (e) => {
 // pour que la dernière ligne soit toujours complète, quels que soient l'écran et la taille des vignettes.
 const ROWS = [5, 10, 20, 40];
 const OLD_LIMITS = { 30: 5, 60: 10, 120: 20, 240: 40 }; // ancien réglage en nombre de titres
-const STATUS = { todo: "à traiter", redhead: "importée", done: "remplacée", ignored: "ignorée" };
+const STATUS = { todo: L("à traiter"), redhead: L("importée"), done: L("remplacée"), ignored: L("ignorée") };
 // Statuts de la barre latérale : libellé du filtre et titre de la liste.
-const STATUS_LIST = [["todo", "À traiter"], ["redhead", "Importée"], ["done", "Remplacés"], ["ignored", "Ignorés"], ["all", "Tous"]];
-const KIND = { Movie: "film", Series: "série", Season: "saison", BoxSet: "collection" };
+const STATUS_LIST = [["todo", L("À traiter")], ["redhead", L("Importée")], ["done", L("Remplacés")], ["ignored", L("Ignorés")], ["all", L("Tous")]];
+const KIND = { Movie: L("film"), Series: L("série"), Season: L("saison"), BoxSet: L("collection") };
 // Libellés des types et catégories de médiathèques ; les types affichés sont ceux qu'Emby renvoie.
-const KINDS = { Movie: "Films", Series: "Séries", Season: "Saisons", BoxSet: "Collections" };
+const KINDS = { Movie: L("Films"), Series: L("Séries"), Season: L("Saisons"), BoxSet: L("Collections") };
 const F = { type: "", lib: "", status: "todo", q: "", page: 1, rows: 10, cols: 6, n: 60, sort: "alpha", missing: false, new: false, badges: false, notmdb: false, repose: false };
 const SORTS = ["alpha", "added", "year", "year_asc"];
 let lastTotal = 0;
@@ -172,7 +192,7 @@ function gridCols() {
 function limitLabels() {
   // Sur téléphone, la feuille met tri, nombre et taille sur une ligne : le nombre de titres seul.
   const phone = matchMedia("(max-width:999px)").matches;
-  for (const o of $("#f-limit").options) o.textContent = phone ? `${Number(o.value) * F.cols} titres` : `${o.value} lignes (${Number(o.value) * F.cols})`;
+  for (const o of $("#f-limit").options) o.textContent = phone ? L`${Number(o.value) * F.cols} titres` : L`${o.value} lignes (${Number(o.value) * F.cols})`;
   for (const o of $("#f-sort").options) {
     o.dataset.long ??= o.textContent;
     o.textContent = phone ? o.dataset.long.replace(" (A → Z)", " A→Z") : o.dataset.long;
@@ -237,30 +257,30 @@ function renderPager(box, total, pages) {
     el("button", { type: "button", disabled: page < 1 || page > pages || page === F.page, onclick: () => goPage(page), ...attrs }, label);
   const nums = pageWindow(F.page, pages, size).map((x) => x === "…"
     ? el("span", { class: "gap muted" }, "…")
-    : btn(String(x), x, { class: x === F.page ? "num on" : "num", "aria-current": x === F.page ? "page" : false, title: `Page ${x}` }));
+    : btn(String(x), x, { class: x === F.page ? "num on" : "num", "aria-current": x === F.page ? "page" : false, title: L`Page ${x}` }));
   if (compact) {
     const arrow = (d) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true");
       s.innerHTML = `<path d="${d}"></path>`; return s; };
     box.replaceChildren(
-      el("span", { class: "info muted" }, `${fmt(first)}–${fmt(last)} sur ${fmt(total)}`),
+      el("span", { class: "info muted" }, L`${fmt(first)}–${fmt(last)} sur ${fmt(total)}`),
       el("span", { class: "pages" },
-        btn(arrow("M15 6l-6 6 6 6"), F.page - 1, { class: "arr", "aria-label": "Page précédente", title: "Page précédente" }),
+        btn(arrow("M15 6l-6 6 6 6"), F.page - 1, { class: "arr", "aria-label": L("Page précédente"), title: L("Page précédente") }),
         ...nums,
-        btn(arrow("M9 6l6 6-6 6"), F.page + 1, { class: "arr", "aria-label": "Page suivante", title: "Page suivante" })));
+        btn(arrow("M9 6l6 6-6 6"), F.page + 1, { class: "arr", "aria-label": L("Page suivante"), title: L("Page suivante") })));
     return;
   }
   // « Aller à la page » : champ texte numérique (pas de flèches, clavier numérique sur iPhone), Entrée ou « OK ».
   const input = el("input", { type: "text", inputmode: "numeric", pattern: "[0-9]*", autocomplete: "off", enterkeyhint: "go",
-    placeholder: String(F.page), "aria-label": `Numéro de page, de 1 à ${pages}` });
+    placeholder: String(F.page), "aria-label": L`Numéro de page, de 1 à ${pages}` });
   input.addEventListener("input", () => { input.value = input.value.replace(/\D/g, "").slice(0, 5); input.classList.remove("bad"); });
-  const jump = el("form", { class: "jump", title: `Aller à une page (1 à ${pages})`,
+  const jump = el("form", { class: "jump", title: L`Aller à une page (1 à ${pages})`,
     onsubmit: (e) => {
       e.preventDefault();
       const v = parseInt(input.value, 10);
       if (!v) { input.classList.add("bad"); input.focus(); return; }
       goPage(Math.min(pages, Math.max(1, v)));
     } },
-  el("label", {}, el("span", { class: "muted" }, "Page"), input, el("span", { class: "muted" }, `/ ${fmt(pages)}`)),
+  el("label", {}, el("span", { class: "muted" }, L("Page")), input, el("span", { class: "muted" }, `/ ${fmt(pages)}`)),
   el("button", { type: "submit" }, "OK"));
   // Téléphone et tablette (8 décembre 2026) : une seule navigation, sous les affiches, avec les boutons de page :
   // ‹, page en cours, ›. Toucher la page en cours ouvre le champ « Page _ / N OK » ; ✕, Échap ou toucher ailleurs le ferme.
@@ -272,26 +292,26 @@ function renderPager(box, total, pages) {
     input.addEventListener("blur", () => setTimeout(() => { if (!box.contains(document.activeElement)) close(); }, 150));
     box.replaceChildren(
       el("span", { class: "pages" },
-        btn("‹", F.page - 1, { "aria-label": "Page précédente" }),
-        el("button", { type: "button", class: "cur", "aria-label": `${F.page} / ${fmt(pages)} : aller à une page`,
+        btn("‹", F.page - 1, { "aria-label": L("Page précédente") }),
+        el("button", { type: "button", class: "cur", "aria-label": L`${F.page} / ${fmt(pages)} : aller à une page`,
           onclick: () => { box.classList.add("jumping"); input.value = ""; input.classList.remove("bad"); input.focus(); } }, `${F.page} / ${fmt(pages)}`),
-        btn("›", F.page + 1, { "aria-label": "Page suivante" })),
+        btn("›", F.page + 1, { "aria-label": L("Page suivante") })),
       jump,
-      el("button", { type: "button", class: "x", "aria-label": "Annuler", onclick: close }, "✕"));
+      el("button", { type: "button", class: "x", "aria-label": L("Annuler"), onclick: close }, "✕"));
     return;
   }
   box.replaceChildren(
     pages > 10 ? jump : "",
-    el("span", { class: "info muted" }, `${first}–${last} sur ${total} titre(s) · page ${F.page} sur ${pages}`),
+    el("span", { class: "info muted" }, L`${first}–${last} sur ${total} titre(s) · page ${F.page} sur ${pages}`),
     el("span", { class: "pages" },
-      small ? "" : btn("«", 1, { title: "Première page", "aria-label": "Première page" }),
-      btn(small ? "‹" : "‹ Précédent", F.page - 1, { "aria-label": small ? "Page précédente" : null }),
+      small ? "" : btn("«", 1, { title: L("Première page"), "aria-label": L("Première page") }),
+      btn(small ? "‹" : L("‹ Précédent"), F.page - 1, { "aria-label": small ? L("Page précédente") : null }),
       ...nums,
-      btn(small ? "›" : "Suivant ›", F.page + 1, { "aria-label": small ? "Page suivante" : null }),
-      small ? "" : btn("»", pages, { title: `Dernière page (${pages})`, "aria-label": "Dernière page" })));
+      btn(small ? "›" : "Suivant ›", F.page + 1, { "aria-label": small ? L("Page suivante") : null }),
+      small ? "" : btn("»", pages, { title: L`Dernière page (${pages})`, "aria-label": L("Dernière page") })));
 }
 
-const fmt = (n) => n.toLocaleString("fr-FR");
+const fmt = (n) => n.toLocaleString(LOCALE);
 
 // Menu replié : une bibliothèque se reconnaît à ses initiales (« Animes (Films) » → AF, « Films » → Fi).
 function initials(name) {
@@ -314,7 +334,7 @@ function renderFilters(d) {
       el("span", { class: "n" }, fmt(d.counts[v] || 0)))));
   // Types : ceux que contient Emby (au dernier scan), plus celui qui est choisi s'il a disparu.
   const types = [...(d.types || []), ...(F.type && !(d.types || []).includes(F.type) ? [F.type] : [])];
-  $("#f-type").replaceChildren(...[["", "Tous"], ...types.map((t) => [t, KINDS[t] || t])].map(([v, label]) =>
+  $("#f-type").replaceChildren(...[["", L("Tous")], ...types.map((t) => [t, KINDS[t] || t])].map(([v, label]) =>
     el("button", { type: "button", "data-v": v, "aria-pressed": String(F.type === v) }, label)));
   // Médiathèques d'Emby, dans son ordre, rangées par catégorie d'après leur contenu (films, séries, collections,
   // ou mixtes). Sur ordinateur (choix du 9 décembre 2026), chaque intertitre de catégorie est cliquable et remplace
@@ -328,7 +348,7 @@ function renderFilters(d) {
   const all = d.libraries;
   const cats = [...new Set(all.map(catOf))];
   const sum = (ls, o) => ls.reduce((a, l) => a + (o[l] || 0), 0);
-  const count = (n, s) => [fmt(n), ...(s ? [el("small", {}, ` · ${fmt(s)} saison${s > 1 ? "s" : ""}`)] : [])];
+  const count = (n, s) => [fmt(n), ...(s ? [el("small", {}, ` · ${nt(s, "{n} saison", "{n} saisons")}`)] : [])];
   const pick = (type, lib) => () => { if (F.type === type && F.lib === lib) return; F.type = type; setFilter("lib", lib); };
   const btn = (l) =>
     el("button", { type: "button", class: "fbtn", "aria-pressed": String(F.lib === l), onclick: pick("", l) },
@@ -336,36 +356,36 @@ function renderFilters(d) {
       el("span", { class: "lbl" }, l), el("span", { class: "n" }, ...count(d.lib_counts[l] || 0, seasons[l])));
   const head = (c) => {
     const ls = all.filter((l) => catOf(l) === c);
-    if (!c) return el("h3", { class: "fsub" }, "Mixtes");
+    if (!c) return el("h3", { class: "fsub" }, L("Mixtes"));
     return el("button", { type: "button", class: "fcat", "aria-pressed": String(F.type === c && !F.lib), onclick: pick(c, "") },
       el("span", { class: "lbl" }, KINDS[c] || c), el("span", { class: "n" }, ...count(sum(ls, d.lib_counts), sum(ls, seasons))));
   };
   const total = Object.values(d.lib_counts).reduce((a, b) => a + b, 0);
   $("#f-lib").replaceChildren(
     el("button", { type: "button", class: "fbtn", "aria-pressed": String(!F.lib && !F.type), onclick: pick("", "") },
-      el("span", { class: "ini", "aria-hidden": "true" }, stackIcon()), el("span", { class: "lbl" }, "Tout"), el("span", { class: "n" }, fmt(total))),
+      el("span", { class: "ini", "aria-hidden": "true" }, stackIcon()), el("span", { class: "lbl" }, L("Tout")), el("span", { class: "n" }, fmt(total))),
     ...cats.flatMap((c) => [head(c), ...all.filter((l) => catOf(l) === c).map(btn)]));
   // Téléphone : le type en onglets en haut, la médiathèque sur une ligne de la feuille (celles du type choisi).
   const shown = all.filter((l) => !F.type || (d.lib_types?.[l] || []).includes(F.type) || l === F.lib);
-  const libs = [["", "Toutes", total], ...shown.map((l) => [l, l, d.lib_counts[l] || 0])];
-  const opt = ([v, label, n]) => el("option", { value: v }, `${label} (${fmt(n)}${seasons[v] ? ` · ${fmt(seasons[v])} saisons` : ""})`);
+  const libs = [["", L("Toutes"), total], ...shown.map((l) => [l, l, d.lib_counts[l] || 0])];
+  const opt = ([v, label, n]) => el("option", { value: v }, `${label} (${fmt(n)}${seasons[v] ? L` · ${fmt(seasons[v])} saisons` : ""})`);
   const shownCats = [...new Set(shown.map(catOf))];
   $("#f-lib-sel").replaceChildren(opt(libs[0]), ...(shownCats.length > 1
-    ? shownCats.map((c) => el("optgroup", { label: KINDS[c] || "Mixtes" }, ...libs.slice(1).filter(([v]) => catOf(v) === c).map(opt))) : libs.slice(1).map(opt)));
+    ? shownCats.map((c) => el("optgroup", { label: KINDS[c] || L("Mixtes") }, ...libs.slice(1).filter(([v]) => catOf(v) === c).map(opt))) : libs.slice(1).map(opt)));
   $("#f-lib-sel").value = F.lib;
   const cur = libs.find(([v]) => v === F.lib) || libs[0];
   $(".lib-pick .lbl").textContent = cur[1];
   $(".lib-pick .n").textContent = fmt(cur[2]);
   // Cases à cocher : elles s'ajoutent aux autres filtres (cliquer de nouveau les retire).
   const phone = matchMedia("(max-width:999px)").matches;  // libellés courts : les deux cases sur une ligne
-  const more = [["missing", phone ? "Sans affiche" : `Sans affiche dans ${SRV}`, `Titres sans image principale dans ${SRV}`],
-    ["new", phone ? `Nouveaux ${d.new_days} j` : `Nouveaux (${d.new_days} jours)`, `Titres apparus au scan depuis moins de ${d.new_days} jours`]];
+  const more = [["missing", phone ? L("Sans affiche") : L`Sans affiche dans ${SRV}`, L`Titres sans image principale dans ${SRV}`],
+    ["new", phone ? L`Nouveaux ${d.new_days} j` : L`Nouveaux (${d.new_days} jours)`, L`Titres apparus au scan depuis moins de ${d.new_days} jours`]];
   // Badges de qualité à refaire : la case n'apparaît que s'il y en a (ou si elle est cochée).
-  if (d.counts.badges || F.badges) more.push(["badges", "Badges à refaire", "Films dont la qualité a changé depuis la pose de leur affiche (4K, HDR, Dolby Vision, Atmos)"]);
+  if (d.counts.badges || F.badges) more.push(["badges", L("Badges à refaire"), L("Films dont la qualité a changé depuis la pose de leur affiche (4K, HDR, Dolby Vision, Atmos)")]);
   // Sans correspondance TMDB : la case n'apparaît que s'il y en a (ou si elle est cochée) ; on corrige dans la fiche.
   // À reposer : affiches de Postero remplacées depuis par le serveur ; la case n'apparaît que s'il y en a.
-  if (d.counts.repose || F.repose) more.push(["repose", "À reposer", `Affiches posées par Postero puis remplacées par ${SRV}`]);
-  if (d.counts.notmdb || F.notmdb) more.push(["notmdb", phone ? "Sans TMDB" : "Sans correspondance TMDB", `Titres sans numéro TMDB dans ${SRV} ni choisi dans la fiche`]);
+  if (d.counts.repose || F.repose) more.push(["repose", L("À reposer"), L`Affiches posées par Postero puis remplacées par ${SRV}`]);
+  if (d.counts.notmdb || F.notmdb) more.push(["notmdb", phone ? L("Sans TMDB") : L("Sans correspondance TMDB"), L`Titres sans numéro TMDB dans ${SRV} ni choisi dans la fiche`]);
   $("#f-more").replaceChildren(...more.map(([k, label, title]) =>
     el("button", { type: "button", class: "fbtn check", title, "aria-pressed": String(F[k]), onclick: () => setFilter(k, !F[k]) },
       el("span", { class: "box", "aria-hidden": "true" }), el("span", { class: "lbl" }, label),
@@ -395,12 +415,12 @@ function tile(it) {
     el("span", { class: "over" },
       el("span", { class: "t" }, it.display), sep(),
       el("span", { class: "m" }, [kind && kind[0].toUpperCase() + kind.slice(1), it.year].filter(Boolean).join(" · "))),
-    it.new ? [sep(), el("span", { class: "new-badge" }, "Nouveau")] : "",
+    it.new ? [sep(), el("span", { class: "new-badge" }, L("Nouveau"))] : "",
     // Série : ses saisons qui restent à traiter (elles ne sont plus dans la grille, choix du 9 décembre 2026).
     // « 2 à traiter », « ✓ à jour » ; le mot « saisons » s'ajoute en grandes vignettes sur ordinateur.
     it.seasons ? [sep(), el("span", { class: "sbadge" + (it.seasons_todo ? "" : " ok") },
-      ...(it.seasons_todo ? [`${it.seasons_todo}`, el("span", { class: "w" }, ` saison${it.seasons_todo > 1 ? "s" : ""}`), " à traiter"]
-        : [el("span", { "aria-hidden": "true" }, "✓"), el("span", { class: "w" }, ` saison${it.seasons > 1 ? "s" : ""}`), " à jour"]))] : "",
+      ...(it.seasons_todo ? [`${it.seasons_todo}`, el("span", { class: "w" }, nt(it.seasons_todo, " saison", " saisons")), L(" à traiter")]
+        : [el("span", { "aria-hidden": "true" }, "✓"), el("span", { class: "w" }, nt(it.seasons, " saison", " saisons")), L(" à jour")]))] : "",
     el("span", { class: "sr-only" }, `, ${label}`));
   return t;
 }
@@ -416,7 +436,7 @@ async function loadItems() {
   if (F.page > pages) { F.page = pages; writeUrl(false); return loadItems(); }
   lastTotal = d.total;
   renderFilters(d);
-  const title = (STATUS_LIST.find(([v]) => v === F.status) || [, "Titres"])[1];
+  const title = (STATUS_LIST.find(([v]) => v === F.status) || [, L("Titres")])[1];
   $("#list-title").replaceChildren(title, " ", el("span", { class: "n" }, fmt(d.total)));
   lastScan = d.last_scan || 0;
   showScanAgo();
@@ -424,8 +444,8 @@ async function loadItems() {
   $("#grid").replaceChildren(...d.items.map(tile));
   if (!d.total) {
     $("#grid").replaceChildren(el("p", { class: "muted empty" }, F.q || F.type || F.lib || F.missing || F.new || F.badges || F.notmdb || F.repose
-      ? "Aucun titre pour ces filtres."
-      : `Aucun titre ici : lancez un scan ${SRV_DE} ou choisissez un autre statut.`));
+      ? L("Aucun titre pour ces filtres.")
+      : L`Aucun titre ici : lancez un scan ${SRV_DE} ou choisissez un autre statut.`));
   }
   renderPager($("#pager-top"), d.total, pages);
   renderPager($("#pager-bottom"), d.total, pages);
@@ -548,11 +568,12 @@ async function runScan() {
   const other = $("#libs-scan");
   const label = other ? [...other.childNodes] : [];
   $("#scan").disabled = true;
-  $("#scan").replaceChildren(scanLabel[0], "Scan en cours…");
-  if (other) { other.disabled = true; other.replaceChildren(label[0], "Scan en cours…"); }
+  $("#scan").replaceChildren(scanLabel[0], L("Scan en cours…"));
+  if (other) { other.disabled = true; other.replaceChildren(label[0], L("Scan en cours…")); }
   try {
     const r = await api("/api/scan", { method: "POST" });
-    toast(`${r.total} titre(s) lus dans ${SRV}` + (r.badges_new ? ` · ${plural(r.badges_new, "affiche")} aux badges à refaire` : ""), true);
+    toast(nt(r.total, "{n} titre lu dans {srv}", "{n} titres lus dans {srv}")
+      + (r.badges_new ? nt(r.badges_new, " · {n} affiche aux badges à refaire", " · {n} affiches aux badges à refaire") : ""), true);
     F.page = 1;
     writeUrl(false);
     await loadItems();
@@ -570,16 +591,16 @@ $("#scan").addEventListener("click", guard(runScan));
 let lastScan = 0;
 function ago(t) {
   const m = Math.max(0, Math.round((Date.now() / 1000 - t) / 60));
-  if (m < 1) return "à l'instant";
-  if (m < 60) return `il y a ${m} min`;
+  if (m < 1) return L("à l'instant");
+  if (m < 60) return L`il y a ${m} min`;
   const h = Math.round(m / 60);
-  if (h < 48) return `il y a ${h} h`;
-  return `il y a ${Math.round(h / 24)} jours`;
+  if (h < 48) return L`il y a ${h} h`;
+  return L`il y a ${Math.round(h / 24)} jours`;
 }
 function showScanAgo() {
-  $("#scan-ago").textContent = lastScan ? ago(lastScan) : "jamais scanné";
-  $("#scan-ago").title = lastScan ? "Dernier scan : " + new Date(lastScan * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }) : "";
-  $("#scan-when").textContent = lastScan ? "Dernier scan " + ago(lastScan) : "Jamais scanné";
+  $("#scan-ago").textContent = lastScan ? ago(lastScan) : L("jamais scanné");
+  $("#scan-ago").title = lastScan ? L("Dernier scan : ") + new Date(lastScan * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" }) : "";
+  $("#scan-when").textContent = lastScan ? L("Dernier scan ") + ago(lastScan) : L("Jamais scanné");
 }
 setInterval(() => { if (!$("#tab-items").hidden) showScanAgo(); }, 60000);
 
@@ -603,7 +624,7 @@ const defaultStyle = (item) => ({
   logo: { enabled: false, ref: "", width: 70, height: 22, position: "bottom", offset: isSeason(item) ? -150 : 0,
     align: "center", shadow: true, mono_on: false, mono_color: "#ffffff" },
   // Numéro de saison en grand (saisons seulement) : « {n} » devient le numéro, la saison 0 prend le texte des spéciaux.
-  season: textLayer({ enabled: isSeason(item), text: "SAISON {n}", special: "SPÉCIAUX", size: 110 }),
+  season: textLayer({ enabled: isSeason(item), text: "SAISON {n}", special: L("SPÉCIAUX"), size: 110 }),
   // Badges de qualité lus dans Emby au scan (films) : ceux cochés ici sont posés dans le coin choisi.
   badges: { enabled: false, corner: "top-right", size: 34, color: "#ffffff", bg: "#000000", opacity: 70,
     show_4k: true, show_hdr: true, show_dv: true, show_atmos: true },
@@ -742,8 +763,8 @@ async function openDrawer(id, push = true) {
   showBadgesNotice(d);
   showReposeNotice(d);
   const t = d.target;
-  $("#d-target").textContent = t.api_only || (t.error ? "Écriture impossible : " + t.error
-    : `Fichier visé : ${t.dir}/${t.file}${t.dir_exists ? "" : " (dossier introuvable pour l'outil)"}`);
+  $("#d-target").textContent = t.api_only || (t.error ? L("Écriture impossible : ") + t.error
+    : L`Fichier visé : ${t.dir}/${t.file}${t.dir_exists ? "" : L(" (dossier introuvable pour l'outil)")}`);
   $("#d-target").title = t.reason || "";
   $("#p-hint").hidden = true; showResult("");
   $("#c-lang").value = "";
@@ -759,10 +780,10 @@ async function openDrawer(id, push = true) {
   showTab(d.status === "redhead" ? "import" : "tpdb");
   updateActions();
   showDrawer(true);
-  const cur = thumb("emby", d.id, `/api/emby-image/${d.id}?w=200&v=${Date.now()}`, "Affiche actuelle");
+  const cur = thumb("emby", d.id, `/api/emby-image/${d.id}?w=200&v=${Date.now()}`, L("Affiche actuelle"));
   const box = el("div", { class: "thumbs" }, cur);
   if (isSeason(d) && d.parent_id) { // fond d'une saison : l'affiche de la série, retouchée avec le numéro
-    S.seriesFig = thumb("emby", d.parent_id, `/api/emby-image/${d.parent_id}?w=200&v=${Date.now()}`, "Affiche de la série");
+    S.seriesFig = thumb("emby", d.parent_id, `/api/emby-image/${d.parent_id}?w=200&v=${Date.now()}`, L("Affiche de la série"));
     box.append(S.seriesFig);
   } else S.seriesFig = null;
   $("#c-current").replaceChildren(box);
@@ -789,11 +810,11 @@ async function loadNeighbors(id) {
   for (const k of ["prev", "next"]) {
     const n = d[k], b = $("#d-" + k);
     b.disabled = !n;
-    b.title = n ? `${k === "prev" ? "Précédent" : "Suivant"} : ${n.display}${n.year ? ` (${n.year})` : ""} (${k === "prev" ? "←" : "→"})` : "";
+    b.title = n ? `${k === "prev" ? L("Précédent") : L("Suivant")} : ${n.display}${n.year ? ` (${n.year})` : ""} (${k === "prev" ? "←" : "→"})` : "";
   }
   $("#d-pos").textContent = `${d.position} / ${d.total}`;
   $("#a-go-next").disabled = !d.next;
-  $("#a-go-next").title = d.next ? `Enregistrer, puis ouvrir ${d.next.display} (Ctrl + Entrée)` : "Dernier titre de la liste";
+  $("#a-go-next").title = d.next ? L`Enregistrer, puis ouvrir ${d.next.display} (Ctrl + Entrée)` : L("Dernier titre de la liste");
 }
 function goNeighbor(k) {
   if (!NB[k]) return;
@@ -858,7 +879,7 @@ $("#d-next").addEventListener("click", () => goNeighbor("next"));
 // ThePosterDB : page 1 à l'ouverture ; « Voir plus » charge la page suivante, sur clic seulement.
 const TP = { page: 1, results: [], user: "", title: null, cached: true };
 function tpdbThumb(r) {
-  const f = thumb("tpdb", String(r.id), r.thumb || "", r.user || "artiste inconnu");
+  const f = thumb("tpdb", String(r.id), r.thumb || "", r.user || L("artiste inconnu"));
   f.querySelector("img").referrerPolicy = "no-referrer";
   if (r.mine) f.classList.add("mine");
   return f;
@@ -867,20 +888,20 @@ function tpdbMessage() {
   const n = TP.results.length, mine = TP.results.filter((r) => r.mine).length, t = TP.title;
   const name = `${t.name}${t.year ? ` (${t.year})` : ""}`;
   $("#c-tpdb-msg").replaceChildren(
-    n ? `${n} affiche(s) les plus téléchargées` + (!TP.user ? "" : mine ? `, dont ${mine} de ${TP.user}` : `, aucune de ${TP.user}`) + " · " : "Aucune affiche · ",
-    el("a", { href: t.url, target: "_blank", rel: "noopener noreferrer" }, `${name} sur ThePosterDB`),
-    TP.cached ? " (résultat gardé en mémoire)" : "");
+    n ? L`${n} affiche(s) les plus téléchargées` + (!TP.user ? "" : mine ? L`, dont ${mine} de ${TP.user}` : L`, aucune de ${TP.user}`) + " · " : L("Aucune affiche · "),
+    el("a", { href: t.url, target: "_blank", rel: "noopener noreferrer" }, L`${name} sur ThePosterDB`),
+    TP.cached ? L(" (résultat gardé en mémoire)") : "");
 }
 async function loadTpdb(refresh, page = 1) {
   const id = S.item.id, box = $("#c-tpdb"), msg = $("#c-tpdb-msg"), more = $("#c-tpdb-more");
   more.hidden = true;
-  if (page === 1) { box.replaceChildren(); msg.textContent = "Recherche sur ThePosterDB…"; }
-  else { more.hidden = false; more.disabled = true; more.textContent = "Chargement…"; }
+  if (page === 1) { box.replaceChildren(); msg.textContent = L("Recherche sur ThePosterDB…"); }
+  else { more.hidden = false; more.disabled = true; more.textContent = L("Chargement…"); }
   let d;
   try {
     d = await api(`/api/items/${id}/tpdb?refresh=${refresh ? "true" : "false"}&page=${page}`);
   } finally {
-    more.disabled = false; more.textContent = "Voir plus";
+    more.disabled = false; more.textContent = L("Voir plus");
   }
   if (S.item.id !== id) return;
   if (!d.enabled || d.unsupported) {  // désactivé, ou collection (ThePosterDB n'est pas interrogé)
@@ -892,7 +913,7 @@ async function loadTpdb(refresh, page = 1) {
     msg.textContent = d.error; setCount("tpdb", 0); return;
   }
   if (!d.title) {
-    msg.textContent = `Aucun titre trouvé sur ThePosterDB pour « ${d.searched.join(" » / « ")} ».`;
+    msg.textContent = L`Aucun titre trouvé sur ThePosterDB pour « ${d.searched.join(" » / « ")} ».`;
     setCount("tpdb", 0); return;
   }
   if (page === 1) Object.assign(TP, { results: [], user: d.user, title: d.title, cached: d.cached });
@@ -904,7 +925,7 @@ async function loadTpdb(refresh, page = 1) {
   box.append(...fresh.map(tpdbThumb));
   tpdbMessage();
   more.hidden = !d.more;
-  more.title = `Page ${page + 1} sur ThePosterDB (une requête)`;
+  more.title = L`Page ${page + 1} sur ThePosterDB (une requête)`;
   setCount("tpdb", TP.results.length);
 }
 $("#c-tpdb-more").addEventListener("click", guard(() => loadTpdb(false, TP.page + 1)));
@@ -917,16 +938,16 @@ async function loadFanart() {
   if (S.item.id !== id) return;
   $("#t-fanart").hidden = !d.enabled;
   if (!d.enabled) { setCount("fanart", null); return; }
-  $("#c-fanart-msg").textContent = d.error || (d.results.length ? "" : "Aucune affiche sur Fanart.tv pour ce titre.");
+  $("#c-fanart-msg").textContent = d.error || (d.results.length ? "" : L("Aucune affiche sur Fanart.tv pour ce titre."));
   $("#c-fanart").replaceChildren(...d.results.map((p) =>
-    thumb("fanart", p.url, p.thumb, `${(LANG_NAMES[p.lang] || p.lang).toLowerCase()} · ${p.likes} j'aime`)));
+    thumb("fanart", p.url, p.thumb, L`${(LANG_NAMES[p.lang] || p.lang).toLowerCase()} · ${p.likes} j'aime`)));
   setCount("fanart", d.results.length);
 }
 
 // Correspondance TMDB du titre (la série pour une saison, choix du 15 décembre 2026) : d'après le serveur,
 // choisie à la main, devinée d'après le titre, ou aucune. « Changer » cherche sur TMDB pour choisir le bon titre ;
 // le choix est gardé dans Postero (affiches TMDB, Fanart.tv, affiches importées, lot), jamais écrit dans le serveur.
-const TM_KIND = { movie: "film", tv: "série", collection: "saga" };
+const TM_KIND = { movie: "film", tv: L("série"), collection: "saga" };
 const tmName = (t, y) => t ? `${t}${y ? ` (${y})` : ""}` : "";
 function renderMatch(m) {
   S.match = m;
@@ -934,21 +955,21 @@ function renderMatch(m) {
   if (!m) { closeTmSearch(false); return; }
   const tmdbLink = (id) => el("a", { href: `https://www.themoviedb.org/${m.kind}/${id}`, target: "_blank", rel: "noopener noreferrer" }, `n° ${id}`);
   const src = {
-    emby: [`D'après ${SRV}`],
-    manual: ["Choisie à la main", m.emby ? `${SRV} indiquait n° ${m.emby}` : ""],
-    guess: ["Devinée d'après le titre : à vérifier"],
-    none: [`${SRV} n'a pas de numéro TMDB pour ce titre`],
+    emby: [L`D'après ${SRV}`],
+    manual: [L("Choisie à la main"), m.emby ? L`${SRV} indiquait n° ${m.emby}` : ""],
+    guess: [L("Devinée d'après le titre : à vérifier")],
+    none: [L`${SRV} n'a pas de numéro TMDB pour ce titre`],
   }[m.source].filter(Boolean);
-  $("#tm-name").textContent = m.id ? tmName(m.title, m.year) || `n° ${m.id}` : "Aucune correspondance TMDB";
-  const parts = [m.series ? "Pour toute la série" : "", ...src].filter(Boolean).join(" · ");
+  $("#tm-name").textContent = m.id ? tmName(m.title, m.year) || `n° ${m.id}` : L("Aucune correspondance TMDB");
+  const parts = [m.series ? L("Pour toute la série") : "", ...src].filter(Boolean).join(" · ");
   $("#tm-src").replaceChildren(parts, ...(m.id ? [" · ", tmdbLink(m.id)] : []));
   $("#tm-match").classList.toggle("guess", m.source === "guess" || m.source === "none");
-  $("#tm-change").textContent = m.id ? "Changer" : "Chercher";
-  $("#tm-search-h").textContent = m.series ? "Chercher la série sur TMDB" : `Chercher le bon titre sur TMDB`;
+  $("#tm-change").textContent = m.id ? L("Changer") : L("Chercher");
+  $("#tm-search-h").textContent = m.series ? L("Chercher la série sur TMDB") : L`Chercher le bon titre sur TMDB`;
   $(".tm-form").classList.toggle("no-year", m.kind === "collection");
   const reset = $("#tm-reset");
   reset.hidden = m.source !== "manual";
-  reset.textContent = m.emby ? `Revenir à la correspondance ${SRV_DE}` : "Oublier ce choix";
+  reset.textContent = m.emby ? L`Revenir à la correspondance ${SRV_DE}` : L("Oublier ce choix");
   if (!$("#tm-search").hidden && $("#tm-search").dataset.item !== S.item.id) closeTmSearch(false);
 }
 function openTmSearch() {
@@ -971,19 +992,19 @@ function closeTmSearch(focus = true) {
 async function tmSearch() {
   const id = S.item.id, q = $("#tm-q").value.trim(), y = $("#tm-y").value.trim();
   if (!q) return;
-  $("#tm-msg").textContent = "Recherche sur TMDB…";
+  $("#tm-msg").textContent = L("Recherche sur TMDB…");
   const p = { q, ...(/^\d{4}$/.test(y) && S.match.kind !== "collection" ? { year: y } : {}) };
   let d;
   try { d = await api(`/api/items/${id}/tmdb/search?` + new URLSearchParams(p)); }
   catch (e) { if (S.item.id === id) $("#tm-msg").textContent = e.message; return; }
   if (S.item.id !== id) return;
   const m = S.match;
-  $("#tm-msg").textContent = d.results.length ? `${d.results.length} résultat${d.results.length > 1 ? "s" : ""} sur TMDB.`
-    : "Aucun résultat sur TMDB." + (p.year ? " Essayez sans l'année." : "");
+  $("#tm-msg").textContent = d.results.length ? nt(d.results.length, "{n} résultat sur TMDB.", "{n} résultats sur TMDB.")
+    : L("Aucun résultat sur TMDB.") + (p.year ? L(" Essayez sans l'année.") : "");
   $("#tm-res").replaceChildren(...d.results.map((r) => {
     const cur = r.id === m.id, emby = r.id === m.emby && m.source === "manual";
     const sub = [r.original && r.original !== r.title ? r.original : "", TM_KIND[m.kind],
-      cur ? (m.source === "guess" ? "deviné" : "actuel") : "", emby ? `celui ${SRV_DE}` : ""].filter(Boolean).join(" · ");
+      cur ? (m.source === "guess" ? L("deviné") : L("actuel")) : "", emby ? L`celui ${SRV_DE}` : ""].filter(Boolean).join(" · ");
     return el("li", {}, el("button", {
       type: "button", class: "tm-pick" + (cur ? " cur" : ""), "aria-current": cur ? "true" : null,
       onclick: guard(() => tmPick(r.id, cur)),
@@ -998,7 +1019,7 @@ async function tmPick(tmdb, cur) {
   if (cur && S.match.source !== "guess") { closeTmSearch(); return; }
   await api(`/api/items/${S.item.id}/tmdb`, { json: { tmdb } });
   closeTmSearch();
-  toast("Correspondance TMDB enregistrée", true);
+  toast(L("Correspondance TMDB enregistrée"), true);
   await refreshMatch();
 }
 async function refreshMatch() {
@@ -1012,13 +1033,13 @@ $("#tm-search").addEventListener("keydown", (e) => { if (e.key === "Escape") { e
 $("#tm-reset").addEventListener("click", guard(async () => {
   await api(`/api/items/${S.item.id}/tmdb`, { json: { tmdb: null } });
   closeTmSearch();
-  toast(S.match?.emby ? `Correspondance ${SRV_DE} rétablie` : "Choix oublié", true);
+  toast(S.match?.emby ? L`Correspondance ${SRV_DE} rétablie` : L("Choix oublié"), true);
   await refreshMatch();
 }));
 
 async function loadCandidates() {
   const id = S.item.id;
-  $("#c-redhead").replaceChildren(el("span", { class: "muted" }, "Chargement…"));
+  $("#c-redhead").replaceChildren(el("span", { class: "muted" }, L("Chargement…")));
   $("#c-tmdb").replaceChildren();
   $("#c-tmdb-err").textContent = "";
   const [d] = await Promise.all([
@@ -1026,7 +1047,7 @@ async function loadCandidates() {
   if (S.item.id !== id) return;
   $("#c-redhead").replaceChildren(...(d.redhead.length
     ? d.redhead.map((r) => thumb("import", r.rel, `/api/import/image?rel=${encodeURIComponent(r.rel)}&w=200`, `${r.title} ${r.year || ""} · ${r.score}`))
-    : [el("span", { class: "muted" }, "Aucune affiche importée ne correspond.")]));
+    : [el("span", { class: "muted" }, L("Aucune affiche importée ne correspond."))]));
   $("#c-tmdb-err").textContent = d.tmdb_error || "";
   renderMatch(d.match);
   $("#t-tmdb").hidden = d.tmdb_enabled === false;  // TMDB coupé dans les Réglages : pas d'onglet
@@ -1047,11 +1068,11 @@ async function loadManual(id = S.item.id, select = "") {
   if (S.item.id !== id) return;
   S.nManual = d.images.length;
   $("#c-manual").replaceChildren(...d.images.map((m) => {
-    const f = thumb("manual", m.ref, manualSrc(m.ref, 200), `ajoutée · ${m.width}×${m.height}`);
-    const del = el("button", { type: "button", class: "m-del", title: "Retirer cette image", "aria-label": "Retirer cette image" }, "✕");
+    const f = thumb("manual", m.ref, manualSrc(m.ref, 200), L`ajoutée · ${m.width}×${m.height}`);
+    const del = el("button", { type: "button", class: "m-del", title: L("Retirer cette image"), "aria-label": L("Retirer cette image") }, "✕");
     del.addEventListener("click", guard(async (e) => {
       e.stopPropagation();
-      if (!confirm("Retirer cette image ajoutée ?")) return;
+      if (!confirm(L("Retirer cette image ajoutée ?"))) return;
       await api("/api/manual?ref=" + encodeURIComponent(m.ref), { method: "DELETE" });
       if (S.source?.kind === "manual" && S.source.ref === m.ref) S.source = null;
       await loadManual();
@@ -1065,11 +1086,11 @@ async function loadManual(id = S.item.id, select = "") {
 async function addManual(send) {
   const id = S.item.id;
   showTab("import", true);
-  toast("Ajout de l'image…", true);
+  toast(L("Ajout de l'image…"), true);
   const r = await send(id);
   if (S.item.id !== id) return;
   await loadManual(id, r.ref);
-  toast("Image ajoutée", true);
+  toast(L("Image ajoutée"), true);
 }
 const addUrl = (url) => addManual((id) => api(`/api/items/${id}/manual/url`, { json: { url } }));
 const addFile = (file) => addManual((id) => {
@@ -1107,15 +1128,15 @@ function renderTmdb() {
   const hide = !TM.showSmall && small.length < TM.all.length;
   const shown = hide ? TM.all.filter((p) => !p.small) : TM.all;
   $("#c-tmdb").replaceChildren(...shown.map((p) => {
-    const f = thumb("tmdb", p.file_path, p.thumb, `${p.lang} · ${p.width}×${p.height}`);
+    const f = thumb("tmdb", p.file_path, p.thumb, L`${p.lang} · ${p.width}×${p.height}`);
     if (p.small) f.classList.add("small-img");
     return f;
   }));
   const box = $("#c-tmdb-small");
   box.hidden = !small.length || small.length === TM.all.length;
   box.firstElementChild.textContent = hide
-    ? `Voir aussi ${small.length} affiche${small.length > 1 ? "s" : ""} de moins de ${TM.min} px de large`
-    : `Masquer les affiches de moins de ${TM.min} px`;
+    ? nt(small.length, "Voir aussi {n} affiche de moins de {w} px de large", "Voir aussi {n} affiches de moins de {w} px de large", { w: TM.min })
+    : L`Masquer les affiches de moins de ${TM.min} px`;
 }
 $("#c-tmdb-small button").addEventListener("click", () => { TM.showSmall = !TM.showSmall; renderTmdb(); });
 $("#c-lang").addEventListener("change", guard(() => Promise.all([loadCandidates(), loadFanart()])));
@@ -1124,19 +1145,19 @@ $("#d-back").addEventListener("click", () => closeDrawer());
 
 // Téléphone et tablette (maquette du 8 décembre 2026) : le choix de l'affiche se replie à la main en une ligne
 // (vignette choisie, sa source, « Changer ») pour arriver vite aux retouches ; replié, il le reste d'un titre à l'autre.
-const SRC_NAMES = { import: "Importée", manual: "Ajoutée", tpdb: "ThePosterDB", tmdb: "TMDB", fanart: "Fanart", emby: "Actuelle" };
+const SRC_NAMES = { import: L("Importée"), manual: L("Ajoutée"), tpdb: "ThePosterDB", tmdb: "TMDB", fanart: L("Fanart"), emby: L("Actuelle") };
 function srcSummary() {
   const fig = S.source && document.querySelector("#drawer .src figure.sel");
   const img = $("#src-sum img");
   img.hidden = !fig;
   if (fig) img.src = fig.querySelector("img")?.src || "";
   const cap = fig?.querySelector("figcaption")?.textContent.trim();
-  $("#src-sum b").textContent = !S.source ? "Aucune affiche choisie"
-    : S.source.kind === "emby" ? cap || "Affiche actuelle" : [SRC_NAMES[S.source.kind] || "Affiche", cap].filter(Boolean).join(" · ");
+  $("#src-sum b").textContent = !S.source ? L("Aucune affiche choisie")
+    : S.source.kind === "emby" ? cap || L("Affiche actuelle") : [SRC_NAMES[S.source.kind] || L("Affiche"), cap].filter(Boolean).join(" · ");
   // Les sources qui ont des affiches, avec leur nombre.
   const found = [...document.querySelectorAll("#drawer .src .tabs button[data-src]:not([hidden])")]
     .filter((b) => S.n?.[b.dataset.src] > 0).map((b) => b.textContent.replace(/\s+/g, " ").trim());
-  $("#src-sum small").textContent = found.length ? found.join(" · ") : "Aucune autre affiche trouvée";
+  $("#src-sum small").textContent = found.length ? found.join(" · ") : L("Aucune autre affiche trouvée");
 }
 function foldSources(on, save = true) {
   $("#drawer .src").classList.toggle("folded", on);
@@ -1216,10 +1237,10 @@ const textOn = (t) => t.enabled !== false;
 
 // Retouches par blocs : en cartes (un seul ouvert à la fois) ou en onglets, au choix dans les réglages
 // (sur l'appareil). Le résumé de chaque bloc dit son état ; un interrupteur active ou coupe la couche.
-const POS = { top: "haut", middle: "milieu", bottom: "bas" };
-const TAB_NAMES = { "Badges de qualité": "Badges", "Numéro de saison": "Saison" };
+const POS = { top: L("haut"), middle: L("milieu"), bottom: L("bas") };
+const TAB_NAMES = { [L("Badges de qualité")]: L("Badges"), [L("Numéro de saison")]: L("Saison") };
 const inspLayout = () => (store.get("postero.inspLayout") === "tabs" ? "tabs" : "cards");
-const short = (t) => { t = String(t || "").replace(/\s+/g, " ").trim(); return t ? (t.length > 22 ? t.slice(0, 21) + "…" : t) : "vide"; };
+const short = (t) => { t = String(t || "").replace(/\s+/g, " ").trim(); return t ? (t.length > 22 ? t.slice(0, 21) + "…" : t) : L("vide"); };
 const logoOn = () => S.style.logo.enabled && !!S.style.logo.ref;
 let HINTS = [], ACTIVE = [];
 function hints() {
@@ -1276,17 +1297,17 @@ function applyInspLayout() {
 // Réglages communs d'une couche de texte (textes 1 et 2, numéro de saison).
 function textFields(t) {
   return [
-    field("Police", select(t, "font", [["", "Par défaut"], ...S.fonts.map((f) => [f, f])]), "w4"),
-    field("Taille", num(t, "size", 10, 400)), field("Couleur", color(t, "color")),
-    field("Contour", num(t, "stroke", 0, 30), "", "Contour (px)"), field("Coul. contour", color(t, "stroke_color"), "", "Couleur du contour"),
-    field("Position", select(t, "position", [["top", "Haut"], ["middle", "Milieu"], ["bottom", "Bas"]])),
-    field("Décalage", num(t, "offset", -1500, 1500), "", "Décalage (px)"),
-    field("Alignement", select(t, "align", [["center", "Centré"], ["left", "Gauche"], ["right", "Droite"]])),
+    field(L("Police"), select(t, "font", [["", L("Par défaut")], ...S.fonts.map((f) => [f, f])]), "w4"),
+    field(L("Taille"), num(t, "size", 10, 400)), field(L("Couleur"), color(t, "color")),
+    field(L("Contour"), num(t, "stroke", 0, 30), "", L("Contour (px)")), field(L("Coul. contour"), color(t, "stroke_color"), "", L("Couleur du contour")),
+    field(L("Position"), select(t, "position", [["top", L("Haut")], ["middle", L("Milieu")], ["bottom", L("Bas")]])),
+    field(L("Décalage"), num(t, "offset", -1500, 1500), "", L("Décalage (px)")),
+    field(L("Alignement"), select(t, "align", [["center", L("Centré")], ["left", L("Gauche")], ["right", L("Droite")]])),
     el("div", { class: "f checks" },
-      el("label", { class: "toggle" }, check(t, "upper"), "Majuscules"),
-      el("label", { class: "toggle" }, check(t, "shadow"), "Ombre"),
-      el("label", { class: "toggle", title: "Le texte rétrécit pour tenir en deux lignes au plus" }, check(t, "fit"), "Taille automatique"),
-      el("label", { class: "toggle", title: "« Titre : sous-titre » ou « Titre - sous-titre » : le sous-titre passe à la ligne, plus petit" }, check(t, "split"), "Sous-titre à la ligne")),
+      el("label", { class: "toggle" }, check(t, "upper"), L("Majuscules")),
+      el("label", { class: "toggle" }, check(t, "shadow"), L("Ombre")),
+      el("label", { class: "toggle", title: L("Le texte rétrécit pour tenir en deux lignes au plus") }, check(t, "fit"), L("Taille automatique")),
+      el("label", { class: "toggle", title: L("« Titre : sous-titre » ou « Titre - sous-titre » : le sous-titre passe à la ligne, plus petit") }, check(t, "split"), L("Sous-titre à la ligne"))),
   ];
 }
 // Choix du logo TMDB (couche « Logo ») : vignettes sur un damier, la transparence se voit.
@@ -1294,13 +1315,13 @@ function renderLogos() {
   const box = $("#logo-pick");
   if (!box) return;
   const lo = S.style.logo;
-  if (S.logos == null) { box.replaceChildren(el("span", { class: "muted" }, "Chargement des logos…")); return; }
+  if (S.logos == null) { box.replaceChildren(el("span", { class: "muted" }, L("Chargement des logos…"))); return; }
   if (!S.logos.length) {
-    box.replaceChildren(el("span", { class: "muted" }, "Aucun logo TMDB pour ce titre : le texte 1 reste."));
+    box.replaceChildren(el("span", { class: "muted" }, L("Aucun logo TMDB pour ce titre : le texte 1 reste.")));
     return;
   }
   box.replaceChildren(...S.logos.map((l) => {
-    const f = el("figure", { class: l.file_path === lo.ref ? "sel" : "", title: `${l.lang} · ${l.width}×${l.height}` },
+    const f = el("figure", { class: l.file_path === lo.ref ? "sel" : "", title: L`${l.lang} · ${l.width}×${l.height}` },
       el("img", { src: l.thumb, loading: "lazy", alt: "" }), el("figcaption", {}, l.lang));
     f.addEventListener("click", () => {
       lo.ref = l.file_path; lo.enabled = true;
@@ -1318,76 +1339,76 @@ function buildStyle() {
   const st = S.style;
   HINTS = []; ACTIVE = [];
   const parts = [
-    section("Cadre", () => st.frame.enabled, () => st.frame.enabled ? `${st.frame.thickness} px` : "désactivé",
-      sw(st.frame, "Cadre autour de l'affiche"),
-      field("Épaisseur", num(st.frame, "thickness", 0, 200), "half", "Épaisseur (px)"), field("Couleur", color(st.frame, "color"), "half")),
-    section("Dégradé", () => st.gradient.enabled, () => st.gradient.enabled ? `${POS[st.gradient.position]} · ${st.gradient.opacity} %` : "désactivé",
-      sw(st.gradient, "Dégradé derrière le texte"),
-      field("Opacité %", num(st.gradient, "opacity", 0, 100), "half", "Opacité (%)"),
-      field("Hauteur %", num(st.gradient, "height", 5, 100), "half", "Hauteur (%)"),
-      field("Position", select(st.gradient, "position", [["bottom", "Bas"], ["top", "Haut"]]), "half"), field("Couleur", color(st.gradient, "color"), "half")),
+    section(L("Cadre"), () => st.frame.enabled, () => st.frame.enabled ? `${st.frame.thickness} px` : L("désactivé"),
+      sw(st.frame, L("Cadre autour de l'affiche")),
+      field(L("Épaisseur"), num(st.frame, "thickness", 0, 200), "half", L("Épaisseur (px)")), field(L("Couleur"), color(st.frame, "color"), "half")),
+    section(L("Dégradé"), () => st.gradient.enabled, () => st.gradient.enabled ? L`${POS[st.gradient.position]} · ${st.gradient.opacity} %` : L("désactivé"),
+      sw(st.gradient, L("Dégradé derrière le texte")),
+      field(L("Opacité %"), num(st.gradient, "opacity", 0, 100), "half", L("Opacité (%)")),
+      field(L("Hauteur %"), num(st.gradient, "height", 5, 100), "half", L("Hauteur (%)")),
+      field(L("Position"), select(st.gradient, "position", [["bottom", L("Bas")], ["top", L("Haut")]]), "half"), field(L("Couleur"), color(st.gradient, "color"), "half")),
   ];
   const lo = st.logo;
-  const logoToggle = sw(lo, "Logo du titre (TMDB) à la place du texte 1");
+  const logoToggle = sw(lo, L("Logo du titre (TMDB) à la place du texte 1"));
   logoToggle.id = "logo-on";
   logoToggle.addEventListener("input", () => { pickLogo(); renderLogos(); hints(); });
-  parts.push(section("Logo", logoOn, () => !lo.enabled ? "désactivé" : S.logos && !S.logos.length ? "aucun logo" : "à la place du texte 1", logoToggle,
-    el("p", { class: "note wide" }, S.model ? "Sur chaque titre, son logo TMDB à la place du texte 1. Ici, un logo d'exemple."
-      : "Logo du titre (TMDB), à la place du texte 1 : choisir un logo l'active."),
+  parts.push(section(L("Logo"), logoOn, () => !lo.enabled ? L("désactivé") : S.logos && !S.logos.length ? L("aucun logo") : L("à la place du texte 1"), logoToggle,
+    el("p", { class: "note wide" }, S.model ? L("Sur chaque titre, son logo TMDB à la place du texte 1. Ici, un logo d'exemple.")
+      : L("Logo du titre (TMDB), à la place du texte 1 : choisir un logo l'active.")),
     el("div", { id: "logo-pick", class: "thumbs logo-pick wide" }),
-    field("Largeur %", num(lo, "width", 10, 100), "", "Largeur max (%)"), field("Hauteur %", num(lo, "height", 5, 60), "", "Hauteur max (%)"),
-    field("Couleur", color(lo, "mono_color"), "", "Couleur unique (case « Une seule couleur »)"),
-    field("Position", select(lo, "position", [["top", "Haut"], ["middle", "Milieu"], ["bottom", "Bas"]])),
-    field("Décalage", num(lo, "offset", -1500, 1500), "", "Décalage (px)"),
-    field("Alignement", select(lo, "align", [["center", "Centré"], ["left", "Gauche"], ["right", "Droite"]])),
+    field(L("Largeur %"), num(lo, "width", 10, 100), "", L("Largeur max (%)")), field(L("Hauteur %"), num(lo, "height", 5, 60), "", L("Hauteur max (%)")),
+    field(L("Couleur"), color(lo, "mono_color"), "", L("Couleur unique (case « Une seule couleur »)")),
+    field(L("Position"), select(lo, "position", [["top", L("Haut")], ["middle", L("Milieu")], ["bottom", L("Bas")]])),
+    field(L("Décalage"), num(lo, "offset", -1500, 1500), "", L("Décalage (px)")),
+    field(L("Alignement"), select(lo, "align", [["center", L("Centré")], ["left", L("Gauche")], ["right", L("Droite")]])),
     el("div", { class: "f checks" },
-      el("label", { class: "toggle" }, check(lo, "shadow"), "Ombre"),
-      el("label", { class: "toggle", title: "Le logo prend la couleur choisie (sa forme est gardée)" }, check(lo, "mono_on"), "Une seule couleur"))));
+      el("label", { class: "toggle" }, check(lo, "shadow"), L("Ombre")),
+      el("label", { class: "toggle", title: L("Le logo prend la couleur choisie (sa forme est gardée)") }, check(lo, "mono_on"), L("Une seule couleur")))));
   st.texts.forEach((t, i) => {
     // Croix : vide le texte d'un geste ; le texte 1 vidé propose de remettre le nom du titre.
     const ta = bind(t, "text", el("textarea", { rows: 2 }, t.text));
-    const clear = el("button", { type: "button", class: "clear", "aria-label": "Vider le texte", title: "Vider le texte" }, "✕");
-    const back = el("button", { type: "button", class: "link back-title not-model" }, "Remettre le titre");
+    const clear = el("button", { type: "button", class: "clear", "aria-label": L("Vider le texte"), title: L("Vider le texte") }, "✕");
+    const back = el("button", { type: "button", class: "link back-title not-model" }, L("Remettre le titre"));
     const put = (v) => { ta.value = v; ta.dispatchEvent(new Event("input", { bubbles: true })); ta.focus(); };
     clear.addEventListener("click", () => put(""));
     back.addEventListener("click", () => put(titleOf(S.item)));
     const sync = () => { clear.hidden = !ta.value; back.hidden = i !== 0 || !!ta.value.trim(); };
     ta.addEventListener("input", sync); sync();
     // Modèle : le texte vient de chaque titre ; seuls ses réglages se modifient ici.
-    const mNote = S.model ? el("p", { class: "note wide" }, i === 0 ? "Le nom de chaque titre (ou le texte 1 de sa fiche)."
-      : "Le texte 2 se remplit dans la fiche d'un titre. Ici, « Texte 2 » montre sa place.") : "";
-    parts.push(section(`Texte ${i + 1}`, () => textOn(t) && !!String(t.text || "").trim() && !(i === 0 && logoOn()),
-      () => !textOn(t) ? "désactivé" : i === 0 && logoOn() ? "remplacé par le logo"
-        : S.model ? (i === 0 ? "nom du titre" : "texte de la fiche") : short(t.text), sw(t, `Texte ${i + 1} sur l'affiche`),
-      mNote, field("Texte", el("span", { class: "ta-wrap" }, ta, clear), "wide not-model"), back, ...textFields(t)));
+    const mNote = S.model ? el("p", { class: "note wide" }, i === 0 ? L("Le nom de chaque titre (ou le texte 1 de sa fiche).")
+      : L("Le texte 2 se remplit dans la fiche d'un titre. Ici, « Texte 2 » montre sa place.")) : "";
+    parts.push(section(L`Texte ${i + 1}`, () => textOn(t) && !!String(t.text || "").trim() && !(i === 0 && logoOn()),
+      () => !textOn(t) ? L("désactivé") : i === 0 && logoOn() ? L("remplacé par le logo")
+        : S.model ? (i === 0 ? L("nom du titre") : L("texte de la fiche")) : short(t.text), sw(t, L`Texte ${i + 1} sur l'affiche`),
+      mNote, field(L("Texte"), el("span", { class: "ta-wrap" }, ta, clear), "wide not-model"), back, ...textFields(t)));
   });
   const ba = st.badges;
   const qs = quality(S.item);
-  parts.push(section("Badges de qualité", () => ba.enabled, () => !ba.enabled ? "désactivé"
-    : qualityBadges(S.item, ba).join(" · ").replace("DV", "Dolby Vision").replace("ATMOS", "Atmos") || "aucun pour ce titre",
-    sw(ba, `Badges 4K, HDR, Dolby Vision, Atmos (lus dans ${SRV})`),
-    el("p", { class: "note wide" }, qs.length ? `${S.model ? "Affiche d'exemple" : "Ce titre"} : ${qs.join(", ").replace("DV", "Dolby Vision").replace("ATMOS", "Atmos")}.`
-      : S.item.type === "Movie" ? "Aucune qualité particulière connue pour ce film (relancez un scan si besoin)." : "Les badges ne concernent que les films."),
+  parts.push(section(L("Badges de qualité"), () => ba.enabled, () => !ba.enabled ? L("désactivé")
+    : qualityBadges(S.item, ba).join(" · ").replace("DV", "Dolby Vision").replace("ATMOS", "Atmos") || L("aucun pour ce titre"),
+    sw(ba, L`Badges 4K, HDR, Dolby Vision, Atmos (lus dans ${SRV})`),
+    el("p", { class: "note wide" }, qs.length ? `${S.model ? L("Affiche d'exemple") : L("Ce titre")} : ${qs.join(", ").replace("DV", "Dolby Vision").replace("ATMOS", "Atmos")}.`
+      : S.item.type === "Movie" ? L("Aucune qualité particulière connue pour ce film (relancez un scan si besoin).") : L("Les badges ne concernent que les films.")),
     el("div", { class: "f checks" },
       el("label", { class: "toggle" }, check(ba, "show_4k"), "4K"), el("label", { class: "toggle" }, check(ba, "show_hdr"), "HDR"),
       el("label", { class: "toggle" }, check(ba, "show_dv"), "Dolby Vision"), el("label", { class: "toggle" }, check(ba, "show_atmos"), "Atmos")),
-    field("Coin", select(ba, "corner", [["top-right", "En haut à droite"], ["top-left", "En haut à gauche"],
-      ["bottom-right", "En bas à droite"], ["bottom-left", "En bas à gauche"]]), "w4"),
-    field("Taille", num(ba, "size", 16, 120)), field("Fond %", num(ba, "opacity", 0, 100), "", "Opacité du fond (%)"),
-    field("Coul. texte", color(ba, "color"), "", "Couleur du texte"), field("Coul. fond", color(ba, "bg"), "", "Couleur du fond")));
+    field(L("Coin"), select(ba, "corner", [["top-right", L("En haut à droite")], ["top-left", L("En haut à gauche")],
+      ["bottom-right", L("En bas à droite")], ["bottom-left", L("En bas à gauche")]]), "w4"),
+    field(L("Taille"), num(ba, "size", 16, 120)), field(L("Fond %"), num(ba, "opacity", 0, 100), "", L("Opacité du fond (%)")),
+    field(L("Coul. texte"), color(ba, "color"), "", L("Couleur du texte")), field(L("Coul. fond"), color(ba, "bg"), "", L("Couleur du fond"))));
   if (isSeason(S.item)) {
     const se = st.season;
     const bg = el("button", { type: "button", class: "small wide not-model", disabled: !S.seriesFig,
-      title: "L'affiche actuelle de la série, avec le numéro de saison par-dessus" }, "Prendre l'affiche de la série comme fond");
+      title: L("L'affiche actuelle de la série, avec le numéro de saison par-dessus") }, L("Prendre l'affiche de la série comme fond"));
     bg.addEventListener("click", () => { if (S.seriesFig) { showTab("emby", true); S.seriesFig.click(); } });
-    parts.push(section("Numéro de saison", () => se.enabled, () => se.enabled
-      ? short(S.item.idx === 0 ? se.special : String(se.text).replaceAll("{n}", S.item.idx ?? "?")) : "désactivé",
-      sw(se, "Numéro de saison en grand"),
-      field("Texte ({n} = numéro)", bind(se, "text", el("input", { value: se.text })), "half", "Texte (« {n} » devient le numéro)"),
-      field("Saison 0 (spéciaux)", bind(se, "special", el("input", { value: se.special })), "half", "Texte de la saison 0 (spéciaux)"),
+    parts.push(section(L("Numéro de saison"), () => se.enabled, () => se.enabled
+      ? short(S.item.idx === 0 ? se.special : String(se.text).replaceAll("{n}", S.item.idx ?? "?")) : L("désactivé"),
+      sw(se, L("Numéro de saison en grand")),
+      field(L("Texte ({n} = numéro)"), bind(se, "text", el("input", { value: se.text })), "half", L("Texte (« {n} » devient le numéro)")),
+      field(L("Saison 0 (spéciaux)"), bind(se, "special", el("input", { value: se.special })), "half", L("Texte de la saison 0 (spéciaux)")),
       ...textFields(se), bg));
   }
-  const nav = el("nav", { class: "insp-tabs", role: "tablist", "aria-label": "Retouches" }, ...parts.map((d) => {
+  const nav = el("nav", { class: "insp-tabs", role: "tablist", "aria-label": L("Retouches") }, ...parts.map((d) => {
     const name = d.dataset.sec;
     const b = el("button", { type: "button", role: "tab", "data-sec": name },
       el("i", { class: "dot", "aria-hidden": "true" }), TAB_NAMES[name] || name);
@@ -1396,7 +1417,7 @@ function buildStyle() {
   }));
   $("#style").replaceChildren(nav, ...parts);
   // Bloc ouvert : celui choisi en dernier s'il existe pour ce titre, sinon le texte 1 (ou le logo).
-  openSec(S.sec ?? store.get("postero.inspSec") ?? (logoOn() ? "Logo" : "Texte 1"));
+  openSec(S.sec ?? store.get("postero.inspSec") ?? (logoOn() ? L("Logo") : "Texte 1"));
   applyInspLayout();
   renderLogos();
   hints();
@@ -1407,8 +1428,8 @@ function buildStyle() {
 async function loadPresets() {
   S.presets = await api("/api/presets");
   const names = Object.keys(S.presets);
-  $("#preset").replaceChildren(el("option", { value: "" }, "Modèle de style…"), ...names.map((n) => el("option", { value: n }, n)));
-  $("#sum-models").textContent = names.length ? plural(names.length, "modèle") : "Aucun modèle";
+  $("#preset").replaceChildren(el("option", { value: "" }, L("Modèle de style…")), ...names.map((n) => el("option", { value: n }, n)));
+  $("#sum-models").textContent = names.length ? nt(names.length, "{n} modèle", "{n} modèles") : L("Aucun modèle");
   if ($("#tab-settings").dataset.sub === "set-models" && !S.model) guard(renderModels)();
 }
 $("#preset").addEventListener("change", () => {
@@ -1430,30 +1451,30 @@ $("#style-reset").addEventListener("click", () => {
   if (S.source) $("#raw").checked = rawPref(prefKind());
   $("#preset").value = "";
   buildStyle(); schedulePreview(0);
-  toast("Réglages par défaut remis", true);
+  toast(L("Réglages par défaut remis"), true);
 });
 // Enregistrer comme modèle : bulle sous le bouton, nom prérempli avec le modèle choisi, résumé des réglages ;
 // un nom déjà pris avertit et le bouton devient « Mettre à jour ». Entrée enregistre, Échap ou un clic ailleurs ferme.
 function presetChips(st) {
   const out = [];
   const pos = { bottom: "bas", top: "haut", center: "milieu" };
-  if (st.frame?.enabled) out.push(`Cadre ${st.frame.thickness} px`);
-  if (st.gradient?.enabled) out.push(`Dégradé ${pos[st.gradient.position] || st.gradient.position} ${st.gradient.opacity} %`);
-  if (st.logo?.enabled) out.push("Logo");
+  if (st.frame?.enabled) out.push(L`Cadre ${st.frame.thickness} px`);
+  if (st.gradient?.enabled) out.push(L`Dégradé ${pos[st.gradient.position] || st.gradient.position} ${st.gradient.opacity} %`);
+  if (st.logo?.enabled) out.push(L("Logo"));
   st.texts.forEach((t, i) => {
     if (t.enabled === false || !String(t.text || "").trim() || (i === 0 && st.logo?.enabled)) return;
-    out.push(`Texte ${i + 1} : ${(t.font || "police par défaut").replace(/\.(ttf|otf)$/i, "")}, ${t.size} px`);
+    out.push(L`Texte ${i + 1} : ${(t.font || L("police par défaut")).replace(/\.(ttf|otf)$/i, "")}, ${t.size} px`);
   });
-  if (st.season?.enabled) out.push("Numéro de saison");
-  if (st.badges?.enabled) out.push("Badges");
-  return out.length ? out : ["Aucune retouche"];
+  if (st.season?.enabled) out.push(L("Numéro de saison"));
+  if (st.badges?.enabled) out.push(L("Badges"));
+  return out.length ? out : [L("Aucune retouche")];
 }
 const pop = $("#preset-pop");
 function presetPopSync() {
   const n = $("#pp-name").value.trim();
   const taken = !!n && Object.hasOwn(S.presets, n);
   $("#pp-warn").hidden = !taken;
-  $("#pp-ok").textContent = taken ? "Mettre à jour" : "Enregistrer";
+  $("#pp-ok").textContent = taken ? L("Mettre à jour") : L("Enregistrer");
 }
 function openPresetPop() {
   $("#pp-name").value = $("#preset").value;
@@ -1484,11 +1505,11 @@ pop.addEventListener("submit", guard(async (e) => {
   await api("/api/presets/" + encodeURIComponent(name), { method: "PUT", json: presetOut(styleOut(S.style, S.item)) });
   await loadPresets(); $("#preset").value = name;
   closePresetPop();
-  toast(update ? `Modèle « ${name} » mis à jour` : `Modèle « ${name} » enregistré`, true);
+  toast(update ? L`Modèle « ${name} » mis à jour` : L`Modèle « ${name} » enregistré`, true);
 }));
 $("#preset-del").addEventListener("click", guard(async () => {
   const n = $("#preset").value;
-  if (!n || !confirm(`Supprimer le modèle « ${n} » ?`)) return;
+  if (!n || !confirm(L`Supprimer le modèle « ${n} » ?`)) return;
   await api("/api/presets/" + encodeURIComponent(n), { method: "DELETE" });
   await loadPresets();
 }));
@@ -1497,13 +1518,13 @@ $("#preset-del").addEventListener("click", guard(async () => {
 // La page montre chaque modèle sur l'affiche d'exemple livrée avec Postero. « Modifier » ouvre la fiche en mode
 // modèle : l'aperçu en grand et les retouches, sans les sources ni l'écriture. L'exemple (film ou saison) ne
 // se pose jamais sur un titre ; le serveur le refuse aussi.
-const MODEL_LEAVE = "Quitter sans enregistrer les changements du modèle ?";
+const MODEL_LEAVE = L("Quitter sans enregistrer les changements du modèle ?");
 const SAMPLE_SRC = { kind: "sample", ref: "" };
-const SAMPLE_LOGO = { file_path: "sample", thumb: "/static/sample-logo.png", lang: "exemple", width: 1204, height: 301 };
+const SAMPLE_LOGO = { file_path: "sample", thumb: "/static/sample-logo.png", lang: L("exemple"), width: 1204, height: 301 };
 const M = { name: "", isNew: false, saved: "", ex: "movie", leaving: false };
 const sampleItem = (kind) => kind === "season"
-  ? { id: "sample", type: "Season", display: "Saison 1", series_name: "La Nuit des montagnes", idx: 1, quality: "" }
-  : { id: "sample", type: "Movie", display: "La Nuit des montagnes", quality: "4K,HDR" };
+  ? { id: "sample", type: "Season", display: L("Saison 1"), series_name: L("La Nuit des montagnes"), idx: 1, quality: "" }
+  : { id: "sample", type: "Movie", display: L("La Nuit des montagnes"), quality: "4K,HDR" };
 // Un modèle qui pose le numéro de saison se montre sur la saison d'exemple, les autres sur le film.
 const modelEx = (p) => (p?.season?.enabled ? "season" : "movie");
 function modelStyle(p, item) {
@@ -1515,17 +1536,17 @@ const modelCur = () => JSON.stringify(presetOut(styleOut(S.style, S.item)));
 const modelDirty = () => !!S.model && !M.leaving && (M.isNew || modelCur() !== M.saved);
 
 function modelHead() {
-  $("#d-title").textContent = `${M.isNew ? "Nouveau modèle" : "Modèle"} « ${M.name} »`;
+  $("#d-title").textContent = L`${M.isNew ? L("Nouveau modèle") : L("Modèle")} « ${M.name} »`;
   $("#d-meta").textContent = "";
-  $("#d-back span").textContent = " Modèles";
-  $("#d-back").title = "Retour aux modèles (Échap)";
+  $("#d-back span").textContent = L(" Modèles");
+  $("#d-back").title = L("Retour aux modèles (Échap)");
   $("#m-dup").hidden = M.isNew;
-  $("#m-del").textContent = M.isNew ? "Abandonner" : "Supprimer";
+  $("#m-del").textContent = M.isNew ? L("Abandonner") : L("Supprimer");
   document.querySelectorAll(".m-ex button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.ex === M.ex)));
 }
 function openModel(name, isNew = false) {
   const p = isNew ? null : S.presets[name];
-  if (!isNew && !p) { toast(`Aucun modèle « ${name} »`); return; }
+  if (!isNew && !p) { toast(L`Aucun modèle « ${name} »`); return; }
   Object.assign(M, { name, isNew, ex: modelEx(p), leaving: false });
   S.model = true;
   S.item = sampleItem(M.ex);
@@ -1546,7 +1567,7 @@ function endModel() {
   M.leaving = false;
   $("#drawer").classList.remove("model");
   $("#d-back span").textContent = " Titres";
-  $("#d-back").title = "Retour aux titres (Échap)";
+  $("#d-back").title = L("Retour aux titres (Échap)");
   S.item = null; S.source = null; S.logos = null;
   if ($("#tab-settings").dataset.sub === "set-models") guard(renderModels)();
 }
@@ -1591,7 +1612,7 @@ function presetGone(oldName, newName = "") {
   if (LQ.preset === oldName) { LQ.preset = newName; saveLq(); }
 }
 async function newModel() {
-  const n = await askName("Nouveau modèle", "", "Créer");
+  const n = await askName(L("Nouveau modèle"), "", L("Créer"));
   if (n) openModel(n, true);
 }
 async function saveModel() {
@@ -1599,11 +1620,11 @@ async function saveModel() {
   await api("/api/presets/" + encodeURIComponent(name), { method: "PUT", json: presetOut(styleOut(S.style, S.item)) });
   M.isNew = false; M.saved = modelCur();
   await loadPresets();
-  toast(created ? `Modèle « ${name} » créé` : `Modèle « ${name} » enregistré`, true);
+  toast(created ? L`Modèle « ${name} » créé` : L`Modèle « ${name} » enregistré`, true);
   closeDrawer();
 }
 async function renameModel(name, inEditor = false) {
-  const n = await askName("Renommer le modèle", name, "Renommer", name);
+  const n = await askName(L("Renommer le modèle"), name, L("Renommer"), name);
   if (!n) return;
   if (!(inEditor && M.isNew)) {
     await api(`/api/presets/${encodeURIComponent(name)}/rename`, { json: { name: n } });
@@ -1611,27 +1632,27 @@ async function renameModel(name, inEditor = false) {
     await loadPresets();
   }
   if (inEditor) { M.name = n; modelHead(); history.replaceState({ model: n }, ""); }
-  toast(`Modèle renommé en « ${n} »`, true);
+  toast(L`Modèle renommé en « ${n} »`, true);
 }
 // Depuis la page : une copie tout de suite. Depuis l'éditeur : les réglages en cours sous un autre nom, et
 // l'éditeur continue sur la copie (le modèle d'origine ne change pas).
 async function dupModel(name, inEditor = false) {
-  const n = await askName("Dupliquer le modèle", `${name} (copie)`, "Dupliquer");
+  const n = await askName(L("Dupliquer le modèle"), L`${name} (copie)`, L("Dupliquer"));
   if (!n) return;
   const style = inEditor ? presetOut(styleOut(S.style, S.item)) : S.presets[name];
   await api("/api/presets/" + encodeURIComponent(n), { method: "PUT", json: style });
   if (inEditor) { Object.assign(M, { name: n, isNew: false }); M.saved = modelCur(); modelHead(); history.replaceState({ model: n }, ""); }
   await loadPresets();
-  toast(inEditor ? `Copie « ${n} » enregistrée : vous la modifiez` : `Copie « ${n} » enregistrée`, true);
+  toast(inEditor ? L`Copie « ${n} » enregistrée : vous la modifiez` : L`Copie « ${n} » enregistrée`, true);
 }
 async function deleteModel(name, inEditor = false) {
   if (inEditor && M.isNew) { M.leaving = true; closeDrawer(); return; }  // jamais enregistré : rien à supprimer
-  if (!confirm(`Supprimer le modèle « ${name} » ?`)) return;
+  if (!confirm(L`Supprimer le modèle « ${name} » ?`)) return;
   await api("/api/presets/" + encodeURIComponent(name), { method: "DELETE" });
   presetGone(name);
   if (inEditor) { M.leaving = true; closeDrawer(); }
   await loadPresets();
-  toast(`Modèle « ${name} » supprimé`, true);
+  toast(L`Modèle « ${name} » supprimé`, true);
 }
 $("#m-cancel").addEventListener("click", () => closeDrawer());
 $("#m-save").addEventListener("click", guard(saveModel));
@@ -1655,7 +1676,7 @@ function toggleMdMenu(btn, name) {
   const item = (label, fn, cls = "") => el("button", { type: "button", role: "menuitem", class: cls,
     onclick: () => { closeMdMenu(); guard(fn)(); } }, label);
   const m = el("div", { class: "md-menu", role: "menu" },
-    item("Renommer", () => renameModel(name)), item("Dupliquer", () => dupModel(name)), item("Supprimer", () => deleteModel(name), "danger"));
+    item(L("Renommer"), () => renameModel(name)), item(L("Dupliquer"), () => dupModel(name)), item(L("Supprimer"), () => deleteModel(name), "danger"));
   btn.closest(".md-card").append(m);
   btn.setAttribute("aria-expanded", "true");
   mdMenu = { el: m, btn };
@@ -1675,18 +1696,18 @@ async function renderModels() {
     const st = modelStyle(S.presets[name], item);
     const img = el("img", { alt: "" });
     jobs.push([img, styleSend(st, item)]);
-    const more = el("button", { type: "button", class: "md-more", "aria-label": `Autres actions pour « ${name} »`, "aria-haspopup": "menu", "aria-expanded": "false" }, "⋯");
+    const more = el("button", { type: "button", class: "md-more", "aria-label": L`Autres actions pour « ${name} »`, "aria-haspopup": "menu", "aria-expanded": "false" }, "⋯");
     more.addEventListener("click", () => toggleMdMenu(more, name));
     return el("article", { class: "md-card" },
-      el("button", { type: "button", class: "md-pv", "aria-label": `Modifier le modèle « ${name} »`, onclick: () => openModel(name) }, img),
+      el("button", { type: "button", class: "md-pv", "aria-label": L`Modifier le modèle « ${name} »`, onclick: () => openModel(name) }, img),
       el("b", { title: name }, name),
       el("small", {}, presetChips(st).join(" · ")),
-      el("div", { class: "md-bt" }, el("button", { type: "button", onclick: () => openModel(name) }, "Modifier"), more));
+      el("div", { class: "md-bt" }, el("button", { type: "button", onclick: () => openModel(name) }, L("Modifier")), more));
   });
   $("#md-grid").replaceChildren(
-    ...(names.length ? [] : [el("p", { class: "muted md-empty" }, "Aucun modèle pour l'instant. Créez-en un ici, ou depuis la fiche d'un titre (« Enregistrer » au-dessus des retouches).")]),
+    ...(names.length ? [] : [el("p", { class: "muted md-empty" }, L("Aucun modèle pour l'instant. Créez-en un ici, ou depuis la fiche d'un titre (« Enregistrer » au-dessus des retouches)."))]),
     ...cards,
-    el("button", { type: "button", class: "md-card md-add", onclick: guard(newModel) }, el("span", { "aria-hidden": "true" }, "+"), "Nouveau modèle"));
+    el("button", { type: "button", class: "md-card md-add", onclick: guard(newModel) }, el("span", { "aria-hidden": "true" }, "+"), L("Nouveau modèle")));
   for (const [img, style] of jobs) {
     const key = JSON.stringify(style);
     let url = MD.cache.get(key);
@@ -1720,7 +1741,7 @@ async function renderFamily(d) {
   const [series, seasons] = await Promise.all([d.id === sid ? d : api("/api/items/" + sid), api(`/api/items/${sid}/seasons`)]);
   if (S.item?.id !== d.id) return;  // une autre fiche a été ouverte entre-temps
   if (!seasons.length) { box.hidden = true; return box.replaceChildren(); }
-  box.replaceChildren(famItem({ id: series.id, name: series.display, status: series.status }, "Série"),
+  box.replaceChildren(famItem({ id: series.id, name: series.display, status: series.status }, L("Série")),
     el("span", { class: "fam-sep", "aria-hidden": "true" }), ...seasons.map((x) => famItem(x)));
   box.hidden = false;
   box.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -1733,10 +1754,10 @@ function updateActions() {
   const st = STATUS[d.status];
   const fam = document.querySelector(`#d-family .fam[data-id="${d.id}"]`);  // même statut dans la rangée série et saisons
   if (fam) fam.querySelector(".fam-s").replaceChildren(el("span", { class: "dot st-" + d.status, "aria-hidden": "true" }),
-    famLabel(d.status, d.type === "Series" ? "Série" : ""));
+    famLabel(d.status, d.type === "Series" ? L("Série") : ""));
   $("#d-status").className = "chip st-" + d.status;
   $("#d-status").replaceChildren(el("span", { class: "dot" }), st[0].toUpperCase() + st.slice(1));
-  $("#a-ignore").textContent = d.status === "ignored" ? "Ne plus ignorer" : "Ignorer";
+  $("#a-ignore").textContent = d.status === "ignored" ? L("Ne plus ignorer") : L("Ignorer");
   $("#a-original").hidden = !d.applied_count;
   $("#a-group").hidden = d.type !== "Series";
   // Une collection n'a pas de dossier : son affiche part toujours par l'API d'Emby.
@@ -1782,17 +1803,17 @@ async function groupPreviews() {
   }
 }
 $("#a-group").addEventListener("click", guard(async () => {
-  if (!S.source) throw new Error("Choisissez d'abord une affiche (et ses retouches) pour la série");
+  if (!S.source) throw new Error(L("Choisissez d'abord une affiche (et ses retouches) pour la série"));
   const seasons = await api(`/api/items/${S.item.id}/seasons`);
   G.rows = [{ id: S.item.id, type: "Series", display: S.item.display, status: S.item.status },
     ...seasons.map((x) => ({ ...x, type: "Season" }))];
-  $("#g-title").textContent = `${S.item.display} : série et ${plural(seasons.length, "saison")}`;
+  $("#g-title").textContent = nt(seasons.length, "{name} : série et {n} saison", "{name} : série et {n} saisons", { name: S.item.display });
   $("#g-grid").replaceChildren(...G.rows.map((row) => {
     const box = el("input", { type: "checkbox", checked: row.status !== "ignored" });
     box.addEventListener("change", groupCount);
     row.box = box;
     row.fig = el("figure", {}, el("img", { alt: "" }),
-      el("figcaption", {}, el("label", { class: "toggle" }, box, row.type === "Series" ? "Série" : row.name),
+      el("figcaption", {}, el("label", { class: "toggle" }, box, row.type === "Series" ? L("Série") : row.name),
         el("span", { class: "chip st-" + row.status }, el("span", { class: "dot" }), STATUS[row.status])));
     return row.fig;
   }));
@@ -1803,31 +1824,32 @@ $("#a-group").addEventListener("click", guard(async () => {
 }));
 function groupCount() {
   const n = G.rows.filter((r) => r.box.checked).length;
-  $("#g-go").textContent = `Enregistrer tout (${n})`;
+  $("#g-go").textContent = L`Enregistrer tout (${n})`;
   $("#g-go").disabled = $("#g-sim").disabled = !n;
 }
 $("#g-num").addEventListener("change", guard(groupPreviews));
 $("#group").addEventListener("close", () => { G.req++; });
 async function groupApply(dry) {
   const rows = G.rows.filter((r) => r.box.checked);
-  if (!dry && !confirm(`Enregistrer ${plural(rows.length, "affiche")} (la série et ses saisons) ?\n\nLes anciennes affiches sont sauvegardées et chaque pose va au journal.`)) return;
+  if (!dry && !confirm(nt(rows.length, "Enregistrer {n} affiche (la série et ses saisons) ?\n\nLes anciennes affiches sont sauvegardées et chaque pose va au journal.",
+    "Enregistrer {n} affiches (la série et ses saisons) ?\n\nLes anciennes affiches sont sauvegardées et chaque pose va au journal."))) return;
   $("#g-go").disabled = $("#g-sim").disabled = true;
   const out = [], errs = [];
   let real = 0;
   for (const [i, row] of rows.entries()) {
     $("#g-out").className = "msg";
-    $("#g-out").replaceChildren(el("p", {}, `${dry ? "Simulation" : "Enregistrement"} : ${i + 1} / ${rows.length}…`));
+    $("#g-out").replaceChildren(el("p", {}, L`${dry ? L("Simulation") : L("Enregistrement")} : ${i + 1} / ${rows.length}…`));
     const body = { item_id: row.id, source: S.source, style: groupStyle(row), dry_run: dry };
     if ($("#a-mode").value) body.mode = $("#a-mode").value;
     try {
       const r = await api("/api/apply", { json: body });
-      if (r.dry_run) out.push(`${row.type === "Series" ? "Série" : row.name} : ` + (planLines(r.plan).join(" ") || "rien à écrire"));
+      if (r.dry_run) out.push(`${row.type === "Series" ? L("Série") : row.name} : ` + (planLines(r.plan).join(" ") || L("rien à écrire")));
       else real++;
     } catch (e) { errs.push(`${row.display} : ${e.message}`); }
   }
   groupCount();
   const kind = errs.length ? "err" : dry || !real ? "sim" : "ok";
-  const head = real ? `${plural(real, "affiche")} enregistrée${real > 1 ? "s" : ""}.` : "Simulation : rien n'a été écrit.";
+  const head = real ? nt(real, "{n} affiche enregistrée.", "{n} affiches enregistrées.") : L("Simulation : rien n'a été écrit.");
   $("#g-out").className = "msg " + kind;
   $("#g-out").replaceChildren(...[head, ...out, ...errs].map((l) => el("p", {}, l)));
   if (real) { loadItems().catch(() => {}); refreshItem().catch(() => {}); toast(head, !errs.length); }
@@ -1847,36 +1869,36 @@ function showResult(kind, ...lines) {
 function planLines(plan) {
   const out = [];
   if (plan.file) {
-    out.push(`Fichier : ${plan.file}` + (plan.dir_exists ? "" : " — dossier introuvable pour l'outil"));
-    if (plan.conflicts?.length) out.push(`${plan.conflicts.length} fichier(s) existant(s) remplacé(s), sauvegardé(s) avant.`);
+    out.push(L`Fichier : ${plan.file}` + (plan.dir_exists ? "" : L(" — dossier introuvable pour l'outil")));
+    if (plan.conflicts?.length) out.push(L`${plan.conflicts.length} fichier(s) existant(s) remplacé(s), sauvegardé(s) avant.`);
   }
-  if (plan.api) out.push(`${SRV} : l'image sera envoyée par l'API.`);
+  if (plan.api) out.push(L`${SRV} : l'image sera envoyée par l'API.`);
   return out;
 }
 
 async function doApply(dry) {
-  if (!S.source) throw new Error("Choisissez d'abord une affiche");
+  if (!S.source) throw new Error(L("Choisissez d'abord une affiche"));
   const body = { item_id: S.item.id, source: S.source, style: $("#raw").checked ? null : styleSend(), dry_run: dry };
   if ($("#a-mode").value) body.mode = $("#a-mode").value;
-  showResult("", dry ? "Simulation…" : "Enregistrement…");
+  showResult("", dry ? L("Simulation…") : L("Enregistrement…"));
   let r;
   try {
     r = await api("/api/apply", { json: body });
   } catch (e) {
-    showResult("err", `Erreur : ${e.message}`);
+    showResult("err", L`Erreur : ${e.message}`);
     return false;
   }
   if (r.dry_run) {
-    showResult("sim", "Simulation : rien n'a été écrit.", ...planLines(r.plan));
+    showResult("sim", L("Simulation : rien n'a été écrit."), ...planLines(r.plan));
     return false;
   }
-  showResult("ok", "Enregistré.");
+  showResult("ok", L("Enregistré."));
   loadItems().catch(() => {}); refreshItem().catch(() => {});
   return true;
 }
 async function confirmWrite() {
   const cfg = await api("/api/settings");
-  return !cfg.dry_run || confirm("Le mode simulation est activé dans les réglages. Écrire quand même ?");
+  return !cfg.dry_run || confirm(L("Le mode simulation est activé dans les réglages. Écrire quand même ?"));
 }
 $("#a-sim").addEventListener("click", guard(() => doApply(true)));
 $("#a-go").addEventListener("click", guard(async () => {
@@ -1887,26 +1909,27 @@ $("#a-go-next").addEventListener("click", guard(async () => {
   const next = NB.next, name = S.item.display;
   if (!next || !(await confirmWrite())) return;
   if (!(await doApply(false))) return; // erreur : on reste sur le titre pour la voir
-  toast(`${name} : enregistré`, true);
+  toast(L`${name} : enregistré`, true);
   goNeighbor("next");
 }));
 $("#a-ignore").addEventListener("click", guard(async () => {
   if (S.item.status === "ignored") {
     await api(`/api/items/${S.item.id}/decision`, { json: { status: "todo" } });
-    toast("Ce titre n'est plus ignoré", true);
+    toast(L("Ce titre n'est plus ignoré"), true);
     await refreshItem();
     await loadItems();
     return;
   }
   await api(`/api/items/${S.item.id}/decision`, { json: { status: "ignored" } });
-  toast("Titre ignoré : retrouvez-le avec le statut « Ignorés »", true);
+  toast(L("Titre ignoré : retrouvez-le avec le statut « Ignorés »"), true);
   closeDrawer(); await loadItems();
 }));
 $("#a-original").addEventListener("click", guard(async () => {
   const n = S.item.applied_count;
-  if (!confirm(`Revenir à l'affiche d'avant Postero ? ${n > 1 ? `Les ${n} affiches posées` : "L'affiche posée"} pour ce titre ${n > 1 ? "seront retirées" : "sera retirée"} et les images d'origine remises en place.`)) return;
+  if (!confirm(n > 1 ? L("Revenir à l'affiche d'avant Postero ? Les {n} affiches posées pour ce titre seront retirées et les images d'origine remises en place.", { n })
+    : L("Revenir à l'affiche d'avant Postero ? L'affiche posée pour ce titre sera retirée et les images d'origine remises en place."))) return;
   const r = await api(`/api/items/${S.item.id}/restore-original`, { method: "POST" });
-  toast(r.restored > 1 ? `${r.restored} opérations annulées : affiche d'origine remise` : "Affiche d'origine remise", true);
+  toast(r.restored > 1 ? L`${r.restored} opérations annulées : affiche d'origine remise` : L("Affiche d'origine remise"), true);
   await loadItems();
   await openDrawer(S.item.id, false);
 }));
@@ -1914,21 +1937,21 @@ $("#a-original").addEventListener("click", guard(async () => {
 // --- import -------------------------------------------------------------------
 async function loadImportInfo() {
   const s = await api("/api/import/stats");
-  $("#import-info").textContent = `${s.count} fichier(s) indexé(s) dans ${s.dir}`;
+  $("#import-info").textContent = L`${s.count} fichier(s) indexé(s) dans ${s.dir}`;
   IB.refresh().catch(() => {});
 }
 
 // Dépôt de fichiers (glisser ou choisir) et réindexation du dossier.
 async function uploadImports(list) {
   const files = [...list].filter((f) => f.type.startsWith("image/") || /\.(jpe?g|png|webp)$/i.test(f.name));
-  if (!files.length) { toast("Aucune image JPEG, PNG ou WebP à ajouter"); return; }
+  if (!files.length) { toast(L("Aucune image JPEG, PNG ou WebP à ajouter")); return; }
   const fd = new FormData();
   for (const f of files) fd.append("files", f, f.name);
-  $("#import-info").textContent = `Envoi de ${plural(files.length, "fichier")}…`;
+  $("#import-info").textContent = nt(files.length, "Envoi de {n} fichier…", "Envoi de {n} fichiers…");
   try {
     const r = await api("/api/import/upload", { method: "POST", body: fd });
     const bad = r.refused.map((x) => `${x.name} (${x.reason})`).join(", ");
-    toast(`${plural(r.saved, "affiche")} ajoutée${r.saved > 1 ? "s" : ""}` + (bad ? ` ; refusé : ${bad}` : ""), !bad);
+    toast(nt(r.saved, "{n} affiche ajoutée", "{n} affiches ajoutées") + (bad ? L` ; refusé : ${bad}` : ""), !bad);
   } finally {
     await loadImportInfo();
     loadItems().catch(() => {});
@@ -1944,19 +1967,19 @@ drop.addEventListener("drop", (e) => {
 });
 $("#rescan").addEventListener("click", async () => {
   const r = await api("/api/import/rescan", { method: "POST" });
-  toast(`${plural(r.count, "fichier")} indexé${r.count > 1 ? "s" : ""}`, true);
+  toast(nt(r.count, "{n} fichier indexé", "{n} fichiers indexés"), true);
   await loadImportInfo();
   loadItems().catch(() => {});
 });
 
 // --- journal ------------------------------------------------------------------
 // Une ligne par affiche posée : miniature d'avant → miniature d'après, titre (ouvre sa page), date, source, mode.
-const SRC_LABEL = { tpdb: "ThePosterDB", tmdb: "TMDB", fanart: "Fanart.tv", import: "Import", manual: "Image ajoutée", get emby() { return `Image ${SRV_DE} retouchée`; } };
-const MODE_LABEL = { file: "fichier à côté du média", get api() { return `envoyée à ${SRV}`; }, get both() { return `fichier et envoi à ${SRV}`; } };
+const SRC_LABEL = { tpdb: "ThePosterDB", tmdb: "TMDB", fanart: "Fanart.tv", import: L("Import"), manual: L("Image ajoutée"), get emby() { return L`Image ${SRV_DE} retouchée`; } };
+const MODE_LABEL = { file: L("fichier à côté du média"), get api() { return L`envoyée à ${SRV}`; }, get both() { return L`fichier et envoi à ${SRV}`; } };
 function histThumb(h, which) {
-  const label = which === "before" ? "Avant" : "Après";
+  const label = which === "before" ? L("Avant") : L("Après");
   if (!h.thumbs?.[which]) {
-    const none = which === "before" && h.detail?.had_primary === 0 ? "Aucune affiche" : "Pas d'aperçu";
+    const none = which === "before" && h.detail?.had_primary === 0 ? L("Aucune affiche") : L("Pas d'aperçu");
     return el("figure", { class: "h-img none" }, el("span", {}, none), el("figcaption", {}, label));
   }
   const fig = el("figure", { class: "h-img" },
@@ -1967,7 +1990,7 @@ function histThumb(h, which) {
 }
 // --- couverture par bibliothèque (en tête du Journal) ------------------------------
 const pct = (n, t) => t ? Math.round((100 * n) / t) : 0;
-const nf = (n) => n.toLocaleString("fr-FR");
+const nf = (n) => n.toLocaleString(LOCALE);
 // Ouvre la grille sur une bibliothèque et un statut (un clic sur un chiffre de la couverture).
 function goList(lib, status, missing = false) {
   $('#nav button[data-tab="items"]').click();
@@ -1983,26 +2006,26 @@ function covRow(r, lib) {
   const num = (n, status, missing, title) => el("td", { class: n ? "" : "z" }, n
     ? el("button", { type: "button", class: "cov-n", title, onclick: () => goList(lib, status, missing) }, nf(n)) : "0");
   return el("tr", {},
-    el("th", { scope: "row" }, lib || "Toutes"),
+    el("th", { scope: "row" }, lib || L("Toutes")),
     el("td", {}, nf(r.total)),
-    el("td", { class: "cov-pb" }, el("span", {}, `${done} %`),
-      el("i", { role: "img", "aria-label": `${done} % remplacés` }, el("b", { style: `width:${done}%` }))),
-    num(r.done, "done", false, "Affiche posée par Postero"),
-    num(r.todo, "todo", false, "Dont les titres qui ont une affiche importée"),
-    num(r.redhead, "redhead", false, "À traiter, une affiche importée correspond"),
-    num(r.ignored, "ignored", false, "Titres que vous avez choisi d'ignorer"),
-    num(r.missing, "all", true, `${SRV} n'a aucune affiche pour ces titres`));
+    el("td", { class: "cov-pb" }, el("span", {}, L`${done} %`),
+      el("i", { role: "img", "aria-label": L`${done} % remplacés` }, el("b", { style: `width:${done}%` }))),
+    num(r.done, "done", false, L("Affiche posée par Postero")),
+    num(r.todo, "todo", false, L("Dont les titres qui ont une affiche importée")),
+    num(r.redhead, "redhead", false, L("À traiter, une affiche importée correspond")),
+    num(r.ignored, "ignored", false, L("Titres que vous avez choisi d'ignorer")),
+    num(r.missing, "all", true, L`${SRV} n'a aucune affiche pour ces titres`));
 }
-const whenFull = (ts) => new Date(ts * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+const whenFull = (ts) => new Date(ts * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" });
 // « Aujourd'hui 18:42 », « Hier 22:14 », sinon la date.
 function whenShort(ts) {
-  const d = new Date(ts * 1000), t = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const d = new Date(ts * 1000), t = d.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
   const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diff = Math.round((day(new Date()) - day(d)) / 864e5);
-  if (diff === 0) return `Aujourd'hui ${t}`;
-  if (diff === 1) return `Hier ${t}`;
-  if (diff === -1) return `Demain ${t}`;
-  return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) }) + " " + t;
+  if (diff === 0) return L`Aujourd'hui ${t}`;
+  if (diff === 1) return L`Hier ${t}`;
+  if (diff === -1) return L`Demain ${t}`;
+  return d.toLocaleDateString(LOCALE, { day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) }) + " " + t;
 }
 const lowerDay = (t) => t.replace(/^(Aujourd'hui|Hier|Demain)/, (w) => w.toLowerCase());
 const J = { tab: "posted", rows: [], shown: 50, sums: {} };
@@ -2027,29 +2050,29 @@ $(".j-tabs").addEventListener("keydown", (e) => {
 });
 async function loadCoverage() {
   const d = await api("/api/coverage");
-  J.sums.cov = d.last_scan ? `D'après le scan du ${whenFull(d.last_scan)} · un chiffre ouvre la liste` : `Aucun scan ${SRV_DE} pour l'instant`;
+  J.sums.cov = d.last_scan ? L`D'après le scan du ${whenFull(d.last_scan)} · un chiffre ouvre la liste` : L`Aucun scan ${SRV_DE} pour l'instant`;
   const th = (t, title) => el("th", { scope: "col", title }, t);
   $("#cov").replaceChildren(
-    el("thead", {}, el("tr", {}, th("Médiathèque"), th("Titres"), el("th", { scope: "col", colspan: "2" }, "Remplacés"),
-      th("À traiter", "Dont les titres qui ont une affiche importée"), th("Importées", "À traiter, une affiche importée correspond"),
-      th("Ignorés"), th("Sans affiche", `${SRV} n'a aucune affiche pour ces titres`))),
+    el("thead", {}, el("tr", {}, th(L("Médiathèque")), th(L("Titres")), el("th", { scope: "col", colspan: "2" }, L("Remplacés")),
+      th(L("À traiter"), L("Dont les titres qui ont une affiche importée")), th(L("Importées"), L("À traiter, une affiche importée correspond")),
+      th(L("Ignorés")), th(L("Sans affiche"), L`${SRV} n'a aucune affiche pour ces titres`))),
     el("tbody", {}, ...(d.libraries.length ? d.libraries.map((r) => covRow(r, r.library))
-      : [el("tr", {}, el("td", { colspan: "8", class: "muted" }, `Aucun scan ${SRV_DE} pour l'instant : lancez « Scanner ${SRV} » dans la liste des titres.`))])),
+      : [el("tr", {}, el("td", { colspan: "8", class: "muted" }, L`Aucun scan ${SRV_DE} pour l'instant : lancez « Scanner ${SRV} » dans la liste des titres.`))])),
     ...(d.libraries.length > 1 ? [el("tfoot", {}, covRow(d.total, ""))] : []));
   $("#jn-scans").textContent = d.scans.length ? nf(d.scans.length) : "";
   const last = d.scans[0];
-  J.sums.scans = [last ? `Dernier scan ${lowerDay(whenShort(last.ts))} · ${last.auto ? "automatique" : "manuel"}` : "",
-    d.next_scan ? `prochain scan automatique ${lowerDay(whenShort(d.next_scan))}` : "pas de scan automatique (Réglages > Serveur)"].filter(Boolean).join(" · ");
+  J.sums.scans = [last ? L`Dernier scan ${lowerDay(whenShort(last.ts))} · ${last.auto ? L("automatique") : L("manuel")}` : "",
+    d.next_scan ? L`prochain scan automatique ${lowerDay(whenShort(d.next_scan))}` : L("pas de scan automatique (Réglages > Serveur)")].filter(Boolean).join(" · ");
   $("#scans").replaceChildren(...(d.scans.length ? d.scans.map((s) => el("li", { class: s.error ? "err" : "" },
     el("span", { class: "s-when" }, whenShort(s.ts)),
-    el("span", { class: "muted" }, [s.auto ? "automatique" : "manuel", `${s.duration.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} s`].join(" · ")),
-    s.error ? el("span", { class: "s-err" }, "Échec : " + s.error)
-      : el("span", {}, `${nf(s.total)} titres`, s.added ? el("span", { class: "s-add" }, ` · +${nf(s.added)}`) : "",
+    el("span", { class: "muted" }, [s.auto ? L("automatique") : L("manuel"), `${s.duration.toLocaleString(LOCALE, { maximumFractionDigits: 1 })} s`].join(" · ")),
+    s.error ? el("span", { class: "s-err" }, L("Échec : ") + s.error)
+      : el("span", {}, L`${nf(s.total)} titres`, s.added ? el("span", { class: "s-add" }, ` · +${nf(s.added)}`) : "",
         s.removed ? el("span", { class: "s-del" }, ` · −${nf(s.removed)}`) : "")))
-    : [el("li", { class: "muted" }, "Aucun scan noté pour l'instant.")]));
+    : [el("li", { class: "muted" }, L("Aucun scan noté pour l'instant."))]));
   $("#j-sum").textContent = J.sums[J.tab] || "";
 }
-const MODE_SHORT = { file: "Fichier", api: "API", both: "Fichier et API" };
+const MODE_SHORT = { file: L("Fichier"), api: "API", both: L("Fichier et API") };
 const srcKind = (h) => h.source.split(":")[0];
 function fillSelect(sel, values, label) {
   const cur = sel.value;
@@ -2060,19 +2083,19 @@ async function loadHistory() {
   J.rows = await api("/api/history");
   J.shown = 50;
   $("#jn-posted").textContent = J.rows.length ? nf(J.rows.length) : "";
-  J.sums.posted = J.rows.length ? `Dernière pose ${lowerDay(whenShort(J.rows[0].ts))}` : "";
-  const uniq = (xs) => [...new Set(xs.filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+  J.sums.posted = J.rows.length ? L`Dernière pose ${lowerDay(whenShort(J.rows[0].ts))}` : "";
+  const uniq = (xs) => [...new Set(xs.filter(Boolean))].sort((a, b) => a.localeCompare(b, LOCALE));
   fillSelect($("#j-lib"), uniq(J.rows.map((h) => h.library)), (v) => v);
   fillSelect($("#j-src"), uniq(J.rows.map(srcKind)), (v) => SRC_LABEL[v] || v);
   renderHistory();
   $("#j-sum").textContent = J.sums[J.tab] || "";
 }
 function renderHistory() {
-  const q = $("#j-q").value.trim().toLocaleLowerCase("fr"), lib = $("#j-lib").value, src = $("#j-src").value;
-  const rows = J.rows.filter((h) => (!q || h.name.toLocaleLowerCase("fr").includes(q)) && (!lib || h.library === lib) && (!src || srcKind(h) === src));
+  const q = $("#j-q").value.trim().toLocaleLowerCase(LOCALE), lib = $("#j-lib").value, src = $("#j-src").value;
+  const rows = J.rows.filter((h) => (!q || h.name.toLocaleLowerCase(LOCALE).includes(q)) && (!lib || h.library === lib) && (!src || srcKind(h) === src));
   $(".j-bar").hidden = !J.rows.length;
   if (!rows.length) {
-    $("#hist").replaceChildren(el("li", { class: "empty muted" }, J.rows.length ? "Aucune affiche posée ne correspond." : "Aucune affiche posée pour l'instant."));
+    $("#hist").replaceChildren(el("li", { class: "empty muted" }, J.rows.length ? L("Aucune affiche posée ne correspond.") : L("Aucune affiche posée pour l'instant.")));
     $("#j-more").hidden = true;
     return;
   }
@@ -2080,27 +2103,27 @@ function renderHistory() {
     const [kind, ...ref] = h.source.split(":");
     const src = SRC_LABEL[kind] || kind;
     const ret = h.detail?.retouches;
-    const action = h.restored ? el("span", { class: "chip" }, "Restaurée")
-      : h.detail?.pruned ? el("span", { class: "chip", title: "Sauvegarde supprimée par un nettoyage. « Revenir à l'origine », sur la page du titre, reste possible." }, "Sauvegarde supprimée")
+    const action = h.restored ? el("span", { class: "chip" }, L("Restaurée"))
+      : h.detail?.pruned ? el("span", { class: "chip", title: L("Sauvegarde supprimée par un nettoyage. « Revenir à l'origine », sur la page du titre, reste possible.") }, L("Sauvegarde supprimée"))
       : el("button", { type: "button", onclick: guard(async () => {
         await api(`/api/history/${h.id}/restore`, { method: "POST" });
-        toast("Affiche d'avant remise", true);
+        toast(L("Affiche d'avant remise"), true);
         await loadHistory();
-      }) }, svgIcon("M3 12a9 9 0 1 0 3-6.7M3 4v5h5"), "Restaurer");
+      }) }, svgIcon("M3 12a9 9 0 1 0 3-6.7M3 4v5h5"), L("Restaurer"));
     return el("li", { class: "hrow" + (h.restored ? " restored" : "") },
       el("span", { class: "h-when", title: whenFull(h.ts) }, whenShort(h.ts)),
       el("div", { class: "h-pair" }, histThumb(h, "before"), el("span", { class: "h-arrow", "aria-hidden": "true" }, "→"), histThumb(h, "after")),
       el("div", { class: "h-text" },
         el("button", { type: "button", class: "h-name", onclick: () => openDrawer(h.item_id) }, h.name),
-        el("div", { class: "muted" }, [h.library, KIND[h.type]].filter(Boolean).join(" · ") || `Titre disparu ${SRV_DE}`)),
+        el("div", { class: "muted" }, [h.library, KIND[h.type]].filter(Boolean).join(" · ") || L`Titre disparu ${SRV_DE}`)),
       el("div", { class: "h-src muted", title: kind === "import" && ref.length ? ref.join(":") : null },
-        src, ret ? ` · ${ret.length ? ret.join(", ") : "telle quelle"}` : ""),
+        src, ret ? ` · ${ret.length ? ret.join(", ") : L("telle quelle")}` : ""),
       el("div", { class: "h-mode muted", title: MODE_LABEL[h.mode] || h.mode }, MODE_SHORT[h.mode] || h.mode),
       el("div", { class: "h-act" }, action));
   }));
   const left = rows.length - J.shown;
   $("#j-more").hidden = left <= 0;
-  $("#j-more").textContent = `${nf(left)} autre${left > 1 ? "s" : ""} · Afficher plus`;
+  $("#j-more").textContent = nt(left, "{n} autre · Afficher plus", "{n} autres · Afficher plus");
 }
 $("#j-more").addEventListener("click", () => { J.shown += 50; renderHistory(); });
 for (const id of ["#j-lib", "#j-src"]) $(id).addEventListener("change", () => { J.shown = 50; renderHistory(); });
@@ -2121,13 +2144,13 @@ function applyTheme(t) {
 const prefersLight = matchMedia("(prefers-color-scheme: light)");
 const shownTheme = () => document.documentElement.dataset.theme || (prefersLight.matches ? "light" : "dark");
 function syncThemeButtons() {
-  const cur = shownTheme(), label = cur === "dark" ? "Passer en mode clair" : "Passer en mode sombre";
+  const cur = shownTheme(), label = cur === "dark" ? L("Passer en mode clair") : L("Passer en mode sombre");
   document.querySelectorAll(".theme-toggle").forEach((b) => {
     b.dataset.cur = cur;
     b.dataset.tip = label;
     b.setAttribute("aria-label", label);
     const t = b.querySelector(".txt");
-    if (t) t.textContent = cur === "dark" ? "Mode clair" : "Mode sombre";
+    if (t) t.textContent = cur === "dark" ? L("Mode clair") : L("Mode sombre");
   });
 }
 prefersLight.addEventListener("change", syncThemeButtons);
@@ -2154,17 +2177,18 @@ document.querySelectorAll(".theme-toggle").forEach((b) => b.addEventListener("cl
 
 // --- sauvegardes : taille, nettoyage des anciennes ----------------------------
 const mo = (n) => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + " ko"
-  : (n / 1048576).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " Mo";
+  : (n / 1048576).toLocaleString(LOCALE, { maximumFractionDigits: 1 }) + " Mo";
 async function loadBackups() {
   const s = await api("/api/backups");
-  $("#bk-info").textContent = s.files ? `${s.files} fichier(s), ${mo(s.bytes)} dans data/backups.` : "Aucune sauvegarde pour l'instant.";
-  $("#sum-backups").textContent = s.files ? `${mo(s.bytes)} d'anciennes affiches` : "Aucune sauvegarde";
+  $("#bk-info").textContent = s.files ? L`${s.files} fichier(s), ${mo(s.bytes)} dans data/backups.` : L("Aucune sauvegarde pour l'instant.");
+  $("#sum-backups").textContent = s.files ? L`${mo(s.bytes)} d'anciennes affiches` : L("Aucune sauvegarde");
   loadOrphans().catch(() => {});
   loadRestoreAll().catch(() => {});
 }
 
 // Tâches de fond par bibliothèque (tout restaurer, appliquer en lot) : nombre de titres, simulation, progression.
-const plural = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
+// Mots simples seulement (titre, affiche, fichier, erreur, film…) : « {n} mot » et « {n} mots » sont des clés de traduction.
+const plural = (n, w) => nt(n, `{n} ${w}`, `{n} ${w}s`);
 function makeJob(p, url, doneText) {
   const J = { info: null, timer: null };
   J.show = (st) => {
@@ -2172,15 +2196,15 @@ function makeJob(p, url, doneText) {
     $(`#${p}-prog`).hidden = !on;
     if (!on) { $(`#${p}-err`).replaceChildren(); return; }
     $(`#${p}-bar`).max = st.total || 1; $(`#${p}-bar`).value = st.done;
-    $(`#${p}-txt`).textContent = st.running ? ` ${st.done} / ${st.total} titres…`
-      : ` Terminé : ${doneText(st.done - st.errors.length)}${st.errors.length ? `, ${st.errors.length} en échec` : ""}.`;
+    $(`#${p}-txt`).textContent = st.running ? L` ${st.done} / ${st.total} titres…`
+      : L` Terminé : ${doneText(st.done - st.errors.length)}${st.errors.length ? L`, ${st.errors.length} en échec` : ""}.`;
     $(`#${p}-err`).replaceChildren(...st.errors.map((e) => el("li", {}, `${e.name} : ${e.message}`)));
   };
   J.load = async () => {
     const lib = $(`#${p}-lib`).value;
     const d = await api(url + "?library=" + encodeURIComponent(lib));
     J.info = d;
-    $(`#${p}-lib`).replaceChildren(el("option", { value: "" }, "Toutes"), ...d.libraries.map((l) => el("option", { value: l }, l)));
+    $(`#${p}-lib`).replaceChildren(el("option", { value: "" }, L("Toutes")), ...d.libraries.map((l) => el("option", { value: l }, l)));
     $(`#${p}-lib`).value = d.libraries.includes(lib) ? lib : "";
     J.show(d.state);
     if (d.state.running) J.poll();
@@ -2192,7 +2216,7 @@ function makeJob(p, url, doneText) {
       const d = await api(url + "?library=" + encodeURIComponent($(`#${p}-lib`).value));
       J.show(d.state);
       if (d.state.running) J.poll();
-      else { toast("Tâche terminée", !d.state.errors.length); await J.refresh(); }
+      else { toast(L("Tâche terminée"), !d.state.errors.length); await J.refresh(); }
     }), 1000);
   };
   J.run = async (body) => {
@@ -2204,13 +2228,14 @@ function makeJob(p, url, doneText) {
 }
 
 // Tout restaurer par bibliothèque.
-const RA = makeJob("ra", "/api/restore-all", (n) => `${plural(n, "titre")} revenu${n > 1 ? "s" : ""} à l'origine`);
+const RA = makeJob("ra", "/api/restore-all", (n) => nt(n, "{n} titre revenu à l'origine", "{n} titres revenus à l'origine"));
 RA.refresh = async () => {
   const d = await RA.load();
   $("#ra-info").textContent = (d.titles
-    ? `${plural(d.titles, "titre")} concerné${d.titles > 1 ? "s" : ""} (${plural(d.entries, "affiche")} posée${d.entries > 1 ? "s" : ""} à annuler).`
-    : "Aucune affiche posée par Postero dans cette médiathèque.")
-    + (d.dry_run ? " Mode simulation activé : rien ne sera écrit." : "");
+    ? L("{a} ({b}).", { a: nt(d.titles, "{n} titre concerné", "{n} titres concernés"),
+      b: nt(d.entries, "{n} affiche posée à annuler", "{n} affiches posées à annuler") })
+    : L("Aucune affiche posée par Postero dans cette médiathèque."))
+    + (d.dry_run ? L(" Mode simulation activé : rien ne sera écrit.") : "");
   $("#ra-go").disabled = !d.titles || d.state.running;
 };
 const loadRestoreAll = () => RA.refresh();
@@ -2218,42 +2243,45 @@ $("#ra-lib").addEventListener("change", guard(loadRestoreAll));
 $("#ra-go").addEventListener("click", guard(async () => {
   const d = RA.info;
   if (!d?.titles) return;
-  const where = $("#ra-lib").value ? `de « ${$("#ra-lib").value} »` : "de toutes les médiathèques";
-  if (!d.dry_run && !confirm(`Revenir aux affiches d'avant Postero pour ${plural(d.titles, "titre")} ${where} ?\n\nLes affiches posées par Postero seront retirées (les sauvegardes d'origine sont remises).`)) return;
+  const where = $("#ra-lib").value ? L`de « ${$("#ra-lib").value} »` : L("de toutes les médiathèques");
+  if (!d.dry_run && !confirm(L`Revenir aux affiches d'avant Postero pour ${plural(d.titles, "titre")} ${where} ?\n\nLes affiches posées par Postero seront retirées (les sauvegardes d'origine sont remises).`)) return;
   $("#ra-go").disabled = true;
   const r = await RA.run({});
   if (r.dry_run) {
     $("#ra-go").disabled = false;
-    $("#ra-info").textContent = `Simulation : ${plural(r.titles, "titre")} reviendrai${r.titles > 1 ? "en" : ""}t à l'origine (${plural(r.entries, "affiche")} annulée${r.entries > 1 ? "s" : ""}) : `
-      + r.names.join(", ") + (r.titles > r.names.length ? "…" : "") + ". Rien n'a été écrit.";
+    $("#ra-info").textContent = L("Simulation : {a} ({b}) : ", { a: nt(r.titles, "{n} titre reviendrait à l'origine", "{n} titres reviendraient à l'origine"),
+      b: nt(r.entries, "{n} affiche annulée", "{n} affiches annulées") })
+      + r.names.join(", ") + (r.titles > r.names.length ? "…" : "") + L(". Rien n'a été écrit.");
   }
 }));
 
 // Appliquer en lot les affiches importées (onglet Import).
-const IB = makeJob("ib", "/api/import/batch", (n) => `${plural(n, "affiche")} posée${n > 1 ? "s" : ""}`);
+const IB = makeJob("ib", "/api/import/batch", (n) => nt(n, "{n} affiche posée", "{n} affiches posées"));
 IB.refresh = async () => {
   const d = await IB.load();
   $("#ib-info").textContent = (d.titles
-    ? `${plural(d.titles, "titre")} à poser`
-    : "Aucune affiche importée à poser") + (d.skipped ? `, ${d.skipped} laissé${d.skipped > 1 ? "s" : ""} de côté (plusieurs affiches possibles).` : ".")
-    + (d.dry_run ? " Mode simulation activé : « Appliquer » ne fera qu'une simulation." : "");
+    ? L`${plural(d.titles, "titre")} à poser`
+    : L("Aucune affiche importée à poser")) + (d.skipped ? nt(d.skipped, ", {n} laissé de côté (plusieurs affiches possibles).", ", {n} laissés de côté (plusieurs affiches possibles).") : ".")
+    + (d.dry_run ? L(" Mode simulation activé : « Appliquer » ne fera qu'une simulation.") : "");
   $("#ib-go").disabled = $("#ib-sim").disabled = !d.titles || d.state.running;
 };
 function showBatchPlan(r) {
   const rows = r.plan.map((x) => el("li", { class: x.error ? "err" : "" }, el("b", {}, x.name), " ← ", el("code", {}, x.file),
-    x.target ? el("div", { class: "muted" }, "→ " + x.target) : "", x.error ? el("div", {}, "Écriture impossible : " + x.error) : ""));
-  const skip = r.skipped.map((x) => el("li", {}, el("b", {}, x.name), ` : ${x.count} affiches possibles (${x.files.join(", ")})`));
+    x.target ? el("div", { class: "muted" }, "→ " + x.target) : "", x.error ? el("div", {}, L("Écriture impossible : ") + x.error) : ""));
+  const skip = r.skipped.map((x) => el("li", {}, el("b", {}, x.name), L` : ${x.count} affiches possibles (${x.files.join(", ")})`));
   $("#ib-plan").replaceChildren(
-    el("p", {}, `Simulation (${{ file: "fichier", api: `API ${SRV}`, both: "fichier et API" }[r.mode] || r.mode}) : ${plural(r.titles, "affiche")} serai${r.titles > 1 ? "en" : ""}t posée${r.titles > 1 ? "s" : ""}. Rien n'a été écrit.`),
+    el("p", {}, L("Simulation ({mode}) : {what}. Rien n'a été écrit.", { mode: { file: L("fichier"), api: L("API {srv}"), both: L("fichier et API") }[r.mode] || r.mode,
+      what: nt(r.titles, "{n} affiche serait posée", "{n} affiches seraient posées") })),
     el("ul", { class: "ib-list" }, ...rows),
-    ...(skip.length ? [el("p", {}, "Laissés de côté, à choisir dans la fiche :"), el("ul", { class: "ib-list" }, ...skip)] : []));
+    ...(skip.length ? [el("p", {}, L("Laissés de côté, à choisir dans la fiche :")), el("ul", { class: "ib-list" }, ...skip)] : []));
 }
 $("#ib-lib").addEventListener("change", guard(() => { $("#ib-plan").replaceChildren(); return IB.refresh(); }));
 $("#ib-sim").addEventListener("click", guard(async () => showBatchPlan(await IB.run({ dry_run: true }))));
 $("#ib-go").addEventListener("click", guard(async () => {
   const d = IB.info;
   if (!d?.titles) return;
-  if (!d.dry_run && !confirm(`Poser telles quelles ${plural(d.titles, "affiche importée")} ?\n\nLes anciennes affiches sont sauvegardées et chaque pose va au journal.`)) return;
+  if (!d.dry_run && !confirm(nt(d.titles, "Poser telle quelle {n} affiche importée ?\n\nLes anciennes affiches sont sauvegardées et chaque pose va au journal.",
+    "Poser telles quelles {n} affiches importées ?\n\nLes anciennes affiches sont sauvegardées et chaque pose va au journal."))) return;
   $("#ib-plan").replaceChildren();
   const r = await IB.run({});
   if (r.dry_run) showBatchPlan(r); else $("#ib-go").disabled = $("#ib-sim").disabled = true;
@@ -2264,7 +2292,7 @@ $("#ib-go").addEventListener("click", guard(async () => {
 // Un film dont la qualité a changé depuis la pose de son affiche (passé en 4K, en Dolby Vision…) : les badges
 // écrits dans l'image ne sont plus les bons. Ceux posés depuis cette version se refont d'un clic (même image
 // d'origine, même style) ; les plus anciens se refont à la main.
-const BQ = (keys) => (keys || []).map((k) => ({ DV: "Dolby Vision", ATMOS: "Atmos" })[k] || k).join(" · ") || "aucun badge";
+const BQ = (keys) => (keys || []).map((k) => ({ DV: "Dolby Vision", ATMOS: "Atmos" })[k] || k).join(" · ") || L("aucun badge");
 const BD = { info: null, timer: null };
 function showBadgesJob(st) {
   const on = st.running || st.finished;
@@ -2272,8 +2300,8 @@ function showBadgesJob(st) {
   if (!on) { $("#bd-err").replaceChildren(); return; }
   $("#bd-pbar").max = st.total || 1; $("#bd-pbar").value = st.done;
   const ok = st.done - st.errors.length;
-  $("#bd-txt").textContent = st.running ? ` ${st.done} / ${st.total} affiches…`
-    : ` Terminé : ${plural(ok, "affiche")} refaite${ok > 1 ? "s" : ""}${st.errors.length ? `, ${st.errors.length} en échec` : ""}.`;
+  $("#bd-txt").textContent = st.running ? L` ${st.done} / ${st.total} affiches…`
+    : " " + L("Terminé : {what}{err}.", { what: nt(ok, "{n} affiche refaite", "{n} affiches refaites"), err: st.errors.length ? L`, ${st.errors.length} en échec` : "" });
   $("#bd-err").replaceChildren(...st.errors.map((e) => el("li", {}, `${e.name} : ${e.message}`)));
 }
 async function loadBadges() {
@@ -2282,13 +2310,14 @@ async function loadBadges() {
   const n = d.redo.length, m = d.manual.length;
   $("#badges-panel").hidden = false;
   $("#bd-info").textContent = (n
-    ? `${plural(n, "affiche")} se refai${n > 1 ? "ont" : "t"} d'un clic : même image d'origine, même style, badges d'après la qualité actuelle du film.`
-    : m ? "Aucune affiche à refaire d'un clic." : "Aucun badge à refaire : toutes les affiches suivies sont à jour.")
-    + (n && d.dry_run ? " Mode simulation activé : « Refaire » ne fera qu'une simulation." : "");
+    ? nt(n, "{n} affiche se refait d'un clic : même image d'origine, même style, badges d'après la qualité actuelle du film.",
+      "{n} affiches se refont d'un clic : même image d'origine, même style, badges d'après la qualité actuelle du film.")
+    : m ? L("Aucune affiche à refaire d'un clic.") : L("Aucun badge à refaire : toutes les affiches suivies sont à jour."))
+    + (n && d.dry_run ? L(" Mode simulation activé : « Refaire » ne fera qu'une simulation.") : "");
   $("#bd-manual").hidden = !m;
-  $("#bd-manual").textContent = `${plural(m, "affiche")} posée${m > 1 ? "s" : ""} avant le suivi des badges (style inconnu) : `
-    + "à refaire à la main, depuis la fiche du film ou avec Remplir en lot.";
-  $("#bd-go").textContent = n > 1 ? `Refaire les ${n} affiches…` : "Refaire l'affiche…";
+  $("#bd-manual").textContent = nt(m, "{n} affiche posée avant le suivi des badges (style inconnu) : ", "{n} affiches posées avant le suivi des badges (style inconnu) : ")
+    + L("à refaire à la main, depuis la fiche du film ou avec Remplir en lot.");
+  $("#bd-go").textContent = n > 1 ? L`Refaire les ${n} affiches…` : L("Refaire l'affiche…");
   $("#bd-sim").hidden = $("#bd-go").hidden = !n && !d.state.running;
   $("#bd-go").disabled = $("#bd-sim").disabled = !n || d.state.running;
   showBadgesJob(d.state);
@@ -2300,22 +2329,22 @@ function pollBadges() {
     const d = await api("/api/badges");
     showBadgesJob(d.state);
     if (d.state.running) return pollBadges();
-    toast("Badges refaits", !d.state.errors.length);
+    toast(L("Badges refaits"), !d.state.errors.length);
     await loadItems();
   }), 1000);
 }
 function showBadgesPlan(r) {
   $("#bd-plan").replaceChildren(
-    el("p", {}, `Simulation : ${plural(r.titles, "affiche")} serai${r.titles > 1 ? "en" : ""}t refaite${r.titles > 1 ? "s" : ""}. Rien n'a été écrit.`),
+    el("p", {}, L("Simulation : {what}. Rien n'a été écrit.", { what: nt(r.titles, "{n} affiche serait refaite", "{n} affiches seraient refaites") })),
     el("ul", { class: "ib-list" }, ...r.plan.map((x) => el("li", { class: x.error ? "err" : "" }, el("b", {}, x.name),
       ` : ${x.written} → ${x.wanted}`, x.target ? el("div", { class: "muted" }, "→ " + x.target) : "",
-      x.error ? el("div", {}, "Écriture impossible : " + x.error) : ""))));
+      x.error ? el("div", {}, L("Écriture impossible : ") + x.error) : ""))));
 }
 $("#bd-sim").addEventListener("click", guard(async () => showBadgesPlan(await api("/api/badges/redo", { json: { dry_run: true } }))));
 $("#bd-go").addEventListener("click", guard(async () => {
   const n = BD.info?.redo.length;
   if (!n) return;
-  if (!BD.info.dry_run && !confirm(`Refaire ${plural(n, "affiche")} avec les badges d'après la qualité actuelle des films ?\n\nMême image d'origine et même style ; les affiches en place sont sauvegardées et chaque pose va au journal.`)) return;
+  if (!BD.info.dry_run && !confirm(L`Refaire ${plural(n, "affiche")} avec les badges d'après la qualité actuelle des films ?\n\nMême image d'origine et même style ; les affiches en place sont sauvegardées et chaque pose va au journal.`)) return;
   $("#bd-plan").replaceChildren();
   const r = await api("/api/badges/redo", { json: {} });
   if (r.dry_run) return showBadgesPlan(r);
@@ -2329,20 +2358,20 @@ function showBadgesNotice(d) {
   box.hidden = !b;
   if (!b) return box.replaceChildren();
   const was = b.redo ? b.written : b.was, now = b.redo ? b.wanted : b.now;
-  const text = el("p", {}, el("b", {}, "Badges à refaire. "),
-    `Sur l'affiche : ${BQ(was)}. D'après le film aujourd'hui : ${BQ(now)}.`,
-    b.redo ? "" : " Cette affiche a été posée avant le suivi des badges : posez-la de nouveau pour les mettre à jour.");
+  const text = el("p", {}, el("b", {}, L("Badges à refaire. ")),
+    L`Sur l'affiche : ${BQ(was)}. D'après le film aujourd'hui : ${BQ(now)}.`,
+    b.redo ? "" : L(" Cette affiche a été posée avant le suivi des badges : posez-la de nouveau pour les mettre à jour."));
   if (!b.redo) return box.replaceChildren(text);
   const go = el("button", { type: "button", onclick: guard(async () => {
     go.disabled = true;
     try {
       const r = await api("/api/badges/redo", { json: { ids: [d.id] } });
-      if (r.dry_run) return toast(`Simulation : l'affiche serait refaite avec ${BQ(b.wanted)}. Rien n'a été écrit.`, true);
-      toast("Affiche refaite avec ses nouveaux badges", true);
+      if (r.dry_run) return toast(L`Simulation : l'affiche serait refaite avec ${BQ(b.wanted)}. Rien n'a été écrit.`, true);
+      toast(L("Affiche refaite avec ses nouveaux badges"), true);
       await openDrawer(d.id, false);
       guard(loadItems)();
     } finally { go.disabled = false; }
-  }) }, "Refaire cette affiche");
+  }) }, L("Refaire cette affiche"));
   box.replaceChildren(text, go);
 }
 
@@ -2350,15 +2379,15 @@ function showBadgesNotice(d) {
 // Une affiche posée par Postero que le serveur a remplacée depuis (rafraîchissement des métadonnées, autre outil) :
 // repérée au scan. Elle se repose d'un clic telle qu'elle était écrite, ou on garde celle du serveur.
 const RP = { info: null, timer: null };
-const day = (t) => t ? new Date(t * 1000).toLocaleDateString("fr-FR", { day: "numeric", month: "long" }) : "";
+const day = (t) => t ? new Date(t * 1000).toLocaleDateString(LOCALE, { day: "numeric", month: "long" }) : "";
 function showReposeJob(st) {
   const on = st.running || st.finished;
   $("#rp-prog").hidden = !on;
   if (!on) { $("#rp-err").replaceChildren(); return; }
   $("#rp-pbar").max = st.total || 1; $("#rp-pbar").value = st.done;
   const ok = st.done - st.errors.length;
-  $("#rp-txt").textContent = st.running ? ` ${st.done} / ${st.total} affiches…`
-    : ` Terminé : ${plural(ok, "affiche")} reposée${ok > 1 ? "s" : ""}${st.errors.length ? `, ${st.errors.length} en échec` : ""}.`;
+  $("#rp-txt").textContent = st.running ? L` ${st.done} / ${st.total} affiches…`
+    : " " + L("Terminé : {what}{err}.", { what: nt(ok, "{n} affiche reposée", "{n} affiches reposées"), err: st.errors.length ? L`, ${st.errors.length} en échec` : "" });
   $("#rp-err").replaceChildren(...st.errors.map((e) => el("li", {}, `${e.name} : ${e.message}`)));
 }
 async function loadRepose() {
@@ -2367,13 +2396,14 @@ async function loadRepose() {
   const n = d.redo.length, m = d.manual.length;
   $("#repose-panel").hidden = false;
   $("#rp-info").textContent = (n
-    ? `${plural(n, "affiche")} de Postero remplacée${n > 1 ? "s" : ""} par ${SRV} : ${n > 1 ? "elles se reposent" : "elle se repose"} d'un clic, telle${n > 1 ? "s" : ""} qu'elle${n > 1 ? "s étaient écrites" : " était écrite"}.`
-    : m ? "Aucune affiche à reposer d'un clic." : `Aucune affiche à reposer : ${SRV} montre bien celles de Postero.`)
-    + (n && d.dry_run ? " Mode simulation activé : « Reposer » ne fera qu'une simulation." : "");
+    ? nt(n, "{n} affiche de Postero remplacée par {srv} : elle se repose d'un clic, telle qu'elle était écrite.",
+      "{n} affiches de Postero remplacées par {srv} : elles se reposent d'un clic, telles qu'elles étaient écrites.")
+    : m ? L("Aucune affiche à reposer d'un clic.") : L`Aucune affiche à reposer : ${SRV} montre bien celles de Postero.`)
+    + (n && d.dry_run ? L(" Mode simulation activé : « Reposer » ne fera qu'une simulation.") : "");
   $("#rp-manual").hidden = !m;
-  $("#rp-manual").textContent = `${plural(m, "affiche")} posée${m > 1 ? "s" : ""} avant cette version, dont le fichier n'est plus là : `
-    + "à reposer à la main, depuis la fiche du titre.";
-  $("#rp-go").textContent = n > 1 ? `Reposer les ${n} affiches…` : "Reposer l'affiche…";
+  $("#rp-manual").textContent = nt(m, "{n} affiche posée avant cette version, dont le fichier n'est plus là : ", "{n} affiches posées avant cette version, dont le fichier n'est plus là : ")
+    + L("à reposer à la main, depuis la fiche du titre.");
+  $("#rp-go").textContent = n > 1 ? L`Reposer les ${n} affiches…` : L("Reposer l'affiche…");
   $("#rp-sim").hidden = $("#rp-go").hidden = !n && !d.state.running;
   $("#rp-go").disabled = $("#rp-sim").disabled = !n || d.state.running;
   showReposeJob(d.state);
@@ -2385,22 +2415,23 @@ function pollRepose() {
     const d = await api("/api/repose");
     showReposeJob(d.state);
     if (d.state.running) return pollRepose();
-    toast("Affiches reposées", !d.state.errors.length);
+    toast(L("Affiches reposées"), !d.state.errors.length);
     await loadItems();
   }), 1000);
 }
 function showReposePlan(r) {
   $("#rp-plan").replaceChildren(
-    el("p", {}, `Simulation : ${plural(r.titles, "affiche")} serai${r.titles > 1 ? "en" : ""}t reposée${r.titles > 1 ? "s" : ""}. Rien n'a été écrit.`),
+    el("p", {}, L("Simulation : {what}. Rien n'a été écrit.", { what: nt(r.titles, "{n} affiche serait reposée", "{n} affiches seraient reposées") })),
     el("ul", { class: "ib-list" }, ...r.plan.map((x) => el("li", { class: x.error ? "err" : "" }, el("b", {}, x.name),
       x.target ? el("div", { class: "muted" }, "→ " + x.target) : "",
-      x.error ? el("div", {}, "Écriture impossible : " + x.error) : ""))));
+      x.error ? el("div", {}, L("Écriture impossible : ") + x.error) : ""))));
 }
 $("#rp-sim").addEventListener("click", guard(async () => showReposePlan(await api("/api/repose", { json: { dry_run: true } }))));
 $("#rp-go").addEventListener("click", guard(async () => {
   const n = RP.info?.redo.length;
   if (!n) return;
-  if (!RP.info.dry_run && !confirm(`Reposer ${plural(n, "affiche")} de Postero, telle${n > 1 ? "s" : ""} qu'elle${n > 1 ? "s étaient écrites" : " était écrite"} ?\n\nLes affiches en place sont sauvegardées et chaque pose va au journal.`)) return;
+  if (!RP.info.dry_run && !confirm(nt(n, "Reposer {n} affiche de Postero, telle qu'elle était écrite ?\n\nLes affiches en place sont sauvegardées et chaque pose va au journal.",
+    "Reposer {n} affiches de Postero, telles qu'elles étaient écrites ?\n\nLes affiches en place sont sauvegardées et chaque pose va au journal."))) return;
   $("#rp-plan").replaceChildren();
   const r = await api("/api/repose", { json: {} });
   if (r.dry_run) return showReposePlan(r);
@@ -2413,9 +2444,9 @@ function showReposeNotice(d) {
   const r = d.repose, box = $("#d-repose");
   box.hidden = !r;
   if (!r) return box.replaceChildren();
-  const text = el("p", {}, el("b", {}, "À reposer. "),
-    `${SRV} a remplacé l'affiche posée par Postero${r.since ? ` (repéré le ${day(r.since)})` : ""}.`,
-    r.redo ? "" : " L'affiche de Postero n'est plus gardée : posez-la de nouveau depuis les sources.");
+  const text = el("p", {}, el("b", {}, L("À reposer. ")),
+    L`${SRV} a remplacé l'affiche posée par Postero${r.since ? L` (repéré le ${day(r.since)})` : ""}.`,
+    r.redo ? "" : L(" L'affiche de Postero n'est plus gardée : posez-la de nouveau depuis les sources."));
   const busy = (fn) => guard(async (e) => {
     const b = e.currentTarget;
     b.disabled = true;
@@ -2423,17 +2454,17 @@ function showReposeNotice(d) {
   });
   const go = el("button", { type: "button", class: "primary", onclick: busy(async () => {
     const res = await api("/api/repose", { json: { ids: [d.id] } });
-    if (res.dry_run) return toast("Simulation : l'affiche de Postero serait reposée. Rien n'a été écrit.", true);
-    toast("Affiche de Postero reposée", true);
+    if (res.dry_run) return toast(L("Simulation : l'affiche de Postero serait reposée. Rien n'a été écrit."), true);
+    toast(L("Affiche de Postero reposée"), true);
     await openDrawer(d.id, false);
     guard(loadItems)();
-  }) }, "Reposer cette affiche");
+  }) }, L("Reposer cette affiche"));
   const keep = el("button", { type: "button", onclick: busy(async () => {
     await api(`/api/items/${d.id}/repose/keep`, { method: "POST" });
-    toast(`Affiche ${SRV_DE} gardée`, true);
+    toast(L`Affiche ${SRV_DE} gardée`, true);
     await openDrawer(d.id, false);
     guard(loadItems)();
-  }) }, `Garder celle ${SRV_DE}`);
+  }) }, L`Garder celle ${SRV_DE}`);
   box.replaceChildren(text, ...(r.redo ? [go] : []), keep);
 }
 
@@ -2442,38 +2473,38 @@ function showReposeNotice(d) {
 async function loadOrphans() {
   const d = await api("/api/orphans");
   const list = d.orphans || [];
-  const when = (t) => t ? new Date(t * 1000).toLocaleDateString("fr-FR", { dateStyle: "medium" }) : "";
-  $("#or-info").textContent = !d.scanned ? `Lancez un scan ${SRV_DE} pour repérer les titres disparus.`
-    : !list.length ? `Aucun : tout ce que garde Postero correspond à un titre ${SRV_DE}.`
-    : `${list.length} titre(s) qui ne sont plus dans ${SRV} au dernier scan, ${mo(list.reduce((a, o) => a + o.bytes, 0))} au total.`;
+  const when = (t) => t ? new Date(t * 1000).toLocaleDateString(LOCALE, { dateStyle: "medium" }) : "";
+  $("#or-info").textContent = !d.scanned ? L`Lancez un scan ${SRV_DE} pour repérer les titres disparus.`
+    : !list.length ? L`Aucun : tout ce que garde Postero correspond à un titre ${SRV_DE}.`
+    : L`${list.length} titre(s) qui ne sont plus dans ${SRV} au dernier scan, ${mo(list.reduce((a, o) => a + o.bytes, 0))} au total.`;
   $("#or-list").replaceChildren(...list.map((o) => el("li", {},
     el("label", { class: "check" },
       el("input", { type: "checkbox", value: o.item_id, checked: !o.same_name }),
       el("span", {}, el("b", {}, o.name),
         el("small", { class: "muted" }, [
-          o.last ? `dernier changement le ${when(o.last)}` : "",
-          o.entries ? `${o.entries} entrée(s) du journal` : "",
-          o.files ? `${o.files} fichier(s), ${mo(o.bytes)}` : "",
+          o.last ? L`dernier changement le ${when(o.last)}` : "",
+          o.entries ? L`${o.entries} entrée(s) du journal` : "",
+          o.files ? L`${o.files} fichier(s), ${mo(o.bytes)}` : "",
         ].filter(Boolean).join(" · ")),
-        o.same_name ? el("small", { class: "warn" }, `Un titre du même nom est encore dans ${SRV} : peut-être le même, sous un autre identifiant. Ses sauvegardes permettent alors encore de revenir à l'affiche d'origine.`) : "")))));
+        o.same_name ? el("small", { class: "warn" }, L`Un titre du même nom est encore dans ${SRV} : peut-être le même, sous un autre identifiant. Ses sauvegardes permettent alors encore de revenir à l'affiche d'origine.`) : "")))));
   $("#or-del").hidden = !list.length;
 }
 $("#or-del").addEventListener("click", guard(async () => {
   const ids = [...document.querySelectorAll("#or-list input:checked")].map((i) => i.value);
-  if (!ids.length) { toast("Cochez d'abord les titres à nettoyer"); return; }
-  if (!confirm(`Supprimer définitivement le journal, les sauvegardes et les images ajoutées de ${ids.length} titre(s) disparu(s) ${SRV_DE} ?`)) return;
+  if (!ids.length) { toast(L("Cochez d'abord les titres à nettoyer")); return; }
+  if (!confirm(L`Supprimer définitivement le journal, les sauvegardes et les images ajoutées de ${ids.length} titre(s) disparu(s) ${SRV_DE} ?`)) return;
   const r = await api("/api/orphans/delete", { json: { item_ids: ids } });
-  toast(`${r.removed} titre(s) nettoyé(s), ${mo(r.bytes)} libérés`, true);
+  toast(L`${r.removed} titre(s) nettoyé(s), ${mo(r.bytes)} libérés`, true);
   await loadBackups();
 }));
 $("#bk-prune").addEventListener("click", guard(async () => {
   const days = Number($("#bk-age").value);
   const p = (await api(`/api/backups?older_than_days=${days}`)).prunable;
   const age = $("#bk-age").selectedOptions[0].textContent;
-  if (!p.files) { toast(`Aucune sauvegarde de plus de ${age} à supprimer`, true); return; }
-  if (!confirm(`Supprimer ${p.files} sauvegarde(s) (${mo(p.bytes)}) liées à ${p.entries} entrée(s) du journal de plus de ${age} ?\n\nCes entrées ne pourront plus être restaurées une par une. « Revenir à l'origine » reste possible pour chaque titre.`)) return;
+  if (!p.files) { toast(L`Aucune sauvegarde de plus de ${age} à supprimer`, true); return; }
+  if (!confirm(L`Supprimer ${p.files} sauvegarde(s) (${mo(p.bytes)}) liées à ${p.entries} entrée(s) du journal de plus de ${age} ?\n\nCes entrées ne pourront plus être restaurées une par une. « Revenir à l'origine » reste possible pour chaque titre.`)) return;
   const r = await api("/api/backups/prune", { json: { older_than_days: days } });
-  toast(`${r.files} sauvegarde(s) supprimée(s), ${mo(r.bytes)} libérés`, true);
+  toast(L`${r.files} sauvegarde(s) supprimée(s), ${mo(r.bytes)} libérés`, true);
   await loadBackups();
 }));
 
@@ -2481,7 +2512,7 @@ $("#bk-prune").addEventListener("click", guard(async () => {
 const form = $("#settings");
 // Compte connecté : dans les Réglages, et en bas du menu sur ordinateur (avec la déconnexion).
 // Il y a toujours une connexion : compte local (un seul, créé au premier démarrage) et/ou OIDC, qui peut lui être lié.
-const VIA = { local: "compte local", oidc: "OIDC", basic: "en-tête Basic" };
+const VIA = { local: L("compte local"), oidc: "OIDC", basic: L("en-tête Basic") };
 let isAdmin = false;  // compte administrateur (voir renderUpdateDot)
 async function loadAccount() {
   const [m, a] = await Promise.all([api("/api/me"), api("/api/account")]);
@@ -2489,15 +2520,17 @@ async function loadAccount() {
   isAdmin = !!m.admin;
   if (isAdmin && !wasAdmin) guard(watchUpdate)();
   $("#account").hidden = false;
+  $("#acc-lang").value = a.lang || "auto";
+  syncSegs();
   $("#me").hidden = false;
   $('.set-toc [data-go="account"]').hidden = false;
   $('.set-menu [data-go="account"]').hidden = false;
-  const via = m.via === "oidc" && a.linked_session ? `OIDC, compte ${a.linked} lié` : VIA[m.via] || "";
-  $("#account-who").textContent = m.user ? `Connecté : ${m.user} (${via}).` : "";
+  const via = m.via === "oidc" && a.linked_session ? L`OIDC, compte ${a.linked} lié` : VIA[m.via] || "";
+  $("#account-who").textContent = m.user ? L`Connecté : ${m.user} (${via}).` : "";
   $("#sum-account").textContent = m.user ? `${m.user} · ${VIA[m.via] || ""}` : "";
   $("#me .avatar").textContent = (m.user || "?").trim()[0] || "?";
   $("#me-name").textContent = m.user || "";
-  $("#me-via").textContent = { local: "Compte local", oidc: "OIDC", basic: "En-tête Basic" }[m.via] || "";
+  $("#me-via").textContent = { local: L("Compte local"), oidc: "OIDC", basic: L("En-tête Basic") }[m.via] || "";
   $("#me").dataset.tip = m.user || "";
   // Compte local : absent avec LOCAL_AUTH=off.
   const local = a.local && !!a.user;
@@ -2505,7 +2538,7 @@ async function loadAccount() {
   $("#acc-pw-h").hidden = $("#acc-pw").hidden = $("#acc-reset").hidden = !local;
   if (!local) $("#acc-rename").hidden = true;
   if (local) {
-    const d = a.created ? ` · créé le ${new Date(a.created * 1000).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" })}` : "";
+    const d = a.created ? L` · créé le ${new Date(a.created * 1000).toLocaleDateString(LOCALE, { day: "numeric", month: "long", year: "numeric" })}` : "";
     $("#acc-local-tx").textContent = a.user + d;
     $("#acc-pw [name=username]").value = a.user;
   }
@@ -2513,19 +2546,24 @@ async function loadAccount() {
   $("#acc-oidc-h").hidden = $("#acc-oidc").hidden = $("#acc-oidc-note").hidden = !a.oidc;
   if (a.oidc) {
     $("#acc-oidc-name").textContent = a.oidc_name;
-    const parts = [a.oidc_issuer, a.linked ? `compte lié : ${a.linked}` : (local ? "aucun compte lié" : "")].filter(Boolean);
+    const parts = [a.oidc_issuer, a.linked ? L`compte lié : ${a.linked}` : (local ? L("aucun compte lié") : "")].filter(Boolean);
     $("#acc-oidc-tx").textContent = parts.join(" · ");
     $("#acc-link").hidden = !local || !!a.linked || m.via !== "local";
     $("#acc-unlink").hidden = !a.linked;
     $("#acc-oidc-note").textContent = !local
-      ? "Seule connexion possible : le compte local est désactivé (LOCAL_AUTH=off)."
+      ? L("Seule connexion possible : le compte local est désactivé (LOCAL_AUTH=off).")
       : a.linked
-        ? `Le compte ${a.linked} chez ${a.oidc_name} ouvre une session de ${a.user}, même s'il n'est pas dans les utilisateurs autorisés.`
+        ? L`Le compte ${a.linked} chez ${a.oidc_name} ouvre une session de ${a.user}, même s'il n'est pas dans les utilisateurs autorisés.`
         : m.via === "local"
-          ? `En complément du compte local. Lier votre compte ${a.oidc_name} permet d'entrer avec lui sous le nom ${a.user}.`
-          : "En complément du compte local. Pour lier un compte OIDC, connectez-vous avec le compte local.";
+          ? L`En complément du compte local. Lier votre compte ${a.oidc_name} permet d'entrer avec lui sous le nom ${a.user}.`
+          : L("En complément du compte local. Pour lier un compte OIDC, connectez-vous avec le compte local.");
   }
 }
+// Langue : enregistrée sur le serveur (tous les appareils), puis la page se recharge dans la nouvelle langue.
+$("#acc-lang").addEventListener("change", guard(async (e) => {
+  await api("/api/account/lang", { json: { lang: e.target.value } });
+  location.reload();
+}));
 const accRes = new URLSearchParams(location.search).get("account");
 if (accRes) {  // retour du fournisseur OIDC après une liaison : code fixe, jamais un texte venu de l'adresse
   const u = new URL(location.href);
@@ -2534,8 +2572,8 @@ if (accRes) {  // retour du fournisseur OIDC après une liaison : code fixe, jam
 }
 loadAccount().then(() => {
   if (!accRes) return;
-  const msg = { linked: ["Compte OIDC lié au compte local", true], error: ["La liaison OIDC a échoué : voir le journal du conteneur", false],
-    denied: ["Connectez-vous avec le compte local pour lier un compte OIDC", false] }[accRes];
+  const msg = { linked: [L("Compte OIDC lié au compte local"), true], error: [L("La liaison OIDC a échoué : voir le journal du conteneur"), false],
+    denied: [L("Connectez-vous avec le compte local pour lier un compte OIDC"), false] }[accRes];
   setTab("settings");
   openSub("account");
   if (msg) toast(msg[0], msg[1]);
@@ -2553,13 +2591,13 @@ $("#acc-rename").addEventListener("submit", async (e) => {
   try {
     const r = await api("/api/account/name", { json: { user: e.target.user.value } });
     $("#acc-rename").hidden = true;
-    toast(`Compte renommé : ${r.user}`, true);
+    toast(L`Compte renommé : ${r.user}`, true);
     await loadAccount();
   } catch (err) { toast(err.message); }
 });
 $("#acc-pw").addEventListener("input", (e) => {
   const f = $("#acc-pw");
-  if (e.target === f.password || e.target === f.confirm) f.confirm.setCustomValidity(f.confirm.value && f.confirm.value !== f.password.value ? "Les deux mots de passe sont différents" : "");
+  if (e.target === f.password || e.target === f.confirm) f.confirm.setCustomValidity(f.confirm.value && f.confirm.value !== f.password.value ? L("Les deux mots de passe sont différents") : "");
 });
 $("#acc-pw").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -2567,19 +2605,19 @@ $("#acc-pw").addEventListener("submit", async (e) => {
   try {
     await api("/api/account/password", { json: { current: f.current.value, password: f.password.value, confirm: f.confirm.value } });
     f.reset();
-    toast("Mot de passe changé. Les autres appareils sont déconnectés.", true);
+    toast(L("Mot de passe changé. Les autres appareils sont déconnectés."), true);
     await loadAccount();
   } catch (err) { toast(err.message); }
 });
 $("#acc-link").addEventListener("click", () => { location.href = "/auth/oidc?" + new URLSearchParams({ link: "1", next: "/" }); });
 $("#acc-unlink").addEventListener("click", async () => {
-  if (!confirm("Délier le compte OIDC ? Les sessions qu'il a ouvertes sous le compte local seront fermées.")) return;
+  if (!confirm(L("Délier le compte OIDC ? Les sessions qu'il a ouvertes sous le compte local seront fermées."))) return;
   await api("/api/account/unlink", { method: "POST" });
-  toast("Compte OIDC délié", true);
+  toast(L("Compte OIDC délié"), true);
   await loadAccount();
 });
 $("#logout-all").addEventListener("click", async () => {
-  if (!confirm("Fermer toutes les sessions, sur tous les appareils ? Il faudra se reconnecter partout.")) return;
+  if (!confirm(L("Fermer toutes les sessions, sur tous les appareils ? Il faudra se reconnecter partout."))) return;
   await api("/api/sessions/logout-all", { method: "POST" });
   location.href = "/auth/login";
 });
@@ -2593,7 +2631,7 @@ async function loadSettings() {
     if (el_.name === "path_map") el_.value = s.path_map.map((r) => `${r.emby}=${r.local}`).join("\n");
     else if (el_.name === "exclude_dirs") el_.value = (s.exclude_dirs || []).join("\n");
     else if (el_.type === "checkbox") el_.checked = !!s[el_.name];
-    else if (el_.name.endsWith("_key") || el_.name.endsWith("_cookie") || el_.name === "notify_url") { el_.value = ""; el_.placeholder = s[el_.name + "_set"] ? "déjà enregistrée (laisser vide pour la conserver)" : "non renseignée"; }
+    else if (el_.name.endsWith("_key") || el_.name.endsWith("_cookie") || el_.name === "notify_url") { el_.value = ""; el_.placeholder = s[el_.name + "_set"] ? L("déjà enregistrée (laisser vide pour la conserver)") : L("non renseignée"); }
     else el_.value = s[el_.name] ?? "";
   }
   renderLangs();
@@ -2605,25 +2643,25 @@ async function loadSettings() {
   renderEmbyLibs().catch(() => {});
   const env = s.exclude_dirs_env || [];
   $("#exclude-env").hidden = !env.length;
-  $("#exclude-env").textContent = env.length ? `Toujours exclus par la variable EXCLUDE_DIRS du compose : ${env.join(" ; ")}` : "";
+  $("#exclude-env").textContent = env.length ? L`Toujours exclus par la variable EXCLUDE_DIRS du compose : ${env.join(" ; ")}` : "";
 }
 // État du scan : dernier passage, prochain passage automatique, dernière erreur du scan automatique.
 let savedKind = "";  // serveur enregistré : c'est lui que le scan interroge
 function showScanInfo(sc = {}) {
-  const when = (t) => new Date(t * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+  const when = (t) => new Date(t * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" });
   sc = sc || {};
   $("#scan-info").replaceChildren(
-    sc.last ? `Dernier scan : ${when(sc.last)}` : "Aucun scan pour l'instant.",
-    sc.next ? ` · prochain vers ${when(Math.max(sc.next, Date.now() / 1000))}` : "",
-    ". Les titres apparus depuis moins de 7 jours sont marqués « Nouveau ».",
-    sc.auto_error ? el("span", { class: "err" }, ` Dernier scan automatique en échec (${when(sc.auto_error.at)}) : ${sc.auto_error.message}`) : "");
+    sc.last ? L`Dernier scan : ${when(sc.last)}` : L("Aucun scan pour l'instant."),
+    sc.next ? L` · prochain vers ${when(Math.max(sc.next, Date.now() / 1000))}` : "",
+    L(". Les titres apparus depuis moins de 7 jours sont marqués « Nouveau »."),
+    sc.auto_error ? el("span", { class: "err" }, L` Dernier scan automatique en échec (${when(sc.auto_error.at)}) : ${sc.auto_error.message}`) : "");
 }
 // Réglages > Emby : les médiathèques vues au dernier scan (choix E2 du 9 décembre 2026). Une médiathèque gérée
 // a un interrupteur : coupée, Postero l'ignore partout (filtres, compteurs, lots, notifications).
-const EMBY_KINDS = { movies: "Films", tvshows: "Séries", boxsets: "Collections", playlists: "Listes de lecture",
-  homevideos: "Vidéos personnelles", music: "Musique", musicvideos: "Clips", photos: "Photos", books: "Livres",
-  audiobooks: "Livres audio", livetv: "TV en direct", mixed: "Mixte" };
-const COUNT_WORDS = { Movie: "film", Series: "série", Season: "saison", BoxSet: "collection" };
+const EMBY_KINDS = { movies: L("Films"), tvshows: L("Séries"), boxsets: L("Collections"), playlists: L("Listes de lecture"),
+  homevideos: L("Vidéos personnelles"), music: L("Musique"), musicvideos: L("Clips"), photos: L("Photos"), books: L("Livres"),
+  audiobooks: L("Livres audio"), livetv: L("TV en direct"), mixed: L("Mixte") };
+const COUNT_WORDS = { Movie: "film", Series: "série", Season: "saison", BoxSet: "collection" };  // mots de plural()
 async function renderEmbyLibs() {
   const box = $("#emby-libs");
   const libs = await api("/api/emby/libraries");
@@ -2635,23 +2673,23 @@ async function renderEmbyLibs() {
   const row = (l) => el("div", { class: "elib" + (l.managed ? "" : " off") },
     el("b", {}, l.name),
     l.managed ? el("input", { type: "checkbox", class: "sw", role: "switch", checked: prev.get(l.name) ?? l.enabled, "data-lib": l.name,
-      "aria-label": `Gérer ${l.name}`, title: l.enabled ? "Gérée : la couper pour que Postero l'ignore" : "Coupée : Postero l'ignore" })
-      : el("span", { class: "st" }, "Non gérée"),
-    el("span", { class: "t" }, [...(l.kind == null ? [] : [EMBY_KINDS[l.kind] || (l.kind ? l.kind : "Mixte")]),
-      ...(!l.managed ? ["type non pris en charge"] : !l.scanned ? ["pas encore scannée"]
+      "aria-label": L`Gérer ${l.name}`, title: l.enabled ? L("Gérée : la couper pour que Postero l'ignore") : L("Coupée : Postero l'ignore") })
+      : el("span", { class: "st" }, L("Non gérée")),
+    el("span", { class: "t" }, [...(l.kind == null ? [] : [EMBY_KINDS[l.kind] || (l.kind ? l.kind : L("Mixte"))]),
+      ...(!l.managed ? [L("type non pris en charge")] : !l.scanned ? [L("pas encore scannée")]
         : Object.entries(l.counts).map(([t, n]) => plural(n, COUNT_WORDS[t])))].join(" · ")));
   const on = libs.filter((l) => l.managed), off = libs.filter((l) => !l.managed);
   // Bouton « Scanner » (demande du 11 décembre 2026) : après un test ou un enregistrement, scanner d'ici.
-  const scanBtn = el("button", { type: "button", id: "libs-scan", class: "small", title: `Relire les médiathèques et les titres ${SRV_DE}`,
+  const scanBtn = el("button", { type: "button", id: "libs-scan", class: "small", title: L`Relire les médiathèques et les titres ${SRV_DE}`,
     onclick: guard(async () => {
       if (savedKind && form.elements.server_kind.value !== savedKind)
-        return toast(`Enregistrez d'abord le choix de ${form.elements.server_kind.selectedOptions[0].textContent} : le scan interroge le serveur enregistré`);
+        return toast(L`Enregistrez d'abord le choix de ${form.elements.server_kind.selectedOptions[0].textContent} : le scan interroge le serveur enregistré`);
       await runScan();
-    }) }, scanLabel[0].cloneNode(true), "Scanner");
-  box.replaceChildren(el("div", { class: "elibs-h" }, el("h4", {}, `Médiathèques ${SRV_DE}`), scanBtn),
-    el("p", { class: "muted sub" }, "Relues à chaque scan. Coupez une médiathèque pour que Postero l'ignore (elle disparaît des filtres)."),
-    ...(off.length ? [el("p", { class: "egrp" }, "Gérées")] : []), ...on.map(row),
-    ...(off.length ? [el("p", { class: "egrp" }, "Non gérées"), ...off.map(row)] : []));
+    }) }, scanLabel[0].cloneNode(true), L("Scanner"));
+  box.replaceChildren(el("div", { class: "elibs-h" }, el("h4", {}, L`Médiathèques ${SRV_DE}`), scanBtn),
+    el("p", { class: "muted sub" }, L("Relues à chaque scan. Coupez une médiathèque pour que Postero l'ignore (elle disparaît des filtres).")),
+    ...(off.length ? [el("p", { class: "egrp" }, L("Gérées"))] : []), ...on.map(row),
+    ...(off.length ? [el("p", { class: "egrp" }, L("Non gérées")), ...off.map(row)] : []));
   box.dataset.ready = "";
 }
 form.addEventListener("submit", guard(async (e) => {
@@ -2669,26 +2707,26 @@ form.addEventListener("submit", guard(async (e) => {
   if ($("#emby-libs").dataset.ready !== undefined)  // liste lue : les médiathèques gérées coupées
     patch.skip_libraries = [...document.querySelectorAll("#emby-libs input[data-lib]")].filter((x) => !x.checked).map((x) => x.dataset.lib);
   await api("/api/settings", { method: "PUT", json: patch });
-  toast("Réglages enregistrés", true);
+  toast(L("Réglages enregistrés"), true);
   // Médiathèques coupées ou rétablies : la grille et les filtres suivent tout de suite.
   if (patch.skip_libraries?.includes(F.lib)) setFilter("lib", ""); else guard(loadItems)();
   await loadSettings();
 }));
 // Résultat d'un test (choix A du 8 décembre 2026) : une pastille verte « ✓ … » ou rouge « ✕ … · cause »
 // à côté du bouton, une par service testé. Elle reste jusqu'au changement de partie.
-const TEST_NAMES = { get emby() { return SRV; }, tmdb: "TMDB", fanart: "Fanart.tv", import: "Dossier d'import" };
+const TEST_NAMES = { get emby() { return SRV; }, tmdb: "TMDB", fanart: "Fanart.tv", import: L("Dossier d'import") };
 const pill = (ok, label, detail) => el("span", { class: "test-pill " + (ok ? "ok" : "ko") }, `${ok ? "✓" : "✕"} ${label}`,
   ...(detail ? [el("small", {}, ` · ${detail}`)] : []));
 function showTest(nodes, where = ".test-res") {
   for (const box of document.querySelectorAll(where)) box.replaceChildren(...nodes.map((n) => n.cloneNode(true)));
 }
-const testing = () => [el("span", { class: "test-pill busy" }, "Test en cours…")];
+const testing = () => [el("span", { class: "test-pill busy" }, L("Test en cours…"))];
 // Notification de test : avec les adresses tapées, ou celles enregistrées si le champ est vide.
 $("#notify-test").addEventListener("click", guard(async () => {
   const where = "#notify-out, .set-head .test-res";
   showTest(testing(), where);
   const r = await api("/api/notify/test", { json: { urls: form.elements.notify_url.value } }).catch((e) => ({ ok: false, detail: e.message }));
-  showTest([pill(r.ok, r.ok ? "Notification envoyée" : "Échec", r.ok ? "" : r.detail)], where);
+  showTest([pill(r.ok, r.ok ? L("Notification envoyée") : L("Échec"), r.ok ? "" : r.detail)], where);
 }));
 // Connexions : Emby dans la partie Emby, TMDB (et Fanart.tv) dans les Sources.
 $("#test").addEventListener("click", guard(async () => {
@@ -2701,9 +2739,9 @@ $("#test").addEventListener("click", guard(async () => {
     const kind = part === "emby" ? "&kind=" + encodeURIComponent(form.elements.server_kind.value) : "";
     const r = await api("/api/settings/test?part=" + part + kind, { method: "POST" });
     const one = part === "emby";
-    showTest(Object.entries(r).map(([k, v]) => pill(v.ok, one ? (v.ok ? "Connexion OK" : "Échec") : TEST_NAMES[k] || k, v.detail)));
+    showTest(Object.entries(r).map(([k, v]) => pill(v.ok, one ? (v.ok ? L("Connexion OK") : L("Échec")) : TEST_NAMES[k] || k, v.detail)));
     if (r.emby?.ok) guard(renderEmbyLibs)();  // médiathèques et types lus pendant le test
-  } catch (e) { showTest([pill(false, "Échec", e.message)]); }
+  } catch (e) { showTest([pill(false, L("Échec"), e.message)]); }
   finally { btns.forEach((b) => (b.disabled = false)); }
 }));
 
@@ -2817,10 +2855,10 @@ function renderViewPop() {
         renderViewPop();
       } }, text(o))));
   $("#view-pop").replaceChildren(
-    el("b", {}, "Par page"),
-    seg($("#f-limit"), "Titres par page", (o) => fmt(Number(o.value) * F.cols), (o) => `${o.value} lignes de ${F.cols} vignettes`),
-    el("b", {}, "Vignettes"),
-    seg($("#f-tiles"), "Taille des vignettes", (o) => o.textContent, () => ""));
+    el("b", {}, L("Par page")),
+    seg($("#f-limit"), L("Titres par page"), (o) => fmt(Number(o.value) * F.cols), (o) => L`${o.value} lignes de ${F.cols} vignettes`),
+    el("b", {}, L("Vignettes")),
+    seg($("#f-tiles"), L("Taille des vignettes"), (o) => o.textContent, () => ""));
   if (had >= 0) pop.querySelectorAll("button")[had]?.focus();  // le choix redessiné garde le focus
 }
 function openViewPop() {
@@ -2847,7 +2885,7 @@ document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".view-w
 const tocBtns = [...document.querySelectorAll(".set-toc button")];
 const FORM_SECS = ["set-emby", "set-sources", "set-files", "set-write", "set-notify"];
 const wide = matchMedia("(min-width:1000px)");
-const SET_TEST = { "set-emby": ["Tester la connexion", "#test"], "set-sources": ["Tester les clés", "#test"], "set-notify": ["Envoyer un test", "#notify-test"] };
+const SET_TEST = { "set-emby": [L("Tester la connexion"), "#test"], "set-sources": [L("Tester les clés"), "#test"], "set-notify": [L("Envoyer un test"), "#notify-test"] };
 let pcPart = "set-emby";
 try { pcPart = localStorage.getItem("postero.setPart") || pcPart; } catch { /* stockage indisponible */ }
 function openSub(id, push = true) {
@@ -2860,7 +2898,7 @@ function openSub(id, push = true) {
   t.dataset.sub = id;
   if (FORM_SECS.includes(id)) t.dataset.form = ""; else delete t.dataset.form;
   document.getElementById(id).classList.add("cur");
-  const title = id === "set-news" ? "Quoi de neuf" : $(`.set-menu [data-go="${id}"] b`).textContent;  // Quoi de neuf : sous-page d'À propos
+  const title = id === "set-news" ? L("Quoi de neuf") : $(`.set-menu [data-go="${id}"] b`).textContent;  // Quoi de neuf : sous-page d'À propos
   $("#sub-title").textContent = title;
   $("#sub-save").hidden = !FORM_SECS.includes(id);
   // En-tête de l'ordinateur
@@ -2869,7 +2907,7 @@ function openSub(id, push = true) {
   $("#set-head-test").hidden = !SET_TEST[id];
   if (SET_TEST[id]) $("#set-head-test").textContent = SET_TEST[id][0];
   $("#set-head-hint").hidden = id !== "set-look";
-  $("#set-head-hint").textContent = id === "set-look" ? "Appliquée tout de suite, sur cet appareil" : "";
+  $("#set-head-hint").textContent = id === "set-look" ? L("Appliquée tout de suite, sur cet appareil") : "";
   showTest([]);
   showTest([], "#notify-out");
   $("#test").hidden = !(id === "set-emby" || id === "set-sources");  // téléphone : Tester dans la barre du bas
@@ -2909,25 +2947,25 @@ addEventListener("popstate", () => {
 const sum = (k, text) => { $("#sum-" + k).textContent = text; };
 const selText = (sel) => sel.selectedOptions[0]?.textContent.trim() || "";
 function lookSummary() {
-  sum("look", `${selText($("#theme"))} · ${$("#insp-layout").value === "tabs" ? "retouches en onglets" : "retouches en blocs"}`);
+  sum("look", `${selText($("#theme"))} · ${$("#insp-layout").value === "tabs" ? L("retouches en onglets") : L("retouches en blocs")}`);
 }
 $("#theme").addEventListener("change", lookSummary);
 $("#insp-layout").addEventListener("change", lookSummary);
 function settingsSummaries(s) {
-  const every = { 0: "scan à la main", 1: "scan toutes les heures", 6: "scan toutes les 6 h", 12: "scan toutes les 12 h", 24: "scan chaque jour", 168: "scan chaque semaine" };
-  sum("emby", [(SERVERS[s.server_kind] || SERVERS.emby)[0], s.emby_url || "adresse à renseigner", every[s.scan_every] || ""].filter(Boolean).join(" · "));
+  const every = { 0: L("scan à la main"), 1: L("scan toutes les heures"), 6: L("scan toutes les 6 h"), 12: L("scan toutes les 12 h"), 24: L("scan chaque jour"), 168: L("scan chaque semaine") };
+  sum("emby", [(SERVERS[s.server_kind] || SERVERS.emby)[0], s.emby_url || L("adresse à renseigner"), every[s.scan_every] || ""].filter(Boolean).join(" · "));
   const src = [s.tmdb_enabled && s.tmdb_key_set && "TMDB", s.fanart_enabled && s.fanart_key_set && "Fanart.tv", s.tpdb_enabled && "ThePosterDB"].filter(Boolean);
-  sum("sources", src.length ? src.join(", ") : "aucune source configurée");
+  sum("sources", src.length ? src.join(", ") : L("aucune source configurée"));
   const n = s.path_map.length, x = (s.exclude_dirs || []).length + (s.exclude_dirs_env || []).length;
-  sum("files", `${plural(n, "correspondance")} · ${plural(x, "dossier")} exclu${x > 1 ? "s" : ""}`);
-  sum("write", { file: "Fichier", api: `Envoi à ${SRV}`, both: `Fichier et envoi à ${SRV}` }[s.write_mode] + (s.dry_run ? " · simulation" : ""));
-  sum("notify", s.notify_url_set ? [s.notify_new && "nouveaux titres", s.notify_badges && "badges à refaire", s.notify_repose && "affiches à reposer", s.notify_errors && "erreurs"].filter(Boolean).join(" et ") || "adresse enregistrée" : "aucune adresse");
+  sum("files", `${plural(n, "correspondance")} · ${nt(x, "{n} dossier exclu", "{n} dossiers exclus")}`);
+  sum("write", { file: L("Fichier"), api: L`Envoi à ${SRV}`, both: L`Fichier et envoi à ${SRV}` }[s.write_mode] + (s.dry_run ? L(" · simulation") : ""));
+  sum("notify", s.notify_url_set ? [s.notify_new && L("nouveaux titres"), s.notify_badges && L("badges à refaire"), s.notify_repose && L("affiches à reposer"), s.notify_errors && L("erreurs")].filter(Boolean).join(L(" et ")) || L("adresse enregistrée") : L("aucune adresse"));
   lookSummary();
 }
 async function toolSummaries() {
   const st = await api("/api/import/stats");
-  sum("import", st.count ? `${plural(st.count, "fichier")} dans le dossier d'import` : "Déposer des affiches téléchargées");
-  sum("history", `Affiches posées, couverture et scans ${SRV_DE}`);
+  sum("import", st.count ? L`${plural(st.count, "fichier")} dans le dossier d'import` : L("Déposer des affiches téléchargées"));
+  sum("history", L`Affiches posées, couverture et scans ${SRV_DE}`);
 }
 
 // --- réglages : sommaire (ordinateur) -------------------------------------------
@@ -2971,7 +3009,7 @@ function renderQuick(total, pages) {
   // Téléphone (choix B du 8 décembre 2026) : pas de ligne de raccourcis ; si des filtres de la feuille sont actifs
   // (le statut est déjà le titre, le type a ses onglets), une ligne de texte les rappelle.
   // La toucher ouvre la feuille ; « Effacer » retire ces filtres-là.
-  const parts = [F.lib, F.missing && "Sans affiche", F.new && "Nouveaux", F.badges && "Badges à refaire", F.repose && "À reposer", F.notmdb && "Sans TMDB"].filter(Boolean);
+  const parts = [F.lib, F.missing && L("Sans affiche"), F.new && L("Nouveaux"), F.badges && L("Badges à refaire"), F.repose && L("À reposer"), F.notmdb && L("Sans TMDB")].filter(Boolean);
   $("#quick").hidden = !parts.length;
   $("#quick").replaceChildren(...(parts.length ? [
     el("button", { type: "button", class: "q-open", onclick: () => openSheet() }, "Filtres : ", el("b", {}, parts.join(" · "))),
@@ -2979,13 +3017,13 @@ function renderQuick(total, pages) {
       Object.assign(F, { lib: "", missing: false, new: false, badges: false, notmdb: false, repose: false, page: 1 });
       writeUrl(true);
       guard(loadItems)();
-    } }, "Effacer")] : []));
+    } }, L("Effacer"))] : []));
   // Pastille du bouton Filtres : les filtres actifs qu'on ne voit pas (le type a ses onglets sur petit écran).
   const n = [F.status !== "todo", !!F.lib, F.missing, F.new, F.badges, F.notmdb, F.repose, !small.matches && !!F.type].filter(Boolean).length;
   for (const c of document.querySelectorAll("#filters-open .count")) { c.hidden = !n; c.textContent = String(n); }
   // Le nombre affiché doit être un mot du nom lu (« (2 » ne l'est pas pour axe) : « Filtres : 2 actifs ».
-  $("#filters-open").setAttribute("aria-label", n ? `Filtres : ${n} actif${n > 1 ? "s" : ""}` : "Filtres");
-  $("#sheet-done").textContent = total ? `Voir ${fmt(total)} titre${total > 1 ? "s" : ""}` : "Aucun titre";
+  $("#filters-open").setAttribute("aria-label", n ? nt(n, "Filtres : {n} actif", "Filtres : {n} actifs") : L("Filtres"));
+  $("#sheet-done").textContent = total ? nt(total, "Voir {n} titre", "Voir {n} titres") : L("Aucun titre");
 }
 
 // Feuille : bouton Filtres ou raccourci (qui mène à sa partie) ; fermée par « Voir les titres », le fond, Échap ou en la tirant vers le bas.
@@ -3062,9 +3100,9 @@ $("#f-reset").addEventListener("click", () => {
 
 // --- réglages : langues des affiches TMDB, dans l'ordre d'affichage --------------------
 // La liste remplit le champ caché tmdb_languages (« null,fr,en ») enregistré avec le reste du formulaire.
-const LANG_NAMES = { null: "Sans texte", fr: "Français", en: "Anglais", de: "Allemand", es: "Espagnol", it: "Italien",
-  pt: "Portugais", nl: "Néerlandais", ja: "Japonais", ko: "Coréen", zh: "Chinois", ru: "Russe", pl: "Polonais",
-  sv: "Suédois", da: "Danois", no: "Norvégien", fi: "Finnois", tr: "Turc", cs: "Tchèque", hu: "Hongrois" };
+const LANG_NAMES = { null: L("Sans texte"), fr: L("Français"), en: L("Anglais"), de: L("Allemand"), es: L("Espagnol"), it: L("Italien"),
+  pt: L("Portugais"), nl: L("Néerlandais"), ja: L("Japonais"), ko: L("Coréen"), zh: L("Chinois"), ru: L("Russe"), pl: L("Polonais"),
+  sv: L("Suédois"), da: L("Danois"), no: L("Norvégien"), fi: L("Finnois"), tr: L("Turc"), cs: L("Tchèque"), hu: L("Hongrois") };
 const langInput = form.elements.tmdb_languages;
 const svgIcon = (d) => { const v = document.createElementNS("http://www.w3.org/2000/svg", "svg"); v.setAttribute("viewBox", "0 0 24 24"); v.setAttribute("aria-hidden", "true"); v.innerHTML = `<path d="${d}"></path>`; return v; };
 const langCodes = () => langInput.value.split(",").filter(Boolean);
@@ -3079,13 +3117,13 @@ function renderLangs() {
   const btn = (act, label, d, disabled, onclick) => el("button", { type: "button", "data-a": act, "aria-label": label, title: label, disabled, onclick }, svgIcon(d));
   $("#langs").replaceChildren(...codes.map((c, i) => el("li", {},
     el("span", {}, name(c)), el("small", {}, c === "null" ? "" : c),
-    btn("up", `Monter ${name(c)}`, "M12 19V5M6 11l6-6 6 6", i === 0, () => {
+    btn("up", L`Monter ${name(c)}`, "M12 19V5M6 11l6-6 6 6", i === 0, () => {
       const n = [...codes]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; setLangs(n, `#langs li:nth-child(${i}) [data-a="${i > 1 ? "up" : "down"}"]`);
     }),
-    btn("down", `Descendre ${name(c)}`, "M12 5v14M6 13l6 6 6-6", i === codes.length - 1, () => {
+    btn("down", L`Descendre ${name(c)}`, "M12 5v14M6 13l6 6 6-6", i === codes.length - 1, () => {
       const n = [...codes]; [n[i + 1], n[i]] = [n[i], n[i + 1]]; setLangs(n, `#langs li:nth-child(${i + 2}) [data-a="${i + 2 < codes.length ? "down" : "up"}"]`);
     }),
-    btn("rm", `Retirer ${name(c)}`, "M6 6l12 12M18 6L6 18", codes.length === 1, () => setLangs(codes.filter((x) => x !== c))))));
+    btn("rm", L`Retirer ${name(c)}`, "M6 6l12 12M18 6L6 18", codes.length === 1, () => setLangs(codes.filter((x) => x !== c))))));
   $("#lang-pick").replaceChildren(...Object.entries(LANG_NAMES).filter(([c]) => !codes.includes(c)).map(([c, n]) => el("option", { value: c }, n)));
   $("#lang-add").disabled = !$("#lang-pick").options.length;
 }
@@ -3125,7 +3163,7 @@ document.querySelectorAll(".sec > .sw").forEach((i) => i.addEventListener("chang
 // gardé sur le serveur, pour tous les appareils. La vérification d'une nouvelle version est faite par le serveur
 // (/api/update-check), une fois par heure au plus. Les textes sont toujours posés avec textContent.
 let NEWS = null, ABOUT = null, UPD = null, updBusy = false, lastForce = 0;
-const NEWS_KIND = { new: ["Nouveau", "M12 5v14M5 12h14"], better: ["Amélioré", "M12 19V5M6 11l6-6 6 6"], fix: ["Corrigé", "M5 12l5 5 9-10"] };
+const NEWS_KIND = { new: [L("Nouveau"), "M12 5v14M5 12h14"], better: [L("Amélioré"), "M12 19V5M6 11l6-6 6 6"], fix: [L("Corrigé"), "M5 12l5 5 9-10"] };
 
 // Règles d'affichage, sans DOM.
 function changelogNews(n) {
@@ -3134,26 +3172,26 @@ function changelogNews(n) {
 }
 // commit : undefined = réponse attendue, null = non précisé (développement) ; offline : appareil hors ligne.
 function aboutVersion({ commit, check, result, busy, online, offline }) {
-  const v = { version: commit ? commit.slice(0, 7) : commit === null ? "non précisée" : offline ? "hors ligne" : "…",
+  const v = { version: commit ? commit.slice(0, 7) : commit === null ? L("non précisée") : offline ? L("hors ligne") : "…",
     upToDate: false, checked: "", chip: null, update: null, button: false, busy: !!busy };
   if (!commit || !check || result?.state === "desactive" || result?.state === "developpement") return v;
   v.button = true;
-  if (!online) { v.chip = "Hors ligne"; return v; }
+  if (!online) { v.chip = L("Hors ligne"); return v; }
   if (!result) return v;
-  if (result.state !== "ok") { v.chip = "Vérification impossible"; return v; }
+  if (result.state !== "ok") { v.chip = L("Vérification impossible"); return v; }
   v.upToDate = !!result.upToDate;
-  v.checked = result.upToDate ? `À jour · ${ago(result.checkedAt)}` : `Vérifié ${ago(result.checkedAt)}`;
+  v.checked = result.upToDate ? L`À jour · ${ago(result.checkedAt)}` : L`Vérifié ${ago(result.checkedAt)}`;
   if (!result.upToDate) v.update = result.latest.slice(0, 7);
   return v;
 }
 // Ligne « À propos » des Réglages : une nouvelle version, sinon Quoi de neuf non lu, sinon la version courte.
 function aboutChip({ update, news, version }) {
-  if (update) return { text: "Mise à jour", cls: "warn" };
-  if (news) return { text: "Quoi de neuf", cls: "acc" };
-  return version ? { text: `Version ${version}`, cls: "grey" } : null;
+  if (update) return { text: L("Mise à jour"), cls: "warn" };
+  if (news) return { text: L("Quoi de neuf"), cls: "acc" };
+  return version ? { text: L`Version ${version}`, cls: "grey" } : null;
 }
 
-const longDate = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+const longDate = (iso) => new Date(iso + "T12:00:00").toLocaleDateString(LOCALE, { day: "numeric", month: "long", year: "numeric" });
 const svgPath = (d) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true");
   const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", d); s.append(p); return s; };
 document.querySelectorAll('button[data-tab="settings"]').forEach((b) => b.append(el("span", { class: "nav-dot", hidden: true })));
@@ -3163,7 +3201,7 @@ function refreshNews() {
   $("#news-bar").hidden = !n.banner;
   $("#about-dot").hidden = !n.dot;
   $("#ab-news-new").hidden = !n.dot;
-  $("#ab-news-date").textContent = NEWS ? `Mise à jour du ${longDate(NEWS.date)}` : "";
+  $("#ab-news-date").textContent = NEWS ? L`Mise à jour du ${longDate(NEWS.date)}` : "";
   renderAboutChip();
 }
 function renderAboutChip() {
@@ -3201,8 +3239,8 @@ function renderUpdateDot() {
   const on = isAdmin && UPD?.state === "ok" && !UPD.upToDate;
   document.querySelectorAll('button[data-tab="settings"]').forEach((b) => {
     b.querySelector(".nav-dot").hidden = !on;
-    if (on) b.setAttribute("aria-label", "Réglages, mise à jour disponible");
-    else if (b.classList.contains("nav-settings")) b.setAttribute("aria-label", "Réglages");
+    if (on) b.setAttribute("aria-label", L("Réglages, mise à jour disponible"));
+    else if (b.classList.contains("nav-settings")) b.setAttribute("aria-label", L("Réglages"));
     else b.removeAttribute("aria-label");
   });
 }
@@ -3220,7 +3258,7 @@ function renderAbout() {
   const gh = `https://github.com/${ABOUT.repo}`;
   const a = $("#ab-commit");
   a.hidden = !ABOUT.commit;
-  if (ABOUT.commit) { a.textContent = v.version; a.href = `${gh}/commit/${ABOUT.commit}`; a.setAttribute("aria-label", `Version ${v.version}, voir sur GitHub`); }
+  if (ABOUT.commit) { a.textContent = v.version; a.href = `${gh}/commit/${ABOUT.commit}`; a.setAttribute("aria-label", L`Version ${v.version}, voir sur GitHub`); }
   $("#ab-nocommit").textContent = ABOUT.commit ? "" : v.version;
   $("#ab-state").textContent = v.checked;
   const btn = $("#ab-check");
@@ -3228,12 +3266,12 @@ function renderAbout() {
   btn.classList.toggle("busy", v.busy);
   btn.disabled = v.busy || !navigator.onLine;
   const row = $("#ab-chip-row");
-  row.replaceChildren(...(v.update ? [el("a", { class: "pill warn", href: `${gh}/commit/${UPD.latest}`, target: "_blank", rel: "noopener noreferrer" }, `⚠ Nouvelle version : ${v.update}`)]
+  row.replaceChildren(...(v.update ? [el("a", { class: "pill warn", href: `${gh}/commit/${UPD.latest}`, target: "_blank", rel: "noopener noreferrer" }, L`⚠ Nouvelle version : ${v.update}`)]
     : v.chip ? [el("span", { class: "pill grey" }, v.chip)] : []));
   row.hidden = !row.childElementCount;
   const dev = $("#ab-dev");
   dev.href = `https://github.com/${ABOUT.developer}`;
-  dev.setAttribute("aria-label", `Développeur : ${ABOUT.developer} sur GitHub`);
+  dev.setAttribute("aria-label", L`Développeur : ${ABOUT.developer} sur GitHub`);
   dev.querySelector("span").textContent = ABOUT.developer;
   $("#ab-repo").href = gh;
   const src = ABOUT.sources || [];
@@ -3250,7 +3288,7 @@ function kindChip(kind) {
 // Un bloc par mise à jour, même le même jour ; seulement sa date en tête (demande de Guillaume du 10 décembre 2026, comme Popote).
 function newsEntry(e, mine) {
   return el("section", { class: "nw-ver" },
-    el("div", { class: "nw-vh" }, el("b", {}, longDate(e.date)), mine ? el("span", { class: "you" }, "Votre version") : ""),
+    el("div", { class: "nw-vh" }, el("b", {}, longDate(e.date)), mine ? el("span", { class: "you" }, L("Votre version")) : ""),
     el("ul", {}, e.items.map((it) => el("li", {}, kindChip(it.kind), el("span", {}, it.text)))));
 }
 function renderNewsUpcoming() {
@@ -3258,10 +3296,10 @@ function renderNewsUpcoming() {
   const box = $("#nw-next");
   box.hidden = !up.length;
   box.replaceChildren(...(up.length ? [
-    el("div", { class: "nw-h" }, el("b", {}, "Prochaine version")),
+    el("div", { class: "nw-h" }, el("b", {}, L("Prochaine version"))),
     ...up.map((e) => newsEntry(e, false)),
-    el("p", { class: "nw-how muted" }, "Pour l'installer : ", el("code", {}, "docker compose pull"), " puis ", el("code", {}, "docker compose up -d"),
-      " (image construite soi-même : ", el("code", {}, "git pull"), " puis ", el("code", {}, "docker compose up -d --build"), ")."),
+    el("p", { class: "nw-how muted" }, L("Pour l'installer : "), el("code", {}, "docker compose pull"), " puis ", el("code", {}, "docker compose up -d"),
+      L(" (image construite soi-même : "), el("code", {}, "git pull"), " puis ", el("code", {}, "docker compose up -d --build"), ")."),
   ] : []));
 }
 function renderNews() {
@@ -3270,7 +3308,7 @@ function renderNews() {
   $("#nw-list").replaceChildren(...NEWS.entries.map((e) => newsEntry(e, e.version === NEWS.latest)));
 }
 function onSubOpen(id) {
-  $(".sub-head .sub-back").lastChild.textContent = id === "set-news" ? "À propos" : "Réglages";
+  $(".sub-head .sub-back").lastChild.textContent = id === "set-news" ? L("À propos") : L("Réglages");
   $("#set-head-back").hidden = id !== "set-news";
   if (id === "set-about") renderAbout();
   if (id === "set-models") guard(renderModels)();
@@ -3303,10 +3341,10 @@ guard(loadNews)();
 // l'affiche actuelle et la proposée (avec le modèle), à cocher avant de poser. ThePosterDB n'est jamais proposé.
 const LQ = { type: "Movie", libs: [], status: "todo", engine: "tmdb", language: "settings", min: 1000, preset: "", opts: null, req: 0, pv: 0,
   ...(store.get("postero.lot") || {}) };
-const lqStatus = () => [["todo", "À traiter"], ["missing", `Sans affiche dans ${SRV}`], ["all", "Tous"]];
-const LQ_ENGINES = [["tmdb", "TMDB"], ["fanart", "Fanart.tv"], ["both", "Les deux"], ["tpdb", "ThePosterDB"]];
-const LQ_LANGS = [["settings", "Réglages"], ["null", "Sans texte"], ["fr", "Français"], ["en", "Anglais"]];
-const LQ_MINS = [[0, "Aucune"], [1000, "1000 px"], [1500, "1500 px"], [2000, "2000 px"]];
+const lqStatus = () => [["todo", L("À traiter")], ["missing", L`Sans affiche dans ${SRV}`], ["all", L("Tous")]];
+const LQ_ENGINES = [["tmdb", "TMDB"], ["fanart", "Fanart.tv"], ["both", L("Les deux")], ["tpdb", "ThePosterDB"]];
+const LQ_LANGS = [["settings", L("Réglages")], ["null", L("Sans texte")], ["fr", L("Français")], ["en", L("Anglais")]];
+const LQ_MINS = [[0, L("Aucune")], [1000, "1000 px"], [1500, "1500 px"], [2000, "2000 px"]];
 const langName = (c) => LANG_NAMES[c] || String(c).toUpperCase();
 const saveLq = () => store.set("postero.lot", { type: LQ.type, libs: LQ.libs, status: LQ.status, engine: LQ.engine,
   language: LQ.language, min: LQ.min, preset: LQ.preset });
@@ -3332,10 +3370,10 @@ function engineOk(k) {
 }
 function engineWhy(k) {
   const o = LQ.opts || {};
-  if (k === "tpdb") return "Jamais en lot";
-  if (k !== "tmdb" && LQ.type === "BoxSet") return "Pas de collections";
-  if ((k === "tmdb" || k === "both") && !o.tmdb) return "TMDB coupé ou sans clé";
-  if ((k === "fanart" || k === "both") && !o.fanart) return "Sans clé Fanart.tv";
+  if (k === "tpdb") return L("Jamais en lot");
+  if (k !== "tmdb" && LQ.type === "BoxSet") return L("Pas de collections");
+  if ((k === "tmdb" || k === "both") && !o.tmdb) return L("TMDB coupé ou sans clé");
+  if ((k === "fanart" || k === "both") && !o.fanart) return L("Sans clé Fanart.tv");
   return "";
 }
 function lqSane() {
@@ -3383,11 +3421,11 @@ function renderLq() {
     if (LQ.type !== t) { LQ.libs = []; lqSet("type", t); }
   }));
   const total = o.libraries.reduce((a, l) => a + l.n, 0);
-  const libPills = [lqPill("Toutes", total, !LQ.libs.length, () => lqSet("libs", [])),
+  const libPills = [lqPill(L("Toutes"), total, !LQ.libs.length, () => lqSet("libs", [])),
     ...o.libraries.map((l) => lqPill(l.name, l.n, LQ.libs.includes(l.name), () =>
       lqSet("libs", LQ.libs.includes(l.name) ? LQ.libs.filter((x) => x !== l.name) : [...LQ.libs, l.name])))];
   const stPills = lqStatus().map(([k, label]) => lqPill(label, o.counts[k], LQ.status === k, () => lqSet("status", k)));
-  $("#lq-titres").replaceChildren(lqRow("type", "Type", typePills), lqRow("libs", "Médiathèques", libPills), lqRow("status", "Statut", stPills));
+  $("#lq-titres").replaceChildren(lqRow("type", L("Type"), typePills), lqRow("libs", L("Médiathèques"), libPills), lqRow("status", L("Statut"), stPills));
 
   const choice = (key, list, cur, label, why = (_k) => "", ok = (_k) => true) => {
     const opts = list.map(([k, l]) => ({ label: l, on: cur === k, dis: !ok(k), why: why(k), pick: () => lqSet(key, k) }));
@@ -3396,20 +3434,20 @@ function renderLq() {
   };
   const langs = String(o.languages || "").split(",").map(langName).join(", ");
   $("#lq-search").replaceChildren(
-    choice("engine", LQ_ENGINES, LQ.engine, "Moteur", engineWhy, engineOk),
-    choice("language", LQ_LANGS.map(([k, l]) => [k, k === "settings" ? `Réglages` : l]), LQ.language, "Langue",
+    choice("engine", LQ_ENGINES, LQ.engine, L("Moteur"), engineWhy, engineOk),
+    choice("language", LQ_LANGS.map(([k, l]) => [k, k === "settings" ? L`Réglages` : l]), LQ.language, L("Langue"),
       (k) => (k === "settings" ? langs : "")),
-    choice("min", LQ_MINS, LQ.min, "Largeur minimale", (k) => (k && LQ.engine !== "tmdb" && k > 1000 ? "Écarte Fanart.tv (1000 px)" : "")));
+    choice("min", LQ_MINS, LQ.min, L("Largeur minimale"), (k) => (k && LQ.engine !== "tmdb" && k > 1000 ? L("Écarte Fanart.tv (1000 px)") : "")));
   const names = Object.keys(S.presets);
-  $("#lq-model").replaceChildren(choice("preset", [["", "Aucun : telle quelle"], ...names.map((n) => [n, n])], LQ.preset, "Modèle"));
+  $("#lq-model").replaceChildren(choice("preset", [["", L("Aucun : telle quelle")], ...names.map((n) => [n, n])], LQ.preset, L("Modèle")));
 
   const n = o.counts[LQ.status] || 0;
-  const engines = { tmdb: "TMDB", fanart: "Fanart.tv", both: "TMDB puis Fanart.tv" }[LQ.engine];
+  const engines = { tmdb: "TMDB", fanart: "Fanart.tv", both: L("TMDB puis Fanart.tv") }[LQ.engine];
   const secs = n * (LQ.engine === "both" ? 0.7 : 0.35);
-  const dur = secs < 60 ? "moins d'une minute" : `environ ${Math.round(secs / 60)} min`;
+  const dur = secs < 60 ? L("moins d'une minute") : L`environ ${Math.round(secs / 60)} min`;
   $("#lq-n").textContent = fmt(n);
-  $("#lq-n-lbl").textContent = n > 1 ? "titres à analyser" : "titre à analyser";
-  const where = LQ.libs.length ? LQ.libs.join(", ") : "Toutes les médiathèques";
+  $("#lq-n-lbl").textContent = n > 1 ? L("titres à analyser") : L("titre à analyser");
+  const where = LQ.libs.length ? LQ.libs.join(", ") : L("Toutes les médiathèques");
   $("#lq-facts").replaceChildren(el("span", {}, `${where} · ${KINDS[LQ.type]} · ${lqStatus().find(([k]) => k === LQ.status)[1]}`),
     el("span", {}, `${engines} · ${dur}`));
   $("#lq-bar-txt").replaceChildren(el("b", {}, plural(n, "titre")), ` · ${dur}`);
@@ -3422,8 +3460,8 @@ function lqPreview() {
   lqPvTimer = setTimeout(guard(async () => {
     const o = LQ.opts, n = ++LQ.pv;
     const sample = o?.sample || [];
-    $("#lq-cap").textContent = !sample.length ? `Aucun titre de la sélection n'a d'affiche dans ${SRV} pour l'aperçu.`
-      : LQ.preset ? "Sur des titres de la sélection, avec leur nom, sur leur affiche actuelle." : "Sans modèle : les affiches sont posées telles quelles.";
+    $("#lq-cap").textContent = !sample.length ? L`Aucun titre de la sélection n'a d'affiche dans ${SRV} pour l'aperçu.`
+      : LQ.preset ? L("Sur des titres de la sélection, avec leur nom, sur leur affiche actuelle.") : L("Sans modèle : les affiches sont posées telles quelles.");
     $("#lq-prev").replaceChildren(...sample.map((r) => el("img", { alt: r.display, title: r.display, src: `/api/emby-image/${r.id}?w=300` })));
     if (!LQ.preset) return;
     for (const [i, r] of sample.entries()) {
@@ -3489,8 +3527,8 @@ async function loadLot() {
   const n = s.rows.length;
   const last = $("#lq-last");
   last.hidden = !n;
-  if (n) last.replaceChildren(`Dernière analyse : ${plural(n, "titre")}. `, el("button", { type: "button", class: "linkish",
-    onclick: guard(async () => { LR.rows = []; LR.by = {}; showLotView("review"); await pollLot(); }) }, "La revoir"));
+  if (n) last.replaceChildren(L`Dernière analyse : ${plural(n, "titre")}. `, el("button", { type: "button", class: "linkish",
+    onclick: guard(async () => { LR.rows = []; LR.by = {}; showLotView("review"); await pollLot(); }) }, L("La revoir")));
   await loadLqOptions();
 }
 
@@ -3508,11 +3546,11 @@ async function pollLot() {
   const prog = $("#lr-prog");
   if (a.running) {
     prog.hidden = false;
-    $("#lr-prog-txt").textContent = `Analyse : ${fmt(a.done)} / ${fmt(a.total)}`;
+    $("#lr-prog-txt").textContent = L`Analyse : ${fmt(a.done)} / ${fmt(a.total)}`;
     $("#lr-prog-bar").max = a.total || 1; $("#lr-prog-bar").value = a.done;
   } else if (w.running) {
     prog.hidden = false;
-    $("#lr-prog-txt").textContent = `Pose : ${fmt(w.done)} / ${fmt(w.total)}`;
+    $("#lr-prog-txt").textContent = L`Pose : ${fmt(w.done)} / ${fmt(w.total)}`;
     $("#lr-prog-bar").max = w.total || 1; $("#lr-prog-bar").value = w.done;
   } else prog.hidden = true;
   if (LR.applying && !w.running) {
@@ -3520,9 +3558,9 @@ async function pollLot() {
     const ok = w.done - w.errors.length;
     const out = $("#lr-out");
     out.className = "msg lr-out " + (w.errors.length ? "err" : "ok");
-    out.replaceChildren(el("p", {}, `${plural(ok, "affiche")} posée${ok > 1 ? "s" : ""}.` + (w.errors.length ? ` ${plural(w.errors.length, "erreur")} :` : " Les anciennes sont sauvegardées, chaque pose est au journal.")),
+    out.replaceChildren(el("p", {}, nt(ok, "{n} affiche posée.", "{n} affiches posées.") + (w.errors.length ? L(" {e} :", { e: plural(w.errors.length, "erreur") }) : L(" Les anciennes sont sauvegardées, chaque pose est au journal."))),
       ...w.errors.slice(0, 20).map((e) => el("p", {}, `${e.name} : ${e.message}`)));
-    toast(`${plural(ok, "affiche")} posée${ok > 1 ? "s" : ""}`, !w.errors.length);
+    toast(nt(ok, "{n} affiche posée", "{n} affiches posées"), !w.errors.length);
     loadItems().catch(() => {});
   }
   if (w.running) LR.applying = true;
@@ -3542,12 +3580,12 @@ function renderReview() {
   const p = LR.params || {};
   const preset = p.preset && S.presets[p.preset] ? p.preset : "";
   LR.preset = preset;
-  const eng = { tmdb: "TMDB", fanart: "Fanart.tv", both: "TMDB et Fanart.tv" }[p.engine] || "";
-  const lang = p.language === "settings" ? "langue des Réglages" : langName(p.language);
-  $("#lr-sub").textContent = [(p.libraries || []).join(", ") || "Toutes les médiathèques", KINDS[p.type],
-    (lqStatus().find(([k]) => k === p.status) || [, ""])[1], eng, lang, preset ? `modèle « ${preset} »` : "sans modèle"].filter(Boolean).join(" · ");
+  const eng = { tmdb: "TMDB", fanart: "Fanart.tv", both: L("TMDB et Fanart.tv") }[p.engine] || "";
+  const lang = p.language === "settings" ? L("langue des Réglages") : langName(p.language);
+  $("#lr-sub").textContent = [(p.libraries || []).join(", ") || L("Toutes les médiathèques"), KINDS[p.type],
+    (lqStatus().find(([k]) => k === p.status) || [, ""])[1], eng, lang, preset ? L`modèle « ${preset} »` : L("sans modèle")].filter(Boolean).join(" · ");
   const withC = LR.rows.filter((r) => r.cands.length);
-  const chips = [["all", "Toutes"], ["tmdb", "TMDB"], ["fanart", "Fanart.tv"], ["null", "Sans texte"], ["fr", "Français"], ["en", "Anglais"], ["small", "Petites"]];
+  const chips = [["all", L("Toutes")], ["tmdb", "TMDB"], ["fanart", "Fanart.tv"], ["null", L("Sans texte")], ["fr", L("Français")], ["en", L("Anglais")], ["small", L("Petites")]];
   const counts = Object.fromEntries(chips.map(([k]) => [k, withC.filter((r) => lrMatch(r, k)).length]));
   if (LR.filter !== "all" && !counts[LR.filter]) LR.filter = "all";
   const vis = withC.filter((r) => lrMatch(r, LR.filter));
@@ -3556,7 +3594,7 @@ function renderReview() {
     lqPill(l, counts[k], LR.filter === k, () => { LR.filter = k; LR.shown = 48; renderReview(); })),
   el("span", { class: "lr-sp" }), vis.length ? el("button", { type: "button", class: "linkish", onclick: () => {
     vis.forEach((r) => { if (!LR.posted.has(r.id)) r.checked = !allOn; }); renderReview();
-  } }, allOn ? "Tout décocher" : "Tout cocher") : "");
+  } }, allOn ? L("Tout décocher") : L("Tout cocher")) : "");
   const box = $("#lr-tiles");
   const shown = vis.slice(0, LR.shown);
   // Une tuile inchangée est gardée telle quelle (et son aperçu) : l'analyse en cours relit la liste souvent.
@@ -3566,14 +3604,15 @@ function renderReview() {
     return r.el;
   }));
   $("#lr-more").hidden = vis.length <= LR.shown;
-  $("#lr-more").textContent = `Afficher plus (${fmt(vis.length - LR.shown)})`;
+  $("#lr-more").textContent = L`Afficher plus (${fmt(vis.length - LR.shown)})`;
   const none = LR.rows.filter((r) => !r.cands.length);
   $("#lr-none").hidden = !none.length;
   if (none.length) {
     const names = none.slice(0, 8).map((r) => r.display).join(", ") + (none.length > 8 ? "…" : ".");
-    $("#lr-none").replaceChildren(el("b", {}, `${plural(none.length, "titre")} sans proposition`), ` : ${names} ${none.length > 1 ? "Ils restent" : "Il reste"} à traiter dans ${none.length > 1 ? "leur fiche" : "sa fiche"}.`);
+    $("#lr-none").replaceChildren(el("b", {}, nt(none.length, "{n} titre sans proposition", "{n} titres sans proposition")),
+      nt(none.length, " : {names} Il reste à traiter dans sa fiche.", " : {names} Ils restent à traiter dans leur fiche.", { names }));
   }
-  if (!LR.rows.length && !$("#lr-prog").hidden) box.replaceChildren(el("p", { class: "muted" }, "Recherche en cours…"));
+  if (!LR.rows.length && !$("#lr-prog").hidden) box.replaceChildren(el("p", { class: "muted" }, L("Recherche en cours…")));
   lrCount();
 }
 $("#lr-more").addEventListener("click", () => { LR.shown += 48; renderReview(); });
@@ -3581,9 +3620,9 @@ $("#lr-more").addEventListener("click", () => { LR.shown += 48; renderReview(); 
 function lrCount() {
   const todo = LR.rows.filter((r) => r.cands.length && !LR.posted.has(r.id));
   const n = todo.filter((r) => r.checked).length;
-  $("#lr-count").textContent = `${fmt(n)} cochée${n > 1 ? "s" : ""}`;
-  $("#lr-note").textContent = ` sur ${fmt(todo.length)}` + (LR.dry ? " · simulation activée dans les Réglages" : "");
-  $("#lr-go").textContent = LR.dry ? `Simuler la pose (${fmt(n)})` : `Poser ${plural(n, "affiche")}…`;
+  $("#lr-count").textContent = nt(n, "{n} cochée", "{n} cochées");
+  $("#lr-note").textContent = L` sur ${fmt(todo.length)}` + (LR.dry ? L(" · simulation activée dans les Réglages") : "");
+  $("#lr-go").textContent = LR.dry ? L`Simuler la pose (${fmt(n)})` : L`Poser ${plural(n, "affiche")}…`;
   const busy = !$("#lr-prog").hidden;
   $("#lr-go").disabled = $("#lr-sim").disabled = !n || busy;
 }
@@ -3591,29 +3630,29 @@ function lrCount() {
 function lrTile(r) {
   const posted = LR.posted.has(r.id);
   const c = cand(r);
-  const box = el("input", { type: "checkbox", checked: r.checked && !posted, disabled: posted, "aria-label": `Poser une affiche pour ${r.display}` });
+  const box = el("input", { type: "checkbox", checked: r.checked && !posted, disabled: posted, "aria-label": L`Poser une affiche pour ${r.display}` });
   box.addEventListener("change", () => { r.checked = box.checked; r.sig = null; t.classList.toggle("off", !box.checked); lrCount(); });
-  const cur = r.has_primary ? el("img", { alt: "", loading: "lazy", src: `/api/emby-image/${r.id}?w=300` }) : el("div", { class: "lr-empty" }, "Aucune affiche");
+  const cur = r.has_primary ? el("img", { alt: "", loading: "lazy", src: `/api/emby-image/${r.id}?w=300` }) : el("div", { class: "lr-empty" }, L("Aucune affiche"));
   const img = el("img", { alt: "" });
   const small = (c.width || 0) < 1000;
   const fig = el("figure", { class: "lr-new" }, el("div", { class: "lr-ph" }, img, small ? el("span", { class: "lr-warn" }, `${c.width} px`) : ""),
-    el("figcaption", {}, posted ? "Posée" : "Proposée"));
+    el("figcaption", {}, posted ? L("Posée") : L("Proposée")));
   const tags = el("div", { class: "lr-tags" }, el("span", { class: "lr-tg lr-" + c.source }, SRC_SHORT[c.source]),
-    el("span", { class: "lr-tg" }, langName(c.lang)), el("span", { class: "lr-tg" + (small ? " lr-w" : "") }, `${c.width} × ${c.height}`));
+    el("span", { class: "lr-tg" }, langName(c.lang)), el("span", { class: "lr-tg" + (small ? " lr-w" : "") }, L`${c.width} × ${c.height}`));
   const info = el("div", { class: "lr-inf" }, tags);
   if (LR.preset) {
     const mb = el("input", { type: "checkbox", checked: r.model, disabled: posted });
     mb.addEventListener("change", () => { r.model = mb.checked; r.sig = null; lrImage(r, img); });
-    info.append(el("label", { class: "lr-mod" }, mb, `Modèle : ${LR.preset}`));
+    info.append(el("label", { class: "lr-mod" }, mb, L`Modèle : ${LR.preset}`));
   }
   const nav = el("div", { class: "lr-nav" },
-    el("button", { type: "button", "aria-label": "Affiche précédente", disabled: r.cands.length < 2 || posted, onclick: () => lrStep(r, -1) }, "‹"),
+    el("button", { type: "button", "aria-label": L("Affiche précédente"), disabled: r.cands.length < 2 || posted, onclick: () => lrStep(r, -1) }, "‹"),
     el("span", {}, `${r.i + 1} / ${r.cands.length}`),
-    el("button", { type: "button", "aria-label": "Affiche suivante", disabled: r.cands.length < 2 || posted, onclick: () => lrStep(r, 1) }, "›"));
+    el("button", { type: "button", "aria-label": L("Affiche suivante"), disabled: r.cands.length < 2 || posted, onclick: () => lrStep(r, 1) }, "›"));
   const year = r.type === "Movie" || r.type === "Series" ? r.year : null;
   const t = el("div", { class: "lr-tile" + (r.checked && !posted ? "" : " off") + (posted ? " posted" : "") },
     el("label", { class: "lr-th" }, box, el("b", {}, r.display, year ? el("span", {}, ` ${year}`) : "")),
-    el("div", { class: "lr-pair" }, el("figure", {}, el("div", { class: "lr-ph" }, cur), el("figcaption", {}, "Actuelle")), fig),
+    el("div", { class: "lr-pair" }, el("figure", {}, el("div", { class: "lr-ph" }, cur), el("figcaption", {}, L("Actuelle"))), fig),
     info, nav);
   lrImage(r, img);
   return t;
@@ -3659,14 +3698,14 @@ async function lotApply(dry) {
   const items = lrItems();
   if (!items.length) return;
   const real = !dry && !LR.dry;
-  if (real && !confirm(`Poser ${plural(items.length, "affiche")} ?\n\nLes anciennes affiches sont sauvegardées et chaque pose va au journal.`)) return;
+  if (real && !confirm(L`Poser ${plural(items.length, "affiche")} ?\n\nLes anciennes affiches sont sauvegardées et chaque pose va au journal.`)) return;
   const r = await api("/api/lot/apply", { json: { items, dry_run: dry ? true : null } });
   const out = $("#lr-out");
   if (r.dry_run) {
     out.className = "msg lr-out sim";
-    out.replaceChildren(el("p", {}, `Simulation : ${plural(r.titles, "affiche")} ser${r.titles > 1 ? "aient posées" : "ait posée"} (${MODE_LABEL[r.mode] || r.mode}). Rien n'a été écrit.`),
+    out.replaceChildren(el("p", {}, L("Simulation : {what} ({mode}). Rien n'a été écrit.", { what: nt(r.titles, "{n} affiche serait posée", "{n} affiches seraient posées"), mode: MODE_LABEL[r.mode] || r.mode })),
       ...r.plan.slice(0, 30).map((x) => el("p", {}, `${x.name} → ${x.error || x.target || SRV}`)),
-      r.plan.length > 30 ? el("p", {}, `… et ${fmt(r.plan.length - 30)} autres.`) : "");
+      r.plan.length > 30 ? el("p", {}, L`… et ${fmt(r.plan.length - 30)} autres.`) : "");
     out.scrollIntoView({ block: "nearest", behavior: "smooth" });
     return;
   }

@@ -4,6 +4,7 @@ import re
 import httpx
 
 from .errors import UserError
+from .i18n import tr
 
 API = "https://api.themoviedb.org/3"
 IMG = "https://image.tmdb.org/t/p/"
@@ -13,7 +14,7 @@ PATH_RE = re.compile(r"^/[A-Za-z0-9_.-]+$")
 class Tmdb:
     def __init__(self, key: str, transport=None):
         if not key:
-            raise UserError("Clé API TMDB non renseignée")
+            raise UserError(tr("Clé API TMDB non renseignée"))
         headers, self.params = {}, {}
         if key.startswith("eyJ"):  # jeton v4 (JWT)
             headers["Authorization"] = f"Bearer {key}"

@@ -1,5 +1,6 @@
 // Parcours de bout en bout avec axe-core : création du compte (premier démarrage), connexion, grille, fiche, Lot et
-// chaque partie des Réglages, sur ordinateur et sur iPhone 16, en thème clair et sombre.
+// chaque partie des Réglages, sur ordinateur et sur iPhone 16, en thème clair et sombre, en français et en anglais
+// (langue du navigateur).
 // « node a11y.mjs setup » : seulement la page du premier démarrage, puis création du compte (E2E_USER, E2E_PW). Échoue sur toute violation WCAG 2.2 AA (et bonne pratique grave), sur une
 // erreur de la console, ou si le clavier perd le focus (lien d'évitement, ouverture et fermeture de la fiche).
 import { readFileSync } from "node:fs";
@@ -32,16 +33,18 @@ const focused = (page) => page.evaluate(() => {
 
 // CHROMIUM : chemin d'un Chromium déjà installé (sinon celui de « npx playwright install chromium »).
 const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
-for (const theme of ["light", "dark"]) {
+for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", "en-US"], ["dark", "en-US"]]) {
   for (const [dev, opts] of [["ordinateur", { viewport: { width: 1366, height: 900 } }], ["iPhone 16", devices["iPhone 16"]]]) {
     // bypassCSP : seulement pour injecter axe-core dans la page (la CSP de Postero refuse tout script en ligne).
-    const ctx = await browser.newContext({ ...opts, colorScheme: theme, bypassCSP: true });
+    const ctx = await browser.newContext({ ...opts, colorScheme: theme, locale, bypassCSP: true });
     const page = await ctx.newPage();
-    const tag = `${dev}, ${theme}`;
+    const tag = `${dev}, ${theme}, ${locale}`;
     page.on("console", (m) => { if (m.type() === "error") problems.push(`${tag} : console : ${m.text()}`); });
     page.on("pageerror", (e) => problems.push(`${tag} : erreur JS : ${e.message}`));
 
     await page.goto(BASE + "/");
+    const lang = await page.evaluate(() => document.documentElement.lang);
+    if (lang !== locale.slice(0, 2)) problems.push(`${tag} : page en « ${lang} »`);
     if (SETUP) {  // premier démarrage : toute page mène à la création du compte
       await page.waitForSelector("#login-setup:not([hidden])");
       await audit(page, `${tag}, création du compte`);
@@ -93,7 +96,7 @@ for (const theme of ["light", "dark"]) {
   }
 }
 if (SETUP) {  // création du compte par le formulaire, comme une vraie première ouverture
-  const page = await (await browser.newContext()).newPage();
+  const page = await (await browser.newContext({ locale: "fr-FR" })).newPage();
   await page.goto(BASE + "/");
   await page.fill("#login-setup [name=user]", USER);
   await page.fill("#login-setup [name=password]", PW);
@@ -108,5 +111,5 @@ if (problems.length) {
   console.error(problems.join("\n"));
   process.exit(1);
 }
-console.log(SETUP ? "Création du compte : aucun problème (2 appareils × 2 thèmes)."
-  : "Accessibilité et clavier : aucun problème (2 appareils × 2 thèmes).");
+console.log(SETUP ? "Création du compte : aucun problème (2 appareils × 2 thèmes × 2 langues)."
+  : "Accessibilité et clavier : aucun problème (2 appareils × 2 thèmes × 2 langues).");

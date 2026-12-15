@@ -17,6 +17,7 @@ from urllib.parse import quote
 import httpx
 
 from .errors import UserError
+from .i18n import tr
 
 # Type des titres pour /library/sections/{id}/all et pour le verrou (thumb.locked).
 TYPE_NUM = {"movie": 1, "show": 2, "season": 3, "episode": 4, "collection": 18}
@@ -89,9 +90,9 @@ class Plex:
     def __init__(self, url: str, key: str, transport=None, kind: str = "plex"):
         base = (url or "").strip().rstrip("/")
         if not base:
-            raise UserError("URL de Plex non renseignée")
+            raise UserError(tr("URL de Plex non renseignée"))
         if not key:
-            raise UserError("Jeton de Plex non renseigné")
+            raise UserError(tr("Jeton de Plex non renseigné"))
         self.c = httpx.Client(
             base_url=base,
             headers={"X-Plex-Token": key, "Accept": "application/json", "X-Plex-Product": "Postero",
@@ -212,7 +213,8 @@ class Plex:
         thumb = self._meta(item_id).get("thumb")
         if not thumb:
             req = self.c.build_request("GET", f"/library/metadata/{item_id}/thumb")
-            raise httpx.HTTPStatusError("Pas d'affiche dans Plex", request=req, response=httpx.Response(404, request=req))
+            raise httpx.HTTPStatusError(tr("Pas d'affiche dans Plex"), request=req,
+                                        response=httpx.Response(404, request=req))
         if max_width:
             r = self._get("/photo/:/transcode", {"url": thumb, "width": max_width, "height": max_width * 3, "minSize": 1, "upscale": 0})
         else:
@@ -239,7 +241,7 @@ class Plex:
         m = self._meta(item_id)
         sec, typ = m.get("librarySectionID"), TYPE_NUM.get(m.get("type") or "")
         if not sec or not typ:
-            raise UserError("Titre inconnu de Plex")
+            raise UserError(tr("Titre inconnu de Plex"))
         self.c.put(f"/library/sections/{sec}/all", params={"type": typ, "id": item_id, "thumb.locked": 1 if on else 0}).raise_for_status()
 
     def refresh(self, item_id: str) -> None:

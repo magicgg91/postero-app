@@ -28,6 +28,7 @@ import httpx
 import jwt
 
 from . import config, db
+from .i18n import tr
 
 COOKIE = "postero_session"
 FLOW_COOKIE = "postero_oidc"  # état de la connexion OIDC en cours (10 minutes)
@@ -311,19 +312,19 @@ class AccountError(ValueError):
 def clean_user(user: str) -> str:
     user = " ".join(str(user or "").split())
     if not user:
-        raise AccountError("Choisissez un nom d'utilisateur")
+        raise AccountError(tr("Choisissez un nom d'utilisateur"))
     if len(user) > USER_MAX or ":" in user or any(ord(ch) < 32 for ch in user):
-        raise AccountError(f"Nom d'utilisateur : {USER_MAX} caractères au plus, sans « : »")
+        raise AccountError(tr("Nom d'utilisateur : {n} caractères au plus, sans « : »", n=USER_MAX))
     return user
 
 
 def check_new_password(pw: str, confirm: str) -> str:
     if len(pw) < PW_MIN:
-        raise AccountError(f"Mot de passe trop court : {PW_MIN} caractères au moins")
+        raise AccountError(tr("Mot de passe trop court : {n} caractères au moins", n=PW_MIN))
     if len(pw) > PW_MAX:
-        raise AccountError(f"Mot de passe trop long : {PW_MAX} caractères au plus")
+        raise AccountError(tr("Mot de passe trop long : {n} caractères au plus", n=PW_MAX))
     if pw != confirm:
-        raise AccountError("Les deux mots de passe sont différents")
+        raise AccountError(tr("Les deux mots de passe sont différents"))
     return pw
 
 
@@ -333,7 +334,7 @@ def create_account(user: str, pw: str, confirm: str) -> str:
     h = hash_password(pw)
     with _key_lock:
         if account():
-            raise AccountError("Le compte administrateur existe déjà : connectez-vous")
+            raise AccountError(tr("Le compte administrateur existe déjà : connectez-vous"))
         db.meta_set("account", {"user": user, "hash": h, "created": int(time.time())})
     return user
 
@@ -344,7 +345,7 @@ def set_password(pw: str, confirm: str) -> None:
     with _key_lock:
         acc = account()
         if not acc:
-            raise AccountError("Aucun compte local")
+            raise AccountError(tr("Aucun compte local"))
         db.meta_set("account", {**acc, "hash": h})
 
 
@@ -353,7 +354,7 @@ def rename(user: str) -> str:
     with _key_lock:
         acc = account()
         if not acc:
-            raise AccountError("Aucun compte local")
+            raise AccountError(tr("Aucun compte local"))
         db.meta_set("account", {**acc, "user": user})
     return user
 
@@ -363,7 +364,7 @@ def link_oidc(ident: dict | None) -> None:
     with _key_lock:
         acc = account()
         if not acc:
-            raise AccountError("Aucun compte local")
+            raise AccountError(tr("Aucun compte local"))
         acc = {k: v for k, v in acc.items() if k != "oidc"}
         if ident:
             acc["oidc"] = {"iss": ident["iss"], "sub": ident["sub"], "name": ident["name"]}
@@ -402,10 +403,10 @@ def discovery() -> dict:
         r.raise_for_status()
         doc = r.json()
     except (httpx.HTTPError, ValueError) as e:
-        raise OidcError(f"Fournisseur OIDC injoignable ({issuer}) : {e}") from e
+        raise OidcError(tr("Fournisseur OIDC injoignable ({issuer}) : {error}", issuer=issuer, error=e)) from e
     for k in ("authorization_endpoint", "token_endpoint", "jwks_uri"):
         if not doc.get(k):
-            raise OidcError(f"Configuration OIDC incomplète : {k} manquant")
+            raise OidcError(tr("Configuration OIDC incomplète : {field} manquant", field=k))
     _discovery[issuer] = {"at": time.time(), "doc": doc}
     return doc
 
@@ -437,16 +438,16 @@ def _verify_id_token(token: str, doc: dict, nonce: str) -> dict:
         kid = jwt.get_unverified_header(token).get("kid")
         cands = [k for k in keys.keys if kid is None or k.key_id == kid]
         if not cands:
-            raise OidcError("Clé de signature du jeton introuvable chez le fournisseur")
+            raise OidcError(tr("Clé de signature du jeton introuvable chez le fournisseur"))
         claims = jwt.decode(token, cands[0].key, algorithms=["RS256", "RS384", "RS512", "ES256", "ES384", "PS256", "EdDSA"],
                             audience=_env("OIDC_CLIENT_ID"), issuer=doc.get("issuer") or _env("OIDC_ISSUER").rstrip("/"),
                             leeway=60, options={"require": ["exp", "iat", "sub"]})
     except jwt.PyJWTError as e:
-        raise OidcError(f"Jeton OIDC refusé : {e}") from e
+        raise OidcError(tr("Jeton OIDC refusé : {error}", error=e)) from e
     except (httpx.HTTPError, ValueError) as e:
-        raise OidcError(f"Clés du fournisseur OIDC illisibles : {e}") from e
+        raise OidcError(tr("Clés du fournisseur OIDC illisibles : {error}", error=e)) from e
     if not hmac.compare_digest(str(claims.get("nonce", "")), nonce):
-        raise OidcError("Jeton OIDC refusé : nonce différent")
+        raise OidcError(tr("Jeton OIDC refusé : nonce différent"))
     return claims
 
 
@@ -462,7 +463,7 @@ def finish(request_base: str, code: str, state: str, flow_cookie: str | None) ->
     demandée depuis les Réglages, {"link": True, "ident": {"iss", "sub", "name"}, "next"}."""
     flow = unsign(flow_cookie, "oidc-flow")
     if not flow or not state or not hmac.compare_digest(flow["state"], state):
-        raise OidcError("Connexion expirée ou ouverte dans un autre navigateur : recommencez")
+        raise OidcError(tr("Connexion expirée ou ouverte dans un autre navigateur : recommencez"))
     doc = discovery()
     data = {"grant_type": "authorization_code", "code": code, "redirect_uri": redirect_uri(request_base),
             "code_verifier": flow["v"], "client_id": _env("OIDC_CLIENT_ID")}
@@ -473,11 +474,11 @@ def finish(request_base: str, code: str, state: str, flow_cookie: str | None) ->
         r.raise_for_status()
         tokens = r.json()
     except httpx.HTTPStatusError as e:
-        raise OidcError(f"Le fournisseur OIDC a refusé le code ({e.response.status_code})") from e
+        raise OidcError(tr("Le fournisseur OIDC a refusé le code ({code})", code=e.response.status_code)) from e
     except (httpx.HTTPError, ValueError) as e:
-        raise OidcError(f"Fournisseur OIDC injoignable : {e}") from e
+        raise OidcError(tr("Fournisseur OIDC injoignable : {error}", error=e)) from e
     if not tokens.get("id_token"):
-        raise OidcError("Réponse OIDC sans id_token (le scope « openid » est-il demandé ?)")
+        raise OidcError(tr("Réponse OIDC sans id_token (le scope « openid » est-il demandé ?)"))
     claims = _verify_id_token(tokens["id_token"], doc, flow["nonce"])
     ident = {"iss": str(claims.get("iss") or ""), "sub": str(claims["sub"]),
              "name": str(claims.get("preferred_username") or claims.get("email") or claims["sub"])}
@@ -502,7 +503,7 @@ def finish(request_base: str, code: str, state: str, flow_cookie: str | None) ->
     names = {str(claims.get(k, "")).lower() for k in ("preferred_username", "email", "sub")} - {""}
     allowed_users = {u.lower() for u in _list("OIDC_ALLOWED_USERS")}
     if allowed_users and not names & allowed_users and not (want_groups and _groups(claims) & want_groups):
-        raise OidcError("Ce compte n'est pas autorisé à utiliser Postero")
+        raise OidcError(tr("Ce compte n'est pas autorisé à utiliser Postero"))
     if want_groups and not allowed_users and not _groups(claims) & want_groups:
-        raise OidcError("Ce compte n'est dans aucun des groupes autorisés")
+        raise OidcError(tr("Ce compte n'est dans aucun des groupes autorisés"))
     return {"user": ident["name"], "linked": False, "next": flow["next"]}

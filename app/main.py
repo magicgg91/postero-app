@@ -15,10 +15,11 @@ from PIL import UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 
-from . import auth, changelog, config, db, deps
+from . import auth, changelog, config, db, deps, i18n
 from .catalog import AUTO
 from .deps import STATIC, BgJob, _has_data, client_ip, log, page_html
 from .errors import UserError
+from .i18n import tr
 from .importer import INDEX
 from .routes import auth as r_auth
 from .routes import badges as r_badges
@@ -91,7 +92,7 @@ def _same_origin(request: Request) -> bool:
 async def require_login(request: Request, call_next):
     path = request.url.path
     if not _same_origin(request):
-        return JSONResponse({"detail": "Requête venue d'un autre site refusée"}, status_code=403)
+        return JSONResponse({"detail": tr("Requête venue d'un autre site refusée")}, status_code=403)
     if _is_public_path(path):
         return await call_next(request)
     sess = auth.read_session(request.cookies.get(auth.COOKIE))
@@ -103,13 +104,13 @@ async def require_login(request: Request, call_next):
         ip = client_ip(request)
         wait = auth.password_wait(ip)
         if wait:
-            return JSONResponse({"detail": f"Trop d'essais : réessayez dans {wait} s"}, status_code=429,
+            return JSONResponse({"detail": tr("Trop d'essais : réessayez dans {wait} s", wait=wait)}, status_code=429,
                                 headers={"Retry-After": str(wait)})
         if await run_in_threadpool(auth.password_ok, ip, *given):  # scrypt : hors de la boucle
             request.state.user = {"u": auth.account()["user"], "via": "basic"}
             return await call_next(request)
     if path.startswith("/api/"):
-        return JSONResponse({"detail": "Connexion nécessaire"}, status_code=401)
+        return JSONResponse({"detail": tr("Connexion nécessaire")}, status_code=401)
     target = path + (f"?{request.url.query}" if request.url.query else "")
     return RedirectResponse("/auth/login?" + urlencode({"next": target}), status_code=303)
 
@@ -166,6 +167,20 @@ async def security_headers(request: Request, call_next):
     return resp
 
 
+@app.middleware("http")
+async def language(request: Request, call_next):
+    """Langue de la requête (réglage du compte, ou celle du navigateur) pour les messages du serveur ; dernier
+    middleware déclaré, donc le premier traversé : les autres (connexion…) parlent déjà la bonne langue."""
+    if request.url.path.startswith("/static/") and request.url.path != "/static/offline.html":
+        return await call_next(request)
+    lang = await run_in_threadpool(i18n.for_header, request.headers.get("accept-language"))
+    token = i18n.use(lang)
+    try:
+        return await call_next(request)
+    finally:
+        i18n.reset(token)
+
+
 @app.exception_handler(ValueError)
 async def value_error(request: Request, exc: ValueError):
     """Message montré tel quel s'il a été écrit pour la personne (UserError) ; sinon un message neutre, et le détail
@@ -173,23 +188,24 @@ async def value_error(request: Request, exc: ValueError):
     if isinstance(exc, UserError):
         return JSONResponse({"detail": str(exc)}, status_code=400)
     log.warning("requête refusée (%s %s) : %r", request.method, request.url.path, exc)
-    return JSONResponse({"detail": "Requête invalide"}, status_code=400)
+    return JSONResponse({"detail": tr("Requête invalide")}, status_code=400)
 
 
 @app.exception_handler(UnidentifiedImageError)
 async def unreadable_image(_, exc: UnidentifiedImageError):
-    return JSONResponse({"detail": "Image illisible : JPEG, PNG ou WebP seulement"}, status_code=400)
+    return JSONResponse({"detail": tr("Image illisible : JPEG, PNG ou WebP seulement")}, status_code=400)
 
 
 @app.exception_handler(httpx.HTTPStatusError)
 async def http_status_error(_, exc: httpx.HTTPStatusError):
     host = exc.request.url.host
-    return JSONResponse({"detail": f"{host} a répondu {exc.response.status_code}"}, status_code=502)
+    return JSONResponse({"detail": tr("{host} a répondu {code}", host=host, code=exc.response.status_code)},
+                        status_code=502)
 
 
 @app.exception_handler(httpx.HTTPError)
 async def http_error(_, exc: httpx.HTTPError):
-    return JSONResponse({"detail": f"Connexion impossible ({type(exc).__name__})"}, status_code=502)
+    return JSONResponse({"detail": tr("Connexion impossible ({error})", error=type(exc).__name__)}, status_code=502)
 
 
 @app.api_route("/api/health", methods=["GET", "HEAD"])
@@ -203,12 +219,22 @@ for _r in (r_settings, r_items, r_imports, r_posters, r_history, r_lot, r_badges
 
 
 # --- interface ----------------------------------------------------------------
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
+def _page(name: str, request: Request) -> HTMLResponse:
+    lang = i18n.current()
+    if i18n.setting() == "auto":
+        i18n.remember(lang)
+    return HTMLResponse(page_html(name, lang), headers={"Vary": "Accept-Language"})
 
 
 @app.api_route("/", methods=["GET", "HEAD"])
-def index():
-    return HTMLResponse(page_html("index.html"))
+def index(request: Request):
+    return _page("index.html", request)
+
+
+@app.get("/static/offline.html")
+def offline(request: Request):
+    # Avant le montage de /static : la page hors ligne dans la langue du navigateur (gardée par le service worker).
+    return _page("offline.html", request)
 
 
 @app.get("/sw.js")
@@ -228,3 +254,6 @@ def robots():
 def manifest():
     # À la racine pour que l'application installée couvre tout le site.
     return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")
+
+
+app.mount("/static", StaticFiles(directory=STATIC), name="static")  # après /static/offline.html

@@ -4,10 +4,11 @@ from pathlib import Path
 import httpx
 from fastapi import APIRouter
 
-from .. import changelog, config, deps
+from .. import changelog, config, deps, i18n
 from ..catalog import _public, _read_libraries, _why
 from ..deps import _detect_other
 from ..errors import UserError
+from ..i18n import tr
 from ..importer import INDEX
 
 router = APIRouter()
@@ -16,7 +17,7 @@ router = APIRouter()
 
 @router.get("/api/news")
 def news():
-    return {**changelog.news_state(), "entries": changelog.ENTRIES}
+    return {**changelog.news_state(), "entries": changelog.localized(changelog.ENTRIES, i18n.current())}
 
 
 @router.post("/api/news")
@@ -37,7 +38,10 @@ def about():
 
 @router.get("/api/update-check")
 def update_check(force: bool = False):
-    return changelog.update_check(force)
+    r = changelog.update_check(force)
+    if r.get("upcoming"):  # entrées de la prochaine version, dans la langue de l'interface
+        r = {**r, "upcoming": changelog.localized(r["upcoming"], i18n.current())}
+    return r
 
 
 @router.get("/api/settings")
@@ -69,11 +73,12 @@ def test_settings(part: str = "", kind: str = ""):
             # répondrait mal ou pas du tout, avec un message trompeur.
             found = emby.detect() or _detect_other(cfg, emby)
             if found and found != emby.kind:
-                raise UserError(f"Ce serveur est un {config.SERVERS[found][0]}, pas un {config.server_name(cfg)}")
+                raise UserError(tr("Ce serveur est un {found}, pas un {name}", found=config.SERVERS[found][0],
+                                   name=config.server_name(cfg)))
             info = emby.ping()
             # Page publique muette : Jellyfin se nomme aussi dans /System/Info (Emby y répond sans nom de produit).
             if not found and emby.kind == "emby" and "jellyfin" in str(info.get("ProductName") or "").lower():
-                raise UserError(f"Ce serveur est un Jellyfin, pas un {config.server_name(cfg)}")
+                raise UserError(tr("Ce serveur est un Jellyfin, pas un {name}", name=config.server_name(cfg)))
             out["emby"] = {"ok": True, "detail": f"{info.get('ServerName', config.server_name(cfg))} {info.get('Version', '')}".strip()}
             try:  # médiathèques et types lus dès le test, pour Réglages > Emby (un échec ici ne change pas le test)
                 _read_libraries(emby)
@@ -85,16 +90,17 @@ def test_settings(part: str = "", kind: str = ""):
         if cfg["tmdb_enabled"]:  # source coupée : pas testée, pas interrogée
             try:
                 deps.make_tmdb(cfg).ping()
-                out["tmdb"] = {"ok": True, "detail": "clé valide"}
+                out["tmdb"] = {"ok": True, "detail": tr("clé valide")}
             except (ValueError, httpx.HTTPError) as e:
                 out["tmdb"] = {"ok": False, "detail": _why(e)}
         if cfg["fanart_enabled"] and cfg["fanart_key"]:
             try:
                 deps.make_fanart(cfg).ping()
-                out["fanart"] = {"ok": True, "detail": "clé valide"}
+                out["fanart"] = {"ok": True, "detail": tr("clé valide")}
             except (ValueError, httpx.HTTPError) as e:
                 out["fanart"] = {"ok": False, "detail": _why(e)}
     if part == "":
         root = Path(cfg["import_dir"])
-        out["import"] = {"ok": root.is_dir(), "detail": f"{len(INDEX.local)} affiche(s) indexée(s)" if root.is_dir() else "dossier introuvable"}
+        out["import"] = {"ok": root.is_dir(), "detail": tr("{n} affiche(s) indexée(s)", n=len(INDEX.local))
+                         if root.is_dir() else tr("dossier introuvable")}
     return out

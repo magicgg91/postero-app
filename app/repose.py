@@ -23,6 +23,7 @@ from PIL import Image
 
 from . import config, db, deps
 from .errors import UserError
+from .i18n import tr
 
 log = logging.getLogger("postero")
 
@@ -159,7 +160,7 @@ def keep(item_id: str) -> None:
     """« Garder celle d'Emby » : le titre n'est plus signalé, ni suivi jusqu'à sa prochaine pose."""
     w = db.watches().get(item_id)
     if not w or w["state"] != "replaced":
-        raise UserError("Cette affiche n'est pas signalée « À reposer »")
+        raise UserError(tr("Cette affiche n'est pas signalée « À reposer »"))
     db.watch_set(item_id, w["hid"], w["tag_before"], w["tag"], "kept")
 
 
@@ -170,10 +171,11 @@ def repose_one(it: dict, by_id: dict, hid: int, cfg: dict, dry: bool) -> dict:
 
     h = db.get_history(hid)
     if not h or h["restored"]:
-        raise UserError("Cette affiche a été annulée entre-temps")
+        raise UserError(tr("Cette affiche a été annulée entre-temps"))
     p = copy_file(it["id"])
     data = p.read_bytes() if p else _same_file(h)
     if data is None:
-        raise UserError("L'affiche de Postero n'est plus gardée pour ce titre : posez-la de nouveau depuis sa fiche")
+        raise UserError(tr("L'affiche de Postero n'est plus gardée pour ce titre : "
+                           "posez-la de nouveau depuis sa fiche"))
     kind, _, ref = h["source"].partition(":")
     return _apply_item(it, by_id, Source(kind=kind, ref=ref), None, h["mode"], dry, cfg, data=data, carry=h["detail"])

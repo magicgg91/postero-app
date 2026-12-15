@@ -441,6 +441,14 @@
       <section class="set-card" id="account">
         <h3>Compte</h3>
         <p id="account-who" class="muted"></p>
+        <!-- Langue de l'interface (choix du 15 décembre 2026) : pour tous les appareils ; par défaut celle du navigateur. -->
+        <label class="field">Langue de l'interface
+          <select id="acc-lang" data-seg="Navigateur|Français|English">
+            <option value="auto">Celle du navigateur</option>
+            <option value="fr">Français</option>
+            <option value="en">English</option>
+          </select></label>
+        <p class="muted set-desc acc-note">Pour tous les appareils. « Celle du navigateur » : le français si le navigateur le préfère, l'anglais sinon.</p>
         <div id="acc-local" class="acc-row" hidden>
           <div class="acc-tx"><b>Compte administrateur</b><small id="acc-local-tx"></small></div>
           <button type="button" id="acc-rename-open">Renommer</button>

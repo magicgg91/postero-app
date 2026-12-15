@@ -25,6 +25,7 @@ from . import config, db
 from .importer import norm
 from .tpdb_parse import has_next, parse_posters, parse_search
 from .errors import UserError
+from .i18n import tr
 
 BASE = "https://theposterdb.com"
 UA = "Postero/1.0 (usage personnel, a la demande)"  # en-tête HTTP : ASCII uniquement
@@ -66,7 +67,7 @@ def _client(cfg: dict, transport=None) -> httpx.Client:
 def _get(c: httpx.Client, url: str, delay: float) -> httpx.Response:
     if time.time() < PAUSE["until"]:
         mins = int((PAUSE["until"] - time.time()) / 60) + 1
-        raise Blocked(f"ThePosterDB a refusé une requête : connecteur en pause encore {mins} min.")
+        raise Blocked(tr("ThePosterDB a refusé une requête : connecteur en pause encore {mins} min.", mins=mins))
     LIMITER.wait(delay)
     r = c.get(url)
     if r.status_code in (403, 429):
@@ -76,14 +77,15 @@ def _get(c: httpx.Client, url: str, delay: float) -> httpx.Response:
                 fn(r.status_code)
             except Exception:
                 pass
-        raise Blocked(f"ThePosterDB a refusé la requête ({r.status_code}) : connecteur en pause une heure.")
+        raise Blocked(tr("ThePosterDB a refusé la requête ({code}) : connecteur en pause une heure.",
+                         code=r.status_code))
     r.raise_for_status()
     return r
 
 
 def _ensure_enabled(cfg: dict) -> None:
     if not cfg.get("tpdb_enabled"):
-        raise UserError("Le connecteur ThePosterDB est désactivé (Réglages).")
+        raise UserError(tr("Le connecteur ThePosterDB est désactivé (Réglages)."))
 
 
 def _cached_get(key: str, url: str, parse, cfg: dict, refresh: bool, transport) -> tuple[list[dict], bool]:
@@ -193,10 +195,11 @@ def fetch_image(pid: int, cfg: dict, transport=None) -> bytes:
         r = _get(c, f"{BASE}/api/assets/{int(pid)}", float(cfg["tpdb_delay"]))
     if not r.headers.get("content-type", "").startswith("image/"):
         raise UserError(
-            "ThePosterDB n'a pas renvoyé d'image (connexion requise ?). Renseigner le cookie de session dans les réglages."
+            tr("ThePosterDB n'a pas renvoyé d'image (connexion requise ?). "
+               "Renseigner le cookie de session dans les réglages.")
         )
     if len(r.content) > MAX_BYTES:
-        raise UserError("Image trop volumineuse")
+        raise UserError(tr("Image trop volumineuse"))
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_bytes(r.content)
     return r.content

@@ -22,7 +22,7 @@ from . import db
 from .gitversion import SHA as _SHA, git_commit
 from .errors import UserError
 
-VERSION = 70  # numéro de l'entrée la plus récente de changelog.json (le numéro de la PR qui l'apporte)
+VERSION = 71  # numéro de l'entrée la plus récente de changelog.json (le numéro de la PR qui l'apporte)
 FILE = Path(__file__).with_name("changelog.json")
 REPO = "magicgg91/postero-app"
 DEVELOPER = "magicgg91"
@@ -72,11 +72,29 @@ def clean(data) -> list[dict]:
             if not isinstance(it, dict) or it.get("kind") not in KINDS:
                 raise UserError(f"journal {v} : genre new, better ou fix attendu")
             try:
-                rows.append({"kind": it["kind"], "text": _text(it.get("text"))})
+                row = {"kind": it["kind"], "text": _text(it.get("text"))}
+                if "en" in it:  # traduction anglaise, facultative
+                    row["en"] = _text(it["en"])
+                rows.append(row)
             except ValueError:
                 raise UserError(f"journal {v} : texte vide, trop long ou avec « < »") from None
         out.append({"version": v, "date": d, "items": rows})
         prev = v
+    return out
+
+
+def localized(entries: list[dict], lang: str) -> list[dict]:
+    """Copies du journal dans la langue demandée : en anglais, « text » prend la traduction « en » quand elle existe.
+    La clé « en » n'est jamais rendue."""
+    out = []
+    for e in entries:
+        items = []
+        for it in e["items"]:
+            row = {k: v for k, v in it.items() if k != "en"}
+            if lang == "en" and it.get("en"):
+                row["text"] = it["en"]
+            items.append(row)
+        out.append({**e, "items": items})
     return out
 
 

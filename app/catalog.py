@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from . import badges, config, db, deps, notify, repose
 from .deps import _cache, log
 from .errors import UserError
+from .i18n import tr
 from .importer import INDEX
 
 
@@ -35,21 +36,21 @@ def _why(e: Exception) -> str:
     if isinstance(e, httpx.HTTPStatusError):
         code = e.response.status_code
         if code in (401, 403):
-            return f"clé refusée ({code})"
+            return tr("clé refusée ({code})", code=code)
         if code == 404:
-            return "adresse introuvable (404)"
-        return f"erreur {code} du serveur"
+            return tr("adresse introuvable (404)")
+        return tr("erreur {code} du serveur", code=code)
     if isinstance(e, httpx.TimeoutException):
-        return "pas de réponse"
+        return tr("pas de réponse")
     if isinstance(e, httpx.ConnectError):
-        return "serveur injoignable"
+        return tr("serveur injoignable")
     if isinstance(e, httpx.InvalidURL | httpx.UnsupportedProtocol):
-        return "adresse invalide"
+        return tr("adresse invalide")
     msg = str(e) or type(e).__name__
-    if "non renseignée" in msg:  # le service est déjà nommé à côté
-        return "URL non renseignée" if msg.startswith("URL") else "clé non renseignée"
-    if "refusée" in msg:
-        return "clé refusée"
+    if "non renseignée" in msg or " not set" in msg:  # le service est déjà nommé à côté (message déjà traduit)
+        return tr("URL non renseignée") if "URL" in msg.split()[:2] else tr("clé non renseignée")
+    if "refusée" in msg or " rejected" in msg:
+        return tr("clé refusée")
     return msg
 
 
@@ -127,7 +128,8 @@ def _read_libraries(emby) -> list[dict]:
     lus à chaque scan et dès le test de la connexion, avant tout scan."""
     libs = emby.libraries()
     if not isinstance(libs, list):
-        raise UserError(f"Réponse inattendue {config.server_de()} pour les médiathèques")
+        raise UserError(tr("Réponse inattendue {de} pour les médiathèques", de=config.server_de(),
+                           name=config.server_name()))
     db.meta_set("libraries", [lib.get("Name", "") for lib in libs])
     db.meta_set("library_kinds", {lib.get("Name", ""): (lib.get("CollectionType") or "").lower() for lib in libs})
     return libs
@@ -220,7 +222,8 @@ class AutoScan:
         except Exception as e:  # Emby injoignable, clé refusée… : on réessaiera au prochain passage
             msg = str(e) or type(e).__name__
             if not db.meta_get("auto_scan_error"):  # une seule notification jusqu'au prochain scan réussi
-                notify.error(config.load(), f"scan automatique {config.server_de()} raté", msg)
+                title = tr("scan automatique {de} raté", de=config.server_de(), name=config.server_name())
+                notify.error(config.load(), title, msg)
             db.meta_set("auto_scan_error", {"at": time.time(), "message": msg})
             db.meta_set("auto_scan_try", time.time())  # pas de nouvel essai avant la prochaine échéance
             log.warning("Scan automatique d'Emby impossible : %s", e)
@@ -388,9 +391,9 @@ def _import_path(rel: str) -> Path:
     try:
         p.relative_to(root)
     except ValueError:
-        raise UserError("Chemin d'import invalide") from None
+        raise UserError(tr("Chemin d'import invalide")) from None
     if not p.is_file():
-        raise UserError("Fichier d'import introuvable")
+        raise UserError(tr("Fichier d'import introuvable"))
     return p
 
 
@@ -403,5 +406,5 @@ def _forget_imports() -> None:
 def _known_item(item_id: str) -> dict:
     it = _by_id().get(item_id)
     if not it:
-        raise HTTPException(404, "Titre inconnu")
+        raise HTTPException(404, tr("Titre inconnu"))
     return it

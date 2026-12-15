@@ -11,6 +11,7 @@ from .. import config, db, deps, fanart, paths, render
 from ..catalog import TYPES, _by_id, _collection_query, _display, _full_quality, _libraries, _status
 from ..deps import BgJob
 from ..errors import UserError
+from ..i18n import tr
 from ..posters import Source, _apply_item
 from ..tmdb import IMG, PATH_RE, logos_from, posters_from
 
@@ -133,9 +134,9 @@ def _lot_candidates(it: dict, by_id: dict, p: LotParams, cfg: dict, tm, fa) -> d
                     logos = logos_from(tm.images(kind, tid, None, langs) if it["type"] == "Season" else data, langs)
                     logo = logos[0]["file_path"] if logos else ""
             else:
-                errors.append("TMDB : aucune correspondance")
+                errors.append(tr("TMDB : aucune correspondance"))
         except (ValueError, httpx.HTTPError) as e:
-            errors.append(f"TMDB : {str(e) or type(e).__name__}")
+            errors.append(tr("TMDB : {error}", error=str(e) or type(e).__name__))
     if fa and FANART_SIZE[0] >= p.min_width:
         fkind, ident = ("movies", base.get("tmdb")) if it["type"] == "Movie" else ("tv", base.get("tvdb"))
         if ident:
@@ -147,7 +148,7 @@ def _lot_candidates(it: dict, by_id: dict, p: LotParams, cfg: dict, tm, fa) -> d
                         cands.append({"source": "fanart", "ref": x["url"], "thumb": x["thumb"], "lang": x["lang"],
                                       "width": FANART_SIZE[0], "height": FANART_SIZE[1]})
             except (ValueError, httpx.HTTPError) as e:
-                errors.append(f"Fanart.tv : {str(e) or type(e).__name__}")
+                errors.append(tr("Fanart.tv : {error}", error=str(e) or type(e).__name__))
     cands.sort(key=lambda c: rank.get(c["lang"], len(rank)))  # tri stable : TMDB avant Fanart.tv à langue égale
     return {**_lot_row(it), "cands": cands[:LOT_MAX], "logo": logo, "errors": errors, "posted": False}
 
@@ -155,21 +156,22 @@ def _lot_candidates(it: dict, by_id: dict, p: LotParams, cfg: dict, tm, fa) -> d
 @router.post("/api/lot/analyse")
 def lot_analyse(p: LotParams):
     if LOT_JOB.snapshot()["running"]:
-        raise HTTPException(409, "Une pose en lot est en cours : attendez qu'elle se termine")
+        raise HTTPException(409, tr("Une pose en lot est en cours : attendez qu'elle se termine"))
     cfg = config.load()
     use_tmdb, use_fanart = _lot_engines(cfg, p.engine, p.type)
     if not (use_tmdb or use_fanart):
-        raise UserError("Aucun moteur disponible : activez TMDB ou Fanart.tv (avec sa clé) dans les Réglages"
-                         if p.type != "BoxSet" or p.engine != "fanart" else "Fanart.tv n'a pas d'affiches de collections")
+        raise UserError(tr("Aucun moteur disponible : activez TMDB ou Fanart.tv (avec sa clé) dans les Réglages")
+                        if p.type != "BoxSet" or p.engine != "fanart"
+                        else tr("Fanart.tv n'a pas d'affiches de collections"))
     by_id = _by_id()
     todo = _lot_titles(by_id, p)
     if not todo:
-        raise UserError("Aucun titre ne correspond à ces critères")
+        raise UserError(tr("Aucun titre ne correspond à ces critères"))
     tm = deps.make_tmdb(cfg) if use_tmdb else None
     fa = deps.make_fanart(cfg) if use_fanart else None
     with LOT_ANALYSE.lock:
         if LOT_ANALYSE.state["running"]:
-            raise HTTPException(409, "Une analyse est déjà en cours")
+            raise HTTPException(409, tr("Une analyse est déjà en cours"))
         LOT.update(params=p.model_dump() | {"tmdb": use_tmdb, "fanart": use_fanart}, rows={}, order=[])
 
     def work(t):
@@ -218,13 +220,13 @@ def _lot_image(kind: str, ref: str) -> bytes:
         return _lot_small[key]
     if kind == "tmdb":
         if not PATH_RE.match(ref):
-            raise UserError("Référence TMDB invalide")
+            raise UserError(tr("Référence TMDB invalide"))
         r = httpx.get(f"{IMG}w500{ref}", timeout=30)
         r.raise_for_status()
         data = r.content
     else:
         if not fanart.URL_RE.match(ref):
-            raise UserError("Référence Fanart.tv invalide")
+            raise UserError(tr("Référence Fanart.tv invalide"))
         r = httpx.get(ref.replace("/fanart/", "/preview/", 1), timeout=30)
         r.raise_for_status()
         data = r.content
@@ -242,7 +244,7 @@ def lot_preview(body: LotPreviewIn):
     logo = None
     if lo.get("enabled") and lo.get("ref"):
         if not PATH_RE.match(lo["ref"]) or not lo["ref"].lower().endswith(".png"):
-            raise UserError("Référence de logo invalide")
+            raise UserError(tr("Référence de logo invalide"))
         logo = _lot_image("tmdb", lo["ref"])
     out = render.render(data, body.style or {}, logo)
     return Response(render.thumbnail(out, 360), media_type="image/jpeg", headers={"Cache-Control": "max-age=600"})
@@ -264,10 +266,10 @@ def lot_apply(body: LotApplyIn):
     cfg = config.load()
     by_id = _by_id()
     if LOT_ANALYSE.snapshot()["running"]:
-        raise HTTPException(409, "L'analyse est encore en cours")
+        raise HTTPException(409, tr("L'analyse est encore en cours"))
     todo = [{"id": x.id, "name": _display(by_id[x.id]), "src": x.source, "style": x.style} for x in body.items if x.id in by_id]
     if not todo:
-        raise UserError("Aucune affiche cochée")
+        raise UserError(tr("Aucune affiche cochée"))
     dry = cfg["dry_run"] if body.dry_run is None else body.dry_run
     mode = cfg["write_mode"]
     if dry:

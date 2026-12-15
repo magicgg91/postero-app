@@ -6,6 +6,7 @@ from .. import config, db, paths, repose
 from ..catalog import _by_id, _display
 from ..deps import BgJob
 from ..errors import UserError
+from ..i18n import tr
 
 router = APIRouter()
 REPOSE_JOB = BgJob("affiches à reposer")
@@ -35,8 +36,8 @@ def repose_redo(body: ReposeIn):
     todo = sorted(({"id": i, "name": _display(by_id[i]), "hid": flagged[i]["hid"]} for i in ids),
                   key=lambda t: t["name"].casefold())
     if not todo:
-        raise UserError("Aucune affiche à reposer" if body.ids is None
-                        else "Cette affiche n'est pas à reposer, ou elle se repose à la main")
+        raise UserError(tr("Aucune affiche à reposer") if body.ids is None
+                        else tr("Cette affiche n'est pas à reposer, ou elle se repose à la main"))
     dry = cfg["dry_run"] if body.dry_run is None else body.dry_run
     if dry:
         plan = []
@@ -53,7 +54,7 @@ def repose_redo(body: ReposeIn):
         return {"dry_run": True, "titles": len(todo), "plan": plan}
     if len(todo) == 1 and body.ids is not None:  # depuis la fiche : tout de suite, l'erreur éventuelle en réponse
         if REPOSE_JOB.snapshot()["running"]:
-            raise HTTPException(409, "Une tâche de ce genre est déjà en cours")
+            raise HTTPException(409, tr("Une tâche de ce genre est déjà en cours"))
         return {"dry_run": False, **repose.repose_one(by_id[todo[0]["id"]], by_id, todo[0]["hid"], cfg, False)}
     REPOSE_JOB.start("", todo, lambda t: bool(repose.repose_one(by_id[t["id"]], by_id, t["hid"], cfg, False)))
     return {"dry_run": False, "started": True, "titles": len(todo)}
@@ -63,6 +64,6 @@ def repose_redo(body: ReposeIn):
 def repose_keep(item_id: str):
     """« Garder celle d'Emby » : le titre sort du filtre « À reposer » jusqu'à sa prochaine pose."""
     if item_id not in _by_id():
-        raise HTTPException(404, "Titre inconnu")
+        raise HTTPException(404, tr("Titre inconnu"))
     repose.keep(item_id)
     return {"ok": True}
