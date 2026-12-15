@@ -21,6 +21,7 @@ from ..catalog import (
     _is_new,
     _keep,
     _libraries,
+    _no_tmdb,
     _next_scan,
     _read_libraries,
     _scan,
@@ -31,7 +32,7 @@ from ..catalog import (
 from ..errors import UserError
 from ..images import open_image
 from ..importer import INDEX
-from ..tmdb import logos_from, posters_from
+from ..tmdb import brief, logos_from, posters_from
 
 router = APIRouter()
 
@@ -48,19 +49,21 @@ def scan():
 
 @router.get("/api/items")
 def list_items(type: str = "", library: str = "", q: str = "", status: str = "all", missing: bool = False,
-               new: bool = False, badges: bool = False, sort: str = "alpha", limit: int = 60, offset: int = 0):
+               new: bool = False, badges: bool = False, notmdb: bool = False, sort: str = "alpha", limit: int = 60,
+               offset: int = 0):
     by_id = _by_id()
     # Les saisons ne sont pas une catégorie (choix du 9 décembre 2026) : la grille d'une médiathèque de séries
     # ne montre que les séries, les saisons sont comptées à côté (« 310 · 1 599 saisons ») et s'ouvrent depuis
     # la fiche de leur série. type=Season les liste encore (ancien lien, API).
     f = Filters(type="" if type != "Season" else type, library=library, q=q, status=status, missing=missing, new=new,
-                badges=badges, sort=sort)
+                badges=badges, notmdb=notmdb, sort=sort)
     redo = badges_state(by_id)
     out = []
     # Compteurs de la barre latérale, chacun avec les autres filtres : par statut, par médiathèque (sans le type :
     # toutes les catégories restent dans le panneau), saisons par médiathèque, et pour les cases « sans affiche »
     # et « nouveaux » (sans compter ces deux cases elles-mêmes).
-    counts = {"todo": 0, "redhead": 0, "done": 0, "ignored": 0, "all": 0, "missing": 0, "new": 0, "badges": 0}
+    counts = {"todo": 0, "redhead": 0, "done": 0, "ignored": 0, "all": 0, "missing": 0, "new": 0, "badges": 0,
+              "notmdb": 0}
     lib_counts: dict[str, int] = {}
     lib_seasons: dict[str, int] = {}
     for it, s, matches, lib_ok, flags_ok, status_ok in _walk(by_id, f, redo=redo):
@@ -74,6 +77,7 @@ def list_items(type: str = "", library: str = "", q: str = "", status: str = "al
             counts["missing"] += not it["has_primary"]
             counts["new"] += _is_new(it)
             counts["badges"] += it["id"] in redo
+            counts["notmdb"] += _no_tmdb(it)
         if not flags_ok:
             continue
         for k in ("todo", "redhead", "done", "ignored", "all"):
@@ -140,13 +144,15 @@ def item_detail(item_id: str):
 
 @router.get("/api/items/{item_id}/neighbors")
 def item_neighbors(item_id: str, type: str = "", library: str = "", q: str = "", status: str = "all",
-                   missing: bool = False, new: bool = False, badges: bool = False, sort: str = "alpha"):
+                   missing: bool = False, new: bool = False, badges: bool = False, notmdb: bool = False,
+                   sort: str = "alpha"):
     """Titres précédent et suivant dans la liste filtrée (même ordre que la grille, toutes pages confondues).
     Le titre ouvert reste dans la liste même s'il ne passe plus le filtre (statut changé après un enregistrement)."""
     by_id = _by_id()
     if item_id not in by_id:
         raise HTTPException(404, "Titre inconnu")
-    f = Filters(type=type, library=library, q=q, status=status, missing=missing, new=new, badges=badges, sort=sort)
+    f = Filters(type=type, library=library, q=q, status=status, missing=missing, new=new, badges=badges,
+                notmdb=notmdb, sort=sort)
     # Comme la grille : sans les saisons (sauf type=Season), mais la saison ouverte depuis sa série y reste.
     seq = [it for it, _s, _m, lib_ok, flags_ok, status_ok in _walk(by_id, f, keep_id=item_id)
            if lib_ok and flags_ok and status_ok and (it["type"] != "Season" or type == "Season" or it["id"] == item_id)]
@@ -203,6 +209,29 @@ def decision(item_id: str, body: DecisionIn):
     return {"ok": True}
 
 
+def _tmdb_kind(it: dict) -> str:
+    return {"Movie": "movie", "BoxSet": "collection"}.get(it["type"], "tv")
+
+
+def _tmdb_base(it: dict, by_id: dict) -> dict:
+    """Le titre qui porte la correspondance TMDB : la série pour une saison (choix du 15 décembre 2026)."""
+    return (by_id.get(it.get("parent_id") or "") or it) if it["type"] == "Season" else it
+
+
+def _tmdb_name(tm, kind: str, tid: int) -> dict:
+    """Nom et année d'un numéro TMDB pour l'encart de la fiche, gardés 30 jours (une requête au plus)."""
+    key = f"{kind}:{tid}"
+    hit = db.tmdb_name_get(key)
+    if hit is None:
+        try:
+            d = tm.details(kind, tid)
+        except (ValueError, httpx.HTTPError):
+            return {"title": "", "year": None}
+        hit = {"title": d["title"], "year": d["year"]}
+        db.tmdb_name_set(key, hit["title"], hit["year"])
+    return hit
+
+
 @router.get("/api/items/{item_id}/candidates")
 def candidates(item_id: str, languages: str = ""):
     by_id = _by_id()
@@ -212,20 +241,34 @@ def candidates(item_id: str, languages: str = ""):
     cfg = config.load()
     series = by_id.get(it.get("parent_id") or "") if it["type"] == "Season" else None
     res = {"redhead": INDEX.match(it, series), "tmdb": [], "logos": [], "tmdb_error": None, "tmdb_id": None,
-           "tmdb_enabled": bool(cfg["tmdb_enabled"])}
+           "tmdb_enabled": bool(cfg["tmdb_enabled"]), "match": None}
     if not cfg["tmdb_enabled"]:  # TMDB coupé dans les Réglages : aucune requête (ni affiches ni logos)
         return res
     base = series or it
-    kind = {"Movie": "movie", "BoxSet": "collection"}.get(it["type"], "tv")
+    kind = _tmdb_kind(it)
+    # Correspondance montrée dans la fiche : d'après Emby, choisie à la main, devinée d'après le titre, ou aucune.
+    match = {"id": None, "title": "", "year": None, "source": "none", "emby": base.get("tmdb_emby"),
+             "kind": kind, "series": it["type"] == "Season",
+             "query": _collection_query(base["name"]) if kind == "collection" else base["name"],
+             "query_year": None if kind == "collection" else base.get("year")}
+    res["match"] = match
+    known = False  # correspondance connue (même « aucune ») avant une éventuelle erreur
     try:
         tm = deps.make_tmdb(cfg)
         tid = base.get("tmdb")
-        if not tid:
-            found = tm.search(kind, _collection_query(base["name"]) if kind == "collection" else base["name"],
-                              None if kind == "collection" else base.get("year"))
+        if tid and base.get("tmdb_manual"):
+            match.update(source="manual", title=base.get("tmdb_title") or "", year=base.get("tmdb_year"))
+        elif tid:
+            match.update(source="emby", **_tmdb_name(tm, kind, tid))
+        else:
+            found = tm.search(kind, match["query"], match["query_year"])
             tid = found[0]["id"] if found else None
             res["tmdb_guess"] = bool(tid)
-        res["tmdb_id"] = tid
+            if tid:
+                b = brief(found[0])
+                match.update(source="guess", title=b["title"], year=b["year"])
+        match["id"] = res["tmdb_id"] = tid
+        known = True
         if tid:
             langs = config.tmdb_languages(languages or cfg["tmdb_languages"])
             data = tm.images(kind, tid, it.get("idx") if it["type"] == "Season" else None, langs)
@@ -236,11 +279,64 @@ def candidates(item_id: str, languages: str = ""):
                 res["logos"] = logos_from(tm.images(kind, tid, None, langs) if it["type"] == "Season" else data, langs)
             except httpx.HTTPError:
                 res["logos"] = []
-        else:
-            res["tmdb_error"] = "Aucune correspondance TMDB"
     except (ValueError, httpx.HTTPError) as e:
         res["tmdb_error"] = str(e) or type(e).__name__
+        if not known:  # clé absente ou TMDB injoignable avant de savoir : pas d'encart
+            res["match"] = None
     return res
+
+
+@router.get("/api/items/{item_id}/tmdb/search")
+def tmdb_search(item_id: str, q: str = "", year: int | None = None):
+    """Recherche TMDB tapée dans la fiche, pour corriger la correspondance d'un titre (une requête par recherche).
+    Pour une saison, on cherche la série."""
+    by_id = _by_id()
+    it = by_id.get(item_id)
+    if not it:
+        raise HTTPException(404, "Titre inconnu")
+    cfg = config.load()
+    if not cfg["tmdb_enabled"]:
+        raise UserError("TMDB est coupé dans les Réglages")
+    q = q.strip()[:200]
+    if not q:
+        raise UserError("Tapez un titre à chercher")
+    kind = _tmdb_kind(it)
+    try:
+        found = deps.make_tmdb(cfg).search(kind, q, year if kind != "collection" and year and 1800 < year < 2200 else None)
+    except httpx.HTTPError as e:
+        raise UserError(f"TMDB ne répond pas : {str(e) or type(e).__name__}") from None
+    return {"results": [brief(r) for r in found[:12] if isinstance(r.get("id"), int)]}
+
+
+class TmdbMatchIn(BaseModel):
+    tmdb: int | None = None  # None : revenir au numéro d'Emby
+
+
+@router.post("/api/items/{item_id}/tmdb")
+def tmdb_set(item_id: str, body: TmdbMatchIn):
+    """Garde le titre TMDB choisi dans la fiche (sur la série pour une saison). Rien n'est écrit dans Emby."""
+    by_id = _by_id()
+    it = by_id.get(item_id)
+    if not it:
+        raise HTTPException(404, "Titre inconnu")
+    base = _tmdb_base(it, by_id)
+    if body.tmdb is None or body.tmdb == base.get("tmdb_emby"):  # celui d'Emby : rien à garder
+        db.set_tmdb_match(base["id"], None)
+        return {"ok": True}
+    if body.tmdb <= 0:
+        raise UserError("Numéro TMDB invalide")
+    kind = _tmdb_kind(it)
+    try:
+        d = deps.make_tmdb().details(kind, body.tmdb)  # le numéro existe bien, et son nom pour l'encart
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code == 404:
+            raise UserError("Numéro TMDB inconnu") from None
+        raise UserError(f"TMDB ne répond pas : {e.response.status_code}") from None
+    except httpx.HTTPError as e:
+        raise UserError(f"TMDB ne répond pas : {str(e) or type(e).__name__}") from None
+    db.set_tmdb_match(base["id"], body.tmdb, d["title"], d["year"])
+    db.tmdb_name_set(f"{kind}:{body.tmdb}", d["title"], d["year"])
+    return {"ok": True}
 
 
 @router.get("/api/emby-image/{item_id}")

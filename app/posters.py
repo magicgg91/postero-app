@@ -318,7 +318,8 @@ def _files_size(paths: list[Path]) -> tuple[int, int]:
 
 def _orphans() -> dict:
     """Ce que Postero garde pour des titres qui ne sont plus dans Emby (au dernier scan) : entrées du journal,
-    sauvegardes, miniatures, images ajoutées, décisions. Les titres des dossiers exclus ne sont pas orphelins."""
+    sauvegardes, miniatures, images ajoutées, décisions, correspondances TMDB. Les titres des dossiers exclus
+    ne sont pas orphelins."""
     items = db.all_items()
     if not items:
         return {"scanned": False, "orphans": []}
@@ -341,7 +342,7 @@ def _orphans() -> dict:
         for p in (d.iterdir() if d.is_dir() else []):
             if p.is_dir() and p.name not in known:
                 entry(p.name)["paths"] += list(p.rglob("*"))
-    for item_id in db.decisions():
+    for item_id in [*db.decisions(), *db.tmdb_match_ids()]:
         if item_id not in known:
             entry(item_id)
     out = []

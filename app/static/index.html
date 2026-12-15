@@ -594,6 +594,25 @@
         <div id="c-redhead" class="thumbs"></div>
       </div>
       <div id="p-tmdb" class="tabpanel" role="tabpanel" aria-labelledby="t-tmdb" hidden>
+        <!-- Correspondance TMDB du titre (la série pour une saison) : « Changer » ouvre une recherche pour choisir le bon. -->
+        <div id="tm-match" class="tm-match" hidden>
+          <div class="t"><b id="tm-name"></b><small id="tm-src"></small></div>
+          <button id="tm-change" type="button" class="small" aria-expanded="false" aria-controls="tm-search">Changer</button>
+        </div>
+        <form id="tm-search" class="tm-search" aria-labelledby="tm-search-h" hidden>
+          <h3 id="tm-search-h">Chercher le bon titre sur TMDB</h3>
+          <div class="tm-form">
+            <input id="tm-q" type="search" enterkeyhint="search" autocomplete="off" aria-label="Titre à chercher sur TMDB" required>
+            <input id="tm-y" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" placeholder="Année" aria-label="Année (facultative)">
+            <button type="submit" class="primary">Chercher</button>
+          </div>
+          <p id="tm-msg" class="note" role="status"></p>
+          <ul id="tm-res" class="tm-res"></ul>
+          <div class="tm-foot">
+            <button id="tm-reset" type="button" class="linkish" hidden></button>
+            <button id="tm-close" type="button" class="small">Fermer</button>
+          </div>
+        </form>
         <label class="note lang">Langues
           <select id="c-lang"><option value="">ordre des Réglages</option><option value="null">sans texte</option><option value="fr">français</option><option value="en">anglais</option><option value="fr,null">français, puis sans texte</option><option value="en,null">anglais, puis sans texte</option></select>
         </label>

@@ -699,11 +699,12 @@ def test_logos_in_candidates_and_preview(env, monkeypatch):
     client.put("/api/settings", json={"tmdb_languages": "null,fr,en"})
     r = client.get("/api/items/10/candidates").json()
     assert [l["file_path"] for l in r["logos"]] == ["/fr.png", "/en.png"]  # ordre des langues, pas de SVG
-    assert seen == ["/3/movie/438631/images"]
+    assert [p for p in seen if p.endswith("/images")] == ["/3/movie/438631/images"]  # + le nom (gardé 30 jours)
     seen.clear()
     r = client.get("/api/items/21/candidates").json()
     assert [p["file_path"] for p in r["tmdb"]] == ["/s1.jpg"] and len(r["logos"]) == 2
     assert seen == ["/3/search/tv", "/3/tv/95396/season/1/images", "/3/tv/95396/images"]
+    assert r["match"]["source"] == "guess" and r["match"]["series"] is True
 
     images = {"/t/p/original/fr.png": _logo_png()}
     real_get = httpx.get
@@ -734,6 +735,90 @@ def test_season_poster_from_series_with_number(env):
     written = Image.open(Path(r["detail"]["file"]["written"]))
     assert sum(1 for p in written.resize((250, 375)).get_flattened_data() if p[0] > 180 and p[1] < 90) > 50
     assert client.get("/api/history").json()[0]["source"] == "emby:20"
+
+
+def test_tmdb_match_chosen_in_the_fiche(env, monkeypatch):
+    """Correspondance TMDB : d'après Emby (nom lu une fois), devinée, ou choisie dans la fiche ; pour une saison,
+    le choix vaut pour la série. Rien n'est écrit dans Emby. Filtre « Sans correspondance TMDB »."""
+    from app.tmdb import Tmdb
+    client, tmp, imp, calls = env
+    _fresh_data(client, tmp, imp, monkeypatch)
+    client.post("/api/scan")
+    seen = []
+    names = {"/3/movie/438631": {"id": 438631, "title": "Dune", "release_date": "2021-09-15"},
+             "/3/movie/841": {"id": 841, "title": "Dune", "release_date": "1984-12-14"},
+             "/3/tv/95396": {"id": 95396, "name": "Severance", "first_air_date": "2022-02-17"}}
+
+    def tmdb(req):
+        seen.append((req.url.path, dict(req.url.params)))
+        if req.url.path == "/3/search/tv":
+            return httpx.Response(200, json={"results": [
+                {"id": 95396, "name": "Severance", "original_name": "Severance", "first_air_date": "2022-02-17",
+                 "poster_path": "/sev.jpg", "overview": "Mark dirige une équipe."},
+                {"id": 7, "name": "Severance bis", "poster_path": "../x", "first_air_date": ""}, {"id": "x"}]})
+        if req.url.path in names:
+            return httpx.Response(200, json=names[req.url.path])
+        if req.url.path.endswith("/images"):
+            return httpx.Response(200, json={"posters": [{"file_path": "/p.jpg", "width": 1000, "height": 1500}]})
+        return httpx.Response(404)
+    monkeypatch.setattr(deps, "make_tmdb", lambda cfg=None: Tmdb("k", transport=httpx.MockTransport(tmdb)))
+
+    m = client.get("/api/items/10/candidates").json()["match"]
+    assert (m["source"], m["id"], m["title"], m["year"], m["kind"]) == ("emby", 438631, "Dune", 2021, "movie")
+    seen.clear()
+    assert client.get("/api/items/10/candidates").json()["match"]["title"] == "Dune"
+    assert [p for p, _ in seen] == ["/3/movie/438631/images"]  # le nom est gardé
+
+    # La série n'a pas de numéro dans Emby : devinée, et dans le filtre.
+    m = client.get("/api/items/21/candidates").json()["match"]
+    assert (m["source"], m["id"], m["series"], m["query"], m["query_year"]) == ("guess", 95396, True, "Severance", 2022)
+    r = client.get("/api/items?status=all&notmdb=true").json()
+    assert r["counts"]["notmdb"] == 1 and [i["id"] for i in r["items"]] == ["20"]
+
+    seen.clear()
+    r = client.get("/api/items/21/tmdb/search", params={"q": "Severance", "year": 2022}).json()["results"]
+    assert seen[0][0] == "/3/search/tv" and seen[0][1]["first_air_date_year"] == "2022"
+    assert r[0] == {"id": 95396, "title": "Severance", "original": "Severance", "year": 2022,
+                    "thumb": "https://image.tmdb.org/t/p/w92/sev.jpg", "overview": "Mark dirige une équipe."}
+    assert r[1]["thumb"] == "" and r[1]["year"] is None and len(r) == 2  # chemin d'image refusé, numéro invalide écarté
+    assert client.get("/api/items/21/tmdb/search", params={"q": " "}).status_code == 400
+
+    # Choisie depuis la saison : gardée sur la série, utilisée pour ses saisons ; plus dans le filtre.
+    assert client.post("/api/items/21/tmdb", json={"tmdb": 95396}).json()["ok"]
+    seen.clear()
+    c = client.get("/api/items/21/candidates").json()
+    assert (c["match"]["source"], c["match"]["title"], c["match"]["year"]) == ("manual", "Severance", 2022)
+    assert seen[0][0] == "/3/tv/95396/season/1/images" and "/3/search/tv" not in [p for p, _ in seen]
+    assert client.get("/api/items/20/candidates").json()["match"]["source"] == "manual"
+    assert client.get("/api/items?status=all&notmdb=true").json()["counts"]["notmdb"] == 0
+
+    # Un film mal identifié : l'autre numéro sert partout (affiches, Fanart.tv) ; Emby garde le sien.
+    assert client.post("/api/items/10/tmdb", json={"tmdb": 841}).json()["ok"]
+    c = client.get("/api/items/10/candidates").json()
+    assert (c["match"]["source"], c["match"]["id"], c["match"]["emby"], c["match"]["year"]) == ("manual", 841, 438631, 1984)
+    assert c["tmdb_id"] == 841 and client.get("/api/items/10").json()["tmdb"] == 841
+    assert not calls["posts"] and not calls["refresh"]  # rien n'est écrit dans Emby
+    # Revenir au numéro d'Emby : le rechoisir, ou l'oublier.
+    client.post("/api/items/10/tmdb", json={"tmdb": 438631})
+    assert client.get("/api/items/10/candidates").json()["match"]["source"] == "emby"
+    client.post("/api/items/10/tmdb", json={"tmdb": 841})
+    client.post("/api/items/10/tmdb", json={"tmdb": None})
+    assert client.get("/api/items/10").json()["tmdb"] == 438631
+
+    r = client.post("/api/items/10/tmdb", json={"tmdb": 999})
+    assert r.status_code == 400 and "inconnu" in r.json()["detail"]
+    assert client.post("/api/items/10/tmdb", json={"tmdb": -1}).status_code == 400
+    assert client.post("/api/items/nope/tmdb", json={"tmdb": 1}).status_code == 404
+
+    # Un choix pour un titre disparu d'Emby est un orphelin, effacé avec le reste.
+    db.set_tmdb_match("gone", 5, "X", 2000)
+    assert "gone" in [o["item_id"] for o in client.get("/api/orphans").json()["orphans"]]
+    client.post("/api/orphans/delete", json={"item_ids": ["gone"]})
+    assert "gone" not in db.tmdb_match_ids()
+
+    # TMDB coupé ou sans clé : pas d'encart.
+    monkeypatch.setattr(deps, "make_tmdb", lambda cfg=None: Tmdb(""))
+    assert client.get("/api/items/21/candidates").json()["match"] is None
 
 
 def _fresh_data(client, tmp, imp, monkeypatch):

@@ -131,7 +131,7 @@ const STATUS_LIST = [["todo", "À traiter"], ["redhead", "Importée"], ["done", 
 const KIND = { Movie: "film", Series: "série", Season: "saison", BoxSet: "collection" };
 // Libellés des types et catégories de médiathèques ; les types affichés sont ceux qu'Emby renvoie.
 const KINDS = { Movie: "Films", Series: "Séries", Season: "Saisons", BoxSet: "Collections" };
-const F = { type: "", lib: "", status: "todo", q: "", page: 1, rows: 10, cols: 6, n: 60, sort: "alpha", missing: false, new: false, badges: false };
+const F = { type: "", lib: "", status: "todo", q: "", page: 1, rows: 10, cols: 6, n: 60, sort: "alpha", missing: false, new: false, badges: false, notmdb: false };
 const SORTS = ["alpha", "added", "year", "year_asc"];
 let lastTotal = 0;
 
@@ -147,6 +147,7 @@ function readUrl() {
   F.missing = u.get("missing") === "1";
   F.new = u.get("new") === "1";
   F.badges = u.get("badges") === "1";
+  F.notmdb = u.get("notmdb") === "1";
   $("#f-sort").value = F.sort;
   F.page = Math.max(1, parseInt(u.get("page"), 10) || 1);
   const rows = Number(u.get("rows")) || stored;
@@ -201,6 +202,7 @@ function writeUrl(push) {
   if (F.missing) u.set("missing", "1");
   if (F.new) u.set("new", "1");
   if (F.badges) u.set("badges", "1");
+  if (F.notmdb) u.set("notmdb", "1");
   if (F.sort !== "alpha") u.set("sort", F.sort);
   if (F.page > 1) u.set("page", String(F.page));
   if (F.rows !== 10) u.set("rows", String(F.rows));
@@ -358,6 +360,8 @@ function renderFilters(d) {
     ["new", phone ? `Nouveaux ${d.new_days} j` : `Nouveaux (${d.new_days} jours)`, `Titres apparus au scan depuis moins de ${d.new_days} jours`]];
   // Badges de qualité à refaire : la case n'apparaît que s'il y en a (ou si elle est cochée).
   if (d.counts.badges || F.badges) more.push(["badges", "Badges à refaire", "Films dont la qualité a changé depuis la pose de leur affiche (4K, HDR, Dolby Vision, Atmos)"]);
+  // Sans correspondance TMDB : la case n'apparaît que s'il y en a (ou si elle est cochée) ; on corrige dans la fiche.
+  if (d.counts.notmdb || F.notmdb) more.push(["notmdb", phone ? "Sans TMDB" : "Sans correspondance TMDB", `Titres sans numéro TMDB dans ${SRV} ni choisi dans la fiche`]);
   $("#f-more").replaceChildren(...more.map(([k, label, title]) =>
     el("button", { type: "button", class: "fbtn check", title, "aria-pressed": String(F[k]), onclick: () => setFilter(k, !F[k]) },
       el("span", { class: "box", "aria-hidden": "true" }), el("span", { class: "lbl" }, label),
@@ -400,7 +404,7 @@ function tile(it) {
 async function loadItems() {
   const p = new URLSearchParams(/** @type {any} */ ({
     type: F.type, library: F.lib, q: F.q, status: F.status, limit: F.n, offset: (F.page - 1) * F.n,
-    missing: F.missing, new: F.new, badges: F.badges, sort: F.sort,
+    missing: F.missing, new: F.new, badges: F.badges, notmdb: F.notmdb, sort: F.sort,
   }));
   skeletons(F.n);
   const d = await api("/api/items?" + p);
@@ -415,7 +419,7 @@ async function loadItems() {
   syncSearch(document.activeElement === $("#f-q"));
   $("#grid").replaceChildren(...d.items.map(tile));
   if (!d.total) {
-    $("#grid").replaceChildren(el("p", { class: "muted empty" }, F.q || F.type || F.lib || F.missing || F.new || F.badges
+    $("#grid").replaceChildren(el("p", { class: "muted empty" }, F.q || F.type || F.lib || F.missing || F.new || F.badges || F.notmdb
       ? "Aucun titre pour ces filtres."
       : `Aucun titre ici : lancez un scan ${SRV_DE} ou choisissez un autre statut.`));
   }
@@ -737,6 +741,7 @@ async function openDrawer(id, push = true) {
   $("#d-target").title = t.reason || "";
   $("#p-hint").hidden = true; showResult("");
   $("#c-lang").value = "";
+  S.match = null; $("#tm-match").hidden = true; closeTmSearch(false);
   // Avant / après : l'affiche actuelle d'Emby à gauche du curseur, l'aperçu à droite.
   $("#cmp").classList.remove("no-before");
   $("#before").src = `/api/emby-image/${d.id}?w=600&v=${Date.now()}`;
@@ -771,7 +776,7 @@ async function loadNeighbors(id) {
   for (const k of ["prev", "next"]) { $("#d-" + k).disabled = true; $("#d-" + k).title = ""; }
   $("#d-pos").textContent = "";
   $("#a-go-next").disabled = true;
-  const p = new URLSearchParams(/** @type {any} */ ({ type: F.type, library: F.lib, q: F.q, status: F.status, missing: F.missing, new: F.new, badges: F.badges, sort: F.sort }));
+  const p = new URLSearchParams(/** @type {any} */ ({ type: F.type, library: F.lib, q: F.q, status: F.status, missing: F.missing, new: F.new, badges: F.badges, notmdb: F.notmdb, sort: F.sort }));
   const d = await api(`/api/items/${id}/neighbors?` + p);
   if (req !== NB.req) return;
   Object.assign(NB, { prev: d.prev, next: d.next });
@@ -912,6 +917,99 @@ async function loadFanart() {
   setCount("fanart", d.results.length);
 }
 
+// Correspondance TMDB du titre (la série pour une saison, choix du 15 décembre 2026) : d'après le serveur,
+// choisie à la main, devinée d'après le titre, ou aucune. « Changer » cherche sur TMDB pour choisir le bon titre ;
+// le choix est gardé dans Postero (affiches TMDB, Fanart.tv, affiches importées, lot), jamais écrit dans le serveur.
+const TM_KIND = { movie: "film", tv: "série", collection: "saga" };
+const tmName = (t, y) => t ? `${t}${y ? ` (${y})` : ""}` : "";
+function renderMatch(m) {
+  S.match = m;
+  $("#tm-match").hidden = !m;
+  if (!m) { closeTmSearch(false); return; }
+  const tmdbLink = (id) => el("a", { href: `https://www.themoviedb.org/${m.kind}/${id}`, target: "_blank", rel: "noopener noreferrer" }, `n° ${id}`);
+  const src = {
+    emby: [`D'après ${SRV}`],
+    manual: ["Choisie à la main", m.emby ? `${SRV} indiquait n° ${m.emby}` : ""],
+    guess: ["Devinée d'après le titre : à vérifier"],
+    none: [`${SRV} n'a pas de numéro TMDB pour ce titre`],
+  }[m.source].filter(Boolean);
+  $("#tm-name").textContent = m.id ? tmName(m.title, m.year) || `n° ${m.id}` : "Aucune correspondance TMDB";
+  const parts = [m.series ? "Pour toute la série" : "", ...src].filter(Boolean).join(" · ");
+  $("#tm-src").replaceChildren(parts, ...(m.id ? [" · ", tmdbLink(m.id)] : []));
+  $("#tm-match").classList.toggle("guess", m.source === "guess" || m.source === "none");
+  $("#tm-change").textContent = m.id ? "Changer" : "Chercher";
+  $("#tm-search-h").textContent = m.series ? "Chercher la série sur TMDB" : `Chercher le bon titre sur TMDB`;
+  $(".tm-form").classList.toggle("no-year", m.kind === "collection");
+  const reset = $("#tm-reset");
+  reset.hidden = m.source !== "manual";
+  reset.textContent = m.emby ? `Revenir à la correspondance ${SRV_DE}` : "Oublier ce choix";
+  if (!$("#tm-search").hidden && $("#tm-search").dataset.item !== S.item.id) closeTmSearch(false);
+}
+function openTmSearch() {
+  const m = S.match;
+  $("#tm-search").hidden = false;
+  $("#tm-search").dataset.item = S.item.id;
+  $("#tm-change").setAttribute("aria-expanded", "true");
+  $("#tm-q").value = m.query || "";
+  $("#tm-y").value = m.query_year ? String(m.query_year) : "";
+  $("#tm-res").replaceChildren(); $("#tm-msg").textContent = "";
+  $("#tm-q").focus();
+  if (m.query) guard(tmSearch)();  // titre déjà rempli : les résultats tout de suite (une requête)
+}
+function closeTmSearch(focus = true) {
+  if ($("#tm-search").hidden) return;
+  $("#tm-search").hidden = true;
+  $("#tm-change").setAttribute("aria-expanded", "false");
+  if (focus) $("#tm-change").focus();
+}
+async function tmSearch() {
+  const id = S.item.id, q = $("#tm-q").value.trim(), y = $("#tm-y").value.trim();
+  if (!q) return;
+  $("#tm-msg").textContent = "Recherche sur TMDB…";
+  const p = { q, ...(/^\d{4}$/.test(y) && S.match.kind !== "collection" ? { year: y } : {}) };
+  let d;
+  try { d = await api(`/api/items/${id}/tmdb/search?` + new URLSearchParams(p)); }
+  catch (e) { if (S.item.id === id) $("#tm-msg").textContent = e.message; return; }
+  if (S.item.id !== id) return;
+  const m = S.match;
+  $("#tm-msg").textContent = d.results.length ? `${d.results.length} résultat${d.results.length > 1 ? "s" : ""} sur TMDB.`
+    : "Aucun résultat sur TMDB." + (p.year ? " Essayez sans l'année." : "");
+  $("#tm-res").replaceChildren(...d.results.map((r) => {
+    const cur = r.id === m.id, emby = r.id === m.emby && m.source === "manual";
+    const sub = [r.original && r.original !== r.title ? r.original : "", TM_KIND[m.kind],
+      cur ? (m.source === "guess" ? "deviné" : "actuel") : "", emby ? `celui ${SRV_DE}` : ""].filter(Boolean).join(" · ");
+    return el("li", {}, el("button", {
+      type: "button", class: "tm-pick" + (cur ? " cur" : ""), "aria-current": cur ? "true" : null,
+      onclick: guard(() => tmPick(r.id, cur)),
+    },
+    r.thumb ? el("img", { class: "p", src: r.thumb, alt: "", loading: "lazy" }) : el("span", { class: "p", "aria-hidden": "true" }),
+    el("span", { class: "t" }, el("b", {}, tmName(r.title, r.year) || `n° ${r.id}`), el("small", {}, sub),
+      r.overview ? el("small", { class: "ov" }, r.overview) : "")));
+  }));
+}
+async function tmPick(tmdb, cur) {
+  // Le titre actuel : rien à changer, sauf une correspondance devinée, qui est alors confirmée.
+  if (cur && S.match.source !== "guess") { closeTmSearch(); return; }
+  await api(`/api/items/${S.item.id}/tmdb`, { json: { tmdb } });
+  closeTmSearch();
+  toast("Correspondance TMDB enregistrée", true);
+  await refreshMatch();
+}
+async function refreshMatch() {
+  await Promise.all([loadCandidates(), $("#t-fanart").hidden ? null : loadFanart()]);
+  if (F.notmdb) guard(loadItems)();
+}
+$("#tm-change").addEventListener("click", () => ($("#tm-search").hidden ? openTmSearch() : closeTmSearch()));
+$("#tm-close").addEventListener("click", () => closeTmSearch());
+$("#tm-search").addEventListener("submit", (e) => { e.preventDefault(); guard(tmSearch)(); });
+$("#tm-search").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeTmSearch(); } });
+$("#tm-reset").addEventListener("click", guard(async () => {
+  await api(`/api/items/${S.item.id}/tmdb`, { json: { tmdb: null } });
+  closeTmSearch();
+  toast(S.match?.emby ? `Correspondance ${SRV_DE} rétablie` : "Choix oublié", true);
+  await refreshMatch();
+}));
+
 async function loadCandidates() {
   const id = S.item.id;
   $("#c-redhead").replaceChildren(el("span", { class: "muted" }, "Chargement…"));
@@ -923,7 +1021,8 @@ async function loadCandidates() {
   $("#c-redhead").replaceChildren(...(d.redhead.length
     ? d.redhead.map((r) => thumb("import", r.rel, `/api/import/image?rel=${encodeURIComponent(r.rel)}&w=200`, `${r.title} ${r.year || ""} · ${r.score}`))
     : [el("span", { class: "muted" }, "Aucune affiche importée ne correspond.")]));
-  $("#c-tmdb-err").textContent = d.tmdb_error || (d.tmdb_guess ? "Identifiant TMDB deviné d'après le titre : à vérifier." : "");
+  $("#c-tmdb-err").textContent = d.tmdb_error || "";
+  renderMatch(d.match);
   $("#t-tmdb").hidden = d.tmdb_enabled === false;  // TMDB coupé dans les Réglages : pas d'onglet
   TM.all = d.tmdb; TM.min = d.tmdb_min_width || 0; TM.showSmall = false;
   renderTmdb();
@@ -1866,7 +1965,7 @@ const nf = (n) => n.toLocaleString("fr-FR");
 // Ouvre la grille sur une bibliothèque et un statut (un clic sur un chiffre de la couverture).
 function goList(lib, status, missing = false) {
   $('#nav button[data-tab="items"]').click();
-  Object.assign(F, { lib, status, missing, new: false, badges: false, q: "", type: "", page: 1 });
+  Object.assign(F, { lib, status, missing, new: false, badges: false, notmdb: false, q: "", type: "", page: 1 });
   $("#f-q").value = ""; $("#f-q-clear").hidden = true;
   document.querySelectorAll("#f-type button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === "")));
   writeUrl(true);
@@ -2775,17 +2874,17 @@ function renderQuick(total, pages) {
   // Téléphone (choix B du 8 décembre 2026) : pas de ligne de raccourcis ; si des filtres de la feuille sont actifs
   // (le statut est déjà le titre, le type a ses onglets), une ligne de texte les rappelle.
   // La toucher ouvre la feuille ; « Effacer » retire ces filtres-là.
-  const parts = [F.lib, F.missing && "Sans affiche", F.new && "Nouveaux", F.badges && "Badges à refaire"].filter(Boolean);
+  const parts = [F.lib, F.missing && "Sans affiche", F.new && "Nouveaux", F.badges && "Badges à refaire", F.notmdb && "Sans TMDB"].filter(Boolean);
   $("#quick").hidden = !parts.length;
   $("#quick").replaceChildren(...(parts.length ? [
     el("button", { type: "button", class: "q-open", onclick: () => openSheet() }, "Filtres : ", el("b", {}, parts.join(" · "))),
     el("button", { type: "button", class: "q-clear", onclick: () => {
-      Object.assign(F, { lib: "", missing: false, new: false, badges: false, page: 1 });
+      Object.assign(F, { lib: "", missing: false, new: false, badges: false, notmdb: false, page: 1 });
       writeUrl(true);
       guard(loadItems)();
     } }, "Effacer")] : []));
   // Pastille du bouton Filtres : les filtres actifs qu'on ne voit pas (le type a ses onglets sur petit écran).
-  const n = [F.status !== "todo", !!F.lib, F.missing, F.new, F.badges, !small.matches && !!F.type].filter(Boolean).length;
+  const n = [F.status !== "todo", !!F.lib, F.missing, F.new, F.badges, F.notmdb, !small.matches && !!F.type].filter(Boolean).length;
   for (const c of document.querySelectorAll("#filters-open .count")) { c.hidden = !n; c.textContent = String(n); }
   // Le nombre affiché doit être un mot du nom lu (« (2 » ne l'est pas pour axe) : « Filtres : 2 actifs ».
   $("#filters-open").setAttribute("aria-label", n ? `Filtres : ${n} actif${n > 1 ? "s" : ""}` : "Filtres");
@@ -2835,7 +2934,7 @@ document.addEventListener("touchmove", (e) => {
   if (e.cancelable) e.preventDefault();
 }, { passive: false });
 $("#f-reset").addEventListener("click", () => {
-  Object.assign(F, { status: "todo", lib: "", type: "", missing: false, new: false, badges: false, page: 1 });
+  Object.assign(F, { status: "todo", lib: "", type: "", missing: false, new: false, badges: false, notmdb: false, page: 1 });
   document.querySelectorAll("#f-type button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === "")));
   writeUrl(true);
   guard(loadItems)();
