@@ -260,5 +260,6 @@ def orphans_delete(body: OrphansIn):
                 d.rmdir()
         db.delete_history_for(item_id)
         db.set_decision(item_id, None)
+        db.set_tmdb_match(item_id, None)
         removed += 1
     return {"removed": removed, "files": files, "bytes": size}

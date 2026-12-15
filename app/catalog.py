@@ -272,6 +272,11 @@ NEW_DAYS = 7  # un titre apparu au scan depuis moins de 7 jours est « nouveau �
 SORTS = ("alpha", "added", "year", "year_asc")
 
 
+def _no_tmdb(it: dict) -> bool:
+    """Film, série ou collection sans numéro TMDB (Emby ne l'a pas, et aucun n'a été choisi dans la fiche)."""
+    return it["type"] != "Season" and not it.get("tmdb")
+
+
 def _is_new(it: dict) -> bool:
     return (it.get("first_seen") or 0) > time.time() - NEW_DAYS * 86400
 
@@ -302,6 +307,7 @@ class Filters(BaseModel):
     missing: bool = False  # sans affiche dans Emby
     new: bool = False  # apparus depuis NEW_DAYS jours
     badges: bool = False  # badges de qualité à refaire
+    notmdb: bool = False  # sans correspondance TMDB (ni dans Emby, ni choisie dans la fiche)
     sort: str = "alpha"
 
 
@@ -323,7 +329,7 @@ def _walk(by_id: dict, f: Filters, keep_id: str | None = None, redo: dict | None
         s, matches = _status(it, by_id, applied, decided)
         lib_ok = keep or not f.library or it["library"] == f.library
         flags_ok = keep or ((not f.missing or not it["has_primary"]) and (not f.new or _is_new(it))
-                            and (not f.badges or it["id"] in redo))
+                            and (not f.badges or it["id"] in redo) and (not f.notmdb or _no_tmdb(it)))
         yield it, s, matches, lib_ok, flags_ok, keep or _keep(s, f.status)
 
 

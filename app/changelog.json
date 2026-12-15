@@ -1,4 +1,9 @@
 {"entries": [
+ {"version": 69, "date": "2026-12-15", "items": [
+  {"kind": "new", "text": "Fiche › TMDB : un encart dit à quel titre TMDB l'affiche correspond (d'après le serveur, deviné ou choisi). « Changer » cherche sur TMDB pour choisir le bon."},
+  {"kind": "new", "text": "Le titre choisi sert partout dans Postero (affiches TMDB et Fanart.tv, affiches importées, lot) ; pour une saison, il vaut pour toute la série. Rien n'est écrit dans le serveur."},
+  {"kind": "new", "text": "Filtre « Sans correspondance TMDB » dans la grille, pour retrouver les titres à corriger."}
+ ]},
  {"version": 68, "date": "2026-12-14", "items": [
   {"kind": "new", "text": "Un point bleu sur Réglages signale qu'une nouvelle version de Postero existe. Il reste jusqu'à son installation, pour l'administrateur seulement."},
   {"kind": "better", "text": "Le point sur Réglages ne sert plus pour « Quoi de neuf » : le bandeau après une mise à jour suffit."},

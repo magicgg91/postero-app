@@ -36,6 +36,10 @@ class Tmdb:
             params["year" if kind == "movie" else "first_air_date_year"] = year
         return self._get(f"/search/{kind}", **params).get("results", [])
 
+    def details(self, kind: str, tmdb_id: int) -> dict:
+        """Nom et année d'un numéro TMDB (film, série ou saga), en français."""
+        return brief(self._get(f"/{kind}/{int(tmdb_id)}", language="fr-FR"))
+
     def images(self, kind: str, tmdb_id: int, season: int | None = None, languages: str = "null,fr,en") -> dict:
         """Réponse brute de TMDB : affiches, et logos pour un film ou une série (pas pour une saison).
         kind « collection » : affiches d'une saga TMDB (collection Emby)."""
@@ -47,6 +51,17 @@ class Tmdb:
     def posters(self, kind: str, tmdb_id: int, season: int | None = None, languages: str = "null,fr,en",
                 min_width: int = 0, sort: str = "rating") -> list[dict]:
         return posters_from(self.images(kind, tmdb_id, season, languages), languages, min_width, sort)
+
+
+def brief(r: dict) -> dict:
+    """Résumé d'un résultat TMDB (recherche ou fiche) : numéro, nom, nom d'origine, année, vignette, résumé."""
+    date = r.get("release_date") or r.get("first_air_date") or ""
+    year = int(date[:4]) if date[:4].isdigit() else None
+    poster = r.get("poster_path") or ""
+    return {"id": r.get("id"), "title": r.get("title") or r.get("name") or "",
+            "original": r.get("original_title") or r.get("original_name") or "", "year": year,
+            "thumb": f"{IMG}w92{poster}" if PATH_RE.match(poster) else "",
+            "overview": (r.get("overview") or "")[:300]}
 
 
 def _rank(languages: str) -> dict[str, int]:

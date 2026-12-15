@@ -36,6 +36,8 @@ def init() -> None:
             CREATE TABLE IF NOT EXISTS presets(name TEXT PRIMARY KEY, style TEXT);
             CREATE TABLE IF NOT EXISTS tpdb_cache(key TEXT PRIMARY KEY, ts REAL, rows TEXT);
             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
+            CREATE TABLE IF NOT EXISTS tmdb_match(item_id TEXT PRIMARY KEY, tmdb INTEGER, title TEXT, year INTEGER, ts REAL);
+            CREATE TABLE IF NOT EXISTS tmdb_names(key TEXT PRIMARY KEY, title TEXT, year INTEGER, ts REAL);
             CREATE TABLE IF NOT EXISTS scans(
               id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, duration REAL, total INTEGER,
               added INTEGER, removed INTEGER, error TEXT, auto INTEGER);
@@ -121,17 +123,58 @@ def set_has_primary(item_id: str, value: int) -> None:
         c.execute("UPDATE items SET has_primary=? WHERE id=?", (int(bool(value)), item_id))
 
 
+def _with_matches(c, rows: list[dict]) -> list[dict]:
+    """Correspondance TMDB choisie à la main dans la fiche : elle remplace le numéro TMDB d'Emby pour tout Postero
+    (affiches TMDB, Fanart.tv, affiches importées, lot). Celui d'Emby reste lisible (tmdb_emby)."""
+    manual = {r[0]: r for r in c.execute("SELECT item_id, tmdb, title, year FROM tmdb_match")}
+    for r in rows:
+        r["tmdb_emby"] = r["tmdb"]
+        m = manual.get(r["id"])
+        if m:
+            r["tmdb"], r["tmdb_manual"], r["tmdb_title"], r["tmdb_year"] = m[1], True, m[2], m[3]
+    return rows
+
+
 def all_items() -> list[dict]:
     with conn() as c:
         # Ordre de la grille : alphabétique ; une série juste avant ses saisons, rangées par numéro.
         order = "series_name COLLATE NOCASE, CASE type WHEN 'Season' THEN 1 ELSE 0 END, idx, name COLLATE NOCASE"
-        return [dict(r) for r in c.execute(f"SELECT * FROM items ORDER BY {order}")]
+        return _with_matches(c, [dict(r) for r in c.execute(f"SELECT * FROM items ORDER BY {order}")])
 
 
 def get_item(item_id: str) -> dict | None:
     with conn() as c:
         r = c.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone()
-        return dict(r) if r else None
+        return _with_matches(c, [dict(r)])[0] if r else None
+
+
+# --- correspondance TMDB choisie à la main ---------------------------------
+def set_tmdb_match(item_id: str, tmdb: int | None, title: str = "", year: int | None = None) -> None:
+    """Choix gardé par titre (la série pour une saison) ; None revient au numéro d'Emby."""
+    with conn() as c:
+        if tmdb:
+            c.execute("INSERT OR REPLACE INTO tmdb_match VALUES(?,?,?,?,?)", (item_id, tmdb, title, year, time.time()))
+        else:
+            c.execute("DELETE FROM tmdb_match WHERE item_id=?", (item_id,))
+
+
+def tmdb_match_ids() -> set[str]:
+    with conn() as c:
+        return {r[0] for r in c.execute("SELECT item_id FROM tmdb_match")}
+
+
+TMDB_NAME_DAYS = 30  # nom d'un numéro TMDB (encart de la fiche) gardé 30 jours
+
+
+def tmdb_name_get(key: str) -> dict | None:
+    with conn() as c:
+        r = c.execute("SELECT title, year, ts FROM tmdb_names WHERE key=?", (key,)).fetchone()
+    return {"title": r[0], "year": r[1]} if r and r[2] > time.time() - TMDB_NAME_DAYS * 86400 else None
+
+
+def tmdb_name_set(key: str, title: str, year: int | None) -> None:
+    with conn() as c:
+        c.execute("INSERT OR REPLACE INTO tmdb_names VALUES(?,?,?,?)", (key, title, year, time.time()))
 
 
 def libraries() -> list[str]:
