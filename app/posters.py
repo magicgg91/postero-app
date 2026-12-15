@@ -8,7 +8,7 @@ import httpx
 from PIL import Image
 from pydantic import BaseModel
 
-from . import badges, config, db, deps, fanart, manual, paths, render, tpdb
+from . import badges, config, db, deps, fanart, manual, paths, render, repose, tpdb
 from .catalog import _display, _import_path
 from .deps import STATIC, _cache
 from .emby import Emby
@@ -116,9 +116,11 @@ def _retouches(style: dict | None) -> list[str]:
 
 
 def _apply_item(it: dict, by_id: dict, source: Source, style: dict | None, mode: str, dry: bool, cfg: dict,
-                data: bytes | None = None) -> dict:
+                data: bytes | None = None, carry: dict | None = None) -> dict:
     """Pose une affiche sur un titre (ou, en simulation, dit ce qui serait écrit). data : l'image d'origine déjà
-    lue (badges à refaire : la copie gardée à la pose), sinon elle est lue à la source."""
+    lue (badges à refaire : la copie gardée à la pose), sinon elle est lue à la source. carry : affiche reposée
+    telle qu'elle était écrite (« À reposer ») ; le journal reprend les retouches et le suivi des badges de cette
+    pose-là."""
     if source.kind == "sample":
         raise UserError("L'affiche d'exemple ne se pose pas sur un titre")
     fresh = data is None
@@ -186,9 +188,14 @@ def _apply_item(it: dict, by_id: dict, source: Source, style: dict | None, mode:
             detail["locked"] = True
         except (ValueError, httpx.HTTPError):
             detail["locked"] = False
-    detail.update(badges.on_apply(it, data, style, fresh))  # badges de qualité : de quoi les refaire
+    if carry is None:
+        detail.update(badges.on_apply(it, data, style, fresh))  # badges de qualité : de quoi les refaire
+    else:
+        detail.update({k: carry[k] for k in ("retouches", "badges", "style", "source_copy", "badges_ref") if k in carry},
+                      reposed=True)
     hid = db.add_history(it["id"], _display(it), f"{source.kind}:{source.ref}", mode, detail)
     h = db.get_history(hid)
+    repose.on_apply(it, hid, out, ext)  # copie de l'affiche écrite, suivi de l'image du serveur
     _save_thumb(h, "after", out)
     if before is not None:
         _save_thumb(h, "before", before)
@@ -260,6 +267,7 @@ def _undo(h: dict, cfg: dict, emby: Emby | None) -> None:
             pass
     db.mark_restored(h["id"])
     badges.drop_copy(h)
+    repose.drop_copy(h)
     if "had_primary" in d:  # annulé du plus récent au plus ancien : on finit sur l'état d'avant Postero
         db.set_has_primary(h["item_id"], d["had_primary"])
 
@@ -337,7 +345,7 @@ def _orphans() -> dict:
         e["entries"] += 1
         e["name"], e["last"] = h["name"], max(e["last"], h["ts"])
         e["paths"] += [_thumb_path(h, w) for w in ("before", "after")]
-    for sub in ("backups", "manual"):
+    for sub in ("backups", "manual", "posed"):
         d = config.DATA_DIR / sub
         for p in (d.iterdir() if d.is_dir() else []):
             if p.is_dir() and p.name not in known:

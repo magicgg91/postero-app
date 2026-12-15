@@ -38,6 +38,8 @@ def init() -> None:
             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
             CREATE TABLE IF NOT EXISTS tmdb_match(item_id TEXT PRIMARY KEY, tmdb INTEGER, title TEXT, year INTEGER, ts REAL);
             CREATE TABLE IF NOT EXISTS tmdb_names(key TEXT PRIMARY KEY, title TEXT, year INTEGER, ts REAL);
+            CREATE TABLE IF NOT EXISTS poster_watch(item_id TEXT PRIMARY KEY, hid INTEGER, tag_before TEXT, tag TEXT,
+              state TEXT, since REAL);
             CREATE TABLE IF NOT EXISTS scans(
               id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, duration REAL, total INTEGER,
               added INTEGER, removed INTEGER, error TEXT, auto INTEGER);
@@ -46,7 +48,7 @@ def init() -> None:
         # Colonnes ajoutées après coup : date d'ajout dans Emby, première apparition dans Postero.
         cols = {r[1] for r in c.execute("PRAGMA table_info(items)")}
         for col, kind in (("added", "TEXT"), ("first_seen", "REAL"), ("quality", "TEXT"), ("tvdb", "INTEGER"),
-                          ("qkey", "TEXT"), ("qdone", "TEXT")):
+                          ("qkey", "TEXT"), ("qdone", "TEXT"), ("ptag", "TEXT")):
             if col not in cols:
                 c.execute(f"ALTER TABLE items ADD COLUMN {col} {kind}")
         c.execute("CREATE INDEX IF NOT EXISTS history_item ON history(item_id)")
@@ -88,7 +90,7 @@ def scans(limit: int = 20) -> list[dict]:
 
 # --- titres ---------------------------------------------------------------
 COLS = ("id", "type", "name", "original", "year", "path", "tmdb", "parent_id", "idx", "library",
-        "series_name", "has_primary", "added", "first_seen", "quality", "tvdb", "qkey", "qdone")
+        "series_name", "has_primary", "added", "first_seen", "quality", "tvdb", "qkey", "qdone", "ptag")
 
 
 def replace_items(rows: list[dict]) -> None:
@@ -102,7 +104,7 @@ def replace_items(rows: list[dict]) -> None:
         out = []
         for r in rows:
             o = old.get(r["id"])
-            r = {"added": "", "quality": "", "tvdb": None, "qkey": "", "qdone": "", **r,
+            r = {"added": "", "quality": "", "tvdb": None, "qkey": "", "qdone": "", "ptag": "", **r,
                  "first_seen": (o[1] or 0) if o else (0 if first_scan else now)}
             if o and r["qkey"] and o[4] == r["qkey"]:
                 r["quality"], r["qdone"] = o[2] or "", o[4]
@@ -273,6 +275,38 @@ def active_history(item_id: str) -> list[dict]:
     for r in rows:
         r["detail"] = json.loads(r["detail"] or "{}")
     return rows
+
+
+def applied_entries() -> dict[str, int]:
+    """Titres dont la dernière opération n'a pas été annulée, avec le numéro de cette opération."""
+    with conn() as c:
+        rows = c.execute(
+            "SELECT item_id, id, restored FROM history WHERE id IN (SELECT MAX(id) FROM history GROUP BY item_id)"
+        ).fetchall()
+    return {r[0]: r[1] for r in rows if not r[2]}
+
+
+# --- affiches remplacées par le serveur (« À reposer ») ----------------------
+def watches() -> dict[str, dict]:
+    with conn() as c:
+        return {r["item_id"]: dict(r) for r in c.execute("SELECT * FROM poster_watch")}
+
+
+def watch_set(item_id: str, hid: int, tag_before: str, tag: str | None, state: str, since: float | None = None) -> None:
+    with conn() as c:
+        c.execute("INSERT OR REPLACE INTO poster_watch VALUES(?,?,?,?,?,?)",
+                  (item_id, hid, tag_before, tag, state, since))
+
+
+def watch_set_many(rows: list[tuple]) -> None:
+    """Plusieurs titres d'un coup (premier scan : référence des affiches posées avant le suivi)."""
+    with conn() as c:
+        c.executemany("INSERT OR REPLACE INTO poster_watch VALUES(?,?,?,?,?,?)", rows)
+
+
+def watch_delete(item_id: str) -> None:
+    with conn() as c:
+        c.execute("DELETE FROM poster_watch WHERE item_id=?", (item_id,))
 
 
 def applied_item_ids() -> set[str]:

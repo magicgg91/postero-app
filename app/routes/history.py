@@ -247,7 +247,7 @@ def orphans_delete(body: OrphansIn):
                     size += p.stat().st_size
                     p.unlink()
                     files += 1
-        for sub in ("backups", "manual"):
+        for sub in ("backups", "manual", "posed"):
             d = config.DATA_DIR / sub / item_id
             if d.is_dir():
                 for p in sorted(d.rglob("*"), reverse=True):
@@ -261,5 +261,6 @@ def orphans_delete(body: OrphansIn):
         db.delete_history_for(item_id)
         db.set_decision(item_id, None)
         db.set_tmdb_match(item_id, None)
+        db.watch_delete(item_id)
         removed += 1
     return {"removed": removed, "files": files, "bytes": size}

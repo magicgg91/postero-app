@@ -85,6 +85,20 @@ def badges_redo(cfg: dict, rows: list[dict]) -> None:
     send(cfg, title, body + _link())
 
 
+def repose(cfg: dict, rows: list[dict]) -> None:
+    """Après un scan automatique : les affiches de Postero remplacées depuis par le serveur (« À reposer »)."""
+    if not rows or not cfg.get("notify_repose"):
+        return
+    names = [r["display"] for r in rows[:MAX_NAMES]]
+    more = len(rows) - len(names)
+    n = len(rows)
+    title = f"Postero : {n} affiche{'s' if n > 1 else ''} à reposer"
+    body = (f"{config.server_name(cfg)} a remplacé l'affiche posée par Postero :\n" + "\n".join("• " + x for x in names)
+            + (f"\n… et {more} autre{'s' if more > 1 else ''}" if more else "")
+            + "\n\nFiltre « À reposer » dans Postero.")
+    send(cfg, title, body + _link())
+
+
 def error(cfg: dict, title: str, message: str) -> None:
     if cfg.get("notify_errors"):
         send(cfg, "Postero : " + title, message + _link())
