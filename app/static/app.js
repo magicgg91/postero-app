@@ -131,7 +131,7 @@ const STATUS_LIST = [["todo", "À traiter"], ["redhead", "Importée"], ["done", 
 const KIND = { Movie: "film", Series: "série", Season: "saison", BoxSet: "collection" };
 // Libellés des types et catégories de médiathèques ; les types affichés sont ceux qu'Emby renvoie.
 const KINDS = { Movie: "Films", Series: "Séries", Season: "Saisons", BoxSet: "Collections" };
-const F = { type: "", lib: "", status: "todo", q: "", page: 1, rows: 10, cols: 6, n: 60, sort: "alpha", missing: false, new: false, badges: false, notmdb: false };
+const F = { type: "", lib: "", status: "todo", q: "", page: 1, rows: 10, cols: 6, n: 60, sort: "alpha", missing: false, new: false, badges: false, notmdb: false, repose: false };
 const SORTS = ["alpha", "added", "year", "year_asc"];
 let lastTotal = 0;
 
@@ -148,6 +148,7 @@ function readUrl() {
   F.new = u.get("new") === "1";
   F.badges = u.get("badges") === "1";
   F.notmdb = u.get("notmdb") === "1";
+  F.repose = u.get("repose") === "1";
   $("#f-sort").value = F.sort;
   F.page = Math.max(1, parseInt(u.get("page"), 10) || 1);
   const rows = Number(u.get("rows")) || stored;
@@ -203,6 +204,7 @@ function writeUrl(push) {
   if (F.new) u.set("new", "1");
   if (F.badges) u.set("badges", "1");
   if (F.notmdb) u.set("notmdb", "1");
+  if (F.repose) u.set("repose", "1");
   if (F.sort !== "alpha") u.set("sort", F.sort);
   if (F.page > 1) u.set("page", String(F.page));
   if (F.rows !== 10) u.set("rows", String(F.rows));
@@ -361,6 +363,8 @@ function renderFilters(d) {
   // Badges de qualité à refaire : la case n'apparaît que s'il y en a (ou si elle est cochée).
   if (d.counts.badges || F.badges) more.push(["badges", "Badges à refaire", "Films dont la qualité a changé depuis la pose de leur affiche (4K, HDR, Dolby Vision, Atmos)"]);
   // Sans correspondance TMDB : la case n'apparaît que s'il y en a (ou si elle est cochée) ; on corrige dans la fiche.
+  // À reposer : affiches de Postero remplacées depuis par le serveur ; la case n'apparaît que s'il y en a.
+  if (d.counts.repose || F.repose) more.push(["repose", "À reposer", `Affiches posées par Postero puis remplacées par ${SRV}`]);
   if (d.counts.notmdb || F.notmdb) more.push(["notmdb", phone ? "Sans TMDB" : "Sans correspondance TMDB", `Titres sans numéro TMDB dans ${SRV} ni choisi dans la fiche`]);
   $("#f-more").replaceChildren(...more.map(([k, label, title]) =>
     el("button", { type: "button", class: "fbtn check", title, "aria-pressed": String(F[k]), onclick: () => setFilter(k, !F[k]) },
@@ -404,7 +408,7 @@ function tile(it) {
 async function loadItems() {
   const p = new URLSearchParams(/** @type {any} */ ({
     type: F.type, library: F.lib, q: F.q, status: F.status, limit: F.n, offset: (F.page - 1) * F.n,
-    missing: F.missing, new: F.new, badges: F.badges, notmdb: F.notmdb, sort: F.sort,
+    missing: F.missing, new: F.new, badges: F.badges, notmdb: F.notmdb, repose: F.repose, sort: F.sort,
   }));
   skeletons(F.n);
   const d = await api("/api/items?" + p);
@@ -419,7 +423,7 @@ async function loadItems() {
   syncSearch(document.activeElement === $("#f-q"));
   $("#grid").replaceChildren(...d.items.map(tile));
   if (!d.total) {
-    $("#grid").replaceChildren(el("p", { class: "muted empty" }, F.q || F.type || F.lib || F.missing || F.new || F.badges || F.notmdb
+    $("#grid").replaceChildren(el("p", { class: "muted empty" }, F.q || F.type || F.lib || F.missing || F.new || F.badges || F.notmdb || F.repose
       ? "Aucun titre pour ces filtres."
       : `Aucun titre ici : lancez un scan ${SRV_DE} ou choisissez un autre statut.`));
   }
@@ -427,6 +431,7 @@ async function loadItems() {
   renderPager($("#pager-bottom"), d.total, pages);
   renderQuick(d.total, pages);
   if (F.badges || !$("#badges-panel").hidden) guard(loadBadges)();
+  if (F.repose || !$("#repose-panel").hidden) guard(loadRepose)();
 }
 
 function goPage(page) {
@@ -735,6 +740,7 @@ async function openDrawer(id, push = true) {
   $("#d-title").textContent = d.display;
   $("#d-meta").textContent = [d.year, KIND[d.type], quality(d).join(" ").replace("DV", "Dolby Vision").replace("ATMOS", "Atmos")].filter(Boolean).join(" · ");
   showBadgesNotice(d);
+  showReposeNotice(d);
   const t = d.target;
   $("#d-target").textContent = t.api_only || (t.error ? "Écriture impossible : " + t.error
     : `Fichier visé : ${t.dir}/${t.file}${t.dir_exists ? "" : " (dossier introuvable pour l'outil)"}`);
@@ -776,7 +782,7 @@ async function loadNeighbors(id) {
   for (const k of ["prev", "next"]) { $("#d-" + k).disabled = true; $("#d-" + k).title = ""; }
   $("#d-pos").textContent = "";
   $("#a-go-next").disabled = true;
-  const p = new URLSearchParams(/** @type {any} */ ({ type: F.type, library: F.lib, q: F.q, status: F.status, missing: F.missing, new: F.new, badges: F.badges, notmdb: F.notmdb, sort: F.sort }));
+  const p = new URLSearchParams(/** @type {any} */ ({ type: F.type, library: F.lib, q: F.q, status: F.status, missing: F.missing, new: F.new, badges: F.badges, notmdb: F.notmdb, repose: F.repose, sort: F.sort }));
   const d = await api(`/api/items/${id}/neighbors?` + p);
   if (req !== NB.req) return;
   Object.assign(NB, { prev: d.prev, next: d.next });
@@ -1965,7 +1971,7 @@ const nf = (n) => n.toLocaleString("fr-FR");
 // Ouvre la grille sur une bibliothèque et un statut (un clic sur un chiffre de la couverture).
 function goList(lib, status, missing = false) {
   $('#nav button[data-tab="items"]').click();
-  Object.assign(F, { lib, status, missing, new: false, badges: false, notmdb: false, q: "", type: "", page: 1 });
+  Object.assign(F, { lib, status, missing, new: false, badges: false, notmdb: false, repose: false, q: "", type: "", page: 1 });
   $("#f-q").value = ""; $("#f-q-clear").hidden = true;
   document.querySelectorAll("#f-type button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === "")));
   writeUrl(true);
@@ -2338,6 +2344,97 @@ function showBadgesNotice(d) {
     } finally { go.disabled = false; }
   }) }, "Refaire cette affiche");
   box.replaceChildren(text, go);
+}
+
+// --- Affiches à reposer (choix du 15 décembre 2026) ------------------------------------------
+// Une affiche posée par Postero que le serveur a remplacée depuis (rafraîchissement des métadonnées, autre outil) :
+// repérée au scan. Elle se repose d'un clic telle qu'elle était écrite, ou on garde celle du serveur.
+const RP = { info: null, timer: null };
+const day = (t) => t ? new Date(t * 1000).toLocaleDateString("fr-FR", { day: "numeric", month: "long" }) : "";
+function showReposeJob(st) {
+  const on = st.running || st.finished;
+  $("#rp-prog").hidden = !on;
+  if (!on) { $("#rp-err").replaceChildren(); return; }
+  $("#rp-pbar").max = st.total || 1; $("#rp-pbar").value = st.done;
+  const ok = st.done - st.errors.length;
+  $("#rp-txt").textContent = st.running ? ` ${st.done} / ${st.total} affiches…`
+    : ` Terminé : ${plural(ok, "affiche")} reposée${ok > 1 ? "s" : ""}${st.errors.length ? `, ${st.errors.length} en échec` : ""}.`;
+  $("#rp-err").replaceChildren(...st.errors.map((e) => el("li", {}, `${e.name} : ${e.message}`)));
+}
+async function loadRepose() {
+  if (!F.repose) { $("#repose-panel").hidden = true; clearTimeout(RP.timer); return; }
+  const d = RP.info = await api("/api/repose");
+  const n = d.redo.length, m = d.manual.length;
+  $("#repose-panel").hidden = false;
+  $("#rp-info").textContent = (n
+    ? `${plural(n, "affiche")} de Postero remplacée${n > 1 ? "s" : ""} par ${SRV} : ${n > 1 ? "elles se reposent" : "elle se repose"} d'un clic, telle${n > 1 ? "s" : ""} qu'elle${n > 1 ? "s étaient écrites" : " était écrite"}.`
+    : m ? "Aucune affiche à reposer d'un clic." : `Aucune affiche à reposer : ${SRV} montre bien celles de Postero.`)
+    + (n && d.dry_run ? " Mode simulation activé : « Reposer » ne fera qu'une simulation." : "");
+  $("#rp-manual").hidden = !m;
+  $("#rp-manual").textContent = `${plural(m, "affiche")} posée${m > 1 ? "s" : ""} avant cette version, dont le fichier n'est plus là : `
+    + "à reposer à la main, depuis la fiche du titre.";
+  $("#rp-go").textContent = n > 1 ? `Reposer les ${n} affiches…` : "Reposer l'affiche…";
+  $("#rp-sim").hidden = $("#rp-go").hidden = !n && !d.state.running;
+  $("#rp-go").disabled = $("#rp-sim").disabled = !n || d.state.running;
+  showReposeJob(d.state);
+  if (d.state.running) pollRepose();
+}
+function pollRepose() {
+  clearTimeout(RP.timer);
+  RP.timer = setTimeout(guard(async () => {
+    const d = await api("/api/repose");
+    showReposeJob(d.state);
+    if (d.state.running) return pollRepose();
+    toast("Affiches reposées", !d.state.errors.length);
+    await loadItems();
+  }), 1000);
+}
+function showReposePlan(r) {
+  $("#rp-plan").replaceChildren(
+    el("p", {}, `Simulation : ${plural(r.titles, "affiche")} serai${r.titles > 1 ? "en" : ""}t reposée${r.titles > 1 ? "s" : ""}. Rien n'a été écrit.`),
+    el("ul", { class: "ib-list" }, ...r.plan.map((x) => el("li", { class: x.error ? "err" : "" }, el("b", {}, x.name),
+      x.target ? el("div", { class: "muted" }, "→ " + x.target) : "",
+      x.error ? el("div", {}, "Écriture impossible : " + x.error) : ""))));
+}
+$("#rp-sim").addEventListener("click", guard(async () => showReposePlan(await api("/api/repose", { json: { dry_run: true } }))));
+$("#rp-go").addEventListener("click", guard(async () => {
+  const n = RP.info?.redo.length;
+  if (!n) return;
+  if (!RP.info.dry_run && !confirm(`Reposer ${plural(n, "affiche")} de Postero, telle${n > 1 ? "s" : ""} qu'elle${n > 1 ? "s étaient écrites" : " était écrite"} ?\n\nLes affiches en place sont sauvegardées et chaque pose va au journal.`)) return;
+  $("#rp-plan").replaceChildren();
+  const r = await api("/api/repose", { json: {} });
+  if (r.dry_run) return showReposePlan(r);
+  $("#rp-go").disabled = $("#rp-sim").disabled = true;
+  showReposeJob({ running: true, total: r.titles, done: 0, errors: [] });
+  pollRepose();
+}));
+// Fiche d'un titre signalé : « Reposer cette affiche » (si elle se repose d'un clic) ou « Garder celle du serveur ».
+function showReposeNotice(d) {
+  const r = d.repose, box = $("#d-repose");
+  box.hidden = !r;
+  if (!r) return box.replaceChildren();
+  const text = el("p", {}, el("b", {}, "À reposer. "),
+    `${SRV} a remplacé l'affiche posée par Postero${r.since ? ` (repéré le ${day(r.since)})` : ""}.`,
+    r.redo ? "" : " L'affiche de Postero n'est plus gardée : posez-la de nouveau depuis les sources.");
+  const busy = (fn) => guard(async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    try { await fn(); } finally { b.disabled = false; }
+  });
+  const go = el("button", { type: "button", class: "primary", onclick: busy(async () => {
+    const res = await api("/api/repose", { json: { ids: [d.id] } });
+    if (res.dry_run) return toast("Simulation : l'affiche de Postero serait reposée. Rien n'a été écrit.", true);
+    toast("Affiche de Postero reposée", true);
+    await openDrawer(d.id, false);
+    guard(loadItems)();
+  }) }, "Reposer cette affiche");
+  const keep = el("button", { type: "button", onclick: busy(async () => {
+    await api(`/api/items/${d.id}/repose/keep`, { method: "POST" });
+    toast(`Affiche ${SRV_DE} gardée`, true);
+    await openDrawer(d.id, false);
+    guard(loadItems)();
+  }) }, `Garder celle ${SRV_DE}`);
+  box.replaceChildren(text, ...(r.redo ? [go] : []), keep);
 }
 
 // Titres disparus d'Emby : journal, sauvegardes et images ajoutées qui ne servent plus.
@@ -2824,7 +2921,7 @@ function settingsSummaries(s) {
   const n = s.path_map.length, x = (s.exclude_dirs || []).length + (s.exclude_dirs_env || []).length;
   sum("files", `${plural(n, "correspondance")} · ${plural(x, "dossier")} exclu${x > 1 ? "s" : ""}`);
   sum("write", { file: "Fichier", api: `Envoi à ${SRV}`, both: `Fichier et envoi à ${SRV}` }[s.write_mode] + (s.dry_run ? " · simulation" : ""));
-  sum("notify", s.notify_url_set ? [s.notify_new && "nouveaux titres", s.notify_badges && "badges à refaire", s.notify_errors && "erreurs"].filter(Boolean).join(" et ") || "adresse enregistrée" : "aucune adresse");
+  sum("notify", s.notify_url_set ? [s.notify_new && "nouveaux titres", s.notify_badges && "badges à refaire", s.notify_repose && "affiches à reposer", s.notify_errors && "erreurs"].filter(Boolean).join(" et ") || "adresse enregistrée" : "aucune adresse");
   lookSummary();
 }
 async function toolSummaries() {
@@ -2874,17 +2971,17 @@ function renderQuick(total, pages) {
   // Téléphone (choix B du 8 décembre 2026) : pas de ligne de raccourcis ; si des filtres de la feuille sont actifs
   // (le statut est déjà le titre, le type a ses onglets), une ligne de texte les rappelle.
   // La toucher ouvre la feuille ; « Effacer » retire ces filtres-là.
-  const parts = [F.lib, F.missing && "Sans affiche", F.new && "Nouveaux", F.badges && "Badges à refaire", F.notmdb && "Sans TMDB"].filter(Boolean);
+  const parts = [F.lib, F.missing && "Sans affiche", F.new && "Nouveaux", F.badges && "Badges à refaire", F.repose && "À reposer", F.notmdb && "Sans TMDB"].filter(Boolean);
   $("#quick").hidden = !parts.length;
   $("#quick").replaceChildren(...(parts.length ? [
     el("button", { type: "button", class: "q-open", onclick: () => openSheet() }, "Filtres : ", el("b", {}, parts.join(" · "))),
     el("button", { type: "button", class: "q-clear", onclick: () => {
-      Object.assign(F, { lib: "", missing: false, new: false, badges: false, notmdb: false, page: 1 });
+      Object.assign(F, { lib: "", missing: false, new: false, badges: false, notmdb: false, repose: false, page: 1 });
       writeUrl(true);
       guard(loadItems)();
     } }, "Effacer")] : []));
   // Pastille du bouton Filtres : les filtres actifs qu'on ne voit pas (le type a ses onglets sur petit écran).
-  const n = [F.status !== "todo", !!F.lib, F.missing, F.new, F.badges, F.notmdb, !small.matches && !!F.type].filter(Boolean).length;
+  const n = [F.status !== "todo", !!F.lib, F.missing, F.new, F.badges, F.notmdb, F.repose, !small.matches && !!F.type].filter(Boolean).length;
   for (const c of document.querySelectorAll("#filters-open .count")) { c.hidden = !n; c.textContent = String(n); }
   // Le nombre affiché doit être un mot du nom lu (« (2 » ne l'est pas pour axe) : « Filtres : 2 actifs ».
   $("#filters-open").setAttribute("aria-label", n ? `Filtres : ${n} actif${n > 1 ? "s" : ""}` : "Filtres");
@@ -2934,7 +3031,7 @@ document.addEventListener("touchmove", (e) => {
   if (e.cancelable) e.preventDefault();
 }, { passive: false });
 $("#f-reset").addEventListener("click", () => {
-  Object.assign(F, { status: "todo", lib: "", type: "", missing: false, new: false, badges: false, notmdb: false, page: 1 });
+  Object.assign(F, { status: "todo", lib: "", type: "", missing: false, new: false, badges: false, notmdb: false, repose: false, page: 1 });
   document.querySelectorAll("#f-type button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === "")));
   writeUrl(true);
   guard(loadItems)();

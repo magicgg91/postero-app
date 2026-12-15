@@ -1955,3 +1955,135 @@ def test_plex_badges_quality_reread_at_scan_for_tracked_films(env, monkeypatch, 
     assert calls["seen"].count(fiche) == n + 1 and badges.state(catalog._by_id()) == {}
     client.post("/api/scan")
     assert calls["seen"].count(fiche) == n + 1  # gardée tant que les fichiers ne changent pas
+
+
+def _pattern(seed: int) -> bytes:
+    """Affiche de test aux blocs pris au hasard (graine) : deux graines donnent deux images bien différentes."""
+    import random
+    rnd = random.Random(seed)
+    im = Image.new("RGB", (600, 900), (rnd.randrange(256), rnd.randrange(256), rnd.randrange(256)))
+    from PIL import ImageDraw
+    d = ImageDraw.Draw(im)
+    for _ in range(40):
+        x, y = rnd.randrange(600), rnd.randrange(900)
+        d.rectangle((x, y, x + rnd.randrange(40, 200), y + rnd.randrange(40, 300)),
+                    fill=(rnd.randrange(256), rnd.randrange(256), rnd.randrange(256)))
+    b = io.BytesIO()
+    im.save(b, "JPEG", quality=90)
+    return b.getvalue()
+
+
+def test_repose_posters_replaced_by_the_server(env, monkeypatch):
+    """« À reposer » : au scan, une étiquette d'image changée fait comparer l'image du serveur à celle de Postero ;
+    une autre image signale le titre. Reposer renvoie l'affiche telle qu'elle était écrite ; « Garder » le retire."""
+    from app import repose
+    client, tmp, imp, calls = env
+    _fresh_data(client, tmp, imp, monkeypatch)
+    client.post("/api/scan")
+    ours, other = _pattern(1), _pattern(2)
+    assert repose.distance(ours, other) > repose.LIMIT
+    shown = {"img": None, "asked": 0}
+    real = Emby.get_image
+
+    def get_image(self, item_id, kind="Primary", max_width=None):
+        if shown["img"] is not None and item_id == "10" and max_width == 200:
+            shown["asked"] += 1
+            return shown["img"], "image/jpeg"
+        return real(self, item_id, kind, max_width)
+    monkeypatch.setattr(Emby, "get_image", get_image)
+    movie = calls["items"]["L1"][0]
+
+    (imp / "Dune (2021).jpg").write_bytes(ours)
+    client.post("/api/import/rescan")
+    src = {"kind": "import", "ref": "Dune (2021).jpg"}
+    r = client.post("/api/apply", json={"item_id": "10", "source": src, "style": None, "dry_run": False}).json()
+    assert repose.copy_file("10").read_bytes() == ours
+    assert db.watches()["10"]["state"] == "wait" and db.watches()["10"]["tag_before"] == "t"
+
+    # Le serveur n'a pas encore changé d'image : rien à comparer, aucune requête.
+    assert client.post("/api/scan").json()["repose_new"] == [] and shown["asked"] == 0
+    # Il montre l'affiche de Postero (nouvelle étiquette) : suivie, sans signal.
+    movie["ImageTags"], shown["img"] = {"Primary": "t2"}, ours
+    assert client.post("/api/scan").json()["repose_new"] == [] and db.watches()["10"]["state"] == "ok"
+    assert shown["asked"] == 1
+    client.post("/api/scan")
+    assert shown["asked"] == 1  # étiquette inchangée : pas de nouvelle requête
+
+    # Il la remplace par une autre : « À reposer », une seule fois.
+    movie["ImageTags"], shown["img"] = {"Primary": "t3"}, other
+    assert [x["id"] for x in client.post("/api/scan").json()["repose_new"]] == ["10"]
+    movie["ImageTags"] = {"Primary": "t4"}
+    assert client.post("/api/scan").json()["repose_new"] == []  # toujours signalé, pas de nouveau
+    lst = client.get("/api/items?status=all&repose=true").json()
+    assert lst["counts"]["repose"] == 1 and [i["id"] for i in lst["items"]] == ["10"]
+    d = client.get("/api/items/10").json()["repose"]
+    assert d["redo"] is True and d["since"] > 0 and d["hid"] == r["history_id"]
+    assert [x["id"] for x in client.get("/api/repose").json()["redo"]] == ["10"]
+
+    # Simulation, puis Reposer depuis la fiche : même image, même mode, au journal avec la source d'origine.
+    sim = client.post("/api/repose", json={"dry_run": True}).json()
+    assert sim["dry_run"] and sim["titles"] == 1 and sim["plan"][0]["target"].endswith("poster.*")
+    posts = len(calls["posts"])
+    done = client.post("/api/repose", json={"ids": ["10"], "dry_run": False}).json()
+    assert done["detail"]["reposed"] is True and done["detail"]["retouches"] == []
+    assert (tmp / "films" / "Dune (2021)" / "poster.jpg").read_bytes() == ours
+    assert base64.b64decode(calls["posts"][posts][2]) == ours
+    h = client.get("/api/history").json()[0]
+    assert h["source"] == "import:Dune (2021).jpg" and h["id"] == done["history_id"]
+    assert db.watches()["10"]["state"] == "wait" and db.watches()["10"]["tag_before"] == "t4"
+    assert client.get("/api/items?status=all&repose=true").json()["counts"]["repose"] == 0
+
+    # Remplacée de nouveau : « Garder celle d'Emby » la retire du filtre jusqu'à la prochaine pose.
+    movie["ImageTags"], shown["img"] = {"Primary": "t5"}, other
+    client.post("/api/scan")
+    assert client.get("/api/items/10").json()["repose"] is not None
+    assert client.post("/api/items/10/repose/keep").json()["ok"]
+    assert client.get("/api/items/10").json()["repose"] is None
+    movie["ImageTags"] = {"Primary": "t6"}
+    assert client.post("/api/scan").json()["repose_new"] == []
+    assert client.post("/api/items/10/repose/keep").status_code == 400
+    assert client.post("/api/repose", json={"ids": ["10"]}).status_code == 400
+
+    # Annulée depuis le journal : plus suivie, copie retirée.
+    client.post(f"/api/history/{done['history_id']}/restore")
+    client.post(f"/api/history/{r['history_id']}/restore")
+    assert "10" not in db.watches() and repose.copy_file("10") is None
+
+
+def test_repose_legacy_posters_use_the_written_file(env, monkeypatch):
+    """Affiche posée avant le suivi : l'image du premier scan sert de référence ; une fois remplacée, elle se
+    repose avec le fichier écrit s'il est encore celui de Postero, sinon à la main."""
+    from app import repose
+    client, tmp, imp, calls = env
+    _fresh_data(client, tmp, imp, monkeypatch)
+    client.post("/api/scan")
+    ours, other = _pattern(3), _pattern(4)
+    (imp / "Dune (2021).jpg").write_bytes(ours)
+    client.post("/api/import/rescan")
+    r = client.post("/api/apply", json={"item_id": "10", "source": {"kind": "import", "ref": "Dune (2021).jpg"},
+                                        "style": None, "dry_run": False, "mode": "file"}).json()
+    # Comme avant cette version : ni copie, ni suivi.
+    import shutil
+    shutil.rmtree(repose.copy_dir("10"))
+    db.watch_delete("10")
+    client.post("/api/scan")
+    assert db.watches()["10"]["state"] == "ok" and db.watches()["10"]["hid"] == r["history_id"]
+
+    real = Emby.get_image
+    monkeypatch.setattr(Emby, "get_image", lambda self, i, kind="Primary", max_width=None:
+                        (other, "image/jpeg") if i == "10" and max_width == 200 else real(self, i, kind, max_width))
+    calls["items"]["L1"][0]["ImageTags"] = {"Primary": "new"}
+    assert [x["id"] for x in client.post("/api/scan").json()["repose_new"]] == ["10"]
+    assert client.get("/api/repose").json()["redo"][0]["id"] == "10"
+    target = tmp / "films" / "Dune (2021)" / "poster.jpg"
+    assert target.read_bytes() == ours
+    done = client.post("/api/repose", json={"ids": ["10"], "dry_run": False}).json()
+    assert done["detail"]["reposed"] and target.read_bytes() == ours
+
+    # Le fichier écrit n'est plus celui de Postero : à reposer à la main.
+    calls["items"]["L1"][0]["ImageTags"] = {"Primary": "newer"}
+    client.post("/api/scan")  # « wait » : le serveur montre une autre image, signalé
+    shutil.rmtree(repose.copy_dir("10"))
+    target.write_bytes(other)
+    r = client.post("/api/repose", json={"ids": ["10"], "dry_run": False})
+    assert r.status_code == 400 and "posez-la de nouveau" in r.json()["detail"]

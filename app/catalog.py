@@ -8,7 +8,7 @@ import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel
 
-from . import badges, config, db, deps, notify
+from . import badges, config, db, deps, notify, repose
 from .deps import _cache, log
 from .errors import UserError
 from .importer import INDEX
@@ -95,6 +95,7 @@ def _row(it: dict, library: str) -> dict:
         "library": library,
         "series_name": it.get("SeriesName") or it.get("Name") or "",
         "has_primary": 1 if (it.get("ImageTags") or {}).get("Primary") else 0,
+        "ptag": str((it.get("ImageTags") or {}).get("Primary") or ""),  # change quand l'affiche change
         "added": it.get("DateCreated") or "",
         "quality": ",".join(_quality(it)),
         "qkey": it.get("_qkey") or "",  # Plex : signature des fichiers du film, pour sa qualité complète
@@ -174,7 +175,12 @@ def _scan(auto: bool = False):
     except Exception:  # le scan est fait : les badges à refaire seront revus au prochain
         log.exception("Badges à refaire")
         redo = []
-    return {"total": len(rows), "counts": counts, "new": new, "badges_new": redo}
+    try:
+        replaced = repose.after_scan(config.load(), emby)
+    except Exception:  # le scan est fait : les affiches remplacées seront revues au prochain
+        log.exception("Affiches à reposer")
+        replaced = []
+    return {"total": len(rows), "counts": counts, "new": new, "badges_new": redo, "repose_new": replaced}
 
 
 class AutoScan:
@@ -209,6 +215,7 @@ class AutoScan:
             cfg = config.load()  # pas de notification pour une médiathèque coupée
             notify.new_titles(cfg, [n for n in r["new"] if n["library"] not in set(cfg.get("skip_libraries") or [])])
             notify.badges_redo(cfg, r["badges_new"])
+            notify.repose(cfg, r["repose_new"])
             return True
         except Exception as e:  # Emby injoignable, clé refusée… : on réessaiera au prochain passage
             msg = str(e) or type(e).__name__
@@ -308,17 +315,21 @@ class Filters(BaseModel):
     new: bool = False  # apparus depuis NEW_DAYS jours
     badges: bool = False  # badges de qualité à refaire
     notmdb: bool = False  # sans correspondance TMDB (ni dans Emby, ni choisie dans la fiche)
+    repose: bool = False  # affiche de Postero remplacée depuis par le serveur
     sort: str = "alpha"
 
 
-def _walk(by_id: dict, f: Filters, keep_id: str | None = None, redo: dict | None = None):
+def _walk(by_id: dict, f: Filters, keep_id: str | None = None, redo: dict | None = None,
+          replaced: dict | None = None):
     """Parcourt les titres dans l'ordre de la grille et donne, pour chacun qui passe le type et la recherche :
     (titre, statut, affiches importées, passe la bibliothèque, passe les cases, passe le statut).
     keep_id : ce titre passe toujours (fiche ouverte dont le statut a changé). redo : films aux badges à refaire
-    (badges.state), lus ici si la case est cochée."""
+    (badges.state), lus ici si la case est cochée. replaced : titres « À reposer » (repose.state), de même."""
     applied, decided = db.applied_item_ids(), db.decisions()
     if f.badges and redo is None:
         redo = badges.state(by_id)
+    if f.repose and replaced is None:
+        replaced = repose.state(by_id)
     qn = f.q.lower().strip()
     for it in _sorted(list(by_id.values()), f.sort if f.sort in SORTS else "alpha", by_id):
         keep = it["id"] == keep_id
@@ -329,7 +340,8 @@ def _walk(by_id: dict, f: Filters, keep_id: str | None = None, redo: dict | None
         s, matches = _status(it, by_id, applied, decided)
         lib_ok = keep or not f.library or it["library"] == f.library
         flags_ok = keep or ((not f.missing or not it["has_primary"]) and (not f.new or _is_new(it))
-                            and (not f.badges or it["id"] in redo) and (not f.notmdb or _no_tmdb(it)))
+                            and (not f.badges or it["id"] in redo) and (not f.notmdb or _no_tmdb(it))
+                            and (not f.repose or it["id"] in replaced))
         yield it, s, matches, lib_ok, flags_ok, keep or _keep(s, f.status)
 
 

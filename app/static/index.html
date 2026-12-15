@@ -121,6 +121,16 @@
       <ul id="bd-err" class="ra-err"></ul>
       <div id="bd-plan" class="ib-plan"></div>
     </section>
+    <!-- Affiches à reposer (case « À reposer » de la barre latérale, choix du 15 décembre 2026). -->
+    <section id="repose-panel" class="badges-panel" aria-labelledby="rp-h" hidden>
+      <h3 id="rp-h">À reposer</h3>
+      <p id="rp-info"></p>
+      <p id="rp-manual" class="muted" hidden></p>
+      <div class="bd-act"><button type="button" id="rp-sim">Simuler</button><button type="button" id="rp-go" class="primary">Reposer les affiches…</button></div>
+      <div id="rp-prog" class="ra-prog" hidden><progress id="rp-pbar" max="1" value="0"></progress><span id="rp-txt" class="muted"></span></div>
+      <ul id="rp-err" class="ra-err"></ul>
+      <div id="rp-plan" class="ib-plan"></div>
+    </section>
     <div class="list-head">
       <div class="lh-title"><h2 id="list-title">À traiter</h2><span id="scan-ago" class="muted"></span></div>
       <div class="list-opts">
@@ -401,6 +411,7 @@
         <textarea name="notify_url" rows="2" spellcheck="false"></textarea></label>
           <label class="check"><input type="checkbox" name="notify_new" class="sw" role="switch"> Nouveaux titres après un scan automatique (seulement s'il y en a)</label>
           <label class="check"><input type="checkbox" name="notify_badges" class="sw" role="switch"> Badges à refaire après un scan automatique (films dont la qualité a changé depuis la pose de leur affiche)</label>
+          <label class="check"><input type="checkbox" name="notify_repose" class="sw" role="switch"> Affiches à reposer après un scan automatique (affiches de Postero remplacées depuis par <span class="srv">Emby</span>)</label>
           <label class="check"><input type="checkbox" name="notify_errors" class="sw" role="switch"> Erreurs : scan automatique raté, ThePosterDB en pause</label>
           <div class="bar"><button type="button" id="notify-test">Tester</button><span id="notify-out" class="muted" role="status"></span></div>
         </section>
@@ -562,6 +573,8 @@
 
   <!-- Badges de qualité à refaire : ce qui change, et « Refaire cette affiche » quand elle se refait d'un clic. -->
   <div id="d-badges" class="d-badges" role="status" hidden></div>
+  <!-- Affiche de Postero remplacée par le serveur : la reposer, ou garder celle du serveur. -->
+  <div id="d-repose" class="d-badges" role="status" hidden></div>
   <nav id="d-family" class="family" aria-label="La série et ses saisons" hidden></nav>
   <div class="fiche">
     <section class="panel src" aria-label="Sources">

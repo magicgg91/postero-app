@@ -1,4 +1,9 @@
 {"entries": [
+ {"version": 70, "date": "2026-12-15", "items": [
+  {"kind": "new", "text": "Le scan repère les affiches posées par Postero puis remplacées par le serveur : case « À reposer » dans la grille, notification après un scan automatique."},
+  {"kind": "new", "text": "« Reposer » remet l'affiche de Postero telle qu'elle était écrite, d'un clic dans la fiche ou en lot ; « Garder celle du serveur » la laisse en place."},
+  {"kind": "better", "text": "Postero garde une copie de chaque affiche posée (dossier data/posed), pour pouvoir la reposer."}
+ ]},
  {"version": 69, "date": "2026-12-15", "items": [
   {"kind": "new", "text": "Fiche › TMDB : un encart dit à quel titre TMDB l'affiche correspond (d'après le serveur, deviné ou choisi). « Changer » cherche sur TMDB pour choisir le bon."},
   {"kind": "new", "text": "Le titre choisi sert partout dans Postero (affiches TMDB et Fanart.tv, affiches importées, lot) ; pour une saison, il vaut pour toute la série. Rien n'est écrit dans le serveur."},

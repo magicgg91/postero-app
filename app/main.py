@@ -22,6 +22,7 @@ from .errors import UserError
 from .importer import INDEX
 from .routes import auth as r_auth
 from .routes import badges as r_badges
+from .routes import repose as r_repose
 from .routes import history as r_history
 from .routes import imports as r_imports
 from .routes import items as r_items
@@ -197,7 +198,7 @@ def health():
     return {"ok": True, "version": deps._asset_version()}
 
 
-for _r in (r_settings, r_items, r_imports, r_posters, r_history, r_lot, r_badges, r_auth):
+for _r in (r_settings, r_items, r_imports, r_posters, r_history, r_lot, r_badges, r_repose, r_auth):
     app.include_router(_r.router)
 
 

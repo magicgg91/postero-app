@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from .. import config, db, deps, fanart, notify, paths, tpdb
 from ..badges import state as badges_state  # « badges » est aussi un paramètre de la liste
+from ..repose import state as repose_state  # « repose » aussi
 from ..catalog import (
     NEW_DAYS,
     SCAN_LOCK,
@@ -49,24 +50,25 @@ def scan():
 
 @router.get("/api/items")
 def list_items(type: str = "", library: str = "", q: str = "", status: str = "all", missing: bool = False,
-               new: bool = False, badges: bool = False, notmdb: bool = False, sort: str = "alpha", limit: int = 60,
-               offset: int = 0):
+               new: bool = False, badges: bool = False, notmdb: bool = False, repose: bool = False,
+               sort: str = "alpha", limit: int = 60, offset: int = 0):
     by_id = _by_id()
     # Les saisons ne sont pas une catégorie (choix du 9 décembre 2026) : la grille d'une médiathèque de séries
     # ne montre que les séries, les saisons sont comptées à côté (« 310 · 1 599 saisons ») et s'ouvrent depuis
     # la fiche de leur série. type=Season les liste encore (ancien lien, API).
     f = Filters(type="" if type != "Season" else type, library=library, q=q, status=status, missing=missing, new=new,
-                badges=badges, notmdb=notmdb, sort=sort)
+                badges=badges, notmdb=notmdb, repose=repose, sort=sort)
     redo = badges_state(by_id)
+    replaced = repose_state(by_id)
     out = []
     # Compteurs de la barre latérale, chacun avec les autres filtres : par statut, par médiathèque (sans le type :
     # toutes les catégories restent dans le panneau), saisons par médiathèque, et pour les cases « sans affiche »
     # et « nouveaux » (sans compter ces deux cases elles-mêmes).
     counts = {"todo": 0, "redhead": 0, "done": 0, "ignored": 0, "all": 0, "missing": 0, "new": 0, "badges": 0,
-              "notmdb": 0}
+              "notmdb": 0, "repose": 0}
     lib_counts: dict[str, int] = {}
     lib_seasons: dict[str, int] = {}
-    for it, s, matches, lib_ok, flags_ok, status_ok in _walk(by_id, f, redo=redo):
+    for it, s, matches, lib_ok, flags_ok, status_ok in _walk(by_id, f, redo=redo, replaced=replaced):
         season = it["type"] == "Season" and type != "Season"
         if flags_ok and status_ok:
             c = lib_seasons if season else lib_counts
@@ -78,6 +80,7 @@ def list_items(type: str = "", library: str = "", q: str = "", status: str = "al
             counts["new"] += _is_new(it)
             counts["badges"] += it["id"] in redo
             counts["notmdb"] += _no_tmdb(it)
+            counts["repose"] += it["id"] in replaced
         if not flags_ok:
             continue
         for k in ("todo", "redhead", "done", "ignored", "all"):
@@ -139,20 +142,21 @@ def item_detail(item_id: str):
         target = {"api_only": str(e)}
     redo = badges_state({item_id: it}, cfg).get(item_id)
     return {**it, "display": _display(it), "status": s, "redhead": matches, "target": target,
-            "applied_count": len(db.active_history(item_id)), "badges_redo": redo}
+            "applied_count": len(db.active_history(item_id)), "badges_redo": redo,
+            "repose": repose_state({item_id: it}).get(item_id)}
 
 
 @router.get("/api/items/{item_id}/neighbors")
 def item_neighbors(item_id: str, type: str = "", library: str = "", q: str = "", status: str = "all",
                    missing: bool = False, new: bool = False, badges: bool = False, notmdb: bool = False,
-                   sort: str = "alpha"):
+                   repose: bool = False, sort: str = "alpha"):
     """Titres précédent et suivant dans la liste filtrée (même ordre que la grille, toutes pages confondues).
     Le titre ouvert reste dans la liste même s'il ne passe plus le filtre (statut changé après un enregistrement)."""
     by_id = _by_id()
     if item_id not in by_id:
         raise HTTPException(404, "Titre inconnu")
     f = Filters(type=type, library=library, q=q, status=status, missing=missing, new=new, badges=badges,
-                notmdb=notmdb, sort=sort)
+                notmdb=notmdb, repose=repose, sort=sort)
     # Comme la grille : sans les saisons (sauf type=Season), mais la saison ouverte depuis sa série y reste.
     seq = [it for it, _s, _m, lib_ok, flags_ok, status_ok in _walk(by_id, f, keep_id=item_id)
            if lib_ok and flags_ok and status_ok and (it["type"] != "Season" or type == "Season" or it["id"] == item_id)]
