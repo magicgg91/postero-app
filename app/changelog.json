@@ -1,4 +1,9 @@
 {"entries": [
+ {"version": 73, "date": "2026-12-16", "items": [
+  {"kind": "fix", "text": "Ressemblance : une affiche identique à une affiche déjà posée est reconnue (près de 100 %) ; deux affiches opposées ne se ressemblent plus.", "en": "Similarity: a poster identical to one already applied is recognized (close to 100%), and opposite posters no longer look alike."},
+  {"kind": "better", "text": "La comparaison se fait avec l'image d'origine des affiches posées, sans cadre, dégradé ni texte, et la mesure tient compte des couleurs telles que l'œil les voit.", "en": "Posters are compared with the original image of applied posters, without frame, gradient or text, and the measure uses colors as the eye sees them."},
+  {"kind": "better", "text": "Le score est celui de l'affiche posée la plus proche, montrée en premier sous l'ordre « Ressemblance ».", "en": "The score is that of the closest applied poster, shown first under the \"Similarity\" order."}
+ ]},
  {"version": 72, "date": "2026-12-16", "items": [
   {"kind": "new", "text": "Fiche, onglet TMDB : ordre « Ressemblance ». Les affiches proches de celles déjà posées dans la médiathèque passent en tête, avec leur score.", "en": "Title page, TMDB tab: \"Similarity\" order. Posters close to those already applied in the library come first, with their score."},
   {"kind": "new", "text": "Pour une saison, la comparaison se fait avec l'affiche de la série et les saisons déjà posées.", "en": "For a season, posters are compared with the series poster and the seasons already applied."},

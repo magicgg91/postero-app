@@ -5,7 +5,7 @@ import httpx
 from PIL import Image, ImageDraw
 
 from app import db, similar
-from app.posters import _save_thumb
+from app.posters import _save_thumb, _thumb_path
 from app.routes import lot as r_lot
 from test_api import env  # noqa: F401  (fixture : faux serveur Emby)
 
@@ -31,17 +31,50 @@ CAND_DARK = _poster((14, 32, 40), (5, 9, 14), (235, 150, 70))
 CAND_BRIGHT = _poster((255, 215, 40), (250, 170, 20), (30, 120, 220))
 
 
+def _retouch(data: bytes) -> bytes:
+    """Comme une affiche posée : cadre, dégradé sombre en bas, titre."""
+    im = Image.open(io.BytesIO(data)).convert("RGB")
+    w, h = im.size
+    shade = Image.linear_gradient("L").resize((w, h)).point(lambda v: int(v * .85) if v > 140 else 0)
+    im = Image.composite(Image.new("RGB", (w, h)), im, shade)
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 0, w - 1, h - 1], outline=(230, 230, 230), width=8)
+    d.rectangle([30, 250, 170, 262], fill=(250, 250, 250))
+    b = io.BytesIO()
+    im.save(b, "JPEG")
+    return b.getvalue()
+
+
+def _small(data: bytes) -> bytes:
+    """La miniature w92 de TMDB : même image, plus petite."""
+    b = io.BytesIO()
+    Image.open(io.BytesIO(data)).resize((92, 138)).save(b, "JPEG", quality=70)
+    return b.getvalue()
+
+
 def test_empreinte_et_score():
     refs = [similar.signature(b) for b in DARK]
-    assert all(len(s) == 48 for s in refs)
+    assert len({len(s) for s in refs}) == 1
     assert similar.score(refs[0], refs[:1]) == 100
     dark, bright = similar.score(similar.signature(CAND_DARK), refs), similar.score(similar.signature(CAND_BRIGHT), refs)
-    assert dark > 70 > 30 > bright
+    assert dark > 70 and bright < 15  # opposées : presque rien
     assert similar.score(refs[0], []) == 0
+    assert similar.distance(refs[0], [0.1] * 48) == 1  # empreinte d'une ancienne forme : sans rapport
 
 
-def _pose(item_id: str, data: bytes, restored=False) -> int:
-    hid = db.add_history(item_id, item_id, "tmdb:/x.jpg", "file", {})
+def test_meme_image_reconnue_parmi_d_autres():
+    """Une proposition identique à une affiche posée : près de 100 %, même entourée d'affiches différentes
+    (la référence la plus proche compte) et même plus petite. L'affiche retouchée (dégradé, cadre, titre) en
+    est loin : d'où l'image d'origine comme référence."""
+    refs = [similar.signature(b) for b in [CAND_BRIGHT, DARK[2], DARK[4]]]
+    assert similar.score(similar.signature(_small(CAND_BRIGHT)), refs) >= 95
+    assert similar.score(similar.signature(_small(CAND_BRIGHT)), [similar.signature(_retouch(CAND_BRIGHT))]) < 80
+    other = _poster((40, 160, 60), (10, 60, 20), (250, 250, 250))
+    assert similar.score(similar.signature(other), refs) < 50
+
+
+def _pose(item_id: str, data: bytes, restored=False, source="manual:x.jpg") -> int:
+    hid = db.add_history(item_id, item_id, source, "file", {})
     assert _save_thumb(db.get_history(hid), "after", data)
     if restored:
         with db.conn() as c:
@@ -74,6 +107,46 @@ def test_references_par_mediatheque_serie_ou_toutes(env):  # noqa: F811
     r = similar.references(by_id["s1"], by_id)  # saison : la série (et ses saisons)
     assert r["scope"] == "series" and len(r["refs"]) == 1
     assert similar.references({"id": "x", "type": "Movie", "library": "Films"}, {})["scope"] == "none"
+
+
+def test_references_image_d_origine(env, monkeypatch):  # noqa: F811
+    """Référence : l'image d'origine, pas l'affiche retouchée. TMDB : la même petite image que la proposition
+    (lue une seule fois) ; sinon la miniature d'origine gardée à la pose, puis l'affiche d'avant (Emby)."""
+    by_id = _items()
+    fetched = []
+
+    def fake_get(url, **kw):
+        fetched.append(str(url))
+        return httpx.Response(200, content=_small(CAND_BRIGHT), request=httpx.Request("GET", url))
+    monkeypatch.setattr(httpx, "get", fake_get)
+    h1 = _pose("m1", _retouch(CAND_BRIGHT), source="tmdb:/same.jpg")
+    h2 = _pose("m2", _retouch(DARK[0]), source="import:a.jpg")
+    assert _save_thumb(db.get_history(h2), "source", DARK[0])
+    h3 = _pose("m3", _retouch(DARK[1]), source="emby:")
+    assert _save_thumb(db.get_history(h3), "before", DARK[1])
+    h4 = _pose("m4", _retouch(DARK[2]), source="tpdb:1")
+    refs = dict(similar.references(by_id["m0"], by_id)["refs"])
+    assert fetched == ["https://image.tmdb.org/t/p/w92/same.jpg"]
+    thumb = lambda h, w: similar.signature(_thumb_path(db.get_history(h), w).read_bytes())  # noqa: E731
+    assert refs[h2] == thumb(h2, "source") and refs[h3] == thumb(h3, "before")
+    assert refs[h4] == thumb(h4, "after")  # ThePosterDB n'est pas relu : l'affiche posée
+    r = similar.rank(by_id["m0"], by_id, [("tmdb", "/same.jpg"), ("tmdb", "/other.jpg")])
+    assert r["scores"]["/same.jpg"] == 100 and r["near"][0] == h1
+    assert len(fetched) == 2  # /same.jpg déjà lue pour la référence
+
+
+def test_pose_garde_l_image_d_origine(env):  # noqa: F811
+    client, tmp, imp, calls = env
+    client.post("/api/scan")
+    (imp / "Dune (2021).jpg").write_bytes(DARK[0])
+    client.post("/api/import/rescan")
+    style = {"frame": {"on": True, "width": 6, "color": "#ffffff"}}
+    hid = client.post("/api/apply", json={"item_id": "10", "source": {"kind": "import", "ref": "Dune (2021).jpg"},
+                                          "style": style, "dry_run": False, "mode": "file"}).json()["history_id"]
+    h = db.get_history(hid)
+    assert _thumb_path(h, "source").is_file() and _thumb_path(h, "after").is_file()
+    assert similar.references({"id": "x", "type": "Movie", "library": "Films"}, {"10": {"library": "Films"}},
+                              )["refs"] == [(hid, similar.signature(_thumb_path(h, "source").read_bytes()))]
 
 
 def test_fiche_classe_les_propositions_tmdb(env, monkeypatch):  # noqa: F811
