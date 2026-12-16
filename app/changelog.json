@@ -1,4 +1,9 @@
 {"entries": [
+ {"version": 72, "date": "2026-12-16", "items": [
+  {"kind": "new", "text": "Fiche, onglet TMDB : ordre « Ressemblance ». Les affiches proches de celles déjà posées dans la médiathèque passent en tête, avec leur score.", "en": "Title page, TMDB tab: \"Similarity\" order. Posters close to those already applied in the library come first, with their score."},
+  {"kind": "new", "text": "Pour une saison, la comparaison se fait avec l'affiche de la série et les saisons déjà posées.", "en": "For a season, posters are compared with the series poster and the seasons already applied."},
+  {"kind": "new", "text": "Réglages › Sources : « Ressemblance » peut devenir l'ordre par défaut. Lot : choix « La plus ressemblante ».", "en": "Settings › Sources: \"Similarity\" can be the default order. Batch: \"Most similar\" option."}
+ ]},
  {"version": 71, "date": "2026-12-15", "items": [
   {"kind": "new", "text": "Postero existe en anglais : toute l'interface, les messages, les notifications et les Nouveautés.", "en": "Postero is now available in English: the whole interface, messages, notifications and What's new."},
   {"kind": "new", "text": "Réglages › Compte › Langue de l'interface : celle du navigateur (par défaut), français ou anglais, pour tous les appareils.", "en": "Settings › Account › Interface language: the browser's (default), French or English, for all devices."}
