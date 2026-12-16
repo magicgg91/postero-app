@@ -1051,8 +1051,11 @@ async function loadCandidates() {
   $("#c-tmdb-err").textContent = d.tmdb_error || "";
   renderMatch(d.match);
   $("#t-tmdb").hidden = d.tmdb_enabled === false;  // TMDB coupé dans les Réglages : pas d'onglet
-  TM.all = d.tmdb; TM.min = d.tmdb_min_width || 0; TM.showSmall = false;
+  TM.all = d.tmdb; TM.min = d.tmdb_min_width || 0; TM.showSmall = false; TM.sim = null; TM.simBusy = false;
+  TM.sort = d.tmdb_sort || TM.sort;
+  if (TM.on === null && d.tmdb_sort) TM.on = d.tmdb_sort === "similar";
   renderTmdb();
+  if (TM.on) guard(loadSimilar)();
   S.logos = d.logos || [];
   if (S.style.logo.enabled && !S.style.logo.ref && S.logos.length) { pickLogo(); schedulePreview(0); }
   renderLogos(); hints();
@@ -1122,14 +1125,61 @@ document.addEventListener("paste", (e) => {
 });
 // Affiches TMDB plus petites que la largeur minimale des Réglages : masquées, un clic les montre.
 // Si toutes sont petites, elles restent toutes visibles.
-const TM = { all: [], min: 0, showSmall: false };
+// Ordre « Ressemblance » (similar.py, choix du 16 décembre 2026) : dans chaque langue, les affiches proches de celles
+// déjà posées passent en tête, avec leur score. Le premier choix suit les Réglages, la bascule de la fiche vaut pour
+// les titres suivants ; les scores sont demandés une fois par titre et par choix de langues.
+const TM = { all: [], min: 0, showSmall: false, sort: "rating", on: null, sim: null, simBusy: false };
+const SIM_BASE = { rating: L("Note"), votes: L("Votes"), size: L("Taille") };
+const simScore = (p) => (TM.on && TM.sim ? TM.sim.scores[p.file_path] : undefined);
+function simOrder(list) {
+  if (!TM.on || !TM.sim) return list;
+  const out = [];
+  let group = [];
+  const flush = () => { out.push(...group.sort((a, b) => (simScore(b) ?? -1) - (simScore(a) ?? -1))); group = []; };
+  list.forEach((p, i) => { if (i && p.lang !== list[i - 1].lang) flush(); group.push(p); });
+  flush();
+  return out;
+}
+function renderSim() {
+  $("#c-sim").hidden = !TM.all.length;
+  $("#c-sim-base").textContent = SIM_BASE[TM.sort] || SIM_BASE.rating;
+  $("#c-sim-base").setAttribute("aria-pressed", String(!TM.on));
+  $("#c-sim-on").setAttribute("aria-pressed", String(!!TM.on));
+  $("#c-sim-ref").hidden = !TM.on;
+  const d = TM.sim, n = d?.count || 0;
+  $("#c-sim-near").replaceChildren(...(TM.on && d ? d.near : []).map((hid) =>
+    el("img", { src: `/api/history/${hid}/thumb/after`, alt: "", loading: "lazy" })));
+  $("#c-sim-near").title = L("Affiches posées les plus proches de la première proposition");
+  $("#c-sim-msg").textContent = !TM.on ? "" : TM.simBusy ? L("Calcul de la ressemblance…")
+    : !d ? "" : !n ? L("Aucune affiche posée à comparer pour l'instant : ordre par note.")
+    : d.scope === "series" ? nt(n, "Comparées à {n} affiche déjà posée de cette série.", "Comparées aux {n} affiches déjà posées de cette série.")
+    : d.scope === "library" ? nt(n, "Comparées à {n} affiche posée dans {lib}.", "Comparées aux {n} affiches posées dans {lib}.", { lib: d.library })
+    : nt(n, "Comparées à {n} affiche posée dans Postero.", "Comparées aux {n} affiches posées dans toutes les médiathèques.");
+}
+async function loadSimilar() {
+  const id = S.item.id, all = TM.all;
+  if (!all.length || TM.sim || TM.simBusy) return;
+  TM.simBusy = true; renderSim();
+  try {
+    const r = await api(`/api/items/${id}/similar`, { json: { cands: all.slice(0, 60).map((p) => ({ source: "tmdb", ref: p.file_path })) } });
+    if (S.item?.id === id && TM.all === all) TM.sim = r;
+  } finally {
+    if (TM.all === all) { TM.simBusy = false; renderTmdb(); }
+  }
+}
+$("#c-sim-base").addEventListener("click", () => { TM.on = false; renderTmdb(); });
+$("#c-sim-on").addEventListener("click", () => { TM.on = true; renderTmdb(); guard(loadSimilar)(); });
 function renderTmdb() {
+  renderSim();
   const small = TM.all.filter((p) => p.small);
   const hide = !TM.showSmall && small.length < TM.all.length;
-  const shown = hide ? TM.all.filter((p) => !p.small) : TM.all;
+  const shown = simOrder(hide ? TM.all.filter((p) => !p.small) : TM.all);
   $("#c-tmdb").replaceChildren(...shown.map((p) => {
     const f = thumb("tmdb", p.file_path, p.thumb, L`${p.lang} · ${p.width}×${p.height}`);
     if (p.small) f.classList.add("small-img");
+    if (S.source?.kind === "tmdb" && S.source.ref === p.file_path) f.classList.add("sel");
+    const sc = simScore(p);
+    if (sc !== undefined) f.prepend(el("span", { class: "sim-badge" + (sc >= 75 ? " hi" : ""), title: L`Ressemblance : ${sc} %` }, L`${sc} %`));
     return f;
   }));
   const box = $("#c-tmdb-small");
@@ -3339,15 +3389,16 @@ guard(loadNews)();
 // Paramètres (version A du 10 décembre 2026) : type, puis médiathèques qui en contiennent, puis statut ;
 // moteur, langue, largeur minimale ; modèle. L'analyse tourne sur le serveur ; la revue montre, pour chaque titre,
 // l'affiche actuelle et la proposée (avec le modèle), à cocher avant de poser. ThePosterDB n'est jamais proposé.
-const LQ = { type: "Movie", libs: [], status: "todo", engine: "tmdb", language: "settings", min: 1000, preset: "", opts: null, req: 0, pv: 0,
+const LQ = { type: "Movie", libs: [], status: "todo", engine: "tmdb", language: "settings", min: 1000, pick: "rating", preset: "", opts: null, req: 0, pv: 0,
   ...(store.get("postero.lot") || {}) };
 const lqStatus = () => [["todo", L("À traiter")], ["missing", L`Sans affiche dans ${SRV}`], ["all", L("Tous")]];
 const LQ_ENGINES = [["tmdb", "TMDB"], ["fanart", "Fanart.tv"], ["both", L("Les deux")], ["tpdb", "ThePosterDB"]];
 const LQ_LANGS = [["settings", L("Réglages")], ["null", L("Sans texte")], ["fr", L("Français")], ["en", L("Anglais")]];
 const LQ_MINS = [[0, L("Aucune")], [1000, "1000 px"], [1500, "1500 px"], [2000, "2000 px"]];
+const LQ_PICKS = [["rating", L("La mieux notée")], ["similar", L("La plus ressemblante")]];
 const langName = (c) => LANG_NAMES[c] || String(c).toUpperCase();
 const saveLq = () => store.set("postero.lot", { type: LQ.type, libs: LQ.libs, status: LQ.status, engine: LQ.engine,
-  language: LQ.language, min: LQ.min, preset: LQ.preset });
+  language: LQ.language, min: LQ.min, pick: LQ.pick, preset: LQ.preset });
 
 function lotStyle(row, name) {
   const p = S.presets[name];
@@ -3437,7 +3488,9 @@ function renderLq() {
     choice("engine", LQ_ENGINES, LQ.engine, L("Moteur"), engineWhy, engineOk),
     choice("language", LQ_LANGS.map(([k, l]) => [k, k === "settings" ? L`Réglages` : l]), LQ.language, L("Langue"),
       (k) => (k === "settings" ? langs : "")),
-    choice("min", LQ_MINS, LQ.min, L("Largeur minimale"), (k) => (k && LQ.engine !== "tmdb" && k > 1000 ? L("Écarte Fanart.tv (1000 px)") : "")));
+    choice("min", LQ_MINS, LQ.min, L("Largeur minimale"), (k) => (k && LQ.engine !== "tmdb" && k > 1000 ? L("Écarte Fanart.tv (1000 px)") : "")),
+    choice("pick", LQ_PICKS, LQ.pick, L("Affiche choisie"),
+      (k) => (k === "similar" ? L("Celle qui ressemble le plus aux affiches déjà posées dans sa médiathèque") : "")));
   const names = Object.keys(S.presets);
   $("#lq-model").replaceChildren(choice("preset", [["", L("Aucun : telle quelle")], ...names.map((n) => [n, n])], LQ.preset, L("Modèle")));
 
@@ -3497,7 +3550,7 @@ const cand = (r) => r.cands[r.i] || null;
 
 async function startLot() {
   const body = { type: LQ.type, libraries: LQ.libs, status: LQ.status, engine: LQ.engine, language: LQ.language,
-    min_width: LQ.min, logo: presetLogo(LQ.preset), badges: presetBadges(LQ.preset), preset: LQ.preset };
+    min_width: LQ.min, pick: LQ.pick, logo: presetLogo(LQ.preset), badges: presetBadges(LQ.preset), preset: LQ.preset };
   await api("/api/lot/analyse", { json: body });
   LR.rows = []; LR.by = {}; LR.posted = new Set(); LR.filter = "all"; LR.shown = 48;
   $("#lr-out").replaceChildren(); $("#lr-out").className = "msg lr-out";
@@ -3638,7 +3691,8 @@ function lrTile(r) {
   const fig = el("figure", { class: "lr-new" }, el("div", { class: "lr-ph" }, img, small ? el("span", { class: "lr-warn" }, `${c.width} px`) : ""),
     el("figcaption", {}, posted ? L("Posée") : L("Proposée")));
   const tags = el("div", { class: "lr-tags" }, el("span", { class: "lr-tg lr-" + c.source }, SRC_SHORT[c.source]),
-    el("span", { class: "lr-tg" }, langName(c.lang)), el("span", { class: "lr-tg" + (small ? " lr-w" : "") }, L`${c.width} × ${c.height}`));
+    el("span", { class: "lr-tg" }, langName(c.lang)), el("span", { class: "lr-tg" + (small ? " lr-w" : "") }, L`${c.width} × ${c.height}`),
+    c.sim !== undefined ? el("span", { class: "lr-tg", title: L`Ressemblance : ${c.sim} %` }, L`${c.sim} %`) : "");
   const info = el("div", { class: "lr-inf" }, tags);
   if (LR.preset) {
     const mb = el("input", { type: "checkbox", checked: r.model, disabled: posted });

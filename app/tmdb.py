@@ -88,7 +88,8 @@ def logos_from(data: dict, languages: str = "null,fr,en") -> list[dict]:
 
 def posters_from(data: dict, languages: str = "null,fr,en", min_width: int = 0, sort: str = "rating") -> list[dict]:
     """Affiches des langues demandées, rangées dans l'ordre de `languages` (« null » : sans texte), puis selon
-    `sort` dans chaque langue : note (rating), nombre de votes (votes) ou taille (size).
+    `sort` dans chaque langue : note (rating), nombre de votes (votes) ou taille (size) ; ressemblance (similar) :
+    rangées par note ici, puis reclassées d'après similar.py par la fiche ou le lot.
     Les affiches de moins de `min_width` px de large sont marquées `small` (masquées par défaut dans la fiche)."""
     out = []
     for p in data.get("posters", []):

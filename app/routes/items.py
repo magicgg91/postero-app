@@ -6,7 +6,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
-from .. import config, db, deps, fanart, notify, paths, tpdb
+from .. import config, db, deps, fanart, notify, paths, similar, tpdb
 from ..badges import state as badges_state  # « badges » est aussi un paramètre de la liste
 from ..repose import state as repose_state  # « repose » aussi
 from ..catalog import (
@@ -279,6 +279,7 @@ def candidates(item_id: str, languages: str = ""):
             data = tm.images(kind, tid, it.get("idx") if it["type"] == "Season" else None, langs)
             res["tmdb"] = posters_from(data, langs, cfg["tmdb_min_width"], cfg["tmdb_sort"])
             res["tmdb_min_width"] = cfg["tmdb_min_width"]
+            res["tmdb_sort"] = cfg["tmdb_sort"]
             # Logos du titre (ceux de la série pour une saison : TMDB n'en a pas par saison, une requête de plus).
             try:
                 res["logos"] = logos_from(tm.images(kind, tid, None, langs) if it["type"] == "Season" else data, langs)
@@ -289,6 +290,26 @@ def candidates(item_id: str, languages: str = ""):
         if not known:  # clé absente ou TMDB injoignable avant de savoir : pas d'encart
             res["match"] = None
     return res
+
+
+class SimilarCand(BaseModel):
+    source: Literal["tmdb", "fanart"]
+    ref: str
+
+
+class SimilarIn(BaseModel):
+    cands: list[SimilarCand]
+
+
+@router.post("/api/items/{item_id}/similar")
+def similar_scores(item_id: str, body: SimilarIn):
+    """Ressemblance des affiches proposées avec celles déjà posées (similar.py) : une petite image lue par
+    proposition la première fois, rien ensuite."""
+    by_id = _by_id()
+    it = by_id.get(item_id)
+    if not it:
+        raise HTTPException(404, tr("Titre inconnu"))
+    return similar.rank(it, by_id, [(c.source, c.ref) for c in body.cands])
 
 
 @router.get("/api/items/{item_id}/tmdb/search")

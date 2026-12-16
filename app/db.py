@@ -40,6 +40,7 @@ def init() -> None:
             CREATE TABLE IF NOT EXISTS tmdb_names(key TEXT PRIMARY KEY, title TEXT, year INTEGER, ts REAL);
             CREATE TABLE IF NOT EXISTS poster_watch(item_id TEXT PRIMARY KEY, hid INTEGER, tag_before TEXT, tag TEXT,
               state TEXT, since REAL);
+            CREATE TABLE IF NOT EXISTS poster_sig(key TEXT PRIMARY KEY, sig TEXT);
             CREATE TABLE IF NOT EXISTS scans(
               id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, duration REAL, total INTEGER,
               added INTEGER, removed INTEGER, error TEXT, auto INTEGER);
@@ -316,6 +317,32 @@ def applied_item_ids() -> set[str]:
             "SELECT item_id, restored FROM history WHERE id IN (SELECT MAX(id) FROM history GROUP BY item_id)"
         ).fetchall()
     return {r[0] for r in rows if not r[1]}
+
+
+def active_poses() -> list[dict]:
+    """Dernière affiche posée de chaque titre, si elle n'a pas été annulée : id, ts, item_id (ressemblance)."""
+    with conn() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT id, ts, item_id FROM history WHERE id IN (SELECT MAX(id) FROM history GROUP BY item_id) "
+            "AND restored=0 ORDER BY id DESC")]
+
+
+# --- empreintes des affiches (ressemblance) ------------------------------------
+def sig_get(keys: list[str]) -> dict[str, list]:
+    out = {}
+    with conn() as c:
+        for i in range(0, len(keys), 500):
+            part = keys[i:i + 500]
+            q = "SELECT key, sig FROM poster_sig WHERE key IN (%s)" % ",".join("?" * len(part))
+            out.update({k: json.loads(v) for k, v in c.execute(q, part)})
+    return out
+
+
+def sig_set(rows: dict[str, list]) -> None:
+    if rows:
+        with conn() as c:
+            c.executemany("INSERT OR REPLACE INTO poster_sig(key, sig) VALUES(?,?)",
+                          [(k, json.dumps(v)) for k, v in rows.items()])
 
 
 # --- cache des recherches ThePosterDB ---------------------------------------

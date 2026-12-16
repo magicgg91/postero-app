@@ -7,7 +7,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
-from .. import config, db, deps, fanart, paths, render
+from .. import config, db, deps, fanart, paths, render, similar
 from ..catalog import TYPES, _by_id, _collection_query, _display, _full_quality, _libraries, _status
 from ..deps import BgJob
 from ..errors import UserError
@@ -26,6 +26,7 @@ router = APIRouter()
 LOT_ENGINES = ("tmdb", "fanart", "both")
 LOT_LANGS = ("settings", "null", "fr", "en")
 LOT_MAX = 12  # propositions gardées par titre
+LOT_SIMILAR = 20  # « La plus ressemblante » : propositions de la première langue classées par ressemblance
 FANART_SIZE = (1000, 1426)  # Fanart.tv ne donne pas la taille : ses affiches font 1000 × 1426
 LOT_ANALYSE = BgJob("analyse en lot")
 LOT_JOB = BgJob("pose en lot")
@@ -39,6 +40,7 @@ class LotParams(BaseModel):
     engine: Literal["tmdb", "fanart", "both"] = "tmdb"
     language: Literal["settings", "null", "fr", "en"] = "settings"
     min_width: int = 0
+    pick: Literal["rating", "similar"] = "rating"  # affiche proposée en premier : la mieux notée ou la plus ressemblante
     logo: bool = False  # le modèle choisi pose un logo : chercher le logo TMDB de chaque titre
     badges: bool = False  # le modèle choisi pose des badges : avec Plex, lire la qualité complète de chaque film
     preset: str = ""  # nom du modèle choisi, gardé pour la revue (le style est calculé par l'interface)
@@ -106,7 +108,27 @@ def lot_options(type: str = "Movie", libraries: str = "", status: str = "todo"):
             "min_width": cfg["tmdb_min_width"], "dry_run": cfg["dry_run"], "write_mode": cfg["write_mode"]}
 
 
-def _lot_candidates(it: dict, by_id: dict, p: LotParams, cfg: dict, tm, fa) -> dict:
+def _lot_similar(it: dict, by_id: dict, cands: list[dict], poses: list[dict], refs_by: dict) -> None:
+    """« La plus ressemblante » : les propositions de la première langue (LOT_SIMILAR au plus) passent dans l'ordre de
+    ressemblance avec les affiches déjà posées (similar.py), les autres gardent leur place. Références lues une fois
+    par médiathèque (par série pour les saisons) pendant l'analyse."""
+    if not cands:
+        return
+    head = [c for c in cands if c["lang"] == cands[0]["lang"]][:LOT_SIMILAR]
+    key = it["parent_id"] if it["type"] == "Season" and it.get("parent_id") else it.get("library")
+    if key not in refs_by:
+        refs_by[key] = similar.references(it, by_id, poses)
+    r = similar.rank(it, by_id, [(c["source"], c["ref"]) for c in head], refs=refs_by[key])
+    if not r["scores"]:
+        return
+    for c in head:
+        if c["ref"] in r["scores"]:
+            c["sim"] = r["scores"][c["ref"]]
+    head.sort(key=lambda c: -c.get("sim", -1))
+    cands[:len(head)] = head
+
+
+def _lot_candidates(it: dict, by_id: dict, p: LotParams, cfg: dict, tm, fa, sim: tuple | None = None) -> dict:
     """Affiches proposées pour un titre : TMDB (une recherche si Emby n'a pas son numéro, puis ses images) et
     Fanart.tv (une requête, gardée 7 jours), dans l'ordre des langues ; les plus étroites que la largeur minimale
     sont écartées. Pour un modèle à logo, le premier logo TMDB du titre (celui de la série pour une saison)."""
@@ -150,6 +172,8 @@ def _lot_candidates(it: dict, by_id: dict, p: LotParams, cfg: dict, tm, fa) -> d
             except (ValueError, httpx.HTTPError) as e:
                 errors.append(tr("Fanart.tv : {error}", error=str(e) or type(e).__name__))
     cands.sort(key=lambda c: rank.get(c["lang"], len(rank)))  # tri stable : TMDB avant Fanart.tv à langue égale
+    if sim is not None:
+        _lot_similar(it, by_id, cands, *sim)
     return {**_lot_row(it), "cands": cands[:LOT_MAX], "logo": logo, "errors": errors, "posted": False}
 
 
@@ -173,10 +197,11 @@ def lot_analyse(p: LotParams):
         if LOT_ANALYSE.state["running"]:
             raise HTTPException(409, tr("Une analyse est déjà en cours"))
         LOT.update(params=p.model_dump() | {"tmdb": use_tmdb, "fanart": use_fanart}, rows={}, order=[])
+    sim = (db.active_poses(), {}) if p.pick == "similar" else None
 
     def work(t):
         it = _full_quality(t["it"], cfg) if p.badges else t["it"]
-        row = _lot_candidates(it, by_id, p, cfg, tm, fa)
+        row = _lot_candidates(it, by_id, p, cfg, tm, fa, sim)
         with LOT_ANALYSE.lock:
             LOT["rows"][it["id"]] = row
             LOT["order"].append(it["id"])
