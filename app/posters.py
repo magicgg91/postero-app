@@ -200,11 +200,13 @@ def _apply_item(it: dict, by_id: dict, source: Source, style: dict | None, mode:
     _save_thumb(h, "after", out)
     if before is not None:
         _save_thumb(h, "before", before)
+    if carry is None:
+        _save_thumb(h, "source", data)  # image d'origine, sans retouches : référence de la ressemblance
     db.set_has_primary(it["id"], 1)  # le titre a maintenant une affiche (filtre « sans affiche »)
     return {"dry_run": False, "history_id": hid, "detail": detail}
 
 
-THUMB = (200, 300)  # miniatures avant / après du journal, dans data/thumbs
+THUMB = (200, 300)  # miniatures avant / après du journal (et image d'origine, ressemblance), dans data/thumbs
 
 
 def _thumb_path(h: dict, which: str) -> Path:
