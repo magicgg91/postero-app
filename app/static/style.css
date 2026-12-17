@@ -1190,8 +1190,6 @@ body:not([data-srv="plex"]) .plex-only { display:none !important; }
 .sim-bar { display:grid; gap:8px; margin:0 0 12px; }
 .sim-head .seg { flex:1; } .sim-head .seg button { flex:1; padding:5px 10px; }
 .sim-ref { display:flex; align-items:center; gap:8px; margin:0; color:var(--muted); font-size:12.5px; line-height:1.35; }
-.sim-ref .minis { display:flex; gap:3px; flex:none; } .sim-ref .minis:empty { display:none; }
-.sim-ref .minis img { width:20px; height:30px; border-radius:3px; object-fit:cover; display:block; background:var(--card2); }
 .sim-badge { position:absolute; top:6px; left:6px; z-index:1; background:rgba(0,0,0,.66); color:#fff; font-size:11.5px; font-weight:600; line-height:1; padding:4px 6px; border-radius:6px; pointer-events:none; }
 .sim-badge.hi { background:var(--accent); color:var(--accent-ink); }
 /* « Ressemblance » est plus long que les autres choix : largeur selon le texte (iPhone : rien de coupé). */

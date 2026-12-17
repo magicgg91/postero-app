@@ -1,4 +1,9 @@
 {"entries": [
+ {"version": 74, "date": "2026-12-17", "items": [
+  {"kind": "better", "text": "Ressemblance : le % compare maintenant chaque proposition à l'affiche actuelle du titre, pour la retrouver en meilleure qualité ou sans texte. Avant, il la comparait aux affiches posées sur les autres titres.", "en": "Similarity: the % now compares each suggestion with the title's current poster, to find it in better quality or without text. Before, it compared it with posters applied to other titles."},
+  {"kind": "better", "text": "Affiche posée par Postero : la comparaison se fait avec son image d'origine, sans les retouches. Saison sans affiche : avec celle de la série.", "en": "Poster applied by Postero: it is compared with its original image, without the edits. Season without a poster: with the series poster."},
+  {"kind": "better", "text": "Lot : le choix « La plus ressemblante » devient « La plus proche de l'actuelle ».", "en": "Batch: the \"Most similar\" option becomes \"Closest to the current one\"."}
+ ]},
  {"version": 73, "date": "2026-12-16", "items": [
   {"kind": "fix", "text": "Ressemblance : une affiche identique à une affiche déjà posée est reconnue (près de 100 %) ; deux affiches opposées ne se ressemblent plus.", "en": "Similarity: a poster identical to one already applied is recognized (close to 100%), and opposite posters no longer look alike."},
   {"kind": "better", "text": "La comparaison se fait avec l'image d'origine des affiches posées, sans cadre, dégradé ni texte, et la mesure tient compte des couleurs telles que l'œil les voit.", "en": "Posters are compared with the original image of applied posters, without frame, gradient or text, and the measure uses colors as the eye sees them."},

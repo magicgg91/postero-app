@@ -352,8 +352,8 @@
             <select name="tmdb_min_width" data-seg="Aucune|500|1000|1500|2000"><option value="0">aucune</option><option value="500">500 px</option><option value="1000">1000 px (taille de l'affiche enregistrée)</option><option value="1500">1500 px</option><option value="2000">2000 px</option></select>
             <small class="seg-hint">Les affiches plus petites sont masquées dans la fiche, un clic les montre.</small></label>
           <label>Dans chaque langue, ranger par
-            <select name="tmdb_sort" data-seg="Note|Votes|Taille|Ressemblance"><option value="rating">note</option><option value="votes">nombre de votes</option><option value="size">taille</option><option value="similar">ressemblance avec les affiches déjà posées</option></select>
-            <small class="seg-hint">Ressemblance : en tête, les affiches proches de celles déjà posées dans la médiathèque (couleurs, lumière, composition).</small></label>
+            <select name="tmdb_sort" data-seg="Note|Votes|Taille|Ressemblance"><option value="rating">note</option><option value="votes">nombre de votes</option><option value="size">taille</option><option value="similar">ressemblance avec l'affiche actuelle</option></select>
+            <small class="seg-hint">Ressemblance : en tête, les affiches proches de l'affiche actuelle du titre (couleurs, lumière, composition), pour la retrouver en meilleure qualité ou sans texte.</small></label>
             </div>
           </details></div>
           <div class="sec"><input type="checkbox" name="tpdb_enabled" class="sw sec-sw" role="switch" aria-label="Utiliser ThePosterDB" title="Utiliser ThePosterDB">
@@ -639,12 +639,12 @@
           <select id="c-lang"><option value="">ordre des Réglages</option><option value="null">sans texte</option><option value="fr">français</option><option value="en">anglais</option><option value="fr,null">français, puis sans texte</option><option value="en,null">anglais, puis sans texte</option></select>
         </label>
         <p id="c-tmdb-err" class="note"></p>
-        <!-- Ressemblance avec les affiches déjà posées (similar.py) : ordre de la fiche et références. -->
+        <!-- Ressemblance avec l'affiche actuelle du titre (similar.py) : ordre de la fiche. -->
         <div id="c-sim" class="sim-bar" hidden>
           <div class="note lang sim-head"><span id="c-sim-h">Ordre</span>
             <div class="seg" role="group" aria-labelledby="c-sim-h"><button type="button" id="c-sim-base" aria-pressed="true">Note</button><button type="button" id="c-sim-on" aria-pressed="false">Ressemblance</button></div>
           </div>
-          <p id="c-sim-ref" class="sim-ref" role="status"><span id="c-sim-near" class="minis"></span><span id="c-sim-msg"></span></p>
+          <p id="c-sim-ref" class="sim-ref" role="status"><span id="c-sim-msg"></span></p>
         </div>
         <div id="c-tmdb" class="thumbs"></div>
         <p id="c-tmdb-small" class="note" hidden><button type="button" class="linkish"></button></p>

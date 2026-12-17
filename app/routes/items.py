@@ -303,13 +303,13 @@ class SimilarIn(BaseModel):
 
 @router.post("/api/items/{item_id}/similar")
 def similar_scores(item_id: str, body: SimilarIn):
-    """Ressemblance des affiches proposées avec celles déjà posées (similar.py) : une petite image lue par
-    proposition la première fois, rien ensuite."""
+    """Ressemblance des affiches proposées avec l'affiche actuelle du titre (similar.py) : une petite image lue
+    par proposition la première fois, rien ensuite."""
     by_id = _by_id()
     it = by_id.get(item_id)
     if not it:
         raise HTTPException(404, tr("Titre inconnu"))
-    return similar.rank(it, by_id, [(c.source, c.ref) for c in body.cands])
+    return similar.rank(it, by_id, [(c.source, c.ref) for c in body.cands], config.load())
 
 
 @router.get("/api/items/{item_id}/tmdb/search")

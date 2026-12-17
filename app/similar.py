@@ -1,19 +1,18 @@
-"""Ressemblance des affiches proposées avec celles déjà posées (choix de Guillaume du 16 décembre 2026, mesure revue
-le même jour : images identiques mal reconnues).
+"""Ressemblance des affiches proposées avec l'affiche actuelle du titre (choix de Guillaume du 16 décembre 2026 ;
+d'abord avec les affiches posées sur les autres titres, abandonné le même jour : le % ne disait pas ce qu'on voyait).
 
-But : garder une médiathèque homogène en mettant en tête les affiches qui ressemblent le plus à celles déjà posées.
-- Références : l'image d'origine, sans retouches (cadre, dégradé, texte), de la dernière affiche posée de chaque
-  titre, si elle n'a pas été annulée. Source TMDB ou Fanart.tv : la même petite image que pour les propositions
-  (une proposition identique donne 100 %) ; sinon la miniature de l'image d'origine gardée à la pose ; à défaut,
-  l'affiche d'avant pour une image prise chez Emby, puis la miniature « après » du journal. Pour une saison :
-  l'affiche de la série et les saisons déjà posées ; sinon les titres de la même médiathèque ; moins de 5 : toute
-  la médiathèque de Postero. Le titre lui-même n'en fait jamais partie.
+But : retrouver en tête l'affiche actuelle (en meilleure qualité, sans texte…) et celles qui lui ressemblent.
+- Référence : l'affiche actuelle du titre. Posée par Postero et toujours en place : son image d'origine, sans
+  retouches (source TMDB ou Fanart.tv : la même petite image que les propositions, une proposition identique donne
+  100 % ; sinon la miniature d'origine gardée à la pose, puis la miniature « après » du journal) ; sinon l'image du
+  serveur (300 px, une requête, empreinte gardée tant que son étiquette ne change pas). Saison sans affiche :
+  celle de la série. Pas d'affiche : pas de score.
 - Empreinte d'une image (Pillow seul, quelques millisecondes) : les bords sont retirés, l'image réduite à 24 × 36,
   les couleurs passées en Lab (proches de l'œil). Palette (4 niveaux de lumière × 6 teintes et le gris, en
   répartition souple), disposition (couleur moyenne de 3 × 4 cases), structure (lumière de 8 × 12 cases, centrée
   réduite) et ton (lumière moyenne, contraste, couleur).
-- Score d'une proposition : 0 à 100 d'après la distance à la référence la plus proche ; 100 : même image ;
-  0 : à partir d'une distance de 0,7, celle de deux affiches sans rapport (essais sur des images de test).
+- Score d'une proposition : 0 à 100 d'après sa distance à la référence ; 100 : même image ; 0 : à partir d'une
+  distance de 0,7, celle de deux affiches sans rapport (essais sur des images de test).
 - Propositions : la miniature w92 de TMDB, ou l'aperçu de Fanart.tv, lue une seule fois ; les empreintes sont
   gardées dans la base (l'image d'une adresse TMDB ou Fanart.tv ne change pas). ThePosterDB n'est jamais lu ici.
 """
@@ -40,10 +39,8 @@ N_LAY = LAYOUT[0] * LAYOUT[1] * 3
 N_STR = STRUCT[0] * STRUCT[1]
 WEIGHTS = (0.35, 0.3, 0.2, 0.15)  # palette, disposition, structure, ton
 SCALE = 0.7  # distance qui donne 0 %
-MIN_REFS = 5  # en dessous, toutes les médiathèques servent de référence
-MAX_REFS = 400  # les plus récentes
 MAX_CANDS = 60  # propositions classées par appel
-NEAR = 5  # références montrées dans la fiche
+CUR_WIDTH = 300  # image du serveur lue pour l'affiche actuelle
 SIG_VERSION = 2  # change avec la forme de l'empreinte : les anciennes, gardées dans la base, sont alors ignorées
 _mem: dict[str, list] = {}  # empreintes déjà lues (la base les garde aussi)
 
@@ -136,51 +133,58 @@ def distance(a: list, b: list) -> float:
     return sum(w * d for w, d in zip(WEIGHTS, parts(a, b), strict=True))
 
 
-def score(sig: list, refs: list[list]) -> int:
-    """Ressemblance avec la référence la plus proche : 100 même image, 0 sans rapport."""
-    if not refs:
-        return 0
-    d = min(distance(sig, r) for r in refs)
-    return round(100 * max(0.0, 1 - d / SCALE))
+def score(sig: list, ref: list) -> int:
+    """Ressemblance avec la référence : 100 même image, 0 sans rapport."""
+    return round(100 * max(0.0, 1 - distance(sig, ref) / SCALE))
 
 
-# --- références -------------------------------------------------------------------
-def _ref_image(p: dict):
-    """(clé, lecture de l'image) de la référence d'une affiche posée, ou None : l'image d'origine si possible."""
+# --- référence : l'affiche actuelle ------------------------------------------------
+def _pose_image(h: dict):
+    """(clé, lecture) de l'image d'origine d'une affiche posée par Postero, ou None."""
     from .posters import _thumb_path
-    kind, _, ref = (p.get("source") or "").partition(":")
+    kind, _, ref = (h.get("source") or "").partition(":")
     key = cand_key(kind, ref)
     if key:
         url = _small_url(key)
         return key, lambda: _fetch(url)
     for which in ("source", "before" if kind == "emby" else None, "after"):
         if which:
-            f = _thumb_path(p, which)
+            f = _thumb_path(h, which)
             if f.is_file():
                 return f"ref:{f.name}", f.read_bytes
     return None
 
 
-def references(it: dict, by_id: dict, poses: list[dict] | None = None) -> dict:
-    """Affiches posées qui servent de modèle pour ce titre : {scope, library, refs: [(id du journal, empreinte)]}.
-    scope : « series » (saison : la série et ses saisons), « library » (même médiathèque) ou « all »."""
-    poses = db.active_poses() if poses is None else poses
-    mine = [p for p in poses if p["item_id"] != it["id"] and p["item_id"] in by_id]
-    scope, chosen = "all", []
-    if it["type"] == "Season" and it.get("parent_id"):
-        sid = it["parent_id"]
-        chosen = [p for p in mine if p["item_id"] == sid or by_id[p["item_id"]].get("parent_id") == sid]
-        scope = "series"
-    if not chosen:
-        chosen = [p for p in mine if by_id[p["item_id"]]["library"] == it.get("library")]
-        scope = "library"
-        if len(chosen) < MIN_REFS:
-            chosen, scope = mine, "all"
-    found = [(p, _ref_image(p)) for p in chosen]
-    found = [(p, r) for p, r in found if r][:MAX_REFS]
-    sigs = _sigs({k: read for _, (k, read) in found})
-    refs = [(p["id"], sigs[k]) for p, (k, _) in found if k in sigs]
-    return {"scope": scope if refs else "none", "library": it.get("library"), "refs": refs}
+def _current(it: dict, cfg: dict):
+    """(clé, lecture) de l'affiche actuelle d'un titre, ou None s'il n'en a pas."""
+    if not it.get("has_primary"):
+        return None
+    hist = db.active_history(it["id"])
+    if hist:  # posée par Postero, sauf si le serveur l'a remplacée depuis (« À reposer », gardée celle du serveur)
+        w = db.watches().get(it["id"])
+        if not (w and w["hid"] == hist[0]["id"] and w["state"] in ("replaced", "kept")):
+            r = _pose_image(hist[0])
+            if r:
+                return r
+
+    def read() -> bytes:
+        from . import deps
+        return deps.make_emby(cfg).get_image(it["id"], "Primary", CUR_WIDTH)[0]
+    return f"cur:{it['id']}:{it.get('ptag') or ''}", read
+
+
+def reference(it: dict, by_id: dict, cfg: dict) -> dict:
+    """Image comparée aux propositions : {scope, sig}. scope : « current » (l'affiche du titre), « series »
+    (saison sans affiche : celle de la série) ou « none »."""
+    series = by_id.get(it.get("parent_id")) if it["type"] == "Season" else None
+    for scope, x in (("current", it), ("series", series)):
+        cur = _current(x, cfg) if x else None
+        if cur:
+            key, read = cur
+            sig = (_sigs({key: read}) if key.split(":")[-1] else {key: _try_sig(key, read)}).get(key)
+            if sig:
+                return {"scope": scope, "sig": sig}
+    return {"scope": "none", "sig": None}
 
 
 # --- propositions -----------------------------------------------------------------
@@ -204,6 +208,14 @@ def _fetch(url: str) -> bytes:
     return r.content
 
 
+def _try_sig(key: str, read) -> list | None:
+    try:
+        return signature(read())
+    except (OSError, ValueError, httpx.HTTPError, Image.DecompressionBombError) as e:
+        log.info("ressemblance : image illisible %s (%s)", key, type(e).__name__)
+        return None
+
+
 def _sigs(todo: dict) -> dict[str, list]:
     """Empreintes des clés demandées : mémoire, base, sinon lues (todo[clé]() donne l'image), 4 à la fois."""
     out = {k: _mem[k] for k in todo if k in _mem}
@@ -215,14 +227,8 @@ def _sigs(todo: dict) -> dict[str, list]:
         _mem.update(stored)
         missing = [k for k in missing if k not in stored]
     if missing:
-        def one(k):
-            try:
-                return k, signature(todo[k]())
-            except (OSError, ValueError, httpx.HTTPError, Image.DecompressionBombError) as e:
-                log.info("ressemblance : image illisible %s (%s)", k, type(e).__name__)
-                return k, None
         with ThreadPoolExecutor(4) as ex:
-            new = {k: s for k, s in ex.map(one, missing) if s}
+            new = {k: s for k, s in ex.map(lambda k: (k, _try_sig(k, todo[k])), missing) if s}
         db.sig_set({f"{SIG_VERSION}:{k}": s for k, s in new.items()})
         _mem.update(new)
         out.update(new)
@@ -231,25 +237,17 @@ def _sigs(todo: dict) -> dict[str, list]:
     return out
 
 
-def rank(it: dict, by_id: dict, cands: list[tuple[str, str]], poses: list[dict] | None = None,
-         refs: dict | None = None) -> dict:
-    """Scores des propositions (source, ref) pour ce titre : {scores: {ref: 0-100}, scope, library, count, near}.
-    near : les références les plus proches de la meilleure proposition (identifiants du journal)."""
-    refs = refs or references(it, by_id, poses)
-    base = {"scope": refs["scope"], "library": refs["library"], "count": len(refs["refs"]), "scores": {}, "near": []}
-    if not refs["refs"]:
-        return base
+def rank(it: dict, by_id: dict, cands: list[tuple[str, str]], cfg: dict) -> dict:
+    """Scores des propositions (source, ref) pour ce titre : {scope, scores: {ref: 0-100}}."""
+    ref = reference(it, by_id, cfg)
+    out = {"scope": ref["scope"], "scores": {}}
+    if not ref["sig"]:
+        return out
     keys = {}
-    for source, ref in cands[:MAX_CANDS]:
-        k = cand_key(source, ref)
+    for source, r in cands[:MAX_CANDS]:
+        k = cand_key(source, r)
         if k:
-            keys[k] = ref
+            keys[k] = r
     sigs = _sigs({k: (lambda u=_small_url(k): _fetch(u)) for k in keys})
-    ref_sigs = [s for _, s in refs["refs"]]
-    scores = {keys[k]: score(s, ref_sigs) for k, s in sigs.items() if k in keys}
-    base["scores"] = scores
-    if scores:
-        best = max(scores, key=scores.get)
-        bs = next(s for k, s in sigs.items() if keys.get(k) == best)
-        base["near"] = [hid for hid, _ in sorted(refs["refs"], key=lambda r: distance(bs, r[1]))[:NEAR]]
-    return base
+    out["scores"] = {keys[k]: score(s, ref["sig"]) for k, s in sigs.items() if k in keys}
+    return out
