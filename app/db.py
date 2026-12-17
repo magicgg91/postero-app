@@ -319,15 +319,6 @@ def applied_item_ids() -> set[str]:
     return {r[0] for r in rows if not r[1]}
 
 
-def active_poses() -> list[dict]:
-    """Dernière affiche posée de chaque titre, si elle n'a pas été annulée : id, ts, item_id, source
-    (ressemblance)."""
-    with conn() as c:
-        return [dict(r) for r in c.execute(
-            "SELECT id, ts, item_id, source FROM history WHERE id IN (SELECT MAX(id) FROM history GROUP BY item_id) "
-            "AND restored=0 ORDER BY id DESC")]
-
-
 # --- empreintes des affiches (ressemblance) ------------------------------------
 def sig_get(keys: list[str]) -> dict[str, list]:
     out = {}

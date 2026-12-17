@@ -1,13 +1,16 @@
-"""Ressemblance des affiches proposées avec celles déjà posées (similar.py) : empreinte, références, fiche, lot."""
+"""Ressemblance des affiches proposées avec l'affiche actuelle du titre (similar.py) : empreinte, référence, fiche,
+lot."""
 import io
 
 import httpx
+import pytest
 from PIL import Image, ImageDraw
 
-from app import db, similar
+from app import config, db, similar
+from app.catalog import _by_id
 from app.posters import _save_thumb, _thumb_path
 from app.routes import lot as r_lot
-from test_api import env  # noqa: F401  (fixture : faux serveur Emby)
+from test_api import _jpeg, env  # noqa: F401  (fixture : faux serveur Emby, qui montre une affiche bleue)
 
 
 def _poster(top, bottom, sun=None) -> bytes:
@@ -52,87 +55,100 @@ def _small(data: bytes) -> bytes:
     return b.getvalue()
 
 
+BLUE = _jpeg()  # l'affiche actuelle chez le faux serveur Emby
+
+
+@pytest.fixture(autouse=True)
+def _fresh():
+    """La base des tests est commune à tous : ni journal, ni suivi, ni empreintes d'un autre essai."""
+    import sqlite3
+    similar._mem.clear()
+    try:
+        with db.conn() as c:
+            for t in ("history", "poster_watch", "poster_sig"):
+                c.execute(f"DELETE FROM {t}")
+    except sqlite3.OperationalError:  # base pas encore créée
+        pass
+
+
 def test_empreinte_et_score():
     refs = [similar.signature(b) for b in DARK]
     assert len({len(s) for s in refs}) == 1
-    assert similar.score(refs[0], refs[:1]) == 100
-    dark, bright = similar.score(similar.signature(CAND_DARK), refs), similar.score(similar.signature(CAND_BRIGHT), refs)
-    assert dark > 70 and bright < 15  # opposées : presque rien
-    assert similar.score(refs[0], []) == 0
+    assert similar.score(refs[0], refs[0]) == 100
+    assert similar.score(similar.signature(CAND_DARK), refs[0]) > 70
+    assert similar.score(similar.signature(CAND_BRIGHT), refs[0]) < 15  # opposées : presque rien
     assert similar.distance(refs[0], [0.1] * 48) == 1  # empreinte d'une ancienne forme : sans rapport
 
 
-def test_meme_image_reconnue_parmi_d_autres():
-    """Une proposition identique à une affiche posée : près de 100 %, même entourée d'affiches différentes
-    (la référence la plus proche compte) et même plus petite. L'affiche retouchée (dégradé, cadre, titre) en
-    est loin : d'où l'image d'origine comme référence."""
-    refs = [similar.signature(b) for b in [CAND_BRIGHT, DARK[2], DARK[4]]]
-    assert similar.score(similar.signature(_small(CAND_BRIGHT)), refs) >= 95
-    assert similar.score(similar.signature(_small(CAND_BRIGHT)), [similar.signature(_retouch(CAND_BRIGHT))]) < 80
-    other = _poster((40, 160, 60), (10, 60, 20), (250, 250, 250))
-    assert similar.score(similar.signature(other), refs) < 50
+def test_meme_image_plus_petite_ou_retouchee():
+    """La même image en petit (w92 de TMDB) : 95 % au moins. L'affiche retouchée (dégradé, cadre, titre) en est
+    plus loin : d'où l'image d'origine d'une affiche posée par Postero comme référence."""
+    ref = similar.signature(CAND_BRIGHT)
+    assert similar.score(similar.signature(_small(CAND_BRIGHT)), ref) >= 95
+    assert similar.score(similar.signature(_small(CAND_BRIGHT)), similar.signature(_retouch(CAND_BRIGHT))) < 80
+    assert similar.score(similar.signature(_poster((40, 160, 60), (10, 60, 20), (250, 250, 250))), ref) < 50
 
 
-def _pose(item_id: str, data: bytes, restored=False, source="manual:x.jpg") -> int:
+def _pose(item_id: str, data: bytes, source="manual:x.jpg") -> int:
     hid = db.add_history(item_id, item_id, source, "file", {})
     assert _save_thumb(db.get_history(hid), "after", data)
-    if restored:
-        with db.conn() as c:
-            c.execute("UPDATE history SET restored=1 WHERE id=?", (hid,))
     return hid
 
 
-def _items():
-    by_id = {f"m{i}": {"id": f"m{i}", "type": "Movie", "library": "Films"} for i in range(7)}
-    by_id |= {f"a{i}": {"id": f"a{i}", "type": "Movie", "library": "Anim"} for i in range(3)}
-    by_id |= {"s": {"id": "s", "type": "Series", "library": "Séries"},
-              "s1": {"id": "s1", "type": "Season", "library": "Séries", "parent_id": "s"},
-              "s2": {"id": "s2", "type": "Season", "library": "Séries", "parent_id": "s"},
-              "t": {"id": "t", "type": "Series", "library": "Séries"}}
-    return by_id
-
-
-def test_references_par_mediatheque_serie_ou_toutes(env):  # noqa: F811
-    by_id = _items()
-    for i in range(6):
-        _pose(f"m{i}", DARK[i % 5])
-    _pose("m6", CAND_BRIGHT, restored=True)  # annulée : pas une référence
-    _pose("a0", DARK[0])
-    _pose("s", DARK[1])
-    _pose("t", DARK[2])
-    r = similar.references(by_id["m0"], by_id)
-    assert r["scope"] == "library" and len(r["refs"]) == 5  # m1…m5, sans le titre lui-même ni l'annulée
-    r = similar.references(by_id["a1"], by_id)  # une seule dans Anim : toutes les médiathèques
-    assert r["scope"] == "all" and len(r["refs"]) == 9
-    r = similar.references(by_id["s1"], by_id)  # saison : la série (et ses saisons)
-    assert r["scope"] == "series" and len(r["refs"]) == 1
-    assert similar.references({"id": "x", "type": "Movie", "library": "Films"}, {})["scope"] == "none"
-
-
-def test_references_image_d_origine(env, monkeypatch):  # noqa: F811
-    """Référence : l'image d'origine, pas l'affiche retouchée. TMDB : la même petite image que la proposition
-    (lue une seule fois) ; sinon la miniature d'origine gardée à la pose, puis l'affiche d'avant (Emby)."""
-    by_id = _items()
-    fetched = []
-
-    def fake_get(url, **kw):
+def _fake_tmdb(monkeypatch, fetched: list):
+    """Petites images TMDB : /blue.jpg (comme l'affiche actuelle), /dark.jpg, sinon jaune."""
+    def get(url, **kw):
         fetched.append(str(url))
-        return httpx.Response(200, content=_small(CAND_BRIGHT), request=httpx.Request("GET", url))
-    monkeypatch.setattr(httpx, "get", fake_get)
-    h1 = _pose("m1", _retouch(CAND_BRIGHT), source="tmdb:/same.jpg")
-    h2 = _pose("m2", _retouch(DARK[0]), source="import:a.jpg")
-    assert _save_thumb(db.get_history(h2), "source", DARK[0])
-    h3 = _pose("m3", _retouch(DARK[1]), source="emby:")
-    assert _save_thumb(db.get_history(h3), "before", DARK[1])
-    h4 = _pose("m4", _retouch(DARK[2]), source="tpdb:1")
-    refs = dict(similar.references(by_id["m0"], by_id)["refs"])
-    assert fetched == ["https://image.tmdb.org/t/p/w92/same.jpg"]
+        u = str(url)
+        body = BLUE if "blue" in u else CAND_DARK if "dark" in u else _small(CAND_BRIGHT)
+        return httpx.Response(200, content=body, request=httpx.Request("GET", url))
+    monkeypatch.setattr(httpx, "get", get)
+
+
+def test_fiche_compare_a_l_affiche_du_serveur(env, monkeypatch):  # noqa: F811
+    client, tmp, imp, calls = env
+    calls["items"]["L2"][0]["ImageTags"] = {"Primary": "s"}  # la série a une affiche, pas sa saison
+    client.post("/api/scan")
+    fetched = []
+    _fake_tmdb(monkeypatch, fetched)
+    body = {"cands": [{"source": "tmdb", "ref": "/dark.jpg"}, {"source": "tmdb", "ref": "/blue.jpg"},
+                      {"source": "tmdb", "ref": "../etc/passwd"}]}
+    r = client.post("/api/items/10/similar", json=body).json()
+    assert r["scope"] == "current" and set(r["scores"]) == {"/dark.jpg", "/blue.jpg"}
+    assert r["scores"]["/blue.jpg"] >= 95 > 30 > r["scores"]["/dark.jpg"]
+    assert all(u.startswith("https://image.tmdb.org/t/p/w92/") for u in fetched) and len(fetched) == 2
+    assert db.sig_get([f"{similar.SIG_VERSION}:cur:10:t"])  # gardée tant que l'étiquette de l'image ne change pas
+    similar._mem.clear()  # empreintes gardées dans la base : aucune nouvelle lecture
+    assert client.post("/api/items/10/similar", json=body).json()["scores"] == r["scores"] and len(fetched) == 2
+    assert client.post("/api/items/21/similar", json=body).json()["scope"] == "series"  # saison sans affiche
+    calls["items"]["L2"][0].pop("ImageTags")
+    client.post("/api/scan")
+    assert client.post("/api/items/21/similar", json=body).json() == {"scope": "none", "scores": {}}
+    assert client.post("/api/items/nope/similar", json=body).status_code == 404
+    assert client.post("/api/items/10/similar", json={"cands": [{"source": "tpdb", "ref": "1"}]}).status_code == 422
+
+
+def test_affiche_posee_par_postero_image_d_origine(env, monkeypatch):  # noqa: F811
+    """Posée par Postero : l'image d'origine, sans retouches. TMDB : la même petite image que la proposition (lue
+    une fois) ; sinon la miniature d'origine gardée à la pose, puis la miniature « après » (ThePosterDB n'est pas
+    relu). Remplacée par le serveur depuis : l'image du serveur."""
+    env[0].post("/api/scan")
+    fetched = []
+    _fake_tmdb(monkeypatch, fetched)
+    cfg, by_id = config.load(), _by_id()
+    it = by_id["10"]
+    hid = _pose("10", _retouch(CAND_BRIGHT), source="tmdb:/same.jpg")
+    r = similar.rank(it, by_id, [("tmdb", "/same.jpg"), ("tmdb", "/blue.jpg")], cfg)
+    assert r["scores"]["/same.jpg"] == 100 and r["scores"]["/blue.jpg"] < 20
+    assert fetched == ["https://image.tmdb.org/t/p/w92/same.jpg", "https://image.tmdb.org/t/p/w92/blue.jpg"]
+    db.watch_set("10", hid, "t", "t2", "replaced")  # « À reposer » : le serveur montre autre chose
+    assert similar.rank(it, by_id, [("tmdb", "/blue.jpg")], cfg)["scores"]["/blue.jpg"] >= 95
     thumb = lambda h, w: similar.signature(_thumb_path(db.get_history(h), w).read_bytes())  # noqa: E731
-    assert refs[h2] == thumb(h2, "source") and refs[h3] == thumb(h3, "before")
-    assert refs[h4] == thumb(h4, "after")  # ThePosterDB n'est pas relu : l'affiche posée
-    r = similar.rank(by_id["m0"], by_id, [("tmdb", "/same.jpg"), ("tmdb", "/other.jpg")])
-    assert r["scores"]["/same.jpg"] == 100 and r["near"][0] == h1
-    assert len(fetched) == 2  # /same.jpg déjà lue pour la référence
+    h2 = _pose("10", _retouch(DARK[0]), source="import:a.jpg")
+    assert _save_thumb(db.get_history(h2), "source", DARK[0])
+    assert similar.reference(it, by_id, cfg)["sig"] == thumb(h2, "source")
+    h3 = _pose("10", _retouch(DARK[1]), source="tpdb:1")
+    assert similar.reference(it, by_id, cfg)["sig"] == thumb(h3, "after")
 
 
 def test_pose_garde_l_image_d_origine(env):  # noqa: F811
@@ -145,36 +161,9 @@ def test_pose_garde_l_image_d_origine(env):  # noqa: F811
                                           "style": style, "dry_run": False, "mode": "file"}).json()["history_id"]
     h = db.get_history(hid)
     assert _thumb_path(h, "source").is_file() and _thumb_path(h, "after").is_file()
-    assert similar.references({"id": "x", "type": "Movie", "library": "Films"}, {"10": {"library": "Films"}},
-                              )["refs"] == [(hid, similar.signature(_thumb_path(h, "source").read_bytes()))]
-
-
-def test_fiche_classe_les_propositions_tmdb(env, monkeypatch):  # noqa: F811
-    client = env[0]
-    client.post("/api/scan")
-    for i, data in enumerate(DARK[:3]):
-        _pose(["20", "21", "20"][i], data)
-    fetched = []
-    real_get = httpx.get
-
-    def fake_get(url, **kw):
-        if "image.tmdb.org" not in str(url):
-            return real_get(url, **kw)
-        fetched.append(str(url))
-        body = CAND_DARK if "dark" in str(url) else CAND_BRIGHT
-        return httpx.Response(200, content=body, request=httpx.Request("GET", url))
-    monkeypatch.setattr(httpx, "get", fake_get)
-    body = {"cands": [{"source": "tmdb", "ref": "/bright.jpg"}, {"source": "tmdb", "ref": "/dark.jpg"},
-                      {"source": "tmdb", "ref": "../etc/passwd"}]}
-    r = client.post("/api/items/10/similar", json=body).json()
-    assert r["scope"] == "all" and r["count"] == 2  # la dernière affiche de 20 et celle de 21
-    assert set(r["scores"]) == {"/bright.jpg", "/dark.jpg"} and r["scores"]["/dark.jpg"] > r["scores"]["/bright.jpg"]
-    assert all(u.startswith("https://image.tmdb.org/t/p/w92/") for u in fetched) and len(fetched) == 2
-    assert len(r["near"]) == 2
-    similar._mem.clear()  # empreintes gardées dans la base : aucune nouvelle lecture
-    assert client.post("/api/items/10/similar", json=body).json()["scores"] == r["scores"] and len(fetched) == 2
-    assert client.post("/api/items/nope/similar", json=body).status_code == 404
-    assert client.post("/api/items/10/similar", json={"cands": [{"source": "tpdb", "ref": "1"}]}).status_code == 422
+    by_id = _by_id()
+    assert similar.reference(by_id["10"], by_id, config.load())["sig"] == similar.signature(
+        _thumb_path(h, "source").read_bytes())
 
 
 def test_reglage_ressemblance_accepte(env):  # noqa: F811
@@ -183,18 +172,12 @@ def test_reglage_ressemblance_accepte(env):  # noqa: F811
     assert client.get("/api/settings").json()["tmdb_sort"] == "similar"
 
 
-def test_lot_la_plus_ressemblante(env, monkeypatch):  # noqa: F811
+def test_lot_la_plus_proche_de_l_actuelle(env, monkeypatch):  # noqa: F811
     env[0].post("/api/scan")
-    for i, data in enumerate(DARK[:3]):
-        _pose(["20", "21", "20"][i], data)
-    monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Response(
-        200, content=CAND_DARK if "dark" in str(url) else CAND_BRIGHT, request=httpx.Request("GET", url)))
-    cands = [{"source": "tmdb", "ref": "/bright.jpg", "lang": "null"}, {"source": "tmdb", "ref": "/dark.jpg", "lang": "null"},
+    _fake_tmdb(monkeypatch, [])
+    cands = [{"source": "tmdb", "ref": "/dark.jpg", "lang": "null"}, {"source": "tmdb", "ref": "/blue.jpg", "lang": "null"},
              {"source": "tmdb", "ref": "/fr.jpg", "lang": "fr"}]
-    from app.catalog import _by_id
     by_id = _by_id()
-    refs_by = {}
-    r_lot._lot_similar(by_id["10"], by_id, cands, db.active_poses(), refs_by)
-    assert [c["ref"] for c in cands] == ["/dark.jpg", "/bright.jpg", "/fr.jpg"]  # seulement dans la première langue
+    r_lot._lot_similar(by_id["10"], by_id, cands, config.load())
+    assert [c["ref"] for c in cands] == ["/blue.jpg", "/dark.jpg", "/fr.jpg"]  # seulement dans la première langue
     assert cands[0]["sim"] > cands[1]["sim"] and "sim" not in cands[2]
-    assert list(refs_by) == ["Films"]  # références lues une fois par médiathèque
