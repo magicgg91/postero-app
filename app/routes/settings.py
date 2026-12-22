@@ -2,7 +2,7 @@
 from pathlib import Path
 
 import httpx
-from fastapi import APIRouter
+from fastapi import APIRouter, Body
 
 from .. import changelog, config, deps, i18n, tags
 from ..arr import SERVICES
@@ -64,13 +64,19 @@ def put_settings(patch: dict):
 
 
 @router.post("/api/settings/test")
-def test_settings(part: str = "", kind: str = ""):
+def test_settings(part: str = "", kind: str = "", typed: dict | None = Body(None)):
     """Teste les connexions de la partie ouverte des Réglages : « emby », « sources » (TMDB, et Fanart.tv si
     sa clé est renseignée) ; sans partie, tout, avec le dossier d'import. kind : type de serveur affiché dans
     Réglages › Serveur, choisi mais peut-être pas encore enregistré (c'est lui qui est vérifié)."""
     cfg = config.load()
     if kind:
         cfg = {**cfg, "server_kind": config.server_kind(kind)}
+    # Radarr et Sonarr : les valeurs tapées, même pas encore enregistrées (une clé vide garde celle enregistrée)
+    for k in ("radarr", "sonarr"):
+        if typed and typed.get(k + "_url") is not None:
+            cfg = {**cfg, k + "_url": config.arr_url(typed[k + "_url"])}
+        if typed and str(typed.get(k + "_key") or "").strip():
+            cfg = {**cfg, k + "_key": str(typed[k + "_key"]).strip()}
     out = {}
     if part in ("", "emby"):
         try:
@@ -105,9 +111,11 @@ def test_settings(part: str = "", kind: str = ""):
                 out["fanart"] = {"ok": True, "detail": tr("clé valide")}
             except (ValueError, httpx.HTTPError) as e:
                 out["fanart"] = {"ok": False, "detail": _why(e)}
-    if part in ("", "arr"):
-        for k in SERVICES:
+    if part in ("", "arr", *SERVICES):
+        for k in [part] if part in SERVICES else SERVICES:
             if not (cfg[k + "_url"] or cfg[k + "_key"]):
+                if part:
+                    out[k] = {"ok": False, "detail": tr("adresse et clé à renseigner")}
                 continue  # service non renseigné : rien à tester
             try:
                 info = deps.make_arr(k, cfg).ping()

@@ -438,10 +438,16 @@
         <section class="set-card" id="set-arr">
           <h3>Radarr et Sonarr</h3>
           <p class="muted set-desc">Tags des films (Radarr) et des séries (Sonarr) : relus après chaque scan, ajoutés ou retirés depuis Postero. Chaque titre retrouve le sien par ses numéros TMDB et TVDB.</p>
-          <label>Adresse de Radarr<input name="radarr_url" type="url" placeholder="http://radarr:7878" autocomplete="off"></label>
+          <fieldset class="arr-svc"><legend>Radarr</legend>
+          <label>Adresse de Radarr<input name="radarr_url" type="text" inputmode="url" placeholder="http://radarr:7878" autocomplete="off"></label>
           <label>Clé API de Radarr<input name="radarr_key" type="password" autocomplete="off"></label>
-          <label>Adresse de Sonarr<input name="sonarr_url" type="url" placeholder="http://sonarr:8989" autocomplete="off"></label>
+          <div class="arr-test"><button type="button" data-arr-test="radarr">Tester Radarr</button><span class="test-one" role="status" data-arr-res="radarr"></span></div>
+          </fieldset>
+          <fieldset class="arr-svc"><legend>Sonarr</legend>
+          <label>Adresse de Sonarr<input name="sonarr_url" type="text" inputmode="url" placeholder="http://sonarr:8989" autocomplete="off"></label>
           <label>Clé API de Sonarr<input name="sonarr_key" type="password" autocomplete="off"></label>
+          <div class="arr-test"><button type="button" data-arr-test="sonarr">Tester Sonarr</button><span class="test-one" role="status" data-arr-res="sonarr"></span></div>
+          </fieldset>
           <p class="muted note-tight">La clé se trouve dans Settings › General de chaque service. Elle n'est jamais réaffichée.</p>
         </section>
         <section class="set-card" id="set-stream">

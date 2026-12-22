@@ -1340,3 +1340,7 @@ body.selecting .tile[aria-pressed="true"]::after { content:"✓"; position:absol
   .selbar #sel-cancel { grid-column:1 / -1; justify-self:center; }
 }
 .tags-changes .err { color:var(--err); }
+fieldset.arr-svc { border:1px solid var(--line); border-radius:12px; padding:6px 14px 14px; margin:0 0 14px; display:grid; gap:10px; }
+fieldset.arr-svc legend { padding:0 6px; font-weight:600; }
+.arr-test { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.test-one:empty { display:none; }

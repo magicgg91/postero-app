@@ -2849,7 +2849,9 @@ $("#test").addEventListener("click", guard(async () => {
   try {
     // Partie Serveur : le type affiché est vérifié, même s'il n'est pas encore enregistré.
     const kind = part === "emby" ? "&kind=" + encodeURIComponent(form.elements.server_kind.value) : "";
-    const r = await api("/api/settings/test?part=" + part + kind, { method: "POST" });
+    // Radarr et Sonarr : les adresses et clés tapées sont testées, même pas encore enregistrées.
+    const typed = part === "arr" ? Object.fromEntries(["radarr_url", "radarr_key", "sonarr_url", "sonarr_key"].map((k) => [k, form.elements[k].value])) : null;
+    const r = await api("/api/settings/test?part=" + part + kind, { method: "POST", ...(typed ? { json: typed } : {}) });
     const one = part === "emby";
     showTest(Object.entries(r).map(([k, v]) => pill(v.ok, one ? (v.ok ? L("Connexion OK") : L("Échec")) : TEST_NAMES[k] || k, v.detail)));
     if (r.emby?.ok) guard(renderEmbyLibs)();  // médiathèques et types lus pendant le test
@@ -4224,4 +4226,18 @@ function platformsPatch() {
   }
   return out;
 }
+
+// Réglages › Radarr et Sonarr : un bouton « Tester » par service, avec les valeurs tapées (pas encore enregistrées).
+document.querySelectorAll("[data-arr-test]").forEach((b) => b.addEventListener("click", guard(async () => {
+  const k = b.dataset.arrTest, res = $(`[data-arr-res="${k}"]`);
+  b.disabled = true;
+  res.replaceChildren(...testing());
+  try {
+    const typed = { [k + "_url"]: form.elements[k + "_url"].value, [k + "_key"]: form.elements[k + "_key"].value };
+    const r = await api("/api/settings/test?part=" + k, { method: "POST", json: typed });
+    const v = r[k];
+    res.replaceChildren(pill(v.ok, v.ok ? L("Connexion OK") : L("Échec"), v.detail));
+  } catch (e) { res.replaceChildren(pill(false, L("Échec"), e.message)); }
+  finally { b.disabled = false; }
+})));
 

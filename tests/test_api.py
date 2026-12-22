@@ -2167,14 +2167,22 @@ def test_radarr_sonarr_tags_and_platform_tags(env, monkeypatch):
     client.post("/api/scan")  # avant Radarr et Sonarr : le scan ne lance pas de synchronisation
     st, handler, tm = _fake_arr()
     monkeypatch.setattr(deps, "make_arr", lambda kind, cfg=None: arr.Arr(
-        kind, f"http://{kind}:7878", "k-" + kind, transport=httpx.MockTransport(handler(kind))))
+        kind, (cfg or config.load())[kind + "_url"], "k-" + kind, transport=httpx.MockTransport(handler(kind))))
     monkeypatch.setattr(deps, "make_tmdb", lambda cfg=None: tmdb.Tmdb("cle", transport=httpx.MockTransport(tm)))
     config.save({"radarr_url": "http://radarr:7878", "radarr_key": "k-radarr", "sonarr_url": "http://sonarr:8989",
                  "sonarr_key": "k-sonarr", "tmdb_key": "cle", "streaming_tags": {"netflix": "netflix", "apple": "apple", "x": "y"}})
     try:
         s = client.get("/api/settings").json()
         assert s["radarr_key_set"] and "radarr_key" not in s and s["streaming_tags"] == {"netflix": "netflix", "apple": "apple"}
-        assert config.save({"sonarr_url": "javascript:alert(1)"})["sonarr_url"] == ""  # lien de la fiche : http(s) seulement
+        # Lien de la fiche : http ou https seulement
+        assert config.save({"sonarr_url": "javascript://x/%0Aalert(1)"})["sonarr_url"] == ""
+        assert config.save({"sonarr_url": "javascript:alert(1)"})["sonarr_url"].startswith("http://")
+        assert config.save({"sonarr_url": "192.168.1.5:8989/"})["sonarr_url"] == "http://192.168.1.5:8989"  # http:// ajouté
+        # Test avec les valeurs tapées, pas encore enregistrées ; rien de renseigné : dit tel quel
+        config.save({"radarr_url": ""})
+        r = client.post("/api/settings/test?part=arr", json={"radarr_url": "radarr:7878", "radarr_key": "", "sonarr_url": "", "sonarr_key": ""}).json()
+        assert r["radarr"]["ok"] and r["sonarr"] == {"ok": False, "detail": "Sonarr n'est pas configuré"}
+        config.save({"radarr_url": "http://radarr:7878", "sonarr_url": "http://sonarr:8989"})
         config.save({"sonarr_url": "http://sonarr:8989/"})
         assert config.load()["sonarr_url"] == "http://sonarr:8989"
         r = client.post("/api/settings/test?part=arr").json()
@@ -2225,3 +2233,16 @@ def test_radarr_sonarr_tags_and_platform_tags(env, monkeypatch):
         config.save({"radarr_url": "", "sonarr_url": "", "streaming_tags": {}})
         tags.sync()
     assert db.arr_media() == [] and client.get("/api/home").json()["tags"] is None
+
+
+def test_arr_explique_une_mauvaise_adresse():
+    """Page HTML (adresse d'un autre service) ou renvoi vers une page de connexion : un message clair."""
+    from app import arr
+    from app.errors import UserError
+    html = httpx.MockTransport(lambda r: httpx.Response(200, text="<html>Login</html>", headers={"content-type": "text/html"}))
+    with pytest.raises(UserError, match="adresse à vérifier"):
+        arr.Arr("radarr", "http://x", "k", transport=html).ping()
+    moved = httpx.MockTransport(lambda r: httpx.Response(302, headers={"location": "/login"}))
+    with pytest.raises(UserError, match="sous-dossier"):
+        arr.Arr("sonarr", "http://x", "k", transport=moved).ping()
+

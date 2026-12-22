@@ -18,18 +18,25 @@ class Arr:
             raise ValueError(kind)
         if not url or not key:
             raise UserError(tr("{name} n'est pas configuré", name=SERVICES[kind]))
-        if not url.startswith(("http://", "https://")):
+        if not url.lower().startswith(("http://", "https://")):
             raise UserError(tr("Adresse de {name} invalide (http:// ou https://)", name=SERVICES[kind]))
         self.kind, self.name = kind, SERVICES[kind]
         self.url = url.rstrip("/")
-        self.c = httpx.Client(headers={"X-Api-Key": key}, timeout=30, transport=transport)
+        self.c = httpx.Client(headers={"X-Api-Key": key.strip()}, timeout=30, transport=transport)
 
     def _req(self, method: str, path: str, **kw):
         r = self.c.request(method, f"{self.url}/api/v3{path}", **kw)
         if r.status_code == 401:
             raise UserError(tr("Clé API de {name} refusée", name=self.name))
+        if r.is_redirect:  # reverse proxy avec page de connexion, ou adresse incomplète (sous-dossier oublié)
+            raise UserError(tr("{name} renvoie vers une autre page : adresse à vérifier (sous-dossier, proxy avec connexion)", name=self.name))
         r.raise_for_status()
-        return r.json() if r.content else None
+        if not r.content:
+            return None
+        try:
+            return r.json()
+        except ValueError:  # page HTML : ce n'est pas l'API (adresse d'un autre service, sous-dossier oublié)
+            raise UserError(tr("{name} ne répond pas comme une API : adresse à vérifier", name=self.name)) from None
 
     def ping(self) -> dict:
         """Nom et version du service (vérifie aussi que l'adresse est bien celle d'un Radarr ou d'un Sonarr)."""

@@ -381,7 +381,11 @@
   "Vos abonnements : à chaque scan, les titres disponibles sur une plateforme reçoivent son tag dans Radarr ou Sonarr, et le perdent quand ils n'y sont plus. Le scan fait foi : un tag retiré à la main revient si le titre est toujours disponible.": "Your subscriptions: at each scan, titles available on a platform get its tag in Radarr or Sonarr, and lose it when they leave. The scan wins: a tag removed by hand comes back if the title is still available.",
   "http://radarr:7878": "http://radarr:7878",
   "http://sonarr:8989": "http://sonarr:8989",
-  "États-Unis": "United States"
+  "États-Unis": "United States",
+  "Radarr": "Radarr",
+  "Sonarr": "Sonarr",
+  "Tester Radarr": "Test Radarr",
+  "Tester Sonarr": "Test Sonarr"
  },
  "same": [
   "1500 px",
@@ -1379,6 +1383,9 @@
   "Radarr et Sonarr ne sont pas configurés": "Radarr and Sonarr are not set up",
   "TMDB ne répond pas : tags de plateforme inchangés": "TMDB does not answer: platform tags unchanged",
   "{name} n'est pas configuré": "{name} is not set up",
-  "Tags de plateforme : clé TMDB à renseigner (Sources d'affiches)": "Platform tags: set a TMDB key (Poster sources)"
+  "Tags de plateforme : clé TMDB à renseigner (Sources d'affiches)": "Platform tags: set a TMDB key (Poster sources)",
+  "{name} renvoie vers une autre page : adresse à vérifier (sous-dossier, proxy avec connexion)": "{name} redirects to another page: check the address (sub-folder, proxy with login)",
+  "{name} ne répond pas comme une API : adresse à vérifier": "{name} does not answer like an API: check the address",
+  "adresse et clé à renseigner": "address and key needed"
  }
 }
