@@ -67,6 +67,15 @@ def _sizes(by_id: dict, fidx: dict, idx: dict | None) -> dict:
     return {i: stats.size_of(it, fidx, idx) for i, it in by_id.items() if it["type"] in ("Movie", "Series")}
 
 
+def _order_sizes(sort: str, by_id: dict, fidx: dict | None, idx: dict | None) -> dict | None:
+    """Taille (tri size) ou excédent sur la taille attendue (tri excess) de chaque titre ; None pour les autres tris."""
+    if sort == "size":
+        return _sizes(by_id, fidx or {}, idx)
+    if sort == "excess":
+        return {i: t.get("excess") or 0 for i, t in (fidx or {}).items()}
+    return None
+
+
 def _file_params(*values) -> dict:
     return dict(zip(FILE_KEYS, values, strict=True))
 
@@ -83,12 +92,12 @@ def list_items(type: str = "", library: list[str] = Query([]), q: str = "", stat
                vcodec: list[str] = Query([]), acodec: list[str] = Query([]), version: list[str] = Query([]),
                lang: list[str] = Query([]), sub: list[str] = Query([]), gb: list[str] = Query([]),
                year: list[str] = Query([]), genre: list[str] = Query([]), note: list[str] = Query([]),
-               plat: list[str] = Query([]), ids: bool = False):
+               plat: list[str] = Query([]), fit: list[str] = Query([]), ids: bool = False):
     """Liste de la Médiathèque. Plusieurs valeurs d'un filtre : paramètre répété (library, status, tag, et les filtres
     Fichier res, hdr, vcodec, acodec, version, lang, sub) ; xstatus et xtag excluent les valeurs cochées.
     ids : tous les titres du filtre, sans page ni compteurs (« Tout le filtre » de la sélection) : [numéro, taille]."""
     by_id = _by_id()
-    fp = _file_params(res, hdr, vcodec, acodec, version, lang, sub, gb, year, genre, note, plat)
+    fp = _file_params(res, hdr, vcodec, acodec, version, lang, sub, gb, year, genre, note, plat, fit)
     # Les saisons ne sont pas une catégorie (choix du 9 décembre 2026) : la grille d'une médiathèque de séries
     # ne montre que les séries, les saisons sont comptées à côté (« 310 · 1 599 saisons ») et s'ouvrent depuis
     # la fiche de leur série. type=Season les liste encore (ancien lien, API).
@@ -109,7 +118,7 @@ def list_items(type: str = "", library: list[str] = Query([]), q: str = "", stat
     lib_seasons: dict[str, int] = {}
     tag_counts: dict[str, int] = {}
     notag = f.model_copy(update={"tags": [], **{k: [] for k in FILE_KEYS}})
-    sizes = _sizes(by_id, fidx, idx) if f.sort == "size" else None
+    sizes = _order_sizes(f.sort, by_id, fidx, idx)
     for it, s, matches, lib_ok, flags_ok, status_ok in _walk(by_id, notag, redo=redo, replaced=replaced, sizes=sizes):
         tag_ok = _tag_ok(it, f, idx, tags.NONE)
         fails = file_fails(it, f, fidx)
@@ -258,21 +267,21 @@ def item_neighbors(item_id: str, type: str = "", library: list[str] = Query([]),
                    hdr: list[str] = Query([]), vcodec: list[str] = Query([]), acodec: list[str] = Query([]),
                    version: list[str] = Query([]), lang: list[str] = Query([]), sub: list[str] = Query([]),
                    gb: list[str] = Query([]), year: list[str] = Query([]), genre: list[str] = Query([]),
-                   note: list[str] = Query([]), plat: list[str] = Query([])):
+                   note: list[str] = Query([]), plat: list[str] = Query([]), fit: list[str] = Query([])):
     """Titres précédent et suivant dans la liste filtrée (même ordre que la grille, toutes pages confondues).
     Le titre ouvert reste dans la liste même s'il ne passe plus le filtre (statut changé après un enregistrement)."""
     by_id = _by_id()
     if item_id not in by_id:
         raise HTTPException(404, tr("Titre inconnu"))
-    f = _filters(type, library, q, status, xstatus, tag, xtag, _file_params(res, hdr, vcodec, acodec, version, lang, sub, gb, year, genre, note, plat),
+    f = _filters(type, library, q, status, xstatus, tag, xtag, _file_params(res, hdr, vcodec, acodec, version, lang, sub, gb, year, genre, note, plat, fit),
                  missing=missing, new=new, badges=badges, notmdb=notmdb, repose=repose, sort=sort)
     idx = tags.index(by_id) if f.tags else None
     if (sort == "size" or f.gb or f.plat) and idx is None:
         idx = _tag_index(by_id, f)
-    fidx = stats.filter_index(by_id, idx, config.load()) if f.file_on() or sort == "size" else None
+    fidx = stats.filter_index(by_id, idx, config.load()) if f.file_on() or sort in ("size", "excess") else None
     # Comme la grille : sans les saisons (sauf type=Season), mais la saison ouverte depuis sa série y reste.
     seq = [it for it, _s, _m, lib_ok, flags_ok, status_ok in _walk(by_id, f, keep_id=item_id, tag_idx=idx, none=tags.NONE,
-                                                                    file_idx=fidx, sizes=_sizes(by_id, fidx, idx) if sort == "size" else None)
+                                                                    file_idx=fidx, sizes=_order_sizes(sort, by_id, fidx, idx))
            if lib_ok and flags_ok and status_ok and (it["type"] != "Season" or type == "Season" or it["id"] == item_id)]
     i = next(n for n, it in enumerate(seq) if it["id"] == item_id)
 

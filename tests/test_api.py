@@ -2618,6 +2618,37 @@ def test_filtres_titre_et_gestion(env):
     assert client.get("/api/items/20/neighbors?genre=Drame").json()["total"] == 1
 
 
+def test_taille_attendue(env):
+    """Taille attendue par résolution et codec (film, épisode) : filtre « Trop gros » / « Dans la cible », tri par
+    excédent ; un fichier sans taille réglée pour sa résolution et son codec n'est pas jugé."""
+    from app import config, db, stats
+    client, tmp, imp, calls = env
+    client.post("/api/scan")
+    with db.conn() as c:
+        c.execute("DELETE FROM media_files")
+    # Dune : film 1080p H.265 de 12 Go (cible 8) ; Severance : deux épisodes 1080p H.265 de 2 Go (cible 2,5).
+    db.file_put("/f/dune.mkv", "10", 12 * 10**9, 0, {"res": "1080p", "vcodec": "H.265"})
+    db.file_put("/s/e1.mkv", "20", 2 * 10**9, 0, {"res": "1080p", "vcodec": "H.265"})
+    db.file_put("/s/e2.mkv", "20", 2 * 10**9, 0, {"res": "1080p", "vcodec": "H.265"})
+    fc = client.get("/api/items?status=all").json()["file_counts"]
+    assert fc["fit"] == {"over": 1, "ok": 1}
+    ids = lambda q: [i["id"] for i in client.get("/api/items?status=all&" + q).json()["items"]]  # noqa: E731
+    assert ids("fit=over") == ["10"] and ids("fit=ok") == ["20"] and ids("type=Season&fit=ok") == ["21"]
+    assert ids("sort=excess")[:2] == ["10", "20"]
+    # Épisodes de 3 Go : trop gros aussi ; une case vidée n'est plus jugée.
+    targets = config.load()["size_targets"]
+    targets["episode"]["1080p|H.265"] = "1,5"
+    targets["movie"].pop("1080p|H.265")
+    assert client.put("/api/settings", json={"size_targets": targets}).status_code == 200
+    s = config.load()["size_targets"]
+    assert s["episode"]["1080p|H.265"] == 1.5 and "1080p|H.265" not in s["movie"]
+    assert client.get("/api/items?status=all").json()["file_counts"]["fit"] == {"over": 1}
+    assert ids("fit=over") == ["20"]
+    assert config.size_targets({"movie": {"8K|H.264": 3, "4K|VP9": 3, "4K|H.264": 0, "SD|AV1": "x"}, "x": {}}) == {"movie": {}, "episode": {}}
+    assert stats.fit([("1080p", "H.265", 3 * 10**9)], "episode", s) == ("over", 15 * 10**8)
+    assert stats.fit([("1080p", "MPEG-4", 9 * 10**9)], "movie", s) == (None, 0)
+
+
 def test_mes_filtres(env):
     """Mes filtres : enregistrés dans la base (nom unique : réenregistrer remplace), triés par nom, supprimables."""
     from app import plex

@@ -445,7 +445,9 @@
   "Tableau": "Table",
   "Taille (plus gros d'abord)": "Size (largest first)",
   "Un tag de plateforme sera recalculé au prochain scan.": "A platform tag will be recomputed at the next scan.",
-  "Vue": "View"
+  "Vue": "View",
+  "Excédent sur la taille attendue": "Excess over expected size",
+  "Taille attendue (Go)": "Expected size (GB)"
  },
  "same": [
   "1500 px",
@@ -1414,7 +1416,12 @@
   "Sans genre": "No genre",
   "Sans note": "No rating",
   "Supprimer le filtre {0}": "Delete filter {0}",
-  "☆ Enregistrer": "☆ Save"
+  "☆ Enregistrer": "☆ Save",
+  "Dans la cible": "Within target",
+  "Taille attendue": "Expected size",
+  "Trop gros": "Too large",
+  "{0}, {1} {2} (Go)": "{0}, {1} {2} (GB)",
+  "Épisode de série": "Series episode"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

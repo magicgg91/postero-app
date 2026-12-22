@@ -204,6 +204,7 @@
           <option value="year">Année récente</option>
           <option value="year_asc">Année ancienne</option>
           <option value="size">Taille (plus gros d'abord)</option>
+          <option value="excess">Excédent sur la taille attendue</option>
         </select>
       </label>
       <label class="inline muted">Par page
@@ -462,6 +463,8 @@
           <p class="muted note-tight">Lecture seule : rien n'est écrit dans la médiathèque. Seuls les fichiers nouveaux ou modifiés sont relus.</p>
           <p class="muted note-tight">Dossiers trouvés avec la correspondance de chemins : <button type="button" class="link" data-part="set-files">Fichiers et chemins</button>.</p>
           <div class="row-acts"><button type="button" id="an-run">Analyser maintenant</button><span id="an-info" class="muted" role="status"></span></div>
+          <h4 class="sub-h" id="szt-h">Taille attendue (Go)</h4>
+          <div id="szt" class="szt"></div>
         </section>
         <section class="set-card" id="set-files">
           <h3>Fichiers et chemins</h3>

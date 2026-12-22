@@ -200,10 +200,10 @@ const F = { type: "", lib: /** @type {string[]} */ ([]), status: /** @type {stri
   version: /** @type {string[]} */ ([]), lang: /** @type {string[]} */ ([]), sub: /** @type {string[]} */ ([]) };
 const FLAGS = ["missing", "new", "badges", "notmdb", "repose"];
 // Filtres Fichier (analyse des fichiers, ou flux lus par le scan pour les films) : un bouton chacun, ajouté par « + filtre ».
-const FILE_KEYS = ["res", "hdr", "vcodec", "acodec", "version", "lang", "sub", "gb", "year", "genre", "note", "plat"];
+const FILE_KEYS = ["res", "hdr", "vcodec", "acodec", "version", "lang", "sub", "gb", "year", "genre", "note", "plat", "fit"];
 // « + filtre » (maquette filt) : critères par groupe.
 const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", "hdr", "vcodec", "acodec", "lang", "sub", "version", "gb"]], [L("Titre"), ["year", "genre", "note"]],
-  [L("Gestion"), ["plat"]]]);
+  [L("Gestion"), ["fit", "plat"]]]);
 // Mes filtres : filtres de la Médiathèque enregistrés dans la base (nom et adresse de la liste).
 const SAVED = { list: /** @type {{id: number, name: string, query: string}[]} */ ([]) };
 const noFile = () => Object.fromEntries(FILE_KEYS.map((k) => [k, []]));
@@ -227,7 +227,7 @@ function listParams(extra = {}) {
 // Sélection de la Médiathèque (tags en lot, plus bas) : déclarée ici, setTab la lit dès le démarrage.
 const SEL = { on: false, ids: /** @type {Set<string>} */ (new Set()), sizes: /** @type {Map<string, number>} */ (new Map()),
   arr: false, page: /** @type {Map<string, any>} */ (new Map()), lot: false };
-const SORTS = ["alpha", "added", "year", "year_asc"];
+const SORTS = ["alpha", "added", "year", "year_asc", "size", "excess"];
 let lastTotal = 0;
 
 function readUrl() {
@@ -492,7 +492,8 @@ const ST_NAMES = { todo: L("À traiter"), redhead: L("Importée"), done: L("Remp
 const tagName = (t) => (t === NO_TAG ? L("Aucun tag") : t);
 const FILE_NAMES = { res: L("Résolution"), hdr: L("HDR"), vcodec: L("Codec vidéo"), acodec: L("Codec audio"), version: L("Version"),
   lang: L("Langue audio"), sub: L("Sous-titres"), gb: L("Taille"), year: L("Année"), genre: L("Genre"), note: L("Note"),
-  plat: L("Plateforme") };
+  plat: L("Plateforme"), fit: L("Taille attendue") };
+const FIT_NAMES = { over: L("Trop gros"), ok: L("Dans la cible") };
 const GB_NAMES = { lt5: L("Moins de 5 Go"), "5-20": L("5 à 20 Go"), "20-50": L("20 à 50 Go"), "50-100": L("50 à 100 Go"), gt100: L("Plus de 100 Go") };
 const NOTE_NAMES = { 8: L("8 et plus"), 7: L("7 à 8"), 6: L("6 à 7"), lt6: L("Moins de 6"), none: L("Sans note") };
 const PLAT_NAMES = /** @type {Record<string, string>} */ ({});  // nom des plateformes, donné par la liste
@@ -513,6 +514,7 @@ function fileValue(k, v) {
   if (k === "year") return v === "none" ? L("Sans année") : v === "old" ? L("Avant 1970") : L`Années ${v}`;
   if (k === "genre" && v === "none") return L("Sans genre");
   if (k === "plat") return v === "none" ? L("Aucune") : PLAT_NAMES[v] || v;
+  if (k === "fit") return FIT_NAMES[v] || v;
   return v;
 }
 
@@ -2988,6 +2990,7 @@ async function loadSettings() {
   }
   renderLangs();
   renderPlatforms(s.streaming_tags || {});
+  renderSizeTargets(s.size_targets);
   if (s.scan_cron) form.elements.scan_every.value = "cron";
   cronField();
   renderTagsets();
@@ -3063,6 +3066,7 @@ form.addEventListener("submit", guard(async (e) => {
     } else patch[el_.name] = el_.type === "checkbox" ? el_.checked : el_.value;
   }
   patch.streaming_tags = platformsPatch();
+  patch.size_targets = sizeTargetsPatch();
   if (form.elements.scan_every.value === "cron") {
     if (!/^\S+(\s+\S+){4}$/.test(String(patch.scan_cron).trim())) throw new Error(L("Planning cron : cinq champs attendus, ex. « 0 4 * * * »"));
     patch.scan_every = 0;
@@ -4487,6 +4491,28 @@ function renderPlatforms(map) {
   $("#plats").replaceChildren(...Object.entries(PLATFORMS).map(([k, name]) => el("li", {},
     el("label", { class: "check" }, el("input", { type: "checkbox", class: "sw", role: "switch", "data-plat": k, checked: k in map }), " ", name),
     el("input", { "data-plat-tag": k, value: map[k] || k, maxlength: 40, "aria-label": L`Tag posé pour ${name}`, autocomplete: "off" }))));
+}
+// Réglages › Analyse des fichiers : taille attendue d'un fichier par résolution et codec, pour un film et pour un
+// épisode (demande du 22 décembre 2026). Au-delà : « Trop gros » dans la Médiathèque. Case vide : pas de limite.
+const SZT_RES = ["4K", "1080p", "720p", "SD"], SZT_CODECS = ["H.264", "H.265", "AV1"];
+function renderSizeTargets(map) {
+  const table = (kind, title) => el("table", { class: "szt-t" },
+    el("caption", {}, title),
+    el("thead", {}, el("tr", {}, el("th", { scope: "col" }, el("span", { class: "sr-only" }, L("Résolution"))),
+      ...SZT_CODECS.map((c) => el("th", { scope: "col" }, c)))),
+    el("tbody", {}, ...SZT_RES.map((r) => el("tr", {}, el("th", { scope: "row" }, r),
+      ...SZT_CODECS.map((c) => el("td", {}, el("input", { type: "number", inputmode: "decimal", min: "0.1", max: "1000", step: "0.1",
+        "data-st": `${kind}|${r}|${c}`, value: map?.[kind]?.[`${r}|${c}`] ?? "", placeholder: "–",
+        "aria-label": L`${title}, ${r} ${c} (Go)` })))))));
+  $("#szt").replaceChildren(table("movie", L("Film")), table("episode", L("Épisode de série")));
+}
+function sizeTargetsPatch() {
+  const out = { movie: {}, episode: {} };
+  for (const i of document.querySelectorAll("#szt input[data-st]")) {
+    const [kind, r, c] = i.dataset.st.split("|");
+    if (i.value.trim()) out[kind][`${r}|${c}`] = Number(i.value.replace(",", "."));
+  }
+  return out;
 }
 function platformsPatch() {
   const out = {};

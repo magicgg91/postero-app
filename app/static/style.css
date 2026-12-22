@@ -1553,3 +1553,13 @@ body:not([data-tab="items"]) #f-view { display:none; }
 @media (min-width:1000px) { .fx[data-k="saved"] .fx-pop { left:auto; right:0; } }
 .fx-star { white-space:nowrap; font-weight:600; text-decoration:none; margin-left:auto; }
 @media (max-width:999px) { .fx-save input { font-size:16px; } .fx-star { display:none; } }
+
+/* Réglages › Analyse des fichiers : taille attendue par résolution et codec (film, épisode). */
+.szt { display:flex; flex-wrap:wrap; gap:16px 28px; margin-top:6px; }
+.szt-t { border-collapse:collapse; }
+.szt-t caption { text-align:left; font-weight:600; padding-bottom:6px; }
+.szt-t th { font-weight:500; color:var(--muted); font-size:12.5px; padding:2px 6px; text-align:left; }
+.szt-t thead th { text-align:center; }
+.szt-t td { padding:3px; }
+.szt-t input { width:72px; text-align:right; font-variant-numeric:tabular-nums; }
+@media (max-width:999px) { .szt { display:grid; } .szt-t input { width:100%; min-width:64px; font-size:16px; } .szt-t { width:100%; } }
