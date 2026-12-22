@@ -1,5 +1,6 @@
 """Faux serveur Emby pour le test de bout en bout (tests/e2e) : quelques films, séries, saisons et une collection,
-des affiches générées. Aucune donnée réelle, aucun accès réseau."""
+des affiches générées. Et un faux Radarr (API v3, mêmes films) pour la page Tags. Aucune donnée réelle, aucun accès
+réseau."""
 import io
 import random
 
@@ -10,7 +11,8 @@ app = FastAPI()
 NAMES = ["Alien", "Amélie", "Arrival", "Avatar", "Coco", "Drive", "Dune", "Fargo", "Gravity", "Heat", "Her",
          "Inception", "Interstellar", "Jaws", "Joker", "Logan", "Memento", "Nope", "Parasite", "Soul", "Tenet", "Up"]
 MOVIES = [{"Id": str(100 + i), "Type": "Movie", "Name": n, "ProductionYear": 1990 + i, "Path": f"/media/films/{n}/{n}.mkv",
-           "DateCreated": f"2026-{1 + i % 12:02d}-{1 + i % 27:02d}T10:00:00Z", "ImageTags": {"Primary": "t"} if i % 7 else {}}
+           "DateCreated": f"2026-{1 + i % 12:02d}-{1 + i % 27:02d}T10:00:00Z", "ImageTags": {"Primary": "t"} if i % 7 else {},
+           "ProviderIds": {"Tmdb": str(1000 + i)}}
           for i, n in enumerate(NAMES)]
 MOVIES[0]["MediaStreams"] = [{"Type": "Video", "Width": 3840, "Height": 2160, "VideoRange": "HDR", "DisplayTitle": "4K HDR"}]
 SHOWS = []
@@ -66,3 +68,54 @@ async def upload_image(iid: str, request: Request):
 @app.post("/emby/Items/{iid}/Refresh")
 def refresh(iid: str):
     return Response(status_code=204)
+
+
+# --- faux Radarr : les films d'Emby, trois tags ---------------------------------------------------------------------
+TAGS = [{"id": 1, "label": "keep"}, {"id": 2, "label": "delete"}, {"id": 3, "label": "a-voir"}]
+RADARR = [{"id": i + 1, "title": m["Name"], "year": m["ProductionYear"], "tmdbId": 1000 + i, "tags": [[1], [2], [], [1, 3]][i % 4],
+           "sizeOnDisk": (4 + i % 9) * 10**9, "titleSlug": m["Name"].lower(), "path": m["Path"]} for i, m in enumerate(MOVIES)]
+
+
+@app.get("/api/v3/system/status")
+def radarr_status():
+    return {"appName": "Radarr", "version": "5.14.0"}
+
+
+@app.get("/api/v3/tag")
+def radarr_tags():
+    return TAGS
+
+
+@app.post("/api/v3/tag", status_code=201)
+async def radarr_tag_new(request: Request):
+    t = {"id": max(x["id"] for x in TAGS) + 1, "label": (await request.json())["label"]}
+    TAGS.append(t)
+    return t
+
+
+@app.put("/api/v3/tag/{tid}", status_code=202)
+async def radarr_tag_rename(tid: int, request: Request):
+    t = next(x for x in TAGS if x["id"] == tid)
+    t["label"] = (await request.json())["label"]
+    return t
+
+
+@app.delete("/api/v3/tag/{tid}")
+def radarr_tag_delete(tid: int):
+    TAGS[:] = [x for x in TAGS if x["id"] != tid]
+    return {}
+
+
+@app.get("/api/v3/movie")
+def radarr_movies():
+    return RADARR
+
+
+@app.put("/api/v3/movie/editor", status_code=202)
+async def radarr_editor(request: Request):
+    b = await request.json()
+    for m in RADARR:
+        if m["id"] in b["movieIds"]:
+            t = set(m["tags"])
+            m["tags"] = sorted(t | set(b["tags"]) if b["applyTags"] == "add" else t - set(b["tags"]))
+    return []

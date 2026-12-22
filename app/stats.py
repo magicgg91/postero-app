@@ -243,7 +243,32 @@ def overview(kind: str = "all", by: str = "size") -> dict:
             "platform_known": platform_known,
             "rings": {k: _ring(rows, k, by) for k in RINGS},
             "analysis": analysis.status(), "analysis_enabled": bool(config.load().get("analysis_enabled")),
-            "history": db.history_points(), "libraries": db.meta_get("libraries") or []}
+            "history": db.history_points(), "libraries": db.meta_get("libraries") or [], "tags": tag_bars(rows, by)}
+
+
+def tag_bars(rows: list[dict], by: str) -> dict | None:
+    """Carte « Tags » des Statistiques : nombre de titres et taille par tag (un titre en porte plusieurs : des
+    barres, pas un anneau), et les titres de Radarr et Sonarr sans tag. None : ni Radarr ni Sonarr."""
+    if not tags.configured():
+        return None
+    cfg = config.load()
+    auto = {v: k for k, v in (cfg.get("streaming_tags") or {}).items()}
+    c: dict[str, dict] = {}
+    none = {"count": 0, "size": 0}
+    for r in rows:
+        if not r.get("service"):
+            continue
+        for t in r["tags"] or [None]:
+            d = none if t is None else c.setdefault(t, {"label": t, "count": 0, "size": 0})
+            d["count"] += 1
+            d["size"] += r["size"] or 0
+    key = "size" if by == "size" else "count"
+    out = sorted(c.values(), key=lambda d: (-d[key], -d["count"], d["label"]))
+    for d in out:
+        p = auto.get(d["label"])
+        d["auto"] = streaming.PLATFORMS[p][0] if p in streaming.PLATFORMS else None
+    return {"tags": out, "none": none, "include": cfg.get("recoverable_include") or [],
+            "exclude": cfg.get("recoverable_exclude") or []}
 
 
 def rules(cfg: dict, include=None, exclude=None) -> dict:

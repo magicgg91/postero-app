@@ -4441,7 +4441,33 @@ $("#mf-tagadd").addEventListener("submit", guard(async (e) => {
   $("#mf-tagin").value = "";
 }));
 
-// Page Tags : chaque tag, s'il est posé par le scan (plateforme) ou à la main, ses titres et leur taille.
+// Page Tags (maquette tags2 validée le 22 décembre 2026) : la liste des tags de Radarr et Sonarr, leurs titres et
+// leur taille ; « Voir dans la Médiathèque », renommer, supprimer, « Nouveau tag ». La pose en masse se fait depuis la
+// sélection de la Médiathèque. Un tag de plateforme (icône) est posé et retiré par le scan.
+/** Icône en traits (24 × 24) : d est le tracé, circle un rond [cx, cy, r]. @param {string} d @param {number[]} [circle] */
+function strokeIcon(d, circle) {
+  const svg = document.createElementNS(SVGNS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("class", "ico");
+  const p = document.createElementNS(SVGNS, "path");
+  p.setAttribute("d", d);
+  svg.append(p);
+  if (circle) {
+    const c = document.createElementNS(SVGNS, "circle");
+    c.setAttribute("cx", String(circle[0])); c.setAttribute("cy", String(circle[1])); c.setAttribute("r", String(circle[2]));
+    svg.append(c);
+  }
+  return svg;
+}
+const ICO_STREAM = () => strokeIcon("M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5", [12, 12, 2]);
+const ICO_EDIT = () => strokeIcon("M17 3a2.85 2.85 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z");
+const ICO_DEL = () => strokeIcon("M18 6 6 18M6 6l12 12");
+// Puce d'un tag : rouge s'il compte dans la place récupérable, vert s'il l'exclut (Réglages › Streaming).
+function tagChip(label, o) {
+  const cls = o.include?.includes(label) ? " t-inc" : o.exclude?.includes(label) ? " t-exc" : "";
+  return el("span", { class: "tchip" + cls }, label);
+}
+const autoChip = (name) => el("span", { class: "tchip auto", title: L("Tag de plateforme : posé et retiré par le scan d'après la dispo en streaming") }, ICO_STREAM(), name);
+const TG = { edit: "" };
 async function loadTags() {
   const o = await api("/api/tags");
   renderTags(o);
@@ -4451,7 +4477,7 @@ function renderTags(o) {
   const s = o.sync || {};
   $("#tags-sub").textContent = !on ? L("Radarr et Sonarr ne sont pas configurés.")
     : o.running ? L("Lecture de Radarr et Sonarr en cours…")
-    : s.at ? L`${nt(o.total.count, "{n} titre", "{n} titres")} dans Radarr et Sonarr · relus ${lowerDay(ago(s.at))}` : L("Pas encore relus.");
+    : [L("Radarr et Sonarr"), nt(o.tags.length, "{n} tag", "{n} tags"), s.at ? L`relus ${lowerDay(ago(s.at))}` : L("pas encore relus")].join(" · ");
   $("#tags-sync").disabled = !on || o.running;
   $("#tags-new").disabled = !on;
   if (!on) {
@@ -4459,21 +4485,51 @@ function renderTags(o) {
       el("button", { type: "button", class: "link", onclick: () => guard(openConn)("radarr") }, L("Ouvrir les réglages"))));
     return;
   }
-  const go = (tag) => () => goList("", "all", false, { tag });
-  const row = (label, managed, n, bytes, tag) => el("tr", {},
-    el("th", { scope: "row" }, el("button", { type: "button", class: "link", onclick: go(tag), disabled: !n }, label)),
-    el("td", {}, managed), el("td", { class: "num" }, fmt(n)), el("td", { class: "num" }, n ? size(bytes) : ""));
+  const rename = (t) => guard(async (e) => {
+    e.preventDefault();
+    const v = /** @type {HTMLInputElement} */ (e.target.elements.label).value.trim();
+    TG.edit = "";
+    if (!v || v === t.label) return renderTags(o);
+    const r = await api(`/api/tags/${encodeURIComponent(t.label)}`, { method: "PUT", json: { label: v } });
+    toast(L`Tag ${t.label} renommé en ${r.label}`, true);
+    renderTags(r);
+  });
+  const remove = (t) => guard(async () => {
+    const msg = [L`Supprimer le tag ${t.label} dans Radarr et Sonarr ?`,
+      t.count ? L`Il est retiré de ${nt(t.count, "{n} titre", "{n} titres")}.` : "",
+      t.auto ? L`Le scan le reposera tant que ${t.auto} est cochée dans Réglages › Streaming.` : ""].filter(Boolean).join(" ");
+    if (!confirm(msg)) return;
+    const r = await api(`/api/tags/${encodeURIComponent(t.label)}`, { method: "DELETE" });
+    toast(L`Tag ${r.label} supprimé`, true);
+    renderTags(r);
+  });
+  const row = (t) => {
+    const editing = TG.edit === t.label;
+    const name = editing
+      ? el("form", { class: "tg-ren", onsubmit: rename(t) },
+        el("input", { name: "label", value: t.label, maxlength: 40, required: true, autocomplete: "off", spellcheck: "false",
+          "aria-label": L`Nouveau nom du tag ${t.label}`, onkeydown: (e) => { if (e.key === "Escape") { e.stopPropagation(); TG.edit = ""; renderTags(o); } } }),
+        el("button", { type: "submit", class: "small primary" }, L("Renommer")),
+        el("button", { type: "button", class: "small", onclick: () => { TG.edit = ""; renderTags(o); } }, L("Annuler")))
+      : el("span", { class: "tg-name" }, tagChip(t.label, o), t.auto ? autoChip(t.auto) : "");
+    return el("tr", {},
+      el("th", { scope: "row" }, name),
+      el("td", { class: "num" }, fmt(t.count)),
+      el("td", { class: "num" }, t.count ? size(t.size) : "—"),
+      el("td", { class: "tg-act" }, el("div", { class: "tg-acts" },
+        el("button", { type: "button", class: "link", disabled: !t.count, onclick: () => goList("", "all", false, { tag: t.label }) }, L("Voir dans la Médiathèque")),
+        el("button", { type: "button", class: "tg-btn", title: L("Renommer"), "aria-label": L`Renommer ${t.label}`,
+          onclick: () => { TG.edit = t.label; renderTags(o); $("#tags-body .tg-ren input")?.focus(); } }, ICO_EDIT()),
+        el("button", { type: "button", class: "tg-btn danger", title: L("Supprimer"), "aria-label": L`Supprimer ${t.label}`, onclick: remove(t) }, ICO_DEL()))));
+  };
   const table = el("table", { class: "tags-table" },
-    el("thead", {}, el("tr", {}, ...[L("Tag"), L("Géré"), L("Titres"), L("Taille")].map((h, i) => el("th", { scope: "col", class: i > 1 ? "num" : "" }, h)))),
-    el("tbody", {}, ...o.tags.map((t) => row(t.label, t.auto ? el("span", { class: "chip auto" }, L`Auto · ${t.auto}`) : L("À la main"), t.count, t.size, t.label)),
-      row(L("Aucun tag"), "", o.none.count, o.none.size, NO_TAG)));
-  const ch = s.changes || [];
-  const changes = el("section", { class: "tags-changes", "aria-labelledby": "tags-ch-h" }, el("h3", { id: "tags-ch-h" }, L("Dernière relecture")),
-    s.error ? el("p", { class: "err" }, s.error) : "",
-    ch.length ? el("ul", {}, ...ch.map((c) => el("li", {}, el("b", {}, `${c.op === "+" ? "+" : "−"} ${c.tag}`), " ",
-      nt(c.count, "{n} titre", "{n} titres"), el("span", { class: "muted" }, ` · ${c.titles.join(", ")}${c.count > c.titles.length ? "…" : ""}`))))
-      : el("p", { class: "muted" }, L("Aucun tag de plateforme changé.")));
-  $("#tags-body").replaceChildren(el("div", { class: "tags-wrap" }, table), changes);
+    el("thead", {}, el("tr", {}, el("th", { scope: "col" }, L("Tag")), el("th", { scope: "col", class: "num" }, L("Titres")),
+      el("th", { scope: "col", class: "num" }, L("Taille")), el("th", { scope: "col" }, el("span", { class: "sr-only" }, L("Actions"))))),
+    el("tbody", {}, ...o.tags.map(row)));
+  const note = el("p", { class: "muted tags-note" }, L("Pour poser ou retirer un tag sur des titres : choisissez-les dans la Médiathèque, puis « Tags »."),
+    o.tags.some((t) => t.auto) ? el("span", {}, " ", ICO_STREAM(), " ", L("Tag de plateforme : posé et retiré par le scan d'après la dispo en streaming.")) : "",
+    s.error ? el("span", { class: "err" }, " ", s.error) : "");
+  $("#tags-body").replaceChildren(o.tags.length ? el("div", { class: "tags-wrap" }, table) : el("p", { class: "muted" }, L("Aucun tag.")), note);
   if (o.running) setTimeout(() => { if (document.body.dataset.tab === "tags") guard(loadTags)(); }, 3000);
 }
 $("#tags-sync").addEventListener("click", guard(async () => renderTags(await api("/api/tags/sync", { method: "POST" }))));
@@ -4746,6 +4802,28 @@ function stCard(key, title, vocab, o) {
         el("td", { class: "st-v" }, stVal(s.value)), el("td", {}, pctTxt(s.pct))))))));
   return card;
 }
+// Carte « Tags » (maquette tagstats) : un titre peut porter plusieurs tags, donc des barres et pas un anneau. Un clic
+// ouvre la Médiathèque filtrée sur le tag (et sur Films ou Séries si la page l'est).
+function stTags(o) {
+  const b = o.tags;
+  if (!b || (!b.tags.length && !b.none.count)) return "";
+  const metric = ST.by === "size" && o.sized ? "size" : "count";
+  const rows = [...b.tags, { label: NO_TAG, ...b.none }];
+  const max = Math.max(1, ...rows.map((t) => t[metric]));
+  const type = ST.kind === "all" ? "" : ST.kind;
+  const row = (t) => {
+    const none = t.label === NO_TAG;
+    const txt = `${size(t.size)} · ${fmt(t.count)}`;
+    return el("li", {}, el("button", { type: "button", class: "tb-row", disabled: !t.count,
+      onclick: () => goList("", "all", false, { tag: t.label, type }) },
+      none ? el("span", { class: "tb-none" }, L("sans tag")) : tagChip(t.label, b),
+      el("span", { class: "tb-track", "aria-hidden": "true" }, el("span", { class: "tb-fill" + (none ? " none" : ""), style: `width:${(t[metric] / max * 100).toFixed(1)}%` })),
+      el("span", { class: "tb-v" }, txt, el("span", { class: "sr-only" }, " ", t.count > 1 ? L("titres") : L("titre")))));
+  };
+  return el("section", { class: "st-card st-tags", "aria-labelledby": "st-h-tags" },
+    el("div", { class: "st-card-head" }, el("h3", { id: "st-h-tags" }, L("Tags"))),
+    el("ul", { class: "tb-list" }, ...rows.map(row)));
+}
 function stHistory(o) {
   const body = $("#st-hist-body"), metric = ST.by === "size" ? "size" : "n";
   const since = ST.range ? Date.now() / 1000 - ST.range * 86400 : 0;
@@ -4829,6 +4907,7 @@ function renderStats() {
   note.replaceChildren(...parts);
   note.hidden = !parts.length;
   $("#st-rings").replaceChildren(...ST_RINGS.map(([k, t, v]) => stCard(k, t, v, o)));
+  $("#st-tags").replaceChildren(stTags(o));
   stHistory(o);
   clearTimeout(ST.timer);
   if (a.running) ST.timer = setTimeout(() => { if (document.body.dataset.tab === "stats") guard(loadStats)(); }, 4000);

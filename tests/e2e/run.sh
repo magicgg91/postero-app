@@ -16,4 +16,8 @@ node tests/e2e/a11y.mjs setup
 H=(-H "Content-Type: application/json" -H "Origin: http://127.0.0.1:8100" -u "$E2E_USER:$E2E_PW")
 curl -sf -X PUT http://127.0.0.1:8100/api/settings "${H[@]}" -d '{"emby_url":"http://127.0.0.1:8196","emby_key":"essai"}' -o /dev/null
 curl -sf -X POST http://127.0.0.1:8100/api/scan "${H[@]}" -o /dev/null
+# Faux Radarr (même serveur) : la page Tags et la carte « Tags » des Statistiques
+curl -sf -X PUT http://127.0.0.1:8100/api/settings "${H[@]}" -d '{"radarr_url":"http://127.0.0.1:8196","radarr_key":"essai"}' -o /dev/null
+curl -sf -X POST http://127.0.0.1:8100/api/tags/sync "${H[@]}" -o /dev/null
+for _ in $(seq 1 30); do curl -sf http://127.0.0.1:8100/api/tags "${H[@]}" | grep -q '"running":false' && break; sleep 0.5; done
 node tests/e2e/a11y.mjs

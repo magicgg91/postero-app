@@ -148,7 +148,16 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.goto(BASE + "/");
     await menu("[data-tab=stats]");
     await page.waitForSelector("#st-rings .st-card");
+    await page.waitForSelector("#st-tags .tb-row");
     await audit(page, `${tag}, Statistiques`);
+
+    await page.goto(BASE + "/");
+    await menu("[data-tab=tags]");  // page Tags (faux Radarr) : la liste, puis un renommage ouvert
+    await page.waitForSelector("#tags-body .tags-table");
+    await audit(page, `${tag}, Tags`);
+    await page.click('#tags-body button[aria-label$=" keep"].tg-btn');
+    await page.waitForSelector("#tags-body .tg-ren input");
+    await audit(page, `${tag}, Tags, renommer`);
 
     await page.goto(BASE + "/");
     await menu("[data-tab=stream]");

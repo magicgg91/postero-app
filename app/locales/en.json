@@ -1421,7 +1421,28 @@
   "Taille attendue": "Expected size",
   "Trop gros": "Too large",
   "{0}, {1} {2} (Go)": "{0}, {1} {2} (GB)",
-  "Épisode de série": "Series episode"
+  "Épisode de série": "Series episode",
+  "Actions": "Actions",
+  "Aucun tag.": "No tags.",
+  "Il est retiré de {0}.": "It is removed from {0}.",
+  "Le scan le reposera tant que {0} est cochée dans Réglages › Streaming.": "The scan will add it back as long as {0} is ticked in Settings › Streaming.",
+  "Nouveau nom du tag {0}": "New name for tag {0}",
+  "Pour poser ou retirer un tag sur des titres : choisissez-les dans la Médiathèque, puis « Tags ».": "To add or remove a tag on titles: select them in the Library, then \"Tags\".",
+  "Renommer {0}": "Rename {0}",
+  "Supprimer le tag {0} dans Radarr et Sonarr ?": "Delete tag {0} in Radarr and Sonarr?",
+  "Supprimer {0}": "Delete {0}",
+  "Tag de plateforme : posé et retiré par le scan d'après la dispo en streaming": "Platform tag: added and removed by the scan based on streaming availability",
+  "Tag de plateforme : posé et retiré par le scan d'après la dispo en streaming.": "Platform tag: added and removed by the scan based on streaming availability.",
+  "Tag {0} renommé en {1}": "Tag {0} renamed to {1}",
+  "Tag {0} supprimé": "Tag {0} deleted",
+  "Voir dans la Médiathèque": "View in Library",
+  "pas encore relus": "not read yet",
+  "relus {0}": "read {0}",
+  "sans tag": "no tag",
+  "{n} tag": "{n} tag",
+  "{n} tags": "{n} tags",
+  "titres": "titles",
+  "titre": "title"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
@@ -1621,6 +1642,9 @@
   "Donnez un nom au filtre": "Give the filter a name",
   "Filtre invalide": "Invalid filter",
   "{n} filtres au plus : supprimez-en un d'abord": "{n} filters at most: delete one first",
-  "Filtre inconnu": "Unknown filter"
+  "Filtre inconnu": "Unknown filter",
+  "Le tag {label} existe déjà dans {name}": "Tag {label} already exists in {name}",
+  "Tag inconnu : {label}": "Unknown tag: {label}",
+  "{name} refuse de supprimer ce tag : il sert encore ailleurs (indexeur, profil, liste…)": "{name} refuses to delete this tag: it is still used elsewhere (indexer, profile, list…)"
  }
 }
