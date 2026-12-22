@@ -1,5 +1,6 @@
 """Routes : scan, liste et fiche des titres, propositions des sources (TMDB, ThePosterDB, Fanart.tv)."""
 import io
+import time
 import urllib.parse
 from typing import Literal
 
@@ -261,10 +262,29 @@ def item_detail(item_id: str):
             "media": stats.media_files(it, cfg)}
 
 
+_SID_TRY = {"at": 0.0}
+
+
+def _server_id(cfg: dict) -> str | None:
+    """Identifiant du serveur multimédia : lu au scan ; s'il manque (aucun scan depuis la mise à jour), lu ici,
+    une fois, puis gardé. Un échec ne réessaie pas avant 10 minutes."""
+    sid = db.meta_get("server_id")
+    if sid or not cfg.get("emby_url") or time.time() - _SID_TRY["at"] < 600:
+        return sid
+    _SID_TRY["at"] = time.time()
+    try:
+        sid = deps.make_emby(cfg).server_id()
+    except Exception:  # noqa: BLE001 : serveur injoignable ; la fiche s'affiche sans ce lien
+        return None
+    if sid:
+        db.meta_set("server_id", sid)
+    return sid
+
+
 def _links(it: dict, cfg: dict) -> dict:
-    """Liens de la fiche vers le titre dans le serveur multimédia (son identifiant est lu au scan) et dans Seerr."""
+    """Liens de la fiche vers le titre dans le serveur multimédia et dans Seerr."""
     out = {}
-    base, sid, kind = (cfg.get("emby_url") or "").rstrip("/"), db.meta_get("server_id"), config.server_kind(cfg.get("server_kind"))
+    base, sid, kind = (cfg.get("emby_url") or "").rstrip("/"), _server_id(cfg), config.server_kind(cfg.get("server_kind"))
     if base and sid:
         iid = urllib.parse.quote(str(it["id"]), safe="")
         out["server"] = {"name": config.server_name(cfg), "url": (
