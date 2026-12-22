@@ -19,7 +19,12 @@ def conn():
         with c:
             yield c
     finally:
+        if c.total_changes:
+            WRITES[0] += 1
         c.close()
+
+
+WRITES = [0]  # écritures de ce processus (cache des titres des Statistiques, avec l'heure de modification de la base)
 
 
 def init() -> None:

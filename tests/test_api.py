@@ -2530,9 +2530,16 @@ def test_statistiques_et_analyse_des_fichiers(env, monkeypatch):
     assert stats.season_episode("/tv/Show/Specials/Show.S00E04.mkv") == (0, 4)
     assert client.get("/api/items/21").json()["media"] is None  # une saison : la fiche de sa série
     # Liens de la fiche : le serveur multimédia (identifiant lu au scan), Seerr (avec sa clé)
+    from app.routes import items as r_items
     db.meta_set("server_id", None)
     config.save({**config.load(), "server_kind": "emby"})
+    r_items._SID_TRY["at"] = 0
+    monkeypatch.setattr(Emby, "server_id", lambda self: None)  # serveur sans identifiant : pas de lien
     assert client.get("/api/items/10").json()["links"] == {}
+    monkeypatch.setattr(Emby, "server_id", lambda self: "lu")  # pas encore de scan : lu par la fiche, après 10 min
+    assert client.get("/api/items/10").json()["links"] == {}
+    r_items._SID_TRY["at"] = 0
+    assert "serverId=lu" in client.get("/api/items/10").json()["links"]["server"]["url"] and db.meta_get("server_id") == "lu"
     db.meta_set("server_id", "srv1")
     config.save({**config.load(), "seerr_url": "http://seerr.lan:5055/", "seerr_key": "s"})
     ln = client.get("/api/items/10").json()["links"]
@@ -2756,3 +2763,28 @@ def test_mes_filtres(env):
     assert client.delete(f"/api/filters/{f[0]['id']}").status_code == 404
     # Plex : genres et note du public, comme Emby les donne
     assert plex._genres_rating({"Genre": [{"tag": "Drame"}], "audienceRating": 7.5}) == {"Genres": ["Drame"], "CommunityRating": 7.5}
+
+
+def test_titres_des_statistiques_gardes(env):
+    """Statistiques : les titres sont gardés tant que la base et les réglages n'ont pas changé ; un clic sur un filtre
+    ne relit rien. Toute écriture (de ce processus ou d'un autre) les fait relire ; un journal WAL vide, non."""
+    from app import stats
+    client, *_ = env
+    client.post("/api/scan")
+    a = stats.titles()
+    assert stats.titles() is a  # gardés
+    wal = config.DATA_DIR / "app.db-wal"
+    existed = wal.exists()
+    if not existed:
+        wal.touch()  # deux lectures qui se chevauchent : journal vide, rien n'a changé
+    assert stats.titles() is a
+    if not existed:
+        wal.unlink()
+    stats.snapshot()  # le relevé du jour n'efface pas le cache (il suit chaque scan)
+    assert stats.titles() is a
+    db.meta_set("arr_tags", {"radarr": {"1": "keep"}})  # une écriture : relus
+    b = stats.titles()
+    assert b is not a and b == a
+    config.save({"size_targets": {"movie": {"1080p|H.264": 9}}})  # un réglage qui compte : relus
+    assert stats.titles() is not b
+    assert client.get("/api/stats?filters=" + '{"res":["4K"]}').status_code == 200

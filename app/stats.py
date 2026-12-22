@@ -20,15 +20,16 @@ UNKNOWN = "?"  # valeur inconnue (fichier non lu) : tranche grise « Inconnu » 
 OFFERS_MAX_AGE = 30 * 86400
 
 
-def _offers(it: dict, cfg: dict, tmdb_id=None) -> list[str] | None:
+def _offers(it: dict, cfg: dict, tmdb_id=None, kept: dict | None = None) -> list[str] | None:
     """Noms des offres d'un titre gardées par la synchronisation des tags ; None quand elles n'ont pas été lues
     (titre absent de Radarr et Sonarr, ni TMDB ni Seerr). tmdb_id : numéro de Radarr ou Sonarr, si le serveur
-    multimédia n'en a pas."""
+    multimédia n'en a pas. kept : toutes les offres gardées (db.stream_all), lues une fois pour toute une liste."""
     tmdb_id = it.get("tmdb") or tmdb_id
     if not tmdb_id:
         return None
     kind = "movie" if it["type"] == "Movie" else "tv"
-    return db.stream_get(f"{kind}:{int(tmdb_id)}:{cfg.get('streaming_country') or 'FR'}", OFFERS_MAX_AGE)
+    key = f"{kind}:{int(tmdb_id)}:{cfg.get('streaming_country') or 'FR'}"
+    return kept.get(key) if kept is not None else db.stream_get(key, OFFERS_MAX_AGE)
 
 
 def _platform(names: list[str] | None) -> str | None:
@@ -42,14 +43,47 @@ def _platform(names: list[str] | None) -> str | None:
     return next((streaming.PLATFORMS[k][0] for k in streaming.PLATFORMS if k in found), "other")
 
 
+_TITLES_CACHE: dict = {}
+TITLES_TTL = 600  # au plus 10 min : les offres de streaming gardées finissent par expirer
+
+
+def _titles_key(cfg: dict) -> tuple:
+    """Clé du cache des titres : la base (heure de modification de app.db et de son journal WAL, changée par toute
+    écriture, de ce processus ou d'un autre ; une lecture ne la change pas) et les réglages qui comptent. Un journal
+    vide ne compte pas : il apparaît dès que deux lectures se chevauchent, sans que rien n'ait changé."""
+    stamp = []
+    for name in ("app.db", "app.db-wal"):
+        try:
+            st = (config.DATA_DIR / name).stat()
+            stamp.append((st.st_mtime_ns, st.st_size) if st.st_size else None)
+        except OSError:
+            stamp.append(None)
+    conf = json.dumps({k: cfg.get(k) for k in ("skip_libraries", "size_targets", "streaming_country")},
+                      sort_keys=True, default=str)
+    return str(config.DATA_DIR), db.WRITES[0], tuple(stamp), conf
+
+
 def titles(cfg: dict | None = None) -> list[dict]:
-    """Films et séries avec leur taille, leurs fichiers et leurs valeurs (la plus fréquente des épisodes d'une série)."""
+    """Films et séries avec leur taille, leurs fichiers et leurs valeurs (la plus fréquente des épisodes d'une série).
+    Gardés tant que la base et les réglages n'ont pas changé : un clic sur un filtre des Statistiques ne relit rien.
+    La liste rendue est partagée : ne pas la modifier."""
     cfg = cfg or config.load()
+    key = _titles_key(cfg)
+    hit = _TITLES_CACHE.get("key") == key and time.time() - _TITLES_CACHE["ts"] < TITLES_TTL
+    if hit:
+        return _TITLES_CACHE["rows"]
+    out = _titles(cfg)
+    _TITLES_CACHE.update(key=key, ts=time.time(), rows=out)
+    return out
+
+
+def _titles(cfg: dict) -> list[dict]:
     skip = set(cfg.get("skip_libraries") or [])
     items = [i for i in db.all_items() if i["type"] in ("Movie", "Series") and i["library"] not in skip]
     files = db.files_by_item()
     arr = tags.index({i["id"]: i for i in items})
     targets = cfg.get("size_targets") or {}
+    kept = db.stream_all(OFFERS_MAX_AGE)
     out = []
     for it in items:
         a = arr.get(it["id"])
@@ -63,7 +97,7 @@ def titles(cfg: dict | None = None) -> list[dict]:
             raw = json.loads(it.get("tech") or "{}") if it.get("tech") else {}
             tech = {**raw, "langs": analysis.langs_simple(raw.get("langs"))} if raw else {}
             size, nfiles = (a["size"] or None) if a else None, None
-        names = _offers(it, cfg, a and a.get("tmdb"))
+        names = _offers(it, cfg, a and a.get("tmdb"), kept)
         found = streaming.platforms_of(names or [])
         hdr = tech.get("hdr") or ("SDR" if tech.get("res") else None)
         judged = fit([(f["tech"].get("res"), f["tech"].get("vcodec"), f["size"] or 0) for f in fs],
@@ -385,8 +419,19 @@ def snapshot() -> dict:
         data[kind] = {"n": len(part), "size": sum(r["size"] or 0 for r in part), "files": sum(r["files"] or 0 for r in part),
                       "rec": recoverable(part, ru)}
     now = time.time()
+    before = _titles_key(cfg)
     db.history_put(time.strftime("%Y-%m-%d", time.localtime(now)), now, data)
+    if _TITLES_CACHE.get("key") == before:  # le relevé ne change pas les titres : le cache reste bon après le scan
+        _TITLES_CACHE["key"] = _titles_key(cfg)
     return data
+
+
+def warm() -> None:
+    """Prépare les titres des Statistiques en tâche de fond (au démarrage) : la page s'ouvre tout de suite."""
+    try:
+        titles()
+    except Exception:  # noqa: BLE001 : seulement une avance ; la page refera le calcul
+        pass
 
 
 # --- Fiche du média (maquette B du 22 décembre 2026) : la fiche technique de chaque fichier, par saison ---------------
