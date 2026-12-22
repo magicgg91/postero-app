@@ -2748,7 +2748,7 @@ async function loadSettings() {
   }
   renderLangs();
   renderPlatforms(s.streaming_tags || {});
-  syncSegs(); srcBlocks();
+  syncSegs();
   settingsSummaries(s);
   toolSummaries().catch(() => {});
   savedKind = s.server_kind;
@@ -2986,7 +2986,7 @@ document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".view-w
 // Sur ordinateur, la même mécanique : le sommaire à gauche ouvre une partie à la fois (choix P1 du 8 décembre 2026),
 // avec son titre, Tester et Enregistrer en haut.
 const tocBtns = [...document.querySelectorAll(".set-toc button")];
-const FORM_SECS = ["set-conn", "set-emby", "set-sources", "set-stream", "set-files", "set-write", "set-notify"];
+const FORM_SECS = ["set-conn", "set-emby", "set-stream", "set-files", "set-write", "set-notify"];
 const wide = matchMedia("(min-width:1000px)");
 const SET_TEST = { "set-conn": [L("Tout tester"), "#cx-all"], "set-notify": [L("Envoyer un test"), "#notify-test"] };
 let pcPart = "set-conn";
@@ -3053,8 +3053,6 @@ $("#insp-layout").addEventListener("change", lookSummary);
 function settingsSummaries(s) {
   const every = { 0: L("scan à la main"), 1: L("scan toutes les heures"), 6: L("scan toutes les 6 h"), 12: L("scan toutes les 12 h"), 24: L("scan chaque jour"), 168: L("scan chaque semaine") };
   sum("emby", [(SERVERS[s.server_kind] || SERVERS.emby)[0], every[s.scan_every] || ""].filter(Boolean).join(" · "));
-  const src = [s.tmdb_enabled && s.tmdb_key_set && "TMDB", s.fanart_enabled && s.fanart_key_set && "Fanart.tv", s.tpdb_enabled && "ThePosterDB"].filter(Boolean);
-  sum("sources", src.length ? src.join(", ") : L("aucune source configurée"));
   const n = s.path_map.length, x = (s.exclude_dirs || []).length + (s.exclude_dirs_env || []).length;
   const plats = Object.keys(s.streaming_tags || {}).map((k) => PLATFORMS[k] || k);
   sum("stream", plats.length ? plats.join(", ") : L("aucun abonnement"));
@@ -3254,9 +3252,6 @@ function syncSegs() { document.querySelectorAll("select.has-seg").forEach((s) =>
 document.querySelectorAll("select[data-seg]").forEach(segmented);
 // Type de serveur : les libellés suivent le choix tout de suite (enregistré avec le reste des réglages).
 form.elements.server_kind.addEventListener("change", (e) => setServer(e.target.value, false));
-// Sources d'affiches : l'interrupteur sur la ligne du bloc ne le replie pas ; source coupée, réglages grisés.
-function srcBlocks() { document.querySelectorAll(".sec > .src-blk").forEach((d) => d.classList.toggle("off", !d.parentElement.querySelector(":scope > .sw").checked)); }
-document.querySelectorAll(".sec > .sw").forEach((i) => i.addEventListener("change", srcBlocks));
 
 
 // --- à propos et quoi de neuf (choix du 10 décembre 2026) ----------------------------------------------------------

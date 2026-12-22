@@ -320,7 +320,6 @@
       <h2 class="sm-h">Réglages</h2><div class="sm-grp">
         <button type="button" data-go="set-conn"><span class="sm-ic" style="background:#22c55e"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"></path></svg></span><span class="sm-tx"><b>Connexions</b><i id="sum-conn"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-emby"><span class="sm-ic" style="background:#3b82f6"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg></span><span class="sm-tx"><b>Scan et médiathèques</b><i id="sum-emby"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
-        <button type="button" data-go="set-sources"><span class="sm-ic" style="background:#a855f7"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="12" height="16" rx="2"></rect><path d="M8 21h10a2 2 0 0 0 2-2V7"></path></svg></span><span class="sm-tx"><b>Sources d'affiches</b><i id="sum-sources"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-stream"><span class="sm-ic" style="background:#6366f1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"></circle><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"></path></svg></span><span class="sm-tx"><b>Streaming</b><i id="sum-stream"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-files"><span class="sm-ic" style="background:#f59e0b"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg></span><span class="sm-tx"><b>Fichiers et chemins</b><i id="sum-files"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-write"><span class="sm-ic" style="background:#ef4444"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path><path d="M13 7l4 4"></path></svg></span><span class="sm-tx"><b>Écriture</b><i id="sum-write"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
@@ -340,7 +339,6 @@
       <nav class="set-toc" aria-label="Parties des réglages">
         <button type="button" data-go="set-conn">Connexions</button>
         <button type="button" data-go="set-emby">Scan et médiathèques</button>
-        <button type="button" data-go="set-sources">Sources d'affiches</button>
         <button type="button" data-go="set-stream">Streaming</button>
         <button type="button" data-go="set-files">Fichiers et chemins</button>
         <button type="button" data-go="set-write">Écriture</button>
@@ -388,14 +386,31 @@
           <p class="muted note-tight">Dans Sonarr : Settings › General › API Key.</p>
               </div>
               <div class="cx-f" data-svc="tmdb">
+          <label class="check cx-use"><input type="checkbox" name="tmdb_enabled" class="sw" role="switch"> <span>Chercher des affiches sur TMDB (coupé : la clé reste pour le streaming, l'onglet TMDB disparaît de la fiche)</span></label>
           <label>Clé API TMDB (v3 ou jeton v4)<input name="tmdb_key" type="password" autocomplete="off"></label>
           <p class="muted note-tight">Sur themoviedb.org : Paramètres › API.</p>
+          <div class="field" role="group" aria-labelledby="langs-h">
+            <span id="langs-h">Langues des affiches TMDB, dans l'ordre d'affichage</span>
+            <ol id="langs" class="langs"></ol>
+            <div class="langs-add"><select id="lang-pick" aria-label="Langue à ajouter"></select><button type="button" id="lang-add">Ajouter</button></div>
+            <input type="hidden" name="tmdb_languages">
+          </div>
+          <label>Largeur minimale
+            <select name="tmdb_min_width" data-seg="Aucune|500|1000|1500|2000"><option value="0">aucune</option><option value="500">500 px</option><option value="1000">1000 px (taille de l'affiche enregistrée)</option><option value="1500">1500 px</option><option value="2000">2000 px</option></select>
+            <small class="seg-hint">Les affiches plus petites sont masquées dans la fiche, un clic les montre.</small></label>
+          <label>Dans chaque langue, ranger par
+            <select name="tmdb_sort" data-seg="Note|Votes|Taille|Ressemblance"><option value="rating">note</option><option value="votes">nombre de votes</option><option value="size">taille</option><option value="similar">ressemblance avec l'affiche actuelle</option></select>
+            <small class="seg-hint">Ressemblance : en tête, les affiches proches de l'affiche actuelle du titre (couleurs, lumière, composition), pour la retrouver en meilleure qualité ou sans texte.</small></label>
               </div>
               <div class="cx-f" data-svc="fanart">
+          <label class="check cx-use"><input type="checkbox" name="fanart_enabled" class="sw" role="switch"> <span>Chercher des affiches sur Fanart.tv (films, séries et saisons, dans l'ordre des langues de TMDB)</span></label>
           <label>Clé API personnelle Fanart.tv<input name="fanart_key" type="password" autocomplete="off"></label>
           <p class="muted note-tight">Sur fanart.tv : votre profil › API.</p>
               </div>
               <div class="cx-f" data-svc="tpdb">
+          <label class="check cx-use"><input type="checkbox" name="tpdb_enabled" class="sw" role="switch"> <span>Chercher des affiches sur ThePosterDB (une recherche à l'ouverture d'un titre, rien d'autre)</span></label>
+          <label>Artiste préféré, facultatif (ses affiches passent en tête)<input name="tpdb_user" placeholder="Nom d'un artiste ThePosterDB"></label>
+          <label>Délai entre deux requêtes (secondes, minimum 1)<input name="tpdb_delay" type="number" min="1" max="30" step="0.5"></label>
           <label>Cookie de session (facultatif, à copier depuis votre navigateur connecté)<input name="tpdb_cookie" type="password" autocomplete="off"></label>
           <p class="muted note-tight">Pas de test : ThePosterDB n'est interrogé qu'à l'ouverture d'un titre, et se met en pause une heure s'il refuse (403, 429).</p>
               </div>
@@ -423,49 +438,6 @@
           <p class="muted note-tight">Lecture seule : rien n'est écrit dans la médiathèque. Seuls les fichiers nouveaux ou modifiés sont relus.</p>
           <p class="muted note-tight">Dossiers trouvés avec la correspondance de chemins : <button type="button" class="link" data-part="set-files">Fichiers et chemins</button>.</p>
           <div class="row-acts"><button type="button" id="an-run">Analyser maintenant</button><span id="an-info" class="muted" role="status"></span></div>
-        </section>
-        <section class="set-card" id="set-sources">
-          <h3>Sources d'affiches</h3>
-          <p class="muted set-desc">Où chercher des affiches pour un titre, en plus de vos imports.</p>
-          <p class="muted note-tight">Une source coupée garde sa clé mais n'est plus interrogée du tout, et son onglet disparaît de la fiche. Vos imports sont toujours là.</p>
-          <!-- Une source par bloc repliable, interrupteur sur sa ligne (maquette du 8 décembre 2026). -->
-          <div class="sec"><input type="checkbox" name="tmdb_enabled" class="sw sec-sw" role="switch" aria-label="Utiliser TMDB" title="Utiliser TMDB">
-          <details class="src-blk" open>
-            <summary><span class="name">TMDB</span><span class="sw-slot" aria-hidden="true"></span></summary>
-            <div class="blk-body">
-          <p class="muted note-tight">Clé : <button type="button" class="link" data-cx="tmdb">Connexions › TMDB</button>.</p>
-          <div class="field" role="group" aria-labelledby="langs-h">
-            <span id="langs-h">Langues des affiches TMDB, dans l'ordre d'affichage</span>
-            <ol id="langs" class="langs"></ol>
-            <div class="langs-add"><select id="lang-pick" aria-label="Langue à ajouter"></select><button type="button" id="lang-add">Ajouter</button></div>
-            <input type="hidden" name="tmdb_languages">
-          </div>
-          <label>Largeur minimale
-            <select name="tmdb_min_width" data-seg="Aucune|500|1000|1500|2000"><option value="0">aucune</option><option value="500">500 px</option><option value="1000">1000 px (taille de l'affiche enregistrée)</option><option value="1500">1500 px</option><option value="2000">2000 px</option></select>
-            <small class="seg-hint">Les affiches plus petites sont masquées dans la fiche, un clic les montre.</small></label>
-          <label>Dans chaque langue, ranger par
-            <select name="tmdb_sort" data-seg="Note|Votes|Taille|Ressemblance"><option value="rating">note</option><option value="votes">nombre de votes</option><option value="size">taille</option><option value="similar">ressemblance avec l'affiche actuelle</option></select>
-            <small class="seg-hint">Ressemblance : en tête, les affiches proches de l'affiche actuelle du titre (couleurs, lumière, composition), pour la retrouver en meilleure qualité ou sans texte.</small></label>
-            </div>
-          </details></div>
-          <div class="sec"><input type="checkbox" name="tpdb_enabled" class="sw sec-sw" role="switch" aria-label="Utiliser ThePosterDB" title="Utiliser ThePosterDB">
-          <details class="src-blk">
-            <summary><span class="name">ThePosterDB</span><span class="sw-slot" aria-hidden="true"></span></summary>
-            <div class="blk-body">
-          <p class="muted note-tight">Une recherche à l'ouverture d'un titre, rien d'autre ; pause d'une heure si le site refuse (403, 429).</p>
-          <label>Artiste préféré, facultatif (ses affiches passent en tête)<input name="tpdb_user" placeholder="Nom d'un artiste ThePosterDB"></label>
-          <p class="muted note-tight">Cookie de session : <button type="button" class="link" data-cx="tpdb">Connexions › ThePosterDB</button>.</p>
-          <label>Délai entre deux requêtes (secondes, minimum 1)<input name="tpdb_delay" type="number" min="1" max="30" step="0.5"></label>
-            </div>
-          </details></div>
-          <div class="sec"><input type="checkbox" name="fanart_enabled" class="sw sec-sw" role="switch" aria-label="Utiliser Fanart.tv" title="Utiliser Fanart.tv">
-          <details class="src-blk">
-            <summary><span class="name">Fanart.tv</span><span class="sw-slot" aria-hidden="true"></span></summary>
-            <div class="blk-body">
-          <p class="muted note-tight">Affiches de films, de séries et de saisons, dans l'ordre des langues de TMDB.</p>
-          <p class="muted note-tight">Clé : <button type="button" class="link" data-cx="fanart">Connexions › Fanart.tv</button>.</p>
-            </div>
-          </details></div>
         </section>
         <section class="set-card" id="set-files">
           <h3>Fichiers et chemins</h3>

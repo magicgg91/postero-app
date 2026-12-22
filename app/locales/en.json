@@ -417,7 +417,10 @@
   "Période": "Period",
   "Statistiques": "Statistics",
   "Taille": "Size",
-  "Tout": "All"
+  "Tout": "All",
+  "Chercher des affiches sur TMDB (coupé : la clé reste pour le streaming, l'onglet TMDB disparaît de la fiche)": "Look for posters on TMDB (off: the key stays for streaming, the TMDB tab leaves the title panel)",
+  "Chercher des affiches sur Fanart.tv (films, séries et saisons, dans l'ordre des langues de TMDB)": "Look for posters on Fanart.tv (movies, series and seasons, in the TMDB language order)",
+  "Chercher des affiches sur ThePosterDB (une recherche à l'ouverture d'un titre, rien d'autre)": "Look for posters on ThePosterDB (one search when a title is opened, nothing else)"
  },
  "same": [
   "1500 px",

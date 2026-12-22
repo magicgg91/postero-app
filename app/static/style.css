@@ -573,17 +573,6 @@ select.has-seg { display:none; }
 .sec { position:relative; display:grid; }
 .sw-slot { width:42px; height:24px; flex:none; }
 .sec > input.sec-sw { position:absolute; right:33px; top:12px; z-index:1; }
-.sec:has(> .src-blk) > input.sec-sw { top:13px; }
-.src-blk { border:1px solid var(--line); border-radius:12px; background:var(--bg); overflow:hidden; }
-.src-blk[open] { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
-.src-blk summary { display:flex; align-items:center; gap:12px; padding:12px 14px; font-weight:700; cursor:pointer; list-style:none; }
-.src-blk summary::-webkit-details-marker { display:none; }
-.src-blk summary .name { flex:1; }
-.src-blk summary::after { content:"›"; color:var(--muted); transition:transform .15s; }
-.src-blk[open] summary { background:color-mix(in srgb, var(--accent) 12%, transparent); }
-.src-blk[open] summary::after { transform:rotate(90deg); }
-.src-blk .blk-body { display:grid; gap:12px; padding:12px 14px 14px; }
-.src-blk.off .blk-body > * { filter:grayscale(1); }
 /* Enregistrer reste à portée en faisant défiler les parties du formulaire. */
 /* Liste des Réglages et sous-pages : téléphone seulement (voir le bloc « max-width:999px »). */
 .set-menu, .sub-head, .set-head { display:none; }
@@ -1375,8 +1364,8 @@ body.selecting .tile[aria-pressed="true"]::after { content:"✓"; position:absol
   border-top:1px dashed var(--line); padding:14px 16px 16px 34px; box-shadow:inset 3px 0 0 var(--accent); }
 .cx-ed[hidden] { display:none; }
 .cx-ed-head, #cx-ed-use { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-.cx-f { display:grid; gap:12px; grid-template-columns:repeat(auto-fit, minmax(min(100%, 280px), 1fr)); align-items:end; }
-.cx-f[hidden] { display:none; } .cx-f > p, .cx-f > .field { grid-column:1 / -1; }
+.cx-f { display:grid; gap:12px; grid-template-columns:repeat(auto-fit, minmax(min(100%, 280px), 1fr)); align-items:start; }
+.cx-f[hidden] { display:none; } .cx-f > p, .cx-f > .field, .cx-f > .cx-use { grid-column:1 / -1; }
 .cx-acts { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 .cx-acts [hidden] { display:none; }
 #cx-forget { margin-left:auto; color:var(--err); }
