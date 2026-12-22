@@ -1,7 +1,7 @@
 # Dépendances directes de Postero. Le fichier requirements.txt en est tiré, avec toutes les versions figées
 # et leurs empreintes (sha256) :
 #   pip-compile --generate-hashes --strip-extras -o requirements.txt requirements.in
-fastapi==0.168.0
+fastapi==0.168.2
 uvicorn[standard]==0.58.0
 httpx==0.29.0
 pillow==13.0.0
