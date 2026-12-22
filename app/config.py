@@ -8,7 +8,7 @@ from pathlib import Path
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 TMDB_LANGUAGES = "null,fr,en"  # sans texte d'abord, puis français, puis anglais
 OLD_TMDB_LANGUAGES = "fr,en,null"  # ancienne valeur par défaut (l'ordre ne comptait pas alors)
-SECRET_KEYS = ("emby_key", "tmdb_key", "tpdb_cookie", "fanart_key", "notify_url")
+SECRET_KEYS = ("emby_key", "tmdb_key", "tpdb_cookie", "fanart_key", "notify_url", "radarr_key", "sonarr_key")
 _lock = threading.Lock()
 
 
@@ -68,6 +68,15 @@ def defaults() -> dict:
         "notify_badges": True,  # badges de qualité à refaire après un scan automatique
         "notify_repose": True,  # affiches remplacées par le serveur (« À reposer ») après un scan automatique
         "notify_errors": True,  # scan automatique raté, ThePosterDB en pause
+        # Radarr (films) et Sonarr (séries) : tags des titres (Réglages > Radarr et Sonarr)
+        "radarr_url": os.environ.get("RADARR_URL", ""),
+        "radarr_key": os.environ.get("RADARR_API_KEY", ""),
+        "sonarr_url": os.environ.get("SONARR_URL", ""),
+        "sonarr_key": os.environ.get("SONARR_API_KEY", ""),
+        # Streaming (Réglages > Streaming) : pays des offres, et tag Radarr / Sonarr posé à chaque scan sur les titres
+        # dispo sur chaque plateforme abonnée ({"netflix": "netflix"} ; plateforme absente : pas d'abonnement).
+        "streaming_country": "FR",
+        "streaming_tags": {},
     }
 
 
@@ -139,6 +148,21 @@ def tmdb_languages(value) -> str:
     return ",".join(out) or TMDB_LANGUAGES
 
 
+def arr_url(value) -> str:
+    """Adresse de Radarr ou de Sonarr : http:// ajouté s'il manque (« radarr:7878 »), sans / final. Reprise en lien
+    dans la fiche d'un titre : tout ce qui n'est pas une adresse http ou https est refusé (chaîne vide)."""
+    v = str(value or "").strip().rstrip("/")
+    if v and not re.match(r"[a-z][a-z0-9+.-]*://", v, re.I):
+        v = "http://" + v
+    return v if re.fullmatch(r"https?://[^\s\"'<>]+", v, re.I) else ""
+
+
+def tag_label(value) -> str:
+    """Nom de tag accepté par Radarr et Sonarr : minuscules, chiffres et tirets, 40 caractères au plus."""
+    v = str(value or "").strip().lower().replace(" ", "-")
+    return v if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", v) else ""
+
+
 def _clean(key, value):
     if key == "server_kind":
         return server_kind(value)
@@ -160,6 +184,19 @@ def _clean(key, value):
         return "\n".join(u.strip() for u in str(value).splitlines() if u.strip())
     if key == "tpdb_cookie":
         return str(value).replace("\n", " ").replace("\r", " ").strip()
+    if key in ("radarr_url", "sonarr_url"):
+        return arr_url(value)
+    if key == "streaming_country":
+        v = str(value).strip().upper()
+        return v if re.fullmatch(r"[A-Z]{2}", v) else "FR"
+    if key == "streaming_tags":
+        from .streaming import PLATFORMS  # import tardif : streaming importe config
+        out = {}
+        for k, v in (value if isinstance(value, dict) else {}).items():
+            v = tag_label(v)
+            if k in PLATFORMS and v:
+                out[k] = v
+        return out
     if key == "scan_every":
         try:
             v = int(value)
@@ -208,15 +245,31 @@ def save(patch: dict) -> dict:
             if k in SECRET_KEYS and (v is None or v == ""):
                 continue  # une clé vide ne remplace pas la clé enregistrée
             cur[k] = _clean(k, v)
-        DATA_DIR.mkdir(parents=True, exist_ok=True)
-        tmp = DATA_DIR / "settings.json.tmp"
-        tmp.write_text(json.dumps(cur, ensure_ascii=False, indent=2), "utf-8")
-        os.replace(tmp, DATA_DIR / "settings.json")
-        try:
-            os.chmod(DATA_DIR / "settings.json", 0o600)
-        except OSError:
-            pass
+        _write(cur)
         return cur
+
+
+def forget(keys) -> dict:
+    """Efface des réglages, clés comprises (« Déconnecter » dans Réglages › Connexions) : ils reviennent à vide,
+    pas à la valeur d'environnement, qui reviendrait au prochain chargement sinon."""
+    with _lock:
+        cur = load()
+        for k in keys:
+            if k in cur:
+                cur[k] = ""
+        _write(cur)
+        return cur
+
+
+def _write(cur: dict) -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = DATA_DIR / "settings.json.tmp"
+    tmp.write_text(json.dumps(cur, ensure_ascii=False, indent=2), "utf-8")
+    os.replace(tmp, DATA_DIR / "settings.json")
+    try:
+        os.chmod(DATA_DIR / "settings.json", 0o600)
+    except OSError:
+        pass
 
 
 def public(cfg: dict | None = None) -> dict:

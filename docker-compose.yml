@@ -38,6 +38,10 @@ services:
       # TMDB_API_KEY: ""
       # FANART_API_KEY: ""   # clé personnelle Fanart.tv (facultative)
       # NOTIFY_URL: ""       # adresse Apprise (ntfy, Telegram, Discord…), facultative
+      # RADARR_URL: ""       # Radarr et Sonarr (tags), facultatifs : adresses et clés API
+      # RADARR_API_KEY: ""
+      # SONARR_URL: ""
+      # SONARR_API_KEY: ""
       # Optionnel : dossiers à laisser de côté, séparés par « ; » (en plus de ceux des Réglages).
       # Un nom de dossier (cherché à n'importe quel niveau) ou un chemin complet sur le serveur ; majuscules ignorées.
       # EXCLUDE_DIRS: "Specials;/mnt/nas/films/Enfants"

@@ -25,11 +25,13 @@ from .routes import auth as r_auth
 from .routes import badges as r_badges
 from .routes import repose as r_repose
 from .routes import history as r_history
+from .routes import home as r_home
 from .routes import imports as r_imports
 from .routes import items as r_items
 from .routes import lot as r_lot
 from .routes import posters as r_posters
 from .routes import settings as r_settings
+from .routes import tags as r_tags
 
 
 @asynccontextmanager
@@ -214,7 +216,7 @@ def health():
     return {"ok": True, "version": deps._asset_version()}
 
 
-for _r in (r_settings, r_items, r_imports, r_posters, r_history, r_lot, r_badges, r_repose, r_auth):
+for _r in (r_settings, r_home, r_items, r_imports, r_posters, r_history, r_lot, r_badges, r_repose, r_tags, r_auth):
     app.include_router(_r.router)
 
 

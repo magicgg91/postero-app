@@ -1,7 +1,10 @@
 # Postero
 
-Outil auto-hébergé (Docker) pour changer les affiches de vos films, séries, saisons et collections Emby, Jellyfin ou Plex.
+Outil auto-hébergé (Docker) pour gérer votre médiathèque Emby, Jellyfin ou Plex, à commencer par les affiches de vos films, séries, saisons et collections.
 
+- Un accueil fait le point : nombre de films et de séries, affiches à remplacer ou à reposer, évolution sur 12 mois.
+- Chaque média a sa fiche : affiche, qualité, fichier, saisons et historique.
+- Tags de Radarr et de Sonarr : vue d'ensemble, filtre, ajout et retrait en lot, tags de plateforme posés selon vos abonnements de streaming.
 - Choisissez une affiche venant de TMDB, de Fanart.tv ou de ThePosterDB, ou utilisez vos propres images.
 - Ajoutez si besoin des retouches : texte, logo, cadre, dégradé, numéro de saison ou badges de qualité.
 - Remplissez toute une médiathèque d'un coup : Postero propose une affiche par titre, vous cochez celles à poser.
@@ -58,6 +61,7 @@ Pour construire l'image vous-même : clonez le dépôt, remplacez la ligne `imag
 | `SESSION_DAYS`, `SESSION_SECRET` | Durée et clé des sessions. |
 | `MEDIA_SERVER` | Serveur au premier lancement : `emby` (par défaut), `jellyfin` ou `plex`. |
 | `EMBY_URL`, `EMBY_API_KEY`, `TMDB_API_KEY`, `FANART_API_KEY` | Valeurs initiales des réglages. Pour Jellyfin et Plex aussi, `EMBY_URL` et `EMBY_API_KEY` donnent son URL et sa clé (pour Plex, le jeton). |
+| `RADARR_URL`, `RADARR_API_KEY`, `SONARR_URL`, `SONARR_API_KEY` | Valeurs initiales de Radarr et Sonarr dans Réglages › Connexions (tags). |
 | `NOTIFY_URL` | Adresse [Apprise](https://github.com/caronc/apprise/wiki) pour les notifications. |
 | `EXCLUDE_DIRS` | Dossiers à ignorer, séparés par `;` (nom ou chemin complet sur le serveur). |
 | `POSTERO_UPDATE_CHECK` | `off` : ne plus chercher de nouvelle version sur GitHub (une demande par heure au plus, activée par défaut ; rien ne se met à jour tout seul). |

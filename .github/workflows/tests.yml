@@ -35,8 +35,11 @@ jobs:
         run: |
           pip install --require-hashes -r requirements.txt
           pip install -r requirements-dev.txt
+      # CVE-2026-137940 (Pillow 13.0.0, division et modulo d'ImageMath sur des images en mode I) : ignorée avec
+      # l'accord de Guillaume du 22 décembre 2026, Postero n'utilise pas ImageMath et aucune version corrigée
+      # n'existe encore. À retirer dès qu'une version de Pillow la corrige.
       - name: Vulnérabilités connues des dépendances (pip-audit)
-        run: pip-audit -r requirements.txt --require-hashes
+        run: pip-audit -r requirements.txt --require-hashes --ignore-vuln CVE-2026-137940
       - name: Lint Python (ruff)
         run: ruff check app
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
