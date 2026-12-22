@@ -62,6 +62,7 @@ def defaults() -> dict:
         # Médiathèques d'Emby coupées dans Réglages > Emby (par leur nom) : Postero les ignore partout
         "skip_libraries": [],
         "scan_every": 0,  # scan automatique d'Emby toutes les N heures (0 : jamais)
+        "analysis_enabled": False,  # analyse des fichiers par ffprobe après chaque scan (statistiques)
         # Notifications Apprise : une adresse par ligne (secrète : elle contient souvent un jeton)
         "notify_url": os.environ.get("NOTIFY_URL", ""),
         "notify_new": True,  # nouveaux titres après un scan automatique
@@ -170,7 +171,8 @@ def _clean(key, value):
         return value if value in ("file", "api", "both") else "file"
     if key == "movie_naming":
         return value if value in ("auto", "poster", "name") else "auto"
-    if key in ("refresh_after", "plex_lock", "dry_run", "tpdb_enabled", "tmdb_enabled", "fanart_enabled", "notify_new", "notify_badges", "notify_repose", "notify_errors"):
+    if key in ("refresh_after", "plex_lock", "dry_run", "tpdb_enabled", "tmdb_enabled", "fanart_enabled", "notify_new", "notify_badges", "notify_repose", "notify_errors",
+               "analysis_enabled"):
         return bool(value)
     if key == "tpdb_delay":
         try:

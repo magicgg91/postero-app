@@ -1,4 +1,5 @@
 """Titres du serveur multimédia : scan, statut de chaque titre, filtres et tri de la grille."""
+import json
 import re
 import threading
 import time
@@ -8,7 +9,7 @@ import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel
 
-from . import badges, config, db, deps, notify, repose, tags
+from . import analysis, badges, config, db, deps, notify, repose, stats, tags
 from .deps import _cache, log
 from .errors import UserError
 from .i18n import tr
@@ -100,6 +101,8 @@ def _row(it: dict, library: str) -> dict:
         "added": it.get("DateCreated") or "",
         "quality": ",".join(_quality(it)),
         "qkey": it.get("_qkey") or "",  # Plex : signature des fichiers du film, pour sa qualité complète
+        # Fiche technique lue dans les flux (films) : statistiques sans analyse des fichiers
+        "tech": json.dumps(analysis.from_streams(it["MediaStreams"])) if it["Type"] == "Movie" and it.get("MediaStreams") else "",
     }
 
 
@@ -183,6 +186,11 @@ def _scan(auto: bool = False):
         log.exception("Affiches à reposer")
         replaced = []
     tags.start()  # Radarr et Sonarr : titres, tags et tags de plateforme relus en tâche de fond
+    try:
+        stats.snapshot()  # historique des statistiques : un relevé par jour, refait par l'analyse des fichiers
+    except Exception:
+        log.exception("Relevé des statistiques")
+    analysis.start()  # analyse des fichiers (option des Réglages) en tâche de fond
     return {"total": len(rows), "counts": counts, "new": new, "badges_new": redo, "repose_new": replaced}
 
 

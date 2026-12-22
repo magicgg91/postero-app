@@ -76,9 +76,11 @@ def _streams(meta: dict) -> list[dict]:
                         text += " HDR"
                     if res == "4k":
                         text += " 4K"
-                    out.append({"Type": "Video", "Width": st.get("width"), "Height": st.get("height"), "DisplayTitle": text})
+                    out.append({"Type": "Video", "Width": st.get("width"), "Height": st.get("height"), "DisplayTitle": text,
+                                "Codec": st.get("codec"), "Profile": st.get("profile")})
                 elif st.get("streamType") == 2:
-                    out.append({"Type": "Audio", "DisplayTitle": text})
+                    out.append({"Type": "Audio", "DisplayTitle": text, "Codec": st.get("codec"), "Profile": st.get("profile"),
+                                "Language": st.get("languageCode"), "IsDefault": bool(st.get("selected") or st.get("default"))})
         if res == "4k" and not out:
             out.append({"Type": "Video", "DisplayTitle": "4K"})
     return out

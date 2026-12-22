@@ -45,6 +45,9 @@ def init() -> None:
               service TEXT, arr_id INTEGER, tmdb INTEGER, tvdb INTEGER, title TEXT, year INTEGER, tags TEXT,
               size INTEGER, path TEXT, slug TEXT, PRIMARY KEY(service, arr_id));
             CREATE TABLE IF NOT EXISTS streaming_cache(key TEXT PRIMARY KEY, ts REAL, offers TEXT);
+            CREATE TABLE IF NOT EXISTS media_files(path TEXT PRIMARY KEY, item_id TEXT, size INTEGER, mtime REAL, tech TEXT);
+            CREATE INDEX IF NOT EXISTS media_files_item ON media_files(item_id);
+            CREATE TABLE IF NOT EXISTS stats_history(day TEXT PRIMARY KEY, ts REAL, data TEXT);
             CREATE TABLE IF NOT EXISTS scans(
               id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, duration REAL, total INTEGER,
               added INTEGER, removed INTEGER, error TEXT, auto INTEGER);
@@ -53,7 +56,7 @@ def init() -> None:
         # Colonnes ajoutées après coup : date d'ajout dans Emby, première apparition dans Postero.
         cols = {r[1] for r in c.execute("PRAGMA table_info(items)")}
         for col, kind in (("added", "TEXT"), ("first_seen", "REAL"), ("quality", "TEXT"), ("tvdb", "INTEGER"),
-                          ("qkey", "TEXT"), ("qdone", "TEXT"), ("ptag", "TEXT")):
+                          ("qkey", "TEXT"), ("qdone", "TEXT"), ("ptag", "TEXT"), ("tech", "TEXT")):
             if col not in cols:
                 c.execute(f"ALTER TABLE items ADD COLUMN {col} {kind}")
         c.execute("CREATE INDEX IF NOT EXISTS history_item ON history(item_id)")
@@ -95,7 +98,7 @@ def scans(limit: int = 20) -> list[dict]:
 
 # --- titres ---------------------------------------------------------------
 COLS = ("id", "type", "name", "original", "year", "path", "tmdb", "parent_id", "idx", "library",
-        "series_name", "has_primary", "added", "first_seen", "quality", "tvdb", "qkey", "qdone", "ptag")
+        "series_name", "has_primary", "added", "first_seen", "quality", "tvdb", "qkey", "qdone", "ptag", "tech")
 
 
 def replace_items(rows: list[dict]) -> None:
@@ -109,7 +112,7 @@ def replace_items(rows: list[dict]) -> None:
         out = []
         for r in rows:
             o = old.get(r["id"])
-            r = {"added": "", "quality": "", "tvdb": None, "qkey": "", "qdone": "", "ptag": "", **r,
+            r = {"added": "", "quality": "", "tvdb": None, "qkey": "", "qdone": "", "ptag": "", "tech": "", **r,
                  "first_seen": (o[1] or 0) if o else (0 if first_scan else now)}
             if o and r["qkey"] and o[4] == r["qkey"]:
                 r["quality"], r["qdone"] = o[2] or "", o[4]
@@ -421,3 +424,50 @@ def stream_get(key: str, max_age: float):
 def stream_put(key: str, offers: list[str]) -> None:
     with conn() as c:
         c.execute("INSERT OR REPLACE INTO streaming_cache VALUES(?,?,?)", (key, time.time(), json.dumps(offers)))
+
+
+# --- analyse des fichiers et historique des statistiques -----------------------------------------------------------
+def files_all() -> dict[str, dict]:
+    """Fichiers vidéo déjà vus : chemin → titre, taille, date, fiche technique (None : pas encore lue)."""
+    with conn() as c:
+        rows = c.execute("SELECT path, item_id, size, mtime, tech FROM media_files").fetchall()
+    return {r[0]: {"item_id": r[1], "size": r[2], "mtime": r[3], "tech": json.loads(r[4]) if r[4] else None} for r in rows}
+
+
+def files_by_item() -> dict[str, list[dict]]:
+    out: dict[str, list[dict]] = {}
+    for path, r in files_all().items():
+        out.setdefault(r["item_id"], []).append({**r, "path": path})
+    return out
+
+
+def file_put(path: str, item_id: str, size: int, mtime: float, tech: dict | None) -> None:
+    with conn() as c:
+        c.execute("INSERT OR REPLACE INTO media_files VALUES(?,?,?,?,?)",
+                  (path, item_id, size, mtime, json.dumps(tech) if tech is not None else None))
+
+
+def files_touch(rows: list[tuple[str, str]]) -> None:
+    with conn() as c:
+        c.executemany("UPDATE media_files SET item_id=? WHERE path=?", [(i, p) for p, i in rows])
+
+
+def files_forget(paths_) -> None:
+    with conn() as c:
+        c.executemany("DELETE FROM media_files WHERE path=?", [(p,) for p in paths_])
+
+
+def files_count() -> int:
+    with conn() as c:
+        return c.execute("SELECT COUNT(*) FROM media_files WHERE tech IS NOT NULL").fetchone()[0]
+
+
+def history_put(day: str, ts: float, data: dict) -> None:
+    with conn() as c:
+        c.execute("INSERT OR REPLACE INTO stats_history VALUES(?,?,?)", (day, ts, json.dumps(data)))
+
+
+def history_points() -> list[dict]:
+    with conn() as c:
+        rows = c.execute("SELECT day, ts, data FROM stats_history ORDER BY day").fetchall()
+    return [{"day": r[0], "ts": r[1], **json.loads(r[2])} for r in rows]

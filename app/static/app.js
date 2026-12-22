@@ -122,6 +122,7 @@ function setTab(tab) {
   if (tab === "import") guard(loadImportInfo)();
   if (tab === "lot") guard(loadLot)();
   if (tab === "tags") guard(loadTags)();
+  if (tab === "stats") guard(loadStats)();
   if (tab !== "items" && SEL.on) setSel(false);
 }
 // Entrées de la Médiathèque et d'« À remplacer » : des vues de la liste des titres, d'après son adresse.
@@ -2733,6 +2734,7 @@ $("#logout-all").addEventListener("click", async () => {
 async function loadSettings() {
   loadBackups().catch(() => {});
   loadAccount().catch(() => {});
+  api("/api/analysis").then(renderAnInfo).catch(() => {});
   const s = await api("/api/settings");
   setServer(s.server_kind);
   for (const el_ of form.elements) {
@@ -2746,7 +2748,7 @@ async function loadSettings() {
   }
   renderLangs();
   renderPlatforms(s.streaming_tags || {});
-  syncSegs(); srcBlocks();
+  syncSegs();
   settingsSummaries(s);
   toolSummaries().catch(() => {});
   savedKind = s.server_kind;
@@ -2984,7 +2986,7 @@ document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".view-w
 // Sur ordinateur, la même mécanique : le sommaire à gauche ouvre une partie à la fois (choix P1 du 8 décembre 2026),
 // avec son titre, Tester et Enregistrer en haut.
 const tocBtns = [...document.querySelectorAll(".set-toc button")];
-const FORM_SECS = ["set-conn", "set-emby", "set-sources", "set-stream", "set-files", "set-write", "set-notify"];
+const FORM_SECS = ["set-conn", "set-emby", "set-stream", "set-files", "set-write", "set-notify"];
 const wide = matchMedia("(min-width:1000px)");
 const SET_TEST = { "set-conn": [L("Tout tester"), "#cx-all"], "set-notify": [L("Envoyer un test"), "#notify-test"] };
 let pcPart = "set-conn";
@@ -3051,8 +3053,6 @@ $("#insp-layout").addEventListener("change", lookSummary);
 function settingsSummaries(s) {
   const every = { 0: L("scan à la main"), 1: L("scan toutes les heures"), 6: L("scan toutes les 6 h"), 12: L("scan toutes les 12 h"), 24: L("scan chaque jour"), 168: L("scan chaque semaine") };
   sum("emby", [(SERVERS[s.server_kind] || SERVERS.emby)[0], every[s.scan_every] || ""].filter(Boolean).join(" · "));
-  const src = [s.tmdb_enabled && s.tmdb_key_set && "TMDB", s.fanart_enabled && s.fanart_key_set && "Fanart.tv", s.tpdb_enabled && "ThePosterDB"].filter(Boolean);
-  sum("sources", src.length ? src.join(", ") : L("aucune source configurée"));
   const n = s.path_map.length, x = (s.exclude_dirs || []).length + (s.exclude_dirs_env || []).length;
   const plats = Object.keys(s.streaming_tags || {}).map((k) => PLATFORMS[k] || k);
   sum("stream", plats.length ? plats.join(", ") : L("aucun abonnement"));
@@ -3252,9 +3252,6 @@ function syncSegs() { document.querySelectorAll("select.has-seg").forEach((s) =>
 document.querySelectorAll("select[data-seg]").forEach(segmented);
 // Type de serveur : les libellés suivent le choix tout de suite (enregistré avec le reste des réglages).
 form.elements.server_kind.addEventListener("change", (e) => setServer(e.target.value, false));
-// Sources d'affiches : l'interrupteur sur la ligne du bloc ne le replie pas ; source coupée, réglages grisés.
-function srcBlocks() { document.querySelectorAll(".sec > .src-blk").forEach((d) => d.classList.toggle("off", !d.parentElement.querySelector(":scope > .sw").checked)); }
-document.querySelectorAll(".sec > .sw").forEach((i) => i.addEventListener("change", srcBlocks));
 
 
 // --- à propos et quoi de neuf (choix du 10 décembre 2026) ----------------------------------------------------------
@@ -3918,7 +3915,7 @@ function renderMenuCounts(h) {
     b.querySelector(".n").textContent = v ? fmt(v) : "";
   }
   // Tags : l'entrée n'apparaît qu'avec Radarr ou Sonarr ; le nombre est celui des titres sans aucun tag.
-  $('#nav [data-tab="tags"]').hidden = $("#nav-analyse").hidden = !h.tags;
+  $('#nav [data-tab="tags"]').hidden = !h.tags;
   $('#nav [data-tab="tags"] .n').textContent = h.tags?.none.count ? fmt(h.tags.none.count) : "";
 }
 async function refreshMenuCounts() { renderMenuCounts(await api("/api/home")); }
@@ -4363,3 +4360,177 @@ $("#cx-forget").addEventListener("click", guard(async () => {
   toast(L`${d.name} déconnecté`, true);
   await loadSettings();
 }));
+
+// --- Statistiques (étape 3a, reprise de MyMediaLibrary) ------------------------------------------------------------
+// Anneaux : une couleur par valeur, toujours la même quel que soit le filtre (liste fixe par anneau ; médiathèques
+// dans l'ordre du serveur). Au-delà de 7 valeurs : « Autres ». Inconnu et Aucune : gris.
+const ST = { kind: "all", by: "size", range: 365, data: /** @type {any} */ (null), timer: 0 };
+const ST_RINGS = /** @type {[string, string, string[]][]} */ ([
+  ["library", "Médiathèques", []],
+  ["res", "Résolution", ["4K", "1080p", "720p", "SD"]],
+  ["vcodec", "Codec vidéo", ["H.265", "H.264", "AV1", "MPEG-4", "VP9", "MPEG-2", "VC-1"]],
+  ["acodec", "Codec audio", ["E-AC3", "AC3", "DTS", "DTS-HD MA", "TrueHD", "AAC", "FLAC"]],
+  ["langs", "Langues audio", ["MULTI", "VF", "VO"]],
+  ["platform", "Plateformes", ["Netflix", "Prime Video", "Disney+", "Apple TV+", "Canal+", "Paramount+", "Max"]],
+]);
+const stLabel = (k) => ({ "?": L("Inconnu"), other: L("Autres"), none: L("Aucune"), VO: L("VO seule") })[k] ?? k;
+const stVal = (v) => ST.by === "size" ? size(v) : nt(v, "{n} titre", "{n} titres");
+const pctTxt = (p) => p > 0 && p < 0.005 ? "< 1 %" : (p * 100).toLocaleString(LOCALE, { maximumFractionDigits: 0 }) + " %";
+
+/** Tranches d'un anneau avec leur couleur : valeurs connues, puis Autres (regroupées), puis Inconnu / Aucune. */
+function stSlices(list, vocab, ordinal = false) {
+  const out = [], rest = { key: "other", value: 0, pct: 0, color: "var(--s-other)" };
+  for (const s of list) {
+    const i = vocab.indexOf(s.key);
+    if (s.key === "?" || s.key === "none") out.push({ ...s, color: "var(--s-none)" });
+    else if (i >= 0 && i < 7) out.push({ ...s, color: `var(--s${i + 1})` });
+    else { rest.value += s.value; rest.pct += s.pct; }
+  }
+  if (rest.value) out.push(rest);
+  const rank = (s) => s.color === "var(--s-none)" ? 2 : s.key === "other" ? 1 : 0;
+  return out.sort((a, b) => rank(a) - rank(b) || (ordinal ? vocab.indexOf(a.key) - vocab.indexOf(b.key) : b.value - a.value));
+}
+function donut(slices, title) {
+  const NS = "http://www.w3.org/2000/svg", R = 40, C = 2 * Math.PI * R, GAP = slices.length > 1 ? 1.2 : 0;
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 100 100");
+  svg.setAttribute("class", "st-donut");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", title + " : " + slices.map((s) => `${stLabel(s.key)} ${pctTxt(s.pct)}`).join(", "));
+  let at = 0;
+  for (const s of slices) {
+    const len = s.pct * C, c = document.createElementNS(NS, "circle");
+    for (const [k, v] of Object.entries({ cx: 50, cy: 50, r: R, fill: "none", "stroke-width": 16, transform: "rotate(-90 50 50)",
+      "stroke-dasharray": `${Math.max(len - GAP, 0.01)} ${C}`, "stroke-dashoffset": -at })) c.setAttribute(k, String(v));
+    c.style.stroke = s.color;
+    const t = document.createElementNS(NS, "title");
+    t.textContent = `${stLabel(s.key)} : ${stVal(s.value)} (${pctTxt(s.pct)})`;
+    c.append(t);
+    svg.append(c);
+    at += len;
+  }
+  return svg;
+}
+function stCard(key, title, vocab, o) {
+  const list = o.rings[key] || [];
+  const h = el("h3", { id: "st-h-" + key }, L(title));
+  const card = el("section", { class: "st-card", "aria-labelledby": "st-h-" + key }, el("div", { class: "st-card-head" }, h));
+  if (!list.length) {
+    card.append(el("p", { class: "muted st-empty" }, key === "platform"
+      ? L("Offres lues avec les tags de plateforme : Radarr ou Sonarr et TMDB (Réglages › Connexions et Streaming).")
+      : L("Aucune donnée pour l'instant.")));
+    return card;
+  }
+  const slices = stSlices(list, key === "library" ? o.libraries : vocab, key === "res");
+  card.append(el("div", { class: "st-body" }, donut(slices, L(title)),
+    el("table", { class: "st-leg" }, el("caption", { class: "sr-only" }, L(title)),
+      el("tbody", {}, ...slices.map((s) => el("tr", { title: stVal(s.value) },
+        el("th", { scope: "row" }, el("span", { class: "st-lab" }, el("i", { style: `background:${s.color}`, "aria-hidden": "true" }), stLabel(s.key))),
+        el("td", { class: "st-v" }, stVal(s.value)), el("td", {}, pctTxt(s.pct))))))));
+  return card;
+}
+function stHistory(o) {
+  const body = $("#st-hist-body"), metric = ST.by === "size" ? "size" : "n";
+  const since = ST.range ? Date.now() / 1000 - ST.range * 86400 : 0;
+  const pts = (o.history || []).filter((p) => p.ts >= since).map((p) => ({ ts: p.ts, day: p.day, v: (p[o.kind] || {})[metric] || 0 }));
+  const fmtDay = (ts) => new Date(ts * 1000).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: ST.range === 30 ? undefined : "2-digit" });
+  const val = (v) => metric === "size" ? size(v) : nt(v, "{n} titre", "{n} titres");
+  if (pts.length < 2) {
+    body.replaceChildren(el("p", { class: "muted st-empty" }, pts.length ? L`${val(pts[0].v)} le ${fmtDay(pts[0].ts)}. La courbe se remplit à chaque scan (un relevé par jour).`
+      : L("La courbe se remplit à chaque scan (un relevé par jour).")));
+    return;
+  }
+  const NS = "http://www.w3.org/2000/svg", W = 600, H = 150;
+  const t0 = pts[0].ts, t1 = pts[pts.length - 1].ts, vs = pts.map((p) => p.v);
+  let lo = Math.min(...vs), hi = Math.max(...vs);
+  const pad = (hi - lo) * 0.15 || hi * 0.05 || 1;
+  lo = Math.max(0, lo - pad); hi += pad;
+  const x = (t) => (t - t0) / (t1 - t0 || 1) * W, y = (v) => H - (v - lo) / (hi - lo) * H;
+  const svg = document.createElementNS(NS, "svg");
+  for (const [k, v] of Object.entries({ viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", class: "st-line", "aria-hidden": "true" })) svg.setAttribute(k, v);
+  for (const g of [0.25, 0.5, 0.75]) {
+    const l = document.createElementNS(NS, "line");
+    for (const [k, v] of Object.entries({ x1: 0, x2: W, y1: H * g, y2: H * g, class: "st-grid" })) l.setAttribute(k, String(v));
+    svg.append(l);
+  }
+  const path = document.createElementNS(NS, "path");
+  path.setAttribute("d", pts.map((p, i) => `${i ? "L" : "M"}${x(p.ts).toFixed(1)},${y(p.v).toFixed(1)}`).join(""));
+  path.setAttribute("class", "st-path");
+  svg.append(path);
+  const cross = el("div", { class: "st-cross", hidden: true }), dot = el("div", { class: "st-dot", hidden: true });
+  const tip = el("div", { class: "st-tip", hidden: true });
+  const plot = el("div", { class: "st-plot" }, svg, cross, dot, tip);
+  const show = (e) => {
+    const r = plot.getBoundingClientRect(), t = t0 + (e.clientX - r.left) / r.width * (t1 - t0);
+    const p = pts.reduce((a, b) => Math.abs(b.ts - t) < Math.abs(a.ts - t) ? b : a);
+    const px = x(p.ts) / W * 100, py = y(p.v) / H * 100;
+    cross.style.left = dot.style.left = px + "%";
+    dot.style.top = py + "%";
+    tip.textContent = `${fmtDay(p.ts)} · ${val(p.v)}`;
+    tip.style.left = Math.min(Math.max(px, 12), 88) + "%";
+    cross.hidden = dot.hidden = tip.hidden = false;
+  };
+  plot.addEventListener("pointermove", show);
+  plot.addEventListener("pointerdown", show);
+  plot.addEventListener("pointerleave", () => { cross.hidden = dot.hidden = tip.hidden = true; });
+  const axis = el("div", { class: "st-axis", "aria-hidden": "true" }, el("span", {}, fmtDay(t0)), el("span", {}, fmtDay(t1)));
+  const first = pts[0].v, last = pts[pts.length - 1].v;
+  const table = el("details", { class: "st-table" }, el("summary", {}, L("Valeurs")),
+    el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, L("Jour")), el("th", { scope: "col", class: "num" }, ST.by === "size" ? L("Taille") : L("Titres")))),
+      el("tbody", {}, ...pts.slice().reverse().map((p) => el("tr", {}, el("td", {}, fmtDay(p.ts)), el("td", { class: "num" }, val(p.v)))))));
+  body.replaceChildren(el("p", { class: "muted st-trend" }, L`${val(first)} le ${fmtDay(t0)} → ${val(last)} le ${fmtDay(t1)}`), plot, axis, table);
+}
+function renderStats() {
+  const o = ST.data;
+  if (!o) return;
+  for (const [id, v] of [["#st-kind", ST.kind], ["#st-by", o.by], ["#st-range", String(ST.range)]])
+    $(id).querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
+  $("#st-by").querySelector('[data-v="size"]').disabled = !o.sized;
+  $("#st-sub").textContent = [nt(o.titles, "{n} titre", "{n} titres"), o.sized ? size(o.size) : "",
+    o.files ? nt(o.files, "{n} fichier", "{n} fichiers") : ""].filter(Boolean).join(" · ");
+  const a = o.analysis || {}, note = $("#st-note");
+  const parts = [];
+  if (a.running) parts.push(L`Analyse des fichiers en cours : ${fmt(a.progress?.done || 0)} / ${fmt(a.progress?.total || 0)}.`);
+  else if (a.error) parts.push(el("span", { class: "err" }, L`Analyse des fichiers : ${a.error}`), " ");
+  if (!o.analysis_enabled) parts.push(L("Sans analyse des fichiers, résolution, codecs et langues viennent {de}, pour les films seulement, et les tailles de Radarr et Sonarr."), " ",
+    el("button", { type: "button", class: "link", onclick: () => { setTab("settings"); openSub("set-emby"); } }, L("Activer l'analyse")));
+  else if (!a.running && o.tech_known < o.titles) parts.push(L`${nt(o.titles - o.tech_known, "{n} titre", "{n} titres")} sans fiche technique (dossier introuvable : vérifiez la correspondance de chemins).`);
+  note.replaceChildren(...parts);
+  note.hidden = !parts.length;
+  $("#st-rings").replaceChildren(...ST_RINGS.map(([k, t, v]) => stCard(k, t, v, o)));
+  stHistory(o);
+  clearTimeout(ST.timer);
+  if (a.running) ST.timer = setTimeout(() => { if (document.body.dataset.tab === "stats") guard(loadStats)(); }, 4000);
+}
+async function loadStats() {
+  ST.data = await api(`/api/stats?kind=${ST.kind}&by=${ST.by}`);
+  renderStats();
+}
+for (const [id, key] of [["#st-kind", "kind"], ["#st-by", "by"], ["#st-range", "range"]]) {
+  $(id).addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-v]");
+    if (!b || b.disabled) return;
+    if (key === "range") { ST.range = Number(b.dataset.v); renderStats(); return; }
+    ST[key] = b.dataset.v;
+    guard(loadStats)();
+  });
+}
+
+// Réglages › Scan et médiathèques : analyse des fichiers
+function renderAnInfo(a) {
+  const info = $("#an-info");
+  $("#an-run").disabled = !!a.running || a.available === false;
+  info.textContent = a.available === false ? L("ffprobe introuvable : il est livré dans l'image Docker de Postero")
+    : a.running ? L`Analyse en cours : ${fmt(a.progress?.done || 0)} / ${fmt(a.progress?.total || 0)} fichiers à relire`
+    : a.error ? a.error
+    : a.at ? [L`Dernière analyse ${lowerDay(ago(a.at))} : ${nt(a.files, "{n} fichier", "{n} fichiers")}`, L`${fmt(a.probed)} relus`,
+      a.errors ? L`${fmt(a.errors)} illisibles` : "", a.missing ? nt(a.missing, "{n} titre sans dossier trouvé", "{n} titres sans dossier trouvé") : ""]
+      .filter(Boolean).join(", ") + "."
+    : L("Pas encore d'analyse.");
+  if (a.running) setTimeout(() => { if (document.body.dataset.tab === "settings") api("/api/analysis").then(renderAnInfo).catch(() => {}); }, 3000);
+}
+$("#an-run").addEventListener("click", guard(async () => renderAnInfo(await api("/api/analysis", { method: "POST" }))));
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-part]");
+  if (b) openSub(b.dataset.part);
+});

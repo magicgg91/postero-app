@@ -1,0 +1,251 @@
+"""Analyse des fichiers et données des statistiques (reprise de MyMediaLibrary, projet de Guillaume, licence MIT).
+
+Deux sources, la meilleure gagne pour chaque titre :
+- les flux lus par le scan dans le serveur multimédia (films seulement : résolution, codecs, langues audio), avec la
+  taille donnée par Radarr ou Sonarr ;
+- l'analyse des fichiers par ffprobe, option de Réglages › Analyse des fichiers : chaque fichier vidéo du dossier d'un
+  film ou d'une série, trouvé par la correspondance de chemins (la même que pour poser les affiches). Seuls les fichiers
+  nouveaux ou modifiés (taille ou date) sont relus ; rien n'est jamais écrit dans la médiathèque.
+"""
+import json
+import logging
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from . import config, db, paths
+from .i18n import tr
+
+log = logging.getLogger(__name__)
+
+VIDEO_EXT = {".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".ts", ".m2ts", ".mpg", ".mpeg", ".flv", ".webm"}
+PROBE_TIMEOUT = 60
+WORKERS = 2
+LOCK = threading.Lock()
+STATE: dict = {"running": False, "done": 0, "total": 0}
+
+# --- valeurs lisibles (règles de MyMediaLibrary) -------------------------------------------------------------------
+VCODECS = {"hevc": "H.265", "h265": "H.265", "x265": "H.265", "h264": "H.264", "x264": "H.264", "avc": "H.264",
+           "avc1": "H.264", "av1": "AV1", "mpeg2video": "MPEG-2", "mpeg2": "MPEG-2", "mpeg4": "MPEG-4", "xvid": "MPEG-4",
+           "divx": "MPEG-4", "msmpeg4v3": "MPEG-4", "vp9": "VP9", "vc1": "VC-1", "wmv3": "VC-1"}
+ACODECS = {"eac3": "E-AC3", "ac3": "AC3", "truehd": "TrueHD", "dts": "DTS", "aac": "AAC", "flac": "FLAC", "opus": "Opus",
+           "mp3": "MP3", "mp2": "MP2", "vorbis": "Vorbis", "dca": "DTS"}
+LANGS = {"fr": "fra", "fre": "fra", "fra": "fra", "french": "fra", "francais": "fra", "français": "fra",
+         "vff": "fra", "vfq": "fra", "vfi": "fra"}
+
+
+def resolution(width, height) -> str | None:
+    """4K, 1080p, 720p ou SD, d'après le grand et le petit côté (les films recadrés en scope comptent)."""
+    w, h = int(width or 0), int(height or 0)
+    if w <= 0 or h <= 0:
+        return None
+    long, short = max(w, h), min(w, h)
+    if short >= 2160 or (long >= 3800 and short >= 1500):
+        return "4K"
+    if long >= 1880 and short >= 800:
+        return "1080p"
+    if long >= 1240 and short >= 520:
+        return "720p"
+    return "SD"
+
+
+def vcodec(raw) -> str | None:
+    r = str(raw or "").strip().lower()
+    return VCODECS.get(r) or (r.upper() if r else None)
+
+
+def acodec(raw, profile="") -> str | None:
+    r = str(raw or "").strip().lower()
+    if not r:
+        return None
+    if r.startswith("pcm"):
+        return "PCM"
+    if r in ("dts", "dca") and re.search(r"\bma\b|master", str(profile or ""), re.I):
+        return "DTS-HD MA"
+    return ACODECS.get(r) or r.upper()
+
+
+def is_french(code) -> bool:
+    return LANGS.get(str(code or "").strip().lower()) == "fra"
+
+
+def langs_simple(codes) -> str | None:
+    """VF (français seul), MULTI (français et une autre), VO (sans français) ; aucune langue connue : None."""
+    known = {str(c).strip().lower() for c in codes or [] if str(c or "").strip().lower() not in ("", "und", "unknown")}
+    if not known:
+        return None
+    fr = any(is_french(c) for c in known)
+    if fr and all(is_french(c) for c in known):
+        return "VF"
+    return "MULTI" if fr else "VO"
+
+
+def hdr_of(text: str) -> str | None:
+    t = text.upper()
+    if re.search(r"DOLBY ?VISION|\bDOVI\b|\bDVHE\b|\bDVH1\b", t):
+        return "Dolby Vision"
+    if "ARIB-STD-B67" in t or re.search(r"\bHLG\b", t):
+        return "HLG"
+    if re.search(r"SMPTE ?2084|\bPQ\b|HDR10", t):
+        return "HDR10"
+    if re.search(r"\bHDR\b|BT2020", t):
+        return "HDR"
+    return None
+
+
+def from_streams(streams: list[dict]) -> dict:
+    """Fiche technique d'un film d'après ses flux dans le serveur multimédia (format d'Emby ; Plex est converti)."""
+    video = next((s for s in streams or [] if (s.get("Type") or "").lower() == "video"), None)
+    audio = [s for s in streams or [] if (s.get("Type") or "").lower() == "audio"]
+    if not video and not audio:
+        return {}
+    main = next((a for a in audio if a.get("IsDefault")), audio[0] if audio else {})
+    vtext = " ".join(str((video or {}).get(k) or "") for k in ("VideoRange", "VideoRangeType", "DisplayTitle", "Profile",
+                                                                  "ExtendedVideoType", "ColorTransfer"))
+    return {"res": resolution((video or {}).get("Width"), (video or {}).get("Height")),
+            "vcodec": vcodec((video or {}).get("Codec")),
+            "acodec": acodec(main.get("Codec"), " ".join(str(main.get(k) or "") for k in ("Profile", "DisplayTitle"))),
+            "langs": sorted({str(a.get("Language")).lower() for a in audio if a.get("Language")}),
+            "hdr": hdr_of(vtext)}
+
+
+def from_ffprobe(payload: dict) -> dict:
+    """Fiche technique d'un fichier d'après la sortie JSON de ffprobe."""
+    streams = [s for s in (payload or {}).get("streams") or [] if isinstance(s, dict)]
+    video = next((s for s in streams if s.get("codec_type") == "video"
+                  and not (s.get("disposition") or {}).get("attached_pic")), {})
+    audio = [s for s in streams if s.get("codec_type") == "audio"]
+    main = next((a for a in audio if (a.get("disposition") or {}).get("default")), audio[0] if audio else {})
+    lang = lambda s: str((s.get("tags") or {}).get("language") or "").lower()  # noqa: E731
+    text = " ".join(str(video.get(k) or "") for k in ("color_transfer", "color_primaries", "profile", "codec_name"))
+    text += " " + json.dumps(video.get("side_data_list") or [])
+    fmt = (payload or {}).get("format") or {}
+    return {"res": resolution(video.get("width"), video.get("height")), "vcodec": vcodec(video.get("codec_name")),
+            "acodec": acodec(main.get("codec_name"), main.get("profile")),
+            "langs": sorted({lang(a) for a in audio if lang(a) not in ("", "und")}),
+            "subs": sorted({lang(s) for s in streams if s.get("codec_type") == "subtitle" and lang(s) not in ("", "und")}),
+            "hdr": hdr_of(text), "bitrate": int(fmt.get("bit_rate") or 0) or None,
+            "duration": round(float(fmt.get("duration") or 0)) or None}
+
+
+def probe(path: str) -> dict:
+    cmd = ["ffprobe", "-v", "error", "-show_entries",
+           "format=duration,bit_rate:stream=codec_type,codec_name,profile,width,height,color_transfer,color_primaries,"
+           "side_data_list,disposition:stream_tags=language", "-of", "json", "file:" + path]  # file: : jamais une URL ni une option
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=PROBE_TIMEOUT, check=False)
+    if r.returncode != 0:
+        raise ValueError((r.stderr or "ffprobe").strip().splitlines()[-1][:200] if r.stderr else "ffprobe")
+    return from_ffprobe(json.loads(r.stdout or "{}"))
+
+
+def dominant(values) -> str | None:
+    """Valeur la plus fréquente (les épisodes d'une série), les inconnues mises à part."""
+    c = Counter(v for v in values if v)
+    return c.most_common(1)[0][0] if c else None
+
+
+def video_files(local: str) -> list[Path]:
+    p = Path(local)
+    if p.is_file():
+        return [p] if p.suffix.lower() in VIDEO_EXT else []
+    if not p.is_dir():
+        return []
+    return sorted(f for f in p.rglob("*") if f.suffix.lower() in VIDEO_EXT and f.is_file() and not f.name.startswith("."))
+
+
+def _local(item: dict, cfg: dict) -> str | None:
+    """Dossier (série) ou fichier (film) vu par Postero ; un film rangé seul dans son dossier : le fichier seul."""
+    return paths.map_path(item.get("path") or "", cfg.get("path_map") or [])
+
+
+def available() -> bool:
+    return shutil.which("ffprobe") is not None
+
+
+def run(cfg: dict | None = None) -> dict:
+    """Relit les fichiers des films et des séries : liste, taille et date de chaque fichier vidéo, ffprobe sur les
+    nouveaux ou modifiés. Le résultat de chaque titre (taille, nombre de fichiers, valeurs dominantes) est gardé."""
+    cfg = cfg or config.load()
+    t0 = time.time()
+    items = [i for i in db.all_items() if i["type"] in ("Movie", "Series")]
+    known = db.files_all()
+    seen: dict[str, tuple] = {}
+    todo: list[tuple[str, str, int, float]] = []
+    missing, unreachable = 0, set()
+    for it in items:
+        local = _local(it, cfg)
+        if not local or not os.path.exists(local):
+            missing += 1
+            unreachable.add(it["id"])  # dossier absent (partage non monté ?) : ses fichiers déjà lus sont gardés
+            continue
+        files = video_files(local)
+        for f in files:
+            try:
+                st = f.stat()
+            except OSError:
+                continue
+            key = str(f)
+            seen[key] = (it["id"], st.st_size, st.st_mtime)
+            old = known.get(key)
+            if not old or old["size"] != st.st_size or abs((old["mtime"] or 0) - st.st_mtime) > 1 or old["tech"] is None:
+                todo.append((key, it["id"], st.st_size, st.st_mtime))
+    ids = {i["id"] for i in items}
+    db.files_forget([k for k, v in known.items() if k not in seen and (v["item_id"] not in ids or v["item_id"] not in unreachable)])
+    # Fichiers inchangés : rattachés au titre actuel (un dossier peut changer de titre dans le serveur)
+    db.files_touch([(k, v[0]) for k, v in seen.items() if k not in {t[0] for t in todo}])
+    STATE.update({"running": True, "done": 0, "total": len(todo), "started": t0})
+    errors: list[str] = []
+
+    def one(job):
+        key, item_id, size, mtime = job
+        try:
+            tech = probe(key)
+        except (ValueError, OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
+            errors.append(f"{os.path.basename(key)} : {e}"[:300])
+            tech = {"error": str(e)[:200]}
+        db.file_put(key, item_id, size, mtime, tech)
+        STATE["done"] += 1
+
+    with ThreadPoolExecutor(WORKERS) as ex:
+        list(ex.map(one, todo))
+    state = {"at": time.time(), "duration": round(time.time() - t0, 1), "files": len(seen), "probed": len(todo),
+             "errors": len(errors), "last_errors": errors[:5], "missing": missing, "titles": len(items)}
+    db.meta_set("analysis", state)
+    return state
+
+
+def start(force: bool = False) -> bool:
+    """Analyse en tâche de fond (après un scan, ou le bouton des Réglages) ; une seule à la fois."""
+    cfg = config.load()
+    if not (cfg.get("analysis_enabled") or force) or LOCK.locked():
+        return False
+    if not available():
+        db.meta_set("analysis", {"at": time.time(), "error": tr("ffprobe introuvable : il est livré dans l'image Docker de Postero")})
+        return False
+
+    def work():
+        with LOCK:
+            try:
+                run(cfg)
+                from . import stats  # import tardif : stats importe ce module
+
+                stats.snapshot()
+            except Exception as e:  # une analyse ratée ne doit rien casser : notée pour les Réglages
+                log.exception("Analyse des fichiers")
+                db.meta_set("analysis", {"at": time.time(), "error": str(e) or type(e).__name__})
+            finally:
+                STATE["running"] = False
+
+    threading.Thread(target=work, name="analysis", daemon=True).start()
+    return True
+
+
+def status() -> dict:
+    return {**(db.meta_get("analysis") or {}), "running": LOCK.locked(), "progress": {k: STATE.get(k) for k in ("done", "total")},
+            "available": available(), "files": db.files_count()}

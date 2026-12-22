@@ -113,9 +113,14 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await audit(page, `${tag}, badges à refaire`);
 
     await page.goto(BASE + "/");
+    await menu("[data-tab=stats]");
+    await page.waitForSelector("#st-rings .st-card");
+    await audit(page, `${tag}, Statistiques`);
+
+    await page.goto(BASE + "/");
     await menu("[data-tab=lot]");
     await audit(page, `${tag}, Lot`);
-    for (const part of ["set-conn", "set-emby", "set-sources", "set-look", "set-models", "account", "backups", "set-about"]) {
+    for (const part of ["set-conn", "set-emby", "set-look", "set-models", "account", "backups", "set-about"]) {
       await page.goto(BASE + "/");
       await menu("[data-tab=settings]");
       await page.waitForTimeout(200);
