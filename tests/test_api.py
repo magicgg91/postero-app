@@ -254,6 +254,13 @@ def test_items_counts_for_sidebar(env):
         assert c["redhead"] <= c["todo"] and d["total"] == c["todo"]
         # par bibliothèque, avec le statut choisi : Severance (ignorée) ne compte pas dans « à traiter »
         assert sum(d["lib_counts"].values()) == c["todo"] and d["lib_counts"].get("Séries", 0) <= 1
+        # plusieurs états (l'un ou l'autre), ou Exclure (aucun d'eux) ; « all » et l'absence de statut : tous
+        ids = lambda qs: sorted(i["id"] for i in client.get("/api/items?" + qs).json()["items"])
+        assert ids("status=todo&status=ignored") == ids("status=all") == ids("") == ["10", "20"]
+        assert ids("status=todo,ignored") == ["10", "20"] and ids("status=ignored&xstatus=true") == ["10"]
+        assert ids("status=ignored") == ["20"] and ids("status=nope") == ["10", "20"]
+        # plusieurs médiathèques : l'une ou l'autre
+        assert ids("library=Films&library=Séries") == ["10", "20"] and ids("library=Films") == ["10"]
         d = client.get("/api/items?status=all&library=Films").json()
         assert d["counts"]["all"] == 1 and d["lib_counts"] == {"Films": 1, "Séries": 1} and d["lib_seasons"] == {"Séries": 1}
         # avec un type : les compteurs du statut le suivent, ceux des médiathèques non (toutes restent au panneau)
@@ -2203,6 +2210,13 @@ def test_radarr_sonarr_tags_and_platform_tags(env, monkeypatch):
         assert o["none"] == {"count": 1, "size": 500} and o["total"]["count"] == 3
         assert [i["id"] for i in client.get("/api/items?status=all&tag=netflix").json()["items"]] == ["10"]
         assert client.get("/api/items?status=all&tag=__none__").json()["total"] == 0  # « Autre » n'est pas dans Emby
+        # plusieurs tags : l'un ou l'autre ; Exclure : aucun d'eux (seuls les titres de Radarr et Sonarr passent)
+        ids = lambda qs: [i["id"] for i in client.get("/api/items?" + qs).json()["items"]]
+        assert ids("tag=netflix&tag=apple") == ["10", "20"] and ids("tag=netflix&xtag=true") == ["20"]
+        assert ids("tag=keep&tag=apple&xtag=true") == [] and ids("xtag=true") == ["10", "20"]  # xtag seul : sans effet
+        assert client.get("/api/items?tag=apple").json()["tag_counts"] == {"keep": 1, "netflix": 1, "apple": 1}
+        n = client.get("/api/items/20/neighbors?tag=netflix&xtag=true").json()
+        assert n["total"] == 1 and n["prev"] is None
         assert "netflix" in client.get("/api/items?status=all").json()["tags"]
         d = client.get("/api/items/10").json()["arr"]
         assert d["service"] == "radarr" and d["url"] == "http://radarr:7878/movie/dune-2021" and d["tags"] == ["keep", "netflix"]

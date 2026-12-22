@@ -1,4 +1,11 @@
 {"entries": [
+ {"version": 86, "date": "2026-12-22", "items": [
+  {"kind": "new", "text": "Nouveau menu : Accueil, Médiathèque, Affiches, Tags, Statistiques, Streaming, Journal, puis Réglages.", "en": "New menu: Home, Library, Posters, Tags, Statistics, Streaming, Log, then Settings."},
+  {"kind": "new", "text": "Médiathèque : une seule page pour tous les titres ; Films, Séries et Collections deviennent des onglets de type.", "en": "Library: one page for all titles; Movies, Shows and Collections become type tabs."},
+  {"kind": "new", "text": "Filtres en boutons au-dessus de la grille (dans une feuille sur téléphone) : Affiche, Médiathèque, Tag, Autres. Plusieurs valeurs par filtre, et Inclure / Exclure pour l'affiche et les tags (ex. « sans keep »).", "en": "Filters as buttons above the grid (in a sheet on phones): Poster, Library, Tag, Others. Several values per filter, and Include / Exclude for posters and tags (e.g. \"not keep\")."},
+  {"kind": "new", "text": "Page Affiches : l'état des affiches (chaque nombre ouvre la Médiathèque filtrée), Remplir en lot, Importer, Modèles.", "en": "Posters page: poster status (each number opens the filtered Library), Batch fill, Import, Presets."},
+  {"kind": "better", "text": "Sur ordinateur, la grille prend toute la largeur : plus de panneau de filtres à côté du menu.", "en": "On desktop, the grid takes the full width: no more filter panel beside the menu."}
+ ]},
  {"version": 85, "date": "2026-12-22", "items": [
   {"kind": "new", "text": "Page Streaming : les titres dispo sur vos abonnements, par plateforme, du plus gros au plus petit, avec la place récupérable.", "en": "Streaming page: titles available on your subscriptions, per platform, largest first, with the recoverable space."},
   {"kind": "new", "text": "Place récupérable : titres dispo sur un abonnement ou portant un tag inclus (delete), sauf ceux qui portent un tag exclu (keep) ; règles et aperçu dans Réglages › Streaming, courbe dans l'historique des Statistiques.", "en": "Recoverable space: titles available on a subscription or carrying an included tag (delete), except those carrying an excluded tag (keep); rules and preview in Settings › Streaming, curve in the Statistics history."},

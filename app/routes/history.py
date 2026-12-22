@@ -141,7 +141,7 @@ def _batch_plan(library: str) -> tuple[list[dict], list[dict], dict]:
     plusieurs affiches importées possibles est laissé de côté, à choisir à la main."""
     by_id = _by_id()
     todo, skipped = [], []
-    for it, s, matches, lib_ok, _f, _st in _walk(by_id, Filters(library=library, status="redhead")):
+    for it, s, matches, lib_ok, _f, _st in _walk(by_id, Filters(library=[library] if library else [], status=["redhead"])):
         if not lib_ok or s != "redhead":
             continue
         row = {"id": it["id"], "name": _display(it)}
