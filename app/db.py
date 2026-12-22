@@ -427,6 +427,13 @@ def stream_put(key: str, offers: list[str]) -> None:
 
 
 # --- analyse des fichiers et historique des statistiques -----------------------------------------------------------
+_FILES_VERSION = [0]  # change à chaque écriture dans media_files (cache des filtres Fichier)
+
+
+def files_version() -> int:
+    return _FILES_VERSION[0]
+
+
 def files_all() -> dict[str, dict]:
     """Fichiers vidéo déjà vus : chemin → titre, taille, date, fiche technique (None : pas encore lue)."""
     with conn() as c:
@@ -442,17 +449,20 @@ def files_by_item() -> dict[str, list[dict]]:
 
 
 def file_put(path: str, item_id: str, size: int, mtime: float, tech: dict | None) -> None:
+    _FILES_VERSION[0] += 1
     with conn() as c:
         c.execute("INSERT OR REPLACE INTO media_files VALUES(?,?,?,?,?)",
                   (path, item_id, size, mtime, json.dumps(tech) if tech is not None else None))
 
 
 def files_touch(rows: list[tuple[str, str]]) -> None:
+    _FILES_VERSION[0] += 1
     with conn() as c:
         c.executemany("UPDATE media_files SET item_id=? WHERE path=?", [(i, p) for p, i in rows])
 
 
 def files_forget(paths_) -> None:
+    _FILES_VERSION[0] += 1
     with conn() as c:
         c.executemany("DELETE FROM media_files WHERE path=?", [(p,) for p in paths_])
 

@@ -28,7 +28,7 @@ VIDEO_EXT = {".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".ts", ".m2ts", ".m
 PROBE_TIMEOUT = 60
 WORKERS = 2
 LOCK = threading.Lock()
-STATE: dict = {"running": False, "done": 0, "total": 0}
+STATE: dict = {"running": False, "phase": "", "done": 0, "total": 0}  # phase : list (titres parcourus), probe (fichiers lus)
 
 # --- valeurs lisibles (règles de MyMediaLibrary) -------------------------------------------------------------------
 VCODECS = {"hevc": "H.265", "h265": "H.265", "x265": "H.265", "h264": "H.264", "x264": "H.264", "avc": "H.264",
@@ -144,6 +144,30 @@ def probe(path: str) -> dict:
     return from_ffprobe(json.loads(r.stdout or "{}"))
 
 
+# Codes de langue ramenés à une forme (ISO 639-1 quand il existe) : « fre », « fra », « vff » → « fr ».
+LANG_CODES = {"fra": "fr", "fre": "fr", "eng": "en", "ger": "de", "deu": "de", "spa": "es", "ita": "it", "jpn": "ja",
+              "kor": "ko", "chi": "zh", "zho": "zh", "por": "pt", "rus": "ru", "dut": "nl", "nld": "nl", "swe": "sv",
+              "dan": "da", "nor": "no", "nob": "nb", "fin": "fi", "pol": "pl", "tur": "tr", "ara": "ar", "hin": "hi",
+              "heb": "he", "cze": "cs", "ces": "cs", "gre": "el", "ell": "el", "hun": "hu", "rum": "ro", "ron": "ro",
+              "tha": "th", "vie": "vi", "ukr": "uk", "ind": "id", "may": "ms", "msa": "ms", "per": "fa", "fas": "fa",
+              "cat": "ca", "bul": "bg", "hrv": "hr", "srp": "sr", "slo": "sk", "slk": "sk", "slv": "sl", "ice": "is",
+              "isl": "is", "tam": "ta", "tel": "te", "est": "et", "lav": "lv", "lit": "lt", "baq": "eu", "eus": "eu",
+              "glg": "gl", "fil": "fil", "tgl": "tl"}
+
+
+def lang_code(code) -> str | None:
+    c = str(code or "").strip().lower()
+    if c in ("", "und", "unknown", "mul", "zxx", "mis"):
+        return None
+    if is_french(c):
+        return "fr"
+    return LANG_CODES.get(c, c)
+
+
+def lang_codes(codes) -> set[str]:
+    return {x for x in (lang_code(c) for c in codes or []) if x}
+
+
 def dominant(values) -> str | None:
     """Valeur la plus fréquente (les épisodes d'une série), les inconnues mises à part."""
     c = Counter(v for v in values if v)
@@ -178,7 +202,10 @@ def run(cfg: dict | None = None) -> dict:
     seen: dict[str, tuple] = {}
     todo: list[tuple[str, str, int, float]] = []
     missing, unreachable = 0, set()
+    # D'abord la recherche des fichiers (longue sur un partage réseau) : sa progression se compte en titres.
+    STATE.update({"running": True, "phase": "list", "done": 0, "total": len(items), "started": t0})
     for it in items:
+        STATE["done"] += 1
         local = _local(it, cfg)
         if not local or not os.path.exists(local):
             missing += 1
@@ -199,7 +226,7 @@ def run(cfg: dict | None = None) -> dict:
     db.files_forget([k for k, v in known.items() if k not in seen and (v["item_id"] not in ids or v["item_id"] not in unreachable)])
     # Fichiers inchangés : rattachés au titre actuel (un dossier peut changer de titre dans le serveur)
     db.files_touch([(k, v[0]) for k, v in seen.items() if k not in {t[0] for t in todo}])
-    STATE.update({"running": True, "done": 0, "total": len(todo), "started": t0})
+    STATE.update({"phase": "probe", "done": 0, "total": len(todo)})
     errors: list[str] = []
 
     def one(job):
@@ -247,5 +274,5 @@ def start(force: bool = False) -> bool:
 
 
 def status() -> dict:
-    return {**(db.meta_get("analysis") or {}), "running": LOCK.locked(), "progress": {k: STATE.get(k) for k in ("done", "total")},
+    return {**(db.meta_get("analysis") or {}), "running": LOCK.locked(), "progress": {k: STATE.get(k) for k in ("phase", "done", "total")},
             "available": available(), "files": db.files_count()}

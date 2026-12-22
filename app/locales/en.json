@@ -1354,7 +1354,15 @@
   "posées par Postero": "set by Postero",
   "sans ": "not ",
   "sans affiche": "no poster",
-  "{0} : inclure ou exclure": "{0}: include or exclude"
+  "{0} : inclure ou exclure": "{0}: include or exclude",
+  "+ filtre": "+ filter",
+  "Aucun": "None",
+  "Langue audio": "Audio language",
+  "SDR (sans HDR)": "SDR (no HDR)",
+  "Sous-titres": "Subtitles",
+  "HDR": "HDR",
+  "Version": "Version",
+  "Recherche des fichiers : {0} / {1} titres parcourus": "Looking for files: {0} / {1} titles checked"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

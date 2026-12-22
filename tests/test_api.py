@@ -2366,6 +2366,7 @@ def test_analyse_valeurs_lisibles():
         {"codec_type": "subtitle", "codec_name": "subrip", "tags": {"language": "fre"}}], "format": {"duration": "7200.4"}})
     assert (t["res"], t["vcodec"], t["acodec"], t["langs"], t["subs"], t["hdr"], t["duration"]) == \
         ("4K", "H.265", "E-AC3", ["eng", "fre"], ["fre"], "Dolby Vision", 7200)
+    assert a.lang_codes(["fre", "FRA", "vff", "eng", "en", "und", "jpn", "", None, "fil"]) == {"fr", "en", "ja", "fil"}
     s = a.from_streams([{"Type": "Video", "Codec": "h264", "Width": 1920, "Height": 1080, "VideoRange": "SDR"},
                         {"Type": "Audio", "Codec": "dts", "Profile": "DTS-HD MA", "Language": "fre"}])
     assert (s["res"], s["vcodec"], s["acodec"], s["langs"], s["hdr"]) == ("1080p", "H.264", "DTS-HD MA", ["fre"], None)
@@ -2397,16 +2398,38 @@ def test_statistiques_et_analyse_des_fichiers(env, monkeypatch):
 
     def probe(path):
         probed.append(path)
-        return {"res": "1080p", "vcodec": "H.264", "acodec": "AAC", "langs": ["eng"], "hdr": None}
+        if "Severance" not in path:  # le film
+            return {"res": "4K", "vcodec": "H.265", "acodec": "E-AC3", "langs": ["fre", "eng"], "subs": ["fre"],
+                    "hdr": "Dolby Vision"}
+        return {"res": "1080p", "vcodec": "H.264", "acodec": "AAC", "langs": ["eng"], "subs": [], "hdr": None}
     monkeypatch.setattr(analysis, "probe", probe)
+    # Progression : d'abord les titres parcourus (recherche des fichiers), puis les fichiers lus
+    seen_states, listing = [], analysis.video_files
+    monkeypatch.setattr(analysis, "video_files", lambda local: seen_states.append(dict(analysis.STATE)) or listing(local))
     r = analysis.run()
     assert (r["files"], r["probed"], r["missing"]) == (3, 3, 0)
+    assert [(x["phase"], x["done"], x["total"]) for x in seen_states] == [("list", 1, 2), ("list", 2, 2)]
+    assert (analysis.STATE["phase"], analysis.STATE["done"], analysis.STATE["total"]) == ("probe", 3, 3)
     assert analysis.run()["probed"] == 0 and len(probed) == 3  # inchangés : rien n'est relu
     (ep / "S01E02.mkv").write_bytes(b"x" * 600)
     assert analysis.run()["probed"] == 1
     o = client.get("/api/stats?kind=Series").json()
     assert (o["by"], o["size"], o["files"]) == ("size", 900, 2)
     assert o["rings"]["res"] == [{"key": "1080p", "value": 900, "pct": 1.0}] and o["rings"]["langs"][0]["key"] == "VO"
+    # Filtres Fichier de la Médiathèque, d'après les fichiers analysés ;
+    # chaque valeur comptée avec les autres filtres ; langues ramenées à un code (« fre » → fr, « eng » → en)
+    fc = client.get("/api/items?status=all").json()["file_counts"]
+    assert fc["res"] == {"4K": 1, "1080p": 1} and fc["hdr"] == {"Dolby Vision": 1, "SDR": 1}
+    assert fc["version"] == {"MULTI": 1, "VO": 1} and fc["vcodec"] == {"H.264": 1, "H.265": 1}
+    assert fc["lang"] == {"en": 2, "fr": 1} and fc["sub"] == {"fr": 1, "none": 1}
+    ids = lambda qs: sorted(i["id"] for i in client.get("/api/items?" + qs).json()["items"])  # noqa: E731
+    assert ids("res=4K") == ["10"] and ids("res=4K&res=1080p") == ["10", "20"] and ids("lang=fr") == ["10"]
+    assert ids("sub=none") == ["20"] and ids("res=4K&version=VO") == [] and ids("acodec=AAC&lang=en") == ["20"]
+    fc = client.get("/api/items?res=4K").json()["file_counts"]
+    assert fc["res"] == {"4K": 1, "1080p": 1} and fc["version"] == {"MULTI": 1} and fc["sub"] == {"fr": 1}
+    n = client.get("/api/items/10/neighbors?lang=en&vcodec=H.264").json()
+    assert (n["total"], n["next"]["id"]) == (2, "20")  # le titre ouvert garde sa place
+    assert client.get("/api/items/21/neighbors?type=Season&res=1080p").json()["total"] == 1  # la saison suit sa série
     # Un dossier absent (partage non monté) : ses fichiers déjà lus sont gardés
     monkeypatch.setattr(analysis, "_local", lambda it, cfg: str(tmp / "absent") if it["type"] == "Series" else it["path"])
     assert analysis.run()["missing"] == 1 and stats.overview("Series")["files"] == 2
