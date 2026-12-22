@@ -23,7 +23,7 @@ def tag_create(body: TagIn):
 
 
 class ApplyIn(BaseModel):
-    items: list[str] = Field(max_length=5000)
+    items: list[str] = Field(max_length=20000)
     label: str = Field(max_length=40)
     add: bool = True
 
@@ -32,6 +32,12 @@ class ApplyIn(BaseModel):
 def tag_apply(body: ApplyIn):
     """Ajoute ou retire un tag sur des titres d'Emby (fiche d'un titre, sélection de la Médiathèque)."""
     return tags.apply(body.items, body.label, body.add, _by_id())
+
+
+@router.post("/api/tags/preview")
+def tag_preview(body: ApplyIn):
+    """Ce que ferait l'ajout ou le retrait d'un tag sur une sélection, sans rien changer."""
+    return tags.preview(body.items, body.label, body.add, _by_id())
 
 
 @router.post("/api/tags/sync")

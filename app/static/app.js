@@ -126,6 +126,7 @@ function setTab(tab) {
   if (tab === "stats") guard(loadStats)();
   if (tab === "stream") guard(loadStream)();
   if (tab !== "items" && SEL.on) setSel(false);
+  if (tab !== "lot" && SEL.lot) lqDropSel();
 }
 // Entrée Médiathèque : la liste des titres, sans filtre.
 $(".side").addEventListener("click", (e) => {
@@ -218,7 +219,8 @@ function listParams(extra = {}) {
   return p;
 }
 // Sélection de la Médiathèque (tags en lot, plus bas) : déclarée ici, setTab la lit dès le démarrage.
-const SEL = { on: false, ids: /** @type {Set<string>} */ (new Set()) };
+const SEL = { on: false, ids: /** @type {Set<string>} */ (new Set()), sizes: /** @type {Map<string, number>} */ (new Map()),
+  arr: false, page: /** @type {Map<string, any>} */ (new Map()), lot: false };
 const SORTS = ["alpha", "added", "year", "year_asc"];
 let lastTotal = 0;
 
@@ -447,8 +449,9 @@ function renderFilters(d) {
   $("#f-type").replaceChildren(...[["", L("Tout")], ...types.map((t) => [t, KINDS[t] || t])].map(([v, label]) =>
     el("button", { type: "button", "data-v": v, "aria-pressed": String(F.type === v) }, label)));
   setTagNames(d.tags || []);
-  // Sélection (tags en lot) : seulement avec Radarr ou Sonarr.
-  $("#sel-start").hidden = $("#sel-open").hidden = !(d.tags || []).length;
+  // Sélection : toujours (Affiches en lot) ; Tags seulement avec Radarr ou Sonarr.
+  SEL.arr = !!d.arr;
+  SEL.page = new Map(d.items.map((it) => [it.id, it]));
   const fx = [];
   // Affiche : état de l'affiche (À traiter comprend les titres qui ont une affiche importée), puis « sans affiche ».
   fx.push(fxGroup({ key: "status", label: L("Affiche"),
@@ -531,6 +534,69 @@ function skeletons(n) {
   $("#grid").replaceChildren(...Array.from({ length: Math.min(n, 18) }, () => el("div", { class: "tile skel", "aria-hidden": "true" })));
 }
 
+// --- Vue Tableau (maquette lib2) : une ligne par titre ; sur téléphone, une liste (affiche, titre, détails, tags). ---
+let VIEW = localStorage.getItem("postero.view") === "table" ? "table" : "grid";
+function syncView() {
+  for (const b of document.querySelectorAll("#f-view button")) b.setAttribute("aria-pressed", String(b.dataset.v === VIEW));
+  document.body.classList.toggle("view-table", VIEW === "table");
+}
+$("#f-view").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-v]");
+  if (!b || b.dataset.v === VIEW) return;
+  VIEW = b.dataset.v;
+  localStorage.setItem("postero.view", VIEW);
+  syncView();
+  guard(loadItems)();
+});
+// État de l'affiche, en mots : manquante (aucune dans le serveur), à remplacer, importée, remplacée, ignorée.
+function posterState(it) {
+  if (!it.has_primary && it.status !== "ignored") return ["miss", L("manquante")];
+  return [it.status, { todo: L("à remplacer"), redhead: L("importée"), done: L("remplacée"), ignored: L("ignorée") }[it.status] || ""];
+}
+function tableRow(it) {
+  const kind = KIND[it.type] || "", kindCap = kind && kind[0].toUpperCase() + kind.slice(1);
+  const [pk, ptxt] = posterState(it);
+  const open = () => (posterMode() ? openDrawer(it.id) : openMedia(it.id));
+  const meta = [kindCap, it.res, it.size ? size(it.size) : ""].filter(Boolean).join(" · ");
+  const tagChips = (it.tags || []).map((t) => el("span", { class: "chip tag" + (t === "delete" ? " del" : "") }, t));
+  return el("tr", { "data-id": it.id, class: SEL.ids.has(it.id) ? "on" : "" },
+    el("td", { class: "c-sel" }, el("input", { type: "checkbox", class: "rsel", checked: SEL.ids.has(it.id),
+      "aria-label": L`Sélectionner ${it.display}`, onchange: (e) => {
+        const on = e.target.checked;
+        if (!SEL.on) setSel(true, false);  // efface la sélection et les cases : on remet celle-ci
+        e.target.checked = on;
+        selPut(it.id, on);
+        e.target.closest("tr").classList.toggle("on", e.target.checked);
+        selBar();
+      } })),
+    el("td", { class: "c-title" }, el("button", { type: "button", class: "r-open", onclick: () => (SEL.on ? toggleRow(it.id) : open()) },
+      el("img", { loading: "lazy", alt: "", src: `/api/emby-image/${it.id}?w=120`, onerror: (e) => { e.target.replaceWith(el("span", { class: "r-noimg", "aria-hidden": "true" })); } }),
+      el("span", { class: "r-t" }, el("b", {}, it.display), el("span", { class: "r-y" }, it.year || ""),
+        el("span", { class: "r-meta" }, meta),
+        tagChips.length ? el("span", { class: "r-tags" }, ...tagChips.map((c) => c.cloneNode(true))) : ""))),
+    el("td", { class: "c-type" }, kindCap),
+    el("td", { class: "c-res" }, it.res || "—"),
+    el("td", { class: "c-size" }, it.size ? size(it.size) : "—"),
+    el("td", { class: "c-poster" }, el("span", { class: "ps ps-" + pk }, ptxt)),
+    el("td", { class: "c-stream" }, it.platforms == null ? "—" : it.platforms.length ? it.platforms.join(", ") : el("span", { class: "muted" }, L("aucune"))),
+    el("td", { class: "c-tags" }, ...tagChips));
+}
+function toggleRow(id) {
+  const box = $(`#ltable tr[data-id="${id}"] .rsel`);
+  if (!box) return;
+  box.checked = !box.checked;
+  box.dispatchEvent(new Event("change"));
+}
+function renderTable(items) {
+  const th = (t, cls) => el("th", { scope: "col", class: cls }, t);
+  $("#ltable").replaceChildren(el("table", {},
+    el("caption", { class: "sr-only" }, L("Titres de la Médiathèque")),
+    el("thead", {}, el("tr", {}, th(el("span", { class: "sr-only" }, L("Sélection")), "c-sel"), th(L("Titre"), "c-title"),
+      th(L("Type"), "c-type"), th(L("Résolution"), "c-res"), th(L("Taille"), "c-size"), th(L("Affiche"), "c-poster"),
+      th(L("Streaming"), "c-stream"), th(L("Tags"), "c-tags"))),
+    el("tbody", {}, ...items.map(tableRow))));
+}
+
 function tile(it) {
   const kind = KIND[it.type] || "";
   const label = STATUS[it.status] + (it.status === "redhead" && it.redhead > 1 ? ` (${it.redhead})` : "");
@@ -572,8 +638,13 @@ async function loadItems() {
   lastScan = d.last_scan || 0;
   showScanAgo();
   syncSearch(document.activeElement === $("#f-q"));
-  $("#grid").replaceChildren(...d.items.map(tile));
+  syncView();
+  $("#grid").hidden = VIEW === "table";
+  $("#ltable").hidden = VIEW !== "table";
+  if (VIEW === "table") { $("#grid").replaceChildren(); renderTable(d.items); }
+  else { $("#ltable").replaceChildren(); $("#grid").replaceChildren(...d.items.map(tile)); }
   if (!d.total) {
+    $("#ltable").hidden = true; $("#grid").hidden = false;
     $("#grid").replaceChildren(el("p", { class: "muted empty" }, F.q || F.type || activeFilters()
       ? L("Aucun titre pour ces filtres.")
       : L`Aucun titre ici : lancez un scan ${SRV_DE} ou choisissez un autre statut.`));
@@ -3472,14 +3543,21 @@ guard(loadNews)();
 // moteur, langue, largeur minimale ; modèle. L'analyse tourne sur le serveur ; la revue montre, pour chaque titre,
 // l'affiche actuelle et la proposée (avec le modèle), à cocher avant de poser. ThePosterDB n'est jamais proposé.
 const LQ = { type: "Movie", libs: [], status: "todo", engine: "tmdb", language: "settings", min: 1000, pick: "rating", preset: "", opts: null, req: 0, pv: 0,
-  ...(store.get("postero.lot") || {}) };
+  ...(store.get("postero.lot") || {}), ids: /** @type {string[] | null} */ (null), keep: "todo" };
+// Sélection de la Médiathèque quittée : la page Lot reprend ses propres titres et son statut.
+function lqDropSel() {
+  SEL.lot = false;
+  if (!LQ.ids) return;
+  LQ.ids = null;
+  LQ.status = LQ.keep;
+}
 const lqStatus = () => [["todo", L("À traiter")], ["missing", L`Sans affiche dans ${SRV}`], ["all", L("Tous")]];
 const LQ_ENGINES = [["tmdb", "TMDB"], ["fanart", "Fanart.tv"], ["both", L("Les deux")], ["tpdb", "ThePosterDB"]];
 const LQ_LANGS = [["settings", L("Réglages")], ["null", L("Sans texte")], ["fr", L("Français")], ["en", L("Anglais")]];
 const LQ_MINS = [[0, L("Aucune")], [1000, "1000 px"], [1500, "1500 px"], [2000, "2000 px"]];
 const LQ_PICKS = [["rating", L("La mieux notée")], ["similar", L("La plus proche de l'actuelle")]];
 const langName = (c) => LANG_NAMES[c] || String(c).toUpperCase();
-const saveLq = () => store.set("postero.lot", { type: LQ.type, libs: LQ.libs, status: LQ.status, engine: LQ.engine,
+const saveLq = () => store.set("postero.lot", { type: LQ.type, libs: LQ.libs, status: LQ.ids ? LQ.keep : LQ.status, engine: LQ.engine,
   language: LQ.language, min: LQ.min, pick: LQ.pick, preset: LQ.preset });
 
 function lotStyle(row, name) {
@@ -3511,7 +3589,7 @@ function engineWhy(k) {
 }
 function lqSane() {
   const o = LQ.opts;
-  if (!o) return;
+  if (!o || LQ.ids) return;
   if (!o.types[LQ.type]) LQ.type = Object.keys(KINDS).find((t) => o.types[t]) || LQ.type;
   LQ.libs = LQ.libs.filter((n) => o.libraries.some((l) => l.name === n));
   if (!engineOk(LQ.engine)) LQ.engine = ["tmdb", "both", "fanart"].find(engineOk) || LQ.engine;
@@ -3537,7 +3615,7 @@ function lqSet(k, v) { LQ[k] = v; saveLq(); renderLq(); if (["type", "libs", "st
 async function loadLqOptions() {
   const n = ++LQ.req;
   const q = new URLSearchParams({ type: LQ.type, libraries: LQ.libs.join("|"), status: LQ.status });
-  const o = await api("/api/lot/options?" + q);
+  const o = LQ.ids ? await api("/api/lot/options", { json: { ids: LQ.ids, status: LQ.status } }) : await api("/api/lot/options?" + q);
   if (n !== LQ.req) return;
   LQ.opts = o;
   const before = JSON.stringify([LQ.type, LQ.libs]);
@@ -3558,7 +3636,14 @@ function renderLq() {
     ...o.libraries.map((l) => lqPill(l.name, l.n, LQ.libs.includes(l.name), () =>
       lqSet("libs", LQ.libs.includes(l.name) ? LQ.libs.filter((x) => x !== l.name) : [...LQ.libs, l.name])))];
   const stPills = lqStatus().map(([k, label]) => lqPill(label, o.counts[k], LQ.status === k, () => lqSet("status", k)));
-  $("#lq-titres").replaceChildren(lqRow("type", L("Type"), typePills), lqRow("libs", L("Médiathèques"), libPills), lqRow("status", L("Statut"), stPills));
+  $("#lq-titres-note").hidden = !!LQ.ids;
+  if (LQ.ids) {
+    $("#lq-titres").replaceChildren(lqRow("sel", L("Sélection"), [lqPill(L("Médiathèque"), LQ.ids.length, true, () => {}),
+      el("button", { type: "button", class: "linkish", onclick: guard(async () => { lqDropSel(); await loadLqOptions(); }) }, L("Retirer"))]),
+    lqRow("status", L("Statut"), stPills));
+  } else {
+    $("#lq-titres").replaceChildren(lqRow("type", L("Type"), typePills), lqRow("libs", L("Médiathèques"), libPills), lqRow("status", L("Statut"), stPills));
+  }
 
   const choice = (key, list, cur, label, why = (_k) => "", ok = (_k) => true) => {
     const opts = list.map(([k, l]) => ({ label: l, on: cur === k, dis: !ok(k), why: why(k), pick: () => lqSet(key, k) }));
@@ -3583,7 +3668,8 @@ function renderLq() {
   $("#lq-n").textContent = fmt(n);
   $("#lq-n-lbl").textContent = n > 1 ? L("titres à analyser") : L("titre à analyser");
   const where = LQ.libs.length ? LQ.libs.join(", ") : L("Toutes les médiathèques");
-  $("#lq-facts").replaceChildren(el("span", {}, `${where} · ${KINDS[LQ.type]} · ${lqStatus().find(([k]) => k === LQ.status)[1]}`),
+  const st = lqStatus().find(([k]) => k === LQ.status)[1];
+  $("#lq-facts").replaceChildren(el("span", {}, LQ.ids ? `${L("Sélection de la Médiathèque")} · ${st}` : `${where} · ${KINDS[LQ.type]} · ${st}`),
     el("span", {}, `${engines} · ${dur}`));
   $("#lq-bar-txt").replaceChildren(el("b", {}, plural(n, "titre")), ` · ${dur}`);
   for (const b of [$("#lq-go"), $("#lq-go-m")]) b.disabled = !n || !engineOk(LQ.engine);
@@ -3632,7 +3718,7 @@ const cand = (r) => r.cands[r.i] || null;
 
 async function startLot() {
   const body = { type: LQ.type, libraries: LQ.libs, status: LQ.status, engine: LQ.engine, language: LQ.language,
-    min_width: LQ.min, pick: LQ.pick, logo: presetLogo(LQ.preset), badges: presetBadges(LQ.preset), preset: LQ.preset };
+    min_width: LQ.min, pick: LQ.pick, logo: presetLogo(LQ.preset), badges: presetBadges(LQ.preset), preset: LQ.preset, ids: LQ.ids || [] };
   await api("/api/lot/analyse", { json: body });
   LR.rows = []; LR.by = {}; LR.posted = new Set(); LR.filter = "all"; LR.shown = 48;
   $("#lr-out").replaceChildren(); $("#lr-out").className = "msg lr-out";
@@ -4118,19 +4204,39 @@ function setTagNames(names) {
   $("#tag-names").replaceChildren(...names.map((n) => el("option", { value: n })));
 }
 // Sélection de la Médiathèque : un clic coche une vignette ; la barre du bas ajoute ou retire un tag en lot.
+function selPut(id, on) {
+  if (on) { SEL.ids.add(id); SEL.sizes.set(id, SEL.page.get(id)?.size || 0); } else { SEL.ids.delete(id); SEL.sizes.delete(id); }
+}
 function toggleSel(id, t) {
-  if (SEL.ids.has(id)) SEL.ids.delete(id); else SEL.ids.add(id);
+  selPut(id, !SEL.ids.has(id));
   t.setAttribute("aria-pressed", String(SEL.ids.has(id)));
   selBar();
 }
 function selBar() {
   $("#selbar").hidden = !SEL.on;
-  $("#sel-n").textContent = nt(SEL.ids.size, "{n} titre sélectionné", "{n} titres sélectionnés");
-  for (const b of [$("#sel-add"), $("#sel-remove")]) b.disabled = !SEL.ids.size;
+  const n = SEL.ids.size, total = [...SEL.sizes.values()].reduce((a, b) => a + b, 0);
+  $("#sel-n").textContent = nt(n, "{n} sélectionné", "{n} sélectionnés");
+  $("#sel-size").textContent = total ? " · " + size(total) : "";
+  $("#sel-all").hidden = !lastTotal || n >= lastTotal;
+  $("#sel-all").textContent = wide.matches ? L`Tout le filtre (${fmt(lastTotal)})` : L`Tout (${fmt(lastTotal)})`;
+  $("#sel-tags").hidden = !SEL.arr;
+  for (const b of [$("#sel-tags"), $("#sel-posters")]) b.disabled = !n;
+  if (!n || !SEL.on) closeSelPop();
+  else if (!$("#sel-pop").hidden) spRender();
 }
-function setSel(on) {
+// « Tout le filtre » : tous les titres du filtre en cours, toutes pages confondues.
+$("#sel-all").addEventListener("click", guard(async () => {
+  const d = await api("/api/items?" + listParams({ ids: 1 }));
+  for (const [id, sz] of d.ids) { SEL.ids.add(id); SEL.sizes.set(id, sz || 0); }
+  for (const t of document.querySelectorAll("#grid .tile")) t.setAttribute("aria-pressed", String(SEL.ids.has(t.dataset.id)));
+  for (const b of document.querySelectorAll("#ltable .rsel")) { b.checked = true; b.closest("tr").classList.add("on"); }
+  selBar();
+}));
+function setSel(on, focus = true) {
   SEL.on = on;
   SEL.ids.clear();
+  SEL.sizes.clear();
+  for (const b of document.querySelectorAll("#ltable .rsel")) { b.checked = false; b.closest("tr").classList.remove("on"); }
   document.body.classList.toggle("selecting", on);
   for (const b of [$("#sel-start"), $("#sel-open")]) b.setAttribute("aria-pressed", String(on));
   for (const t of document.querySelectorAll("#grid .tile")) {
@@ -4138,22 +4244,82 @@ function setSel(on) {
   }
   selBar();
   const btn = $("#sel-start").offsetParent ? $("#sel-start") : $("#sel-open");
-  if (on) $("#sel-tag").focus(); else btn.focus();
+  if (focus && !on) btn.focus();
 }
 $("#sel-start").addEventListener("click", () => setSel(!SEL.on));
 $("#sel-open").addEventListener("click", () => setSel(!SEL.on));
 $("#sel-cancel").addEventListener("click", () => setSel(false));
-async function selApply(add) {
-  const label = $("#sel-tag").value.trim();
-  if (!label) { $("#sel-tag").focus(); return toast(L("Indiquez un tag")); }
+// Tags en lot : Ajouter ou Retirer, un tag (proposés : ceux de Radarr et Sonarr), aperçu, puis Appliquer.
+const SP = { add: true, pv: 0, timer: 0 };
+function spRender() {
+  $("#sp-title").textContent = L`Tags sur ${plural(SEL.ids.size, "titre")}`;
+  for (const b of document.querySelectorAll("#sp-mode button")) b.setAttribute("aria-pressed", String((b.dataset.v === "add") === SP.add));
+  const cur = $("#sel-tag").value.trim();
+  const prop = TAGS.names.filter((n) => n !== cur).slice(0, 6);
+  $("#sp-prop").replaceChildren(...(prop.length ? [el("span", { class: "muted" }, L("Proposés :")), ...prop.map((n) =>
+    el("button", { type: "button", class: "chip tag" + (n === "delete" ? " del" : ""), onclick: () => { $("#sel-tag").value = n; spRender(); } }, n))] : []));
+  spPreview();
+}
+function spPreview() {
+  clearTimeout(SP.timer);
+  const label = $("#sel-tag").value.trim(), n = ++SP.pv;
+  $("#sel-apply").disabled = !label;
+  if (!label) { $("#sp-pv").replaceChildren(); $("#sp-note").hidden = true; return; }
+  SP.timer = setTimeout(async () => {
+    let r;
+    try { r = await api("/api/tags/preview", { json: { items: [...SEL.ids], label, add: SP.add } }); }
+    catch (e) { if (n === SP.pv) $("#sp-pv").replaceChildren(el("span", { class: "err" }, String(e.message || e))); return; }
+    if (n !== SP.pv) return;
+    const ch = Object.values(r.change).reduce((a, b) => a + b, 0);
+    const head = [el("b", {}, (SP.add ? "+ " : "− ") + r.label), " ", L`sur ${plural(ch, "titre")}`];
+    if (r.same) head.push(" · ", SP.add ? nt(r.same, "{n} l'a déjà", "{n} l'ont déjà") : nt(r.same, "{n} ne l'a pas", "{n} ne l'ont pas"));
+    if (r.missing) head.push(" · ", L`${r.missing} hors de Radarr et Sonarr`);
+    const per = Object.entries(r.change).map(([s, k]) => `${s === "radarr" ? "Radarr" : "Sonarr"} ${fmt(k)}`).join(" · ");
+    $("#sp-pv").replaceChildren(el("div", {}, ...head), per ? el("div", { class: "muted" }, per) : "");
+    $("#sp-note").hidden = !r.platform;
+    $("#sel-apply").disabled = !ch;
+  }, 250);
+}
+function openSelPop() {
+  SP.add = true;
+  $("#sel-tag").value = "";
+  $("#sel-pop").hidden = false;
+  $("#sel-tags").setAttribute("aria-expanded", "true");
+  spRender();
+  $("#sel-tag").focus();
+}
+function closeSelPop(back = false) {
+  if ($("#sel-pop").hidden) return;
+  $("#sel-pop").hidden = true;
+  $("#sel-tags").setAttribute("aria-expanded", "false");
+  if (back) $("#sel-tags").focus();
+}
+$("#sel-tags").addEventListener("click", () => ($("#sel-pop").hidden ? openSelPop() : closeSelPop()));
+$("#sp-close").addEventListener("click", () => closeSelPop(true));
+$("#sel-pop").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); closeSelPop(true); } });
+$("#sp-mode").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-v]");
+  if (b) { SP.add = b.dataset.v === "add"; spRender(); }
+});
+$("#sel-tag").addEventListener("input", spRender);
+$("#sel-tag").addEventListener("keydown", (e) => { if (e.key === "Enter" && !$("#sel-apply").disabled) $("#sel-apply").click(); });
+$("#sel-apply").addEventListener("click", guard(async () => {
+  const label = $("#sel-tag").value.trim(), add = SP.add;
+  if (!label) return;
   const r = await api("/api/tags/apply", { method: "POST", json: { items: [...SEL.ids], label, add } });
   toast((add ? L`Tag ${label} ajouté à ${r.done} titre(s)` : L`Tag ${label} retiré de ${r.done} titre(s)`)
     + (r.missing ? L` · ${r.missing} hors de Radarr et Sonarr` : ""), true);
   setSel(false);
   guard(loadItems)();
-}
-$("#sel-add").addEventListener("click", guard(() => selApply(true)));
-$("#sel-remove").addEventListener("click", guard(() => selApply(false)));
+}));
+// Affiches en lot : la page Remplir en lot, avec la sélection pour titres.
+$("#sel-posters").addEventListener("click", () => {
+  if (!LQ.ids) LQ.keep = LQ.status;
+  LQ.ids = [...SEL.ids];
+  LQ.status = "all";
+  SEL.lot = true;
+  setTab("lot");
+});
 
 // Fiche d'un titre : ses tags (un clic sur ✕ le retire), un champ pour en ajouter, le lien vers Radarr ou Sonarr.
 function renderMediaTags(d) {

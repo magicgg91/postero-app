@@ -1,4 +1,8 @@
 {"entries": [
+  {"version": 88, "date": "2026-12-22", "items": [
+  {"kind": "new", "text": "Médiathèque : vue Tableau (titre, type, résolution, taille, affiche, streaming, tags), en liste sur téléphone ; le choix Grille ou Tableau reste sur l'appareil. Tri par taille.", "en": "Library: Table view (title, type, resolution, size, poster, streaming, tags), as a list on phones; the Grid or Table choice stays on the device. Sort by size."},
+  {"kind": "new", "text": "Sélection : nombre et taille des titres cochés, « Tout le filtre » pour prendre tous les titres du filtre, Tags (ajouter ou retirer, avec un aperçu par service) et Affiches (Remplir en lot sur la sélection).", "en": "Selection: number and size of the checked titles, \"Whole filter\" to take every title of the filter, Tags (add or remove, with a preview per service) and Posters (Fill in bulk on the selection)."}
+  ]},
   {"version": 87, "date": "2026-12-22", "items": [
   {"kind": "new", "text": "Médiathèque : filtres Fichier ajoutés par « + filtre » : Résolution, HDR, Codec vidéo, Codec audio, Version (VF, VO, MULTI), Langue audio, Sous-titres. Plusieurs valeurs par filtre, chacune avec son nombre de titres.", "en": "Library: File filters added with \"+ filter\": Resolution, HDR, Video codec, Audio codec, Version (VF, VO, MULTI), Audio language, Subtitles. Several values per filter, each with its number of titles."},
   {"kind": "better", "text": "Valeurs lues par l'analyse des fichiers (sinon par le scan, pour les films) ; une série prend celles de ses épisodes.", "en": "Values come from the file analysis (otherwise from the scan, for movies); a show takes those of its episodes."},

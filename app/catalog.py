@@ -296,7 +296,7 @@ def _keep(s: str, want: str) -> bool:
 
 
 NEW_DAYS = 7  # un titre apparu au scan depuis moins de 7 jours est « nouveau »
-SORTS = ("alpha", "added", "year", "year_asc")
+SORTS = ("alpha", "added", "year", "year_asc", "size")
 
 
 def _no_tmdb(it: dict) -> bool:
@@ -315,8 +315,12 @@ def _year(it: dict, by_id: dict):
     return y
 
 
-def _sorted(items: list[dict], sort: str, by_id: dict) -> list[dict]:
-    """Ordre de la grille. La base rend l'ordre alphabétique ; les autres tris sont stables (à égalité, alphabétique)."""
+def _sorted(items: list[dict], sort: str, by_id: dict, sizes: dict | None = None) -> list[dict]:
+    """Ordre de la grille. La base rend l'ordre alphabétique ; les autres tris sont stables (à égalité, alphabétique).
+    size : les plus gros d'abord (sizes : taille par titre ; une saison prend celle de sa série), sans taille à la fin."""
+    if sort == "size":
+        sz = lambda it: (sizes or {}).get(it["parent_id"] if it["type"] == "Season" else it["id"]) or 0  # noqa: E731
+        return sorted(items, key=sz, reverse=True)
     if sort == "added":  # ajout récent d'abord (date d'ajout dans Emby)
         return sorted(items, key=lambda it: it.get("added") or "", reverse=True)
     if sort == "year":  # année récente d'abord, titres sans année à la fin
@@ -402,7 +406,8 @@ def _tag_ok(it: dict, f: Filters, tag_idx: dict | None, none: str) -> bool:
 
 
 def _walk(by_id: dict, f: Filters, keep_id: str | None = None, redo: dict | None = None,
-          replaced: dict | None = None, tag_idx: dict | None = None, none: str = "", file_idx: dict | None = None):
+          replaced: dict | None = None, tag_idx: dict | None = None, none: str = "", file_idx: dict | None = None,
+          sizes: dict | None = None):
     """Parcourt les titres dans l'ordre de la grille et donne, pour chacun qui passe le type et la recherche :
     (titre, statut, affiches importées, passe la bibliothèque, passe les cases et les tags, passe le statut).
     keep_id : ce titre passe toujours (fiche ouverte dont le statut a changé). redo : films aux badges à refaire
@@ -416,7 +421,7 @@ def _walk(by_id: dict, f: Filters, keep_id: str | None = None, redo: dict | None
         replaced = repose.state(by_id)
     qn = f.q.lower().strip()
     libs = set(f.library)
-    for it in _sorted(list(by_id.values()), f.sort if f.sort in SORTS else "alpha", by_id):
+    for it in _sorted(list(by_id.values()), f.sort if f.sort in SORTS else "alpha", by_id, sizes):
         keep = it["id"] == keep_id
         if not keep and f.type and it["type"] != f.type:
             continue

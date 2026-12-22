@@ -86,6 +86,7 @@ def file_index(by_id: dict) -> dict[str, dict]:
         techs = [f["tech"] for f in files.get(it["id"], []) if f["tech"] and "error" not in f["tech"]]
         if techs:
             t = {k: analysis.dominant(x.get(k) for x in techs) for k in ("res", "vcodec", "acodec", "hdr")}
+            t["size"] = sum(f["size"] or 0 for f in files.get(it["id"], [])) or None
             t["version"] = analysis.dominant(analysis.langs_simple(x.get("langs")) for x in techs)
             t["lang"] = set().union(*(analysis.lang_codes(x.get("langs")) for x in techs))
             t["sub"] = set().union(*(analysis.lang_codes(x.get("subs")) for x in techs)) or {"none"}
@@ -98,12 +99,33 @@ def file_index(by_id: dict) -> dict[str, dict]:
                 continue
             t = {k: raw.get(k) for k in ("res", "vcodec", "acodec", "hdr")}
             t["version"] = analysis.langs_simple(raw.get("langs"))
-            t["lang"], t["sub"] = analysis.lang_codes(raw.get("langs")), None
+            t["lang"], t["sub"], t["size"] = analysis.lang_codes(raw.get("langs")), None, None
         if t.get("res") and not t.get("hdr"):
             t["hdr"] = "SDR"
         out[it["id"]] = t
     _FILE_CACHE.update(key=key, idx=out)
     return out
+
+
+def page_extra(page: list[dict], fidx: dict, tag_idx: dict | None, cfg: dict) -> None:
+    """Colonnes de la vue Tableau pour les titres d'une page : résolution, taille (fichiers analysés, sinon Radarr ou
+    Sonarr), tags et plateformes de streaming (offres gardées par la synchronisation des tags)."""
+    for it in page:
+        t, a = fidx.get(it["id"]) or {}, (tag_idx or {}).get(it["id"])
+        it["res"] = t.get("res")
+        it["size"] = t.get("size") or (a["size"] if a and a.get("size") else None)
+        it["tags"] = a["tags"] if a else None
+        it["platforms"] = None
+        if it["type"] in ("Movie", "Series"):
+            names = _offers(it, cfg, a and a.get("tmdb"))
+            if names is not None:
+                found = streaming.platforms_of(names)
+                it["platforms"] = [streaming.PLATFORMS[k][0] for k in streaming.PLATFORMS if k in found]
+
+
+def size_of(it: dict, fidx: dict, tag_idx: dict | None):
+    t, a = fidx.get(it["id"]) or {}, (tag_idx or {}).get(it["id"])
+    return t.get("size") or (a["size"] if a and a.get("size") else None)
 
 
 FILE_ORDER = {"res": ORDER["res"], "version": ORDER["langs"], "hdr": ["Dolby Vision", "HDR10", "HLG", "HDR", "SDR"]}

@@ -5,7 +5,7 @@ from typing import Literal
 
 import httpx
 from fastapi import APIRouter, HTTPException, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .. import config, db, deps, fanart, paths, render, similar
 from ..catalog import TYPES, _by_id, _collection_query, _display, _full_quality, _libraries, _status
@@ -44,6 +44,12 @@ class LotParams(BaseModel):
     logo: bool = False  # le modèle choisi pose un logo : chercher le logo TMDB de chaque titre
     badges: bool = False  # le modèle choisi pose des badges : avec Plex, lire la qualité complète de chaque film
     preset: str = ""  # nom du modèle choisi, gardé pour la revue (le style est calculé par l'interface)
+    ids: list[str] = Field([], max_length=20000)  # sélection de la Médiathèque : ces titres-là, tous types confondus
+
+
+class SelectionIn(BaseModel):
+    ids: list[str] = Field(max_length=20000)
+    status: Literal["todo", "missing", "all"] = "all"
 
 
 def _lot_keep(it: dict, s: str, status: str) -> bool:
@@ -60,6 +66,9 @@ def _lot_keep(it: dict, s: str, status: str) -> bool:
 
 def _lot_titles(by_id: dict, p: LotParams) -> list[dict]:
     applied, decided = db.applied_item_ids(), db.decisions()
+    if p.ids:
+        return [by_id[i] for i in dict.fromkeys(p.ids) if i in by_id
+                and _lot_keep(by_id[i], _status(by_id[i], by_id, applied, decided)[0], p.status)]
     libs = set(p.libraries)
     return [it for it in by_id.values() if it["type"] == p.type and (not libs or it["library"] in libs)
             and _lot_keep(it, _status(it, by_id, applied, decided)[0], p.status)]
@@ -105,6 +114,31 @@ def lot_options(type: str = "Movie", libraries: str = "", status: str = "todo"):
     return {"types": {t: n for t, n in types.items() if n}, "libraries": [{"name": n, "n": lib_n[n]} for n in order if n in lib_n],
             "counts": counts, "sample": sample, "tmdb": use_tmdb, "fanart": use_fanart,
             "fanart_collections": type != "BoxSet", "languages": config.tmdb_languages(cfg["tmdb_languages"]),
+            "min_width": cfg["tmdb_min_width"], "dry_run": cfg["dry_run"], "write_mode": cfg["write_mode"]}
+
+
+@router.post("/api/lot/options")
+def lot_selection(body: SelectionIn):
+    """Compteurs de la page Lot pour une sélection de la Médiathèque (bouton « Affiches » de la sélection)."""
+    cfg = config.load()
+    by_id = _by_id()
+    applied, decided = db.applied_item_ids(), db.decisions()
+    counts, sample, kinds = {"todo": 0, "missing": 0, "all": 0}, [], set()
+    for i in dict.fromkeys(body.ids):
+        it = by_id.get(i)
+        if not it:
+            continue
+        s = _status(it, by_id, applied, decided)[0]
+        if s == "ignored":
+            continue
+        kinds.add(it["type"])
+        for k in counts:
+            counts[k] += _lot_keep(it, s, k)
+        if _lot_keep(it, s, body.status) and it["has_primary"] and len(sample) < 3:
+            sample.append(_lot_row(it))
+    use_tmdb, use_fanart = _lot_engines(cfg, "both", "BoxSet" if kinds == {"BoxSet"} else "Movie")
+    return {"types": {}, "libraries": [], "counts": counts, "sample": sample, "tmdb": use_tmdb, "fanart": use_fanart,
+            "fanart_collections": kinds != {"BoxSet"}, "languages": config.tmdb_languages(cfg["tmdb_languages"]),
             "min_width": cfg["tmdb_min_width"], "dry_run": cfg["dry_run"], "write_mode": cfg["write_mode"]}
 
 
@@ -178,7 +212,7 @@ def lot_analyse(p: LotParams):
     if LOT_JOB.snapshot()["running"]:
         raise HTTPException(409, tr("Une pose en lot est en cours : attendez qu'elle se termine"))
     cfg = config.load()
-    use_tmdb, use_fanart = _lot_engines(cfg, p.engine, p.type)
+    use_tmdb, use_fanart = _lot_engines(cfg, p.engine, p.type if not p.ids else "Movie")
     if not (use_tmdb or use_fanart):
         raise UserError(tr("Aucun moteur disponible : activez TMDB ou Fanart.tv (avec sa clé) dans les Réglages")
                         if p.type != "BoxSet" or p.engine != "fanart"
