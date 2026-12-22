@@ -7,8 +7,14 @@ from collections import Counter
 
 from . import analysis, config, db, streaming, tags
 
-RINGS = ("library", "res", "vcodec", "acodec", "langs", "platform")
-ORDER = {"res": ["4K", "1080p", "720p", "SD"], "langs": ["MULTI", "VF", "VO"]}
+# Anneaux de la page Statistiques ; avec genre et tag (des barres : un titre en a plusieurs), ce sont aussi ses
+# filtres croisés (maquette statx du 22 décembre 2026).
+RINGS = ("library", "res", "hdr", "vcodec", "acodec", "langs", "platform", "gb", "fit", "decade", "note")
+FILTERS = RINGS + ("genre", "tag")
+ORDER = {"res": ["4K", "1080p", "720p", "SD"], "langs": ["MULTI", "VF", "VO"],
+         "hdr": ["Dolby Vision", "HDR10", "HLG", "HDR", "SDR"], "gb": ["lt5", "5-20", "20-50", "50-100", "gt100"],
+         "fit": ["over", "ok"], "note": ["8", "7", "6", "lt6", "none"],
+         "decade": [str(y) for y in range(2030, 1960, -10)] + ["old", "none"]}
 UNKNOWN = "?"  # valeur inconnue (fichier non lu) : tranche grise « Inconnu » dans la page
 OFFERS_MAX_AGE = 30 * 86400
 
@@ -42,6 +48,7 @@ def titles(cfg: dict | None = None) -> list[dict]:
     items = [i for i in db.all_items() if i["type"] in ("Movie", "Series") and i["library"] not in skip]
     files = db.files_by_item()
     arr = tags.index({i["id"]: i for i in items})
+    targets = cfg.get("size_targets") or {}
     out = []
     for it in items:
         a = arr.get(it["id"])
@@ -57,9 +64,14 @@ def titles(cfg: dict | None = None) -> list[dict]:
             size, nfiles = (a["size"] or None) if a else None, None
         names = _offers(it, cfg, a and a.get("tmdb"))
         found = streaming.platforms_of(names or [])
+        hdr = tech.get("hdr") or ("SDR" if tech.get("res") else None)
+        judged = fit([(f["tech"].get("res"), f["tech"].get("vcodec"), f["size"] or 0) for f in fs],
+                     "movie" if it["type"] == "Movie" else "episode", targets)[0]
         out.append({"id": it["id"], "type": it["type"], "library": it["library"] or "", "size": size, "files": nfiles,
                     "res": tech.get("res"), "vcodec": tech.get("vcodec"), "acodec": tech.get("acodec"),
-                    "langs": tech.get("langs"), "hdr": tech.get("hdr"), "platform": _platform(names),
+                    "langs": tech.get("langs"), "hdr": hdr, "platform": _platform(names),
+                    "gb": _gb(size), "fit": judged, "decade": _decade(it.get("year")), "note": _note(it.get("rating")),
+                    "genre": sorted(set((it.get("genres") or "").split("|")) - {""}),
                     "platforms": [k for k in streaming.PLATFORMS if k in found], "offers_read": names is not None,
                     "name": it.get("name") or "", "year": it.get("year"), "tags": a["tags"] if a else [],
                     "service": a["service"] if a else None})
@@ -217,8 +229,8 @@ def _ring(rows: list[dict], key: str, by: str) -> list[dict]:
     weight = (lambda r: r["size"] or 0) if by == "size" else (lambda r: 1)
     c: Counter = Counter()
     for r in rows:
-        if key == "platform" and r["platform"] is None:
-            continue  # offre jamais lue : hors de l'anneau (et non « Aucune »)
+        if key in ("platform", "fit") and r[key] is None:
+            continue  # offre jamais lue, taille non jugée : hors de l'anneau (et non « Aucune »)
         c[r.get(key) or UNKNOWN] += weight(r)
     total = sum(c.values())
     if not total:
@@ -229,21 +241,58 @@ def _ring(rows: list[dict], key: str, by: str) -> list[dict]:
     return [{"key": k, "value": c[k], "pct": c[k] / total} for k in keys]
 
 
-def overview(kind: str = "all", by: str = "size") -> dict:
+def _values(r: dict, key: str) -> set:
+    """Valeurs d'un titre pour un filtre croisé : une seule pour un anneau (« ? » : inconnue), plusieurs pour les
+    genres et les tags (« none », tags.NONE : aucun) ; aucune pour une offre jamais lue ou un titre hors Radarr et Sonarr."""
+    if key == "tag":
+        return (set(r["tags"]) or {tags.NONE}) if r.get("service") else set()
+    if key == "genre":
+        return set(r["genre"]) or {"none"}
+    if key in ("platform", "fit"):
+        return set() if r[key] is None else {r[key]}
+    return {r.get(key) or UNKNOWN}
+
+
+def _filtered(rows: list[dict], filters: dict[str, list[str]], skip: str | None = None) -> list[dict]:
+    """Titres qui passent tous les filtres (une des valeurs choisies de chacun), sauf celui de skip : un graphique
+    filtré garde toutes ses valeurs, les autres sont recalculés."""
+    active = [(k, set(v)) for k, v in filters.items() if v and k != skip]
+    return [r for r in rows if all(_values(r, k) & v for k, v in active)] if active else rows
+
+
+def genre_bars(rows: list[dict], by: str) -> dict:
+    """Carte « Genres » : un titre en a plusieurs, donc des barres ; « none » : sans genre."""
+    c: dict[str, dict] = {}
+    for r in rows:
+        for g in r["genre"] or ["none"]:
+            d = c.setdefault(g, {"label": g, "count": 0, "size": 0})
+            d["count"] += 1
+            d["size"] += r["size"] or 0
+    key = "size" if by == "size" else "count"
+    return {"bars": sorted(c.values(), key=lambda d: (d["label"] == "none", -d[key], -d["count"], d["label"]))}
+
+
+def overview(kind: str = "all", by: str = "size", filters: dict | None = None) -> dict:
     rows = titles()
     if kind in ("Movie", "Series"):
         rows = [r for r in rows if r["type"] == kind]
     sized = sum(1 for r in rows if r["size"])
     if by == "size" and not sized:
         by = "count"  # aucune taille connue (ni Radarr, Sonarr, ni analyse) : en nombre
-    platform_known = sum(1 for r in rows if r["platform"] is not None)
-    return {"kind": kind, "by": by, "titles": len(rows), "size": sum(r["size"] or 0 for r in rows), "sized": sized,
-            "files": sum(r["files"] or 0 for r in rows),
+    flt = {k: [str(x) for x in v][:50] for k, v in (filters or {}).items() if k in FILTERS and isinstance(v, list) and v}
+    sel = _filtered(rows, flt)
+    platform_known = sum(1 for r in sel if r["platform"] is not None)
+    return {"kind": kind, "by": by, "filters": flt, "titles": len(sel), "size": sum(r["size"] or 0 for r in sel),
+            "all_titles": len(rows), "all_size": sum(r["size"] or 0 for r in rows), "sized": sized,
+            "files": sum(r["files"] or 0 for r in sel),
             "analysed": sum(1 for r in rows if r["files"]), "tech_known": sum(1 for r in rows if r["res"]),
             "platform_known": platform_known,
-            "rings": {k: _ring(rows, k, by) for k in RINGS},
+            "rings": {k: _ring(_filtered(rows, flt, k), k, by) for k in RINGS},
+            "genres": genre_bars(_filtered(rows, flt, "genre"), by),
+            "plat_keys": {v[0]: k for k, v in streaming.PLATFORMS.items()},
             "analysis": analysis.status(), "analysis_enabled": bool(config.load().get("analysis_enabled")),
-            "history": db.history_points(), "libraries": db.meta_get("libraries") or [], "tags": tag_bars(rows, by)}
+            "history": db.history_points(), "libraries": db.meta_get("libraries") or [],
+            "tags": tag_bars(_filtered(rows, flt, "tag"), by)}
 
 
 def tag_bars(rows: list[dict], by: str) -> dict | None:

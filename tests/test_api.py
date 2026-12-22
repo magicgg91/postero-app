@@ -2462,6 +2462,15 @@ def test_statistiques_et_analyse_des_fichiers(env, monkeypatch):
     assert client.get("/api/stats?by=size").json()["by"] == "count"  # aucune taille connue : en nombre
     assert client.get("/api/stats?kind=Series&by=count").json()["rings"]["res"] == [{"key": "?", "value": 1, "pct": 1.0}]
     assert o["history"] and o["history"][-1]["all"]["n"] == 2  # relevé fait au scan
+    # Filtres croisés : les autres graphiques sur les titres filtrés, le graphique filtré garde toutes ses valeurs
+    f = client.get('/api/stats?by=count&filters={"res":["4K"]}').json()
+    assert (f["titles"], f["all_titles"], f["filters"]) == (1, 2, {"res": ["4K"]})
+    assert [r["key"] for r in f["rings"]["res"]] == ["4K", "?"]
+    assert f["rings"]["vcodec"] == [{"key": "H.265", "value": 1, "pct": 1.0}] and f["rings"]["hdr"][0]["key"] == "SDR"
+    f = client.get('/api/stats?by=count&filters={"res":["4K","?"],"vcodec":["H.265"],"bad":["x"]}').json()
+    assert f["titles"] == 1 and "bad" not in f["filters"] and [r["key"] for r in f["rings"]["vcodec"]] == ["H.265", "?"]
+    assert client.get("/api/stats?filters=pas-du-json").json()["titles"] == 2
+    assert client.get('/api/stats?by=count&filters={"genre":["Drame-inconnu"]}').json()["titles"] == 0
 
     # Analyse des fichiers (ffprobe simulé) : le film et deux épisodes de la série
     ep = tmp / "series" / "Severance" / "Season 1"

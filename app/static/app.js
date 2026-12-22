@@ -4828,22 +4828,53 @@ $("#cx-forget").addEventListener("click", guard(async () => {
 // --- Statistiques (étape 3a, reprise de MyMediaLibrary) ------------------------------------------------------------
 // Anneaux : une couleur par valeur, toujours la même quel que soit le filtre (liste fixe par anneau ; médiathèques
 // dans l'ordre du serveur). Au-delà de 7 valeurs : « Autres ». Inconnu et Aucune : gris.
-const ST = { kind: "all", by: "size", range: 365, data: /** @type {any} */ (null), timer: 0 };
+// Filtres croisés (maquette statx du 22 décembre 2026) : un clic sur une part, une ligne de légende ou une barre
+// ajoute la valeur au filtre (un second clic la retire) ; les autres graphiques sont recalculés sur les titres
+// filtrés, le graphique filtré garde toutes ses valeurs, la choisie en avant. L'historique reste sur tout.
+const ST = { kind: "all", by: "size", range: 365, data: /** @type {any} */ (null), timer: 0, f: /** @type {Record<string, string[]>} */ ({}) };
 const ST_RINGS = /** @type {[string, string, string[]][]} */ ([
   ["library", "Médiathèques", []],
   ["res", "Résolution", ["4K", "1080p", "720p", "SD"]],
+  ["hdr", "HDR", ["Dolby Vision", "HDR10", "HLG", "HDR", "SDR"]],
   ["vcodec", "Codec vidéo", ["H.265", "H.264", "AV1", "MPEG-4", "VP9", "MPEG-2", "VC-1"]],
   ["acodec", "Codec audio", ["E-AC3", "AC3", "DTS", "DTS-HD MA", "TrueHD", "AAC", "FLAC"]],
   ["langs", "Langues audio", ["MULTI", "VF", "VO"]],
   ["platform", "Plateformes", ["Netflix", "Prime Video", "Disney+", "Apple TV+", "Canal+", "Paramount+", "Max"]],
+  ["gb", "Taille par titre", ["lt5", "5-20", "20-50", "50-100", "gt100"]],
+  ["fit", "Taille attendue", ["over", "ok"]],
+  ["decade", "Décennie", ["2020", "2010", "2000", "1990", "1980", "1970", "old"]],
+  ["note", "Note du public", ["8", "7", "6", "lt6"]],
 ]);
-const stLabel = (k) => ({ "?": L("Inconnu"), other: L("Autres"), none: L("Aucune"), VO: L("VO seule") })[k] ?? k;
+const ST_ORDINAL = new Set(["res", "gb", "fit", "decade", "note"]);
+const ST_OPTIONAL = new Set(["hdr", "gb", "fit", "decade", "note"]);  // carte cachée sans donnée
+const ST_FNAMES = /** @type {Record<string, string>} */ ({ library: "Médiathèque", res: "Résolution", hdr: "HDR", vcodec: "Codec vidéo",
+  acodec: "Codec audio", langs: "Langues audio", platform: "Plateforme", gb: "Taille", fit: "Taille attendue", decade: "Décennie",
+  note: "Note", genre: "Genre", tag: "Tag" });
+// Valeurs d'un graphique vers les filtres de la Médiathèque (« Voir dans la Médiathèque »).
+const ST_TO_LIST = { res: "res", hdr: "hdr", vcodec: "vcodec", acodec: "acodec", langs: "version", gb: "gb", fit: "fit", decade: "year",
+  note: "note", genre: "genre", tag: "tag", platform: "plat" };
+function stLabel(k, key = "") {
+  if (k === "?") return L("Inconnu");
+  if (key === "decade") return /^\d+$/.test(k) ? k : fileValue("year", k);
+  if (key === "gb") return ({ lt5: L("< 5 Go"), "5-20": L("5 – 20 Go"), "20-50": L("20 – 50 Go"), "50-100": L("50 – 100 Go"), gt100: L("> 100 Go") })[k] ?? k;
+  if (["fit", "note"].includes(key)) return fileValue(key, k);
+  if (key === "genre" && k === "none") return L("Sans genre");
+  if (key === "tag" && k === NO_TAG) return L("sans tag");
+  return ({ other: L("Autres"), none: L("Aucune"), VO: L("VO seule") })[k] ?? k;
+}
 const stVal = (v) => ST.by === "size" ? size(v) : nt(v, "{n} titre", "{n} titres");
 const pctTxt = (p) => p > 0 && p < 0.005 ? "< 1 %" : (p * 100).toLocaleString(LOCALE, { maximumFractionDigits: 0 }) + " %";
+const stOn = (key, v) => (ST.f[key] || []).includes(v);
+function stToggle(key, v) {
+  const next = toggleIn(ST.f[key] || [], v);
+  if (next.length) ST.f[key] = next; else delete ST.f[key];
+  guard(loadStats)();
+}
+const stHint = () => L("Clic : ajouter au filtre");
 
 /** Tranches d'un anneau avec leur couleur : valeurs connues, puis Autres (regroupées), puis Inconnu / Aucune. */
 function stSlices(list, vocab, ordinal = false) {
-  const out = [], rest = { key: "other", value: 0, pct: 0, color: "var(--s-other)" };
+  const out = [], rest = { key: "other", value: 0, pct: 0, color: "var(--s-other)", group: true };
   for (const s of list) {
     const i = vocab.indexOf(s.key);
     if (s.key === "?" || s.key === "none") out.push({ ...s, color: "var(--s-none)" });
@@ -4854,66 +4885,109 @@ function stSlices(list, vocab, ordinal = false) {
   const rank = (s) => s.color === "var(--s-none)" ? 2 : s.key === "other" ? 1 : 0;
   return out.sort((a, b) => rank(a) - rank(b) || (ordinal ? vocab.indexOf(a.key) - vocab.indexOf(b.key) : b.value - a.value));
 }
-function donut(slices, title) {
+function donut(slices, title, key) {
   const NS = "http://www.w3.org/2000/svg", R = 40, C = 2 * Math.PI * R, GAP = slices.length > 1 ? 1.2 : 0;
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "0 0 100 100");
   svg.setAttribute("class", "st-donut");
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", title + " : " + slices.map((s) => `${stLabel(s.key)} ${pctTxt(s.pct)}`).join(", "));
+  svg.setAttribute("aria-label", title + " : " + slices.map((s) => `${stLabel(s.key, key)} ${pctTxt(s.pct)}`).join(", "));
+  const filtered = !!ST.f[key];
   let at = 0;
   for (const s of slices) {
     const len = s.pct * C, c = document.createElementNS(NS, "circle");
     for (const [k, v] of Object.entries({ cx: 50, cy: 50, r: R, fill: "none", "stroke-width": 16, transform: "rotate(-90 50 50)",
       "stroke-dasharray": `${Math.max(len - GAP, 0.01)} ${C}`, "stroke-dashoffset": -at })) c.setAttribute(k, String(v));
     c.style.stroke = s.color;
+    if (filtered && !stOn(key, s.key)) c.classList.add("off");
+    if (!s.group) { c.classList.add("pick"); c.addEventListener("click", () => stToggle(key, s.key)); }
     const t = document.createElementNS(NS, "title");
-    t.textContent = `${stLabel(s.key)} : ${stVal(s.value)} (${pctTxt(s.pct)})`;
+    t.textContent = `${stLabel(s.key, key)} : ${stVal(s.value)} (${pctTxt(s.pct)})` + (s.group ? "" : "\n" + stHint());
     c.append(t);
     svg.append(c);
     at += len;
   }
   return svg;
 }
+// Puces des valeurs choisies d'un graphique, dans son en-tête : un clic retire la valeur.
+const stHeadChips = (key) => el("div", { class: "st-hchips" }, ...(ST.f[key] || []).map((v) => el("button", { type: "button", class: "st-chip",
+  "aria-label": L`Retirer le filtre ${stLabel(v, key)}`, onclick: () => stToggle(key, v) }, stLabel(v, key), el("span", { "aria-hidden": "true" }, " ×"))));
 function stCard(key, title, vocab, o) {
   const list = o.rings[key] || [];
+  // Carte facultative cachée tant qu'elle ne dit rien : vide, ou rien que des valeurs inconnues (sans note…).
+  if (ST_OPTIONAL.has(key) && !ST.f[key] && list.every((s) => s.key === "?" || s.key === "none")) return "";
   const h = el("h3", { id: "st-h-" + key }, L(title));
-  const card = el("section", { class: "st-card", "aria-labelledby": "st-h-" + key }, el("div", { class: "st-card-head" }, h));
+  const card = el("section", { class: "st-card" + (ST.f[key] ? " st-on" : ""), "aria-labelledby": "st-h-" + key },
+    el("div", { class: "st-card-head" }, h, stHeadChips(key)));
   if (!list.length) {
     card.append(el("p", { class: "muted st-empty" }, key === "platform"
       ? L("Offres lues avec les tags de plateforme : Radarr ou Sonarr et TMDB (Réglages › Connexions et Streaming).")
       : L("Aucune donnée pour l'instant.")));
     return card;
   }
-  const slices = stSlices(list, key === "library" ? o.libraries : vocab, key === "res");
-  card.append(el("div", { class: "st-body" }, donut(slices, L(title)),
+  const slices = stSlices(list, key === "library" ? o.libraries : vocab, ST_ORDINAL.has(key));
+  card.append(el("div", { class: "st-body" }, donut(slices, L(title), key),
     el("table", { class: "st-leg" }, el("caption", { class: "sr-only" }, L(title)),
-      el("tbody", {}, ...slices.map((s) => el("tr", { title: stVal(s.value) },
-        el("th", { scope: "row" }, el("span", { class: "st-lab" }, el("i", { style: `background:${s.color}`, "aria-hidden": "true" }), stLabel(s.key))),
-        el("td", { class: "st-v" }, stVal(s.value)), el("td", {}, pctTxt(s.pct))))))));
+      el("tbody", {}, ...slices.map((s) => {
+        const lab = [el("i", { style: `background:${s.color}`, "aria-hidden": "true" }), stLabel(s.key, key)];
+        return el("tr", { class: stOn(key, s.key) ? "on" : "" },
+          el("th", { scope: "row" }, s.group ? el("span", { class: "st-lab" }, ...lab)
+            : el("button", { type: "button", class: "st-lab st-pick", "aria-pressed": String(stOn(key, s.key)), title: stHint(),
+              onclick: () => stToggle(key, s.key) }, ...lab)),
+          el("td", { class: "st-v" }, stVal(s.value)), el("td", {}, pctTxt(s.pct)));
+      })))));
   return card;
 }
-// Carte « Tags » (maquette tagstats) : un titre peut porter plusieurs tags, donc des barres et pas un anneau. Un clic
-// ouvre la Médiathèque filtrée sur le tag (et sur Films ou Séries si la page l'est).
-function stTags(o) {
-  const b = o.tags;
-  if (!b || (!b.tags.length && !b.none.count)) return "";
-  const metric = ST.by === "size" && o.sized ? "size" : "count";
-  const rows = [...b.tags, { label: NO_TAG, ...b.none }];
+// Barres : un titre a plusieurs tags ou genres, donc des barres et pas un anneau. Un clic ajoute au filtre.
+function stBars(key, title, rows, chip) {
+  if (!rows.length) return "";
+  const metric = ST.by === "size" && ST.data.sized ? "size" : "count";
   const max = Math.max(1, ...rows.map((t) => t[metric]));
-  const type = ST.kind === "all" ? "" : ST.kind;
   const row = (t) => {
-    const none = t.label === NO_TAG;
+    const none = t.label === NO_TAG || (key === "genre" && t.label === "none");
     const txt = `${size(t.size)} · ${fmt(t.count)}`;
-    return el("li", {}, el("button", { type: "button", class: "tb-row", disabled: !t.count,
-      onclick: () => goList("", "all", false, { tag: t.label, type }) },
-      none ? el("span", { class: "tb-none" }, L("sans tag")) : tagChip(t.label, b),
+    return el("li", {}, el("button", { type: "button", class: "tb-row" + (stOn(key, t.label) ? " on" : ""), disabled: !t.count,
+      "aria-pressed": String(stOn(key, t.label)), title: stHint(), onclick: () => stToggle(key, t.label) },
+      none ? el("span", { class: "tb-none" }, stLabel(t.label, key)) : chip(t),
       el("span", { class: "tb-track", "aria-hidden": "true" }, el("span", { class: "tb-fill" + (none ? " none" : ""), style: `width:${(t[metric] / max * 100).toFixed(1)}%` })),
       el("span", { class: "tb-v" }, txt, el("span", { class: "sr-only" }, " ", t.count > 1 ? L("titres") : L("titre")))));
   };
-  return el("section", { class: "st-card st-tags", "aria-labelledby": "st-h-tags" },
-    el("div", { class: "st-card-head" }, el("h3", { id: "st-h-tags" }, L("Tags"))),
+  return el("section", { class: `st-card st-${key}` + (ST.f[key] ? " st-on" : ""), "aria-labelledby": "st-h-" + key },
+    el("div", { class: "st-card-head" }, el("h3", { id: "st-h-" + key }, L(title)), stHeadChips(key)),
     el("ul", { class: "tb-list" }, ...rows.map(row)));
+}
+function stTags(o) {
+  const b = o.tags;
+  if (!b || (!b.tags.length && !b.none.count)) return "";
+  return stBars("tag", "Tags", [...b.tags, { label: NO_TAG, ...b.none }], (t) => tagChip(t.label, b));
+}
+function stGenres(o) {
+  const bars = o.genres?.bars || [];
+  if (!ST.f.genre && bars.every((b) => b.label === "none")) return "";
+  return stBars("genre", "Genres", bars.slice(0, 15), (t) => el("span", { class: "tb-lab" }, t.label));
+}
+// Une valeur se retrouve dans la Médiathèque ? Pas « Inconnu », ni « Autres » des plateformes.
+const stMappable = () => Object.entries(ST.f).every(([k, vals]) => vals.every((x) => x !== "?" && !(k === "platform" && x !== "none" && !ST.data.plat_keys[x])));
+function stGoList() {
+  const more = /** @type {Record<string, any>} */ ({ type: ST.kind === "all" ? "" : ST.kind });
+  for (const [k, vals] of Object.entries(ST.f)) {
+    if (k === "library") more.lib = vals;
+    else more[ST_TO_LIST[k]] = k === "platform" ? vals.map((x) => (x === "none" ? "none" : ST.data.plat_keys[x])) : vals;
+  }
+  goList("", "all", false, more);
+}
+function stFilterBar(o) {
+  const bar = $("#st-fbar"), on = Object.keys(ST.f).length > 0;
+  bar.hidden = !on;
+  if (!on) return bar.replaceChildren();
+  const chips = Object.entries(ST.f).flatMap(([k, vals]) => vals.map((v) => el("button", { type: "button", class: "st-chip",
+    "aria-label": L`Retirer le filtre ${L(ST_FNAMES[k])} : ${stLabel(v, k)}`, onclick: () => stToggle(k, v) },
+    el("span", { class: "st-chip-k" }, L(ST_FNAMES[k]) + " : "), stLabel(v, k), el("span", { "aria-hidden": "true" }, " ×"))));
+  bar.replaceChildren(el("div", { class: "st-chips" }, el("span", { class: "muted st-fl" }, L("Filtré sur")), ...chips,
+    el("button", { type: "button", class: "link", onclick: () => { ST.f = {}; guard(loadStats)(); } }, L("Tout effacer"))),
+    stMappable() && o.titles ? el("button", { type: "button", class: "st-go", onclick: stGoList },
+      el("span", { class: "st-go-l" }, nt(o.titles, "Voir ce titre dans la Médiathèque", "Voir ces {n} titres dans la Médiathèque")),
+      el("span", { class: "st-go-s" }, L("Voir les titres")), " ›") : "");
 }
 function stHistory(o) {
   const body = $("#st-hist-body"), metric = ST.by === "size" ? "size" : "n";
@@ -4986,8 +5060,11 @@ function renderStats() {
   for (const [id, v] of [["#st-kind", ST.kind], ["#st-by", o.by], ["#st-range", String(ST.range)]])
     $(id).querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
   $("#st-by").querySelector('[data-v="size"]').disabled = !o.sized;
-  $("#st-sub").textContent = [nt(o.titles, "{n} titre", "{n} titres"), o.sized ? size(o.size) : "",
-    o.files ? nt(o.files, "{n} fichier", "{n} fichiers") : ""].filter(Boolean).join(" · ");
+  const filtered = Object.keys(ST.f).length > 0;
+  $("#st-sub").textContent = filtered
+    ? [L`${nt(o.titles, "{n} titre", "{n} titres")} sur ${fmtN(o.all_titles)}`, o.sized ? L`${size(o.size)} sur ${size(o.all_size)}` : ""].filter(Boolean).join(" · ")
+    : [nt(o.titles, "{n} titre", "{n} titres"), o.sized ? size(o.size) : "", o.files ? nt(o.files, "{n} fichier", "{n} fichiers") : ""].filter(Boolean).join(" · ");
+  stFilterBar(o);
   const a = o.analysis || {}, note = $("#st-note");
   const parts = [];
   if (a.running) parts.push(L`Analyse des fichiers en cours : ${fmt(a.progress?.done || 0)} / ${fmt(a.progress?.total || 0)}.`);
@@ -4998,13 +5075,13 @@ function renderStats() {
   note.replaceChildren(...parts);
   note.hidden = !parts.length;
   $("#st-rings").replaceChildren(...ST_RINGS.map(([k, t, v]) => stCard(k, t, v, o)));
-  $("#st-tags").replaceChildren(stTags(o));
+  $("#st-bars").replaceChildren(stTags(o), stGenres(o));
   stHistory(o);
   clearTimeout(ST.timer);
   if (a.running) ST.timer = setTimeout(() => { if (document.body.dataset.tab === "stats") guard(loadStats)(); }, 4000);
 }
 async function loadStats() {
-  ST.data = await api(`/api/stats?kind=${ST.kind}&by=${ST.by}`);
+  ST.data = await api(`/api/stats?kind=${ST.kind}&by=${ST.by}&filters=${encodeURIComponent(JSON.stringify(ST.f))}`);
   renderStats();
 }
 // --- Streaming (étape 3b, maquette du 22 décembre 2026) ---------------------------------------------------------

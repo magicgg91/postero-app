@@ -1430,6 +1430,35 @@ body.selecting .tile[aria-pressed="true"]::after { content:"✓"; position:absol
 .st-leg td { text-align:right; padding:3px 0 3px 10px; font-variant-numeric:tabular-nums; font-weight:600; white-space:nowrap; }
 .st-leg td.st-v { color:var(--muted); font-weight:400; font-size:13px; }
 .st-empty { margin:6px 0; font-size:14px; }
+/* Filtres croisés (maquette statx) */
+.st-fbar { display:flex; align-items:center; justify-content:space-between; gap:10px 16px; flex-wrap:wrap; margin:-4px 0 14px; }
+.st-chips { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.st-fl { font-size:14px; }
+.st-chip { display:inline-flex; align-items:center; gap:2px; min-height:30px; padding:3px 10px; border-radius:8px; font:inherit; font-size:13px; font-weight:600;
+  color:var(--accent-txt); background:color-mix(in srgb, var(--accent) 12%, transparent); border:1px solid var(--accent); cursor:pointer; white-space:nowrap; }
+.st-chip:hover { background:color-mix(in srgb, var(--accent) 22%, transparent); }
+.st-chips .link { text-decoration:none; background:none; border:0; padding:4px 2px; font:inherit; font-size:14px; color:var(--muted); cursor:pointer; }
+.st-chips .link:hover { color:var(--text); }
+.st-go { display:inline-flex; align-items:center; gap:6px; min-height:36px; padding:6px 14px; border-radius:10px; font:inherit; font-size:14px; font-weight:600;
+  background:var(--card); color:var(--text); border:1px solid var(--line); cursor:pointer; }
+.st-go:hover { border-color:var(--accent); }
+.st-go-s { display:none; }
+.st-hchips { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+.st-card.st-on { border-color:color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.st-donut circle.pick { cursor:pointer; }
+.st-donut circle.off { opacity:.3; }
+.st-pick { all:unset; box-sizing:border-box; display:flex; align-items:center; min-height:24px; gap:8px; width:100%; cursor:pointer; border-radius:4px; }
+.st-pick:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.st-leg tr:has(.st-pick):hover { background:var(--card2); }
+.st-leg tr.on { background:color-mix(in srgb, var(--accent) 14%, transparent); outline:1px solid var(--accent); outline-offset:-1px; }
+.st-leg tr.on th { font-weight:700; }
+.st-leg th, .st-leg td { border-bottom:0; }
+.st-leg tr th { padding-left:4px; } .st-leg tr td:last-child { padding-right:4px; }
+@media (max-width:700px) {
+  .st-chip-k, .st-fl, .st-go-l { display:none; }
+  .st-go-s { display:inline; }
+  .st-go { background:none; border:0; padding:4px 0; color:var(--accent-txt); }
+}
 .st-hist { margin-top:14px; }
 .seg.st-mini { padding:2px; border-radius:9px; } .seg.st-mini button { padding:4px 9px; font-size:13px; }
 .st-trend { margin:0 0 8px; font-size:13px; }
@@ -1604,8 +1633,9 @@ body:not([data-tab="items"]) #f-view { display:none; }
 }
 
 /* Statistiques › Tags : barres (un titre peut porter plusieurs tags). */
-#st-tags:not(:empty) { margin-top:16px; }
-.st-tags { max-width:720px; }
+.st-bars:not(:empty) { margin-top:14px; display:grid; grid-template-columns:repeat(auto-fill, minmax(330px, 1fr)); gap:14px; }
+.tb-lab { font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tb-row.on { background:color-mix(in srgb, var(--accent) 14%, transparent); box-shadow:inset 0 0 0 1px var(--accent); }
 .tb-list { list-style:none; margin:0; padding:0; display:grid; gap:2px; }
 .tb-row { display:grid; grid-template-columns:minmax(90px, 160px) 1fr auto; gap:14px; align-items:center; width:100%; min-height:34px; padding:4px 6px;
   border:0; border-radius:8px; background:transparent; color:var(--text); text-align:left; font:inherit; cursor:pointer; }
