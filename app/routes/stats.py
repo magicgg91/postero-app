@@ -1,4 +1,5 @@
 """Routes : page Statistiques et analyse des fichiers (Réglages › Scan et médiathèques)."""
+import json
 from typing import Literal
 
 from fastapi import APIRouter
@@ -9,8 +10,14 @@ router = APIRouter()
 
 
 @router.get("/api/stats")
-def stats_overview(kind: Literal["all", "Movie", "Series"] = "all", by: Literal["size", "count"] = "size"):
-    return stats.overview(kind, by)
+def stats_overview(kind: Literal["all", "Movie", "Series"] = "all", by: Literal["size", "count"] = "size",
+                   filters: str = ""):
+    """filters : filtres croisés de la page, en JSON ({"res": ["4K"], "platform": ["Netflix"]})."""
+    try:
+        flt = json.loads(filters) if filters else {}
+    except ValueError:
+        flt = {}
+    return stats.overview(kind, by, flt if isinstance(flt, dict) else {})
 
 
 @router.get("/api/analysis")

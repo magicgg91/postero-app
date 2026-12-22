@@ -148,9 +148,13 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.goto(BASE + "/");
     await menu("[data-tab=stats]");
     await page.waitForSelector("#st-rings .st-card");
-    await page.waitForSelector("#st-tags .tb-row");
+    await page.waitForSelector("#st-bars .tb-row");
     await page.waitForSelector("#cov tbody tr");
     await audit(page, `${tag}, Statistiques`);
+    await page.focus("#st-bars .tb-row:not([disabled])");  // filtre croisé posé au clavier
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("#st-fbar:not([hidden]) .st-chip");
+    await audit(page, `${tag}, Statistiques filtrées`);
 
     await page.goto(BASE + "/");
     await menu("[data-tab=tags]");  // page Tags (faux Radarr) : la liste, puis un renommage ouvert
