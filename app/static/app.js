@@ -145,6 +145,7 @@ function markMenu() {
     x.classList.toggle("on", on);
     if (on) x.setAttribute("aria-current", "page"); else x.removeAttribute("aria-current");
   });
+  renderNavSaved();
 }
 // Téléphone : le menu glisse depuis la gauche (bouton ☰), fermé par un choix, Échap, le fond ou la croix.
 function openMenu() {
@@ -199,7 +200,12 @@ const F = { type: "", lib: /** @type {string[]} */ ([]), status: /** @type {stri
   version: /** @type {string[]} */ ([]), lang: /** @type {string[]} */ ([]), sub: /** @type {string[]} */ ([]) };
 const FLAGS = ["missing", "new", "badges", "notmdb", "repose"];
 // Filtres Fichier (analyse des fichiers, ou flux lus par le scan pour les films) : un bouton chacun, ajouté par « + filtre ».
-const FILE_KEYS = ["res", "hdr", "vcodec", "acodec", "version", "lang", "sub"];
+const FILE_KEYS = ["res", "hdr", "vcodec", "acodec", "version", "lang", "sub", "gb", "year", "genre", "note", "plat"];
+// « + filtre » (maquette filt) : critères par groupe.
+const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", "hdr", "vcodec", "acodec", "lang", "sub", "version", "gb"]], [L("Titre"), ["year", "genre", "note"]],
+  [L("Gestion"), ["plat"]]]);
+// Mes filtres : filtres de la Médiathèque enregistrés dans la base (nom et adresse de la liste).
+const SAVED = { list: /** @type {{id: number, name: string, query: string}[]} */ ([]) };
 const noFile = () => Object.fromEntries(FILE_KEYS.map((k) => [k, []]));
 const ST_KEYS = ["todo", "redhead", "done", "ignored"];
 // Mode « affiches » : un état d'affiche choisi (Inclure) ; un clic sur une vignette ouvre alors l'éditeur d'affiche.
@@ -411,6 +417,60 @@ function fxGroup({ key, label, opts, on, toggle, excl = null, extra = [], xon = 
     extra.length ? el("div", { class: "fx-list fx-extra" }, ...extra.map(row(xon, xtoggle))) : "");
   return el("div", { class: "fx", "data-k": key }, btn, pop);
 }
+// Mes filtres : la liste (un clic l'applique, ✕ la supprime) et, avec des filtres en cours, de quoi les enregistrer.
+function savedQuery() {
+  const u = new URLSearchParams(location.search);
+  u.delete("page"); u.delete("item");
+  return u.toString();
+}
+function savedGroup() {
+  const key = "saved", id = "fx-saved", open = FX.open === key, cur = savedQuery();
+  const btn = el("button", { type: "button", class: "fx-btn", "aria-expanded": String(open), "aria-controls": id,
+    onclick: () => openFx(FX.open === key ? "" : key) }, el("span", { class: "fx-l" }, L("Mes filtres")), chev());
+  const rows = SAVED.list.map((f) => el("div", { class: "fx-saved" },
+    el("button", { type: "button", class: "fx-opt fx-pick", "aria-current": f.query === cur ? "true" : false, onclick: () => applySaved(f) },
+      el("span", { class: "lbl" }, f.name)),
+    el("button", { type: "button", class: "icon-btn fx-del", "aria-label": L`Supprimer le filtre ${f.name}`, title: L`Supprimer le filtre ${f.name}`,
+      onclick: guard(async () => { SAVED.list = (await api("/api/filters/" + f.id, { method: "DELETE" })).filters; renderSaved(); }) })));
+  for (const r of rows) r.querySelector(".fx-del").innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>';
+  const form = activeFilters() ? el("form", { class: "fx-save", onsubmit: guard(async (e) => {
+    e.preventDefault();
+    const name = $("#fx-save-name").value.trim();
+    if (!name) return;
+    SAVED.list = (await api("/api/filters", { json: { name, query: savedQuery() } })).filters;
+    toast(L`Filtre ${name} enregistré`, true);
+    renderSaved();
+  }) }, el("input", { id: "fx-save-name", "aria-label": L("Nom du filtre"), placeholder: L("Nom du filtre"), maxlength: "60", autocomplete: "off" }),
+  el("button", { type: "submit", class: "primary" }, L("Enregistrer"))) : "";
+  const pop = el("div", { class: "fx-pop", id, role: "group", "aria-label": L("Mes filtres"), hidden: !open },
+    rows.length ? el("div", { class: "fx-list" }, ...rows) : "", form,
+    !rows.length && !form ? el("p", { class: "muted fx-empty" }, L("Aucun filtre enregistré.")) : "");
+  return el("div", { class: "fx", "data-k": key }, btn, pop);
+}
+function applySaved(f) {
+  history.pushState(null, "", "/?" + (f.query || "status=all"));
+  listSearch = listPart(location.search);
+  FX.open = ""; FX.added.clear();
+  closeMenu();
+  if (small.matches && document.body.classList.contains("sheet-open")) closeSheet();
+  showRoute();
+}
+async function loadSaved() {
+  SAVED.list = (await api("/api/filters")).filters;
+  renderSaved();
+}
+// Le menu (sous Médiathèque) et la liste « Mes filtres » de la barre.
+function renderSaved() {
+  renderNavSaved();
+  if (FX.last && document.body.dataset.tab === "items") renderFilters(FX.last);
+}
+function renderNavSaved() {
+  const cur = document.body.dataset.tab === "items" ? savedQuery() : null;
+  $("#nav-saved").hidden = !SAVED.list.length;
+  $("#nav-saved").replaceChildren(...SAVED.list.map((f) => el("button", { type: "button", class: "nav-sub" + (f.query === cur ? " on" : ""),
+    "aria-current": f.query === cur ? "page" : false, onclick: () => applySaved(f) }, el("span", { class: "lbl" }, f.name))));
+}
+
 function openFx(key) {
   FX.open = key;
   for (const g of document.querySelectorAll("#fbar .fx")) {
@@ -431,7 +491,11 @@ const sumOf = (names, x) => names.length ? (x ? L("sans ") : "") + (names.length
 const ST_NAMES = { todo: L("À traiter"), redhead: L("Importée"), done: L("Remplacée"), ignored: L("Ignorée") };
 const tagName = (t) => (t === NO_TAG ? L("Aucun tag") : t);
 const FILE_NAMES = { res: L("Résolution"), hdr: L("HDR"), vcodec: L("Codec vidéo"), acodec: L("Codec audio"), version: L("Version"),
-  lang: L("Langue audio"), sub: L("Sous-titres") };
+  lang: L("Langue audio"), sub: L("Sous-titres"), gb: L("Taille"), year: L("Année"), genre: L("Genre"), note: L("Note"),
+  plat: L("Plateforme") };
+const GB_NAMES = { lt5: L("Moins de 5 Go"), "5-20": L("5 à 20 Go"), "20-50": L("20 à 50 Go"), "50-100": L("50 à 100 Go"), gt100: L("Plus de 100 Go") };
+const NOTE_NAMES = { 8: L("8 et plus"), 7: L("7 à 8"), 6: L("6 à 7"), lt6: L("Moins de 6"), none: L("Sans note") };
+const PLAT_NAMES = /** @type {Record<string, string>} */ ({});  // nom des plateformes, donné par la liste
 let langNames = null;
 // Langue d'après son code (fr, en, ja…), dans la langue de l'interface : « Français », « Anglais ».
 function audioLang(code) {
@@ -441,7 +505,16 @@ function audioLang(code) {
   try { n = langNames.of(code) || code; } catch { /* code inconnu : tel quel */ }
   return n.charAt(0).toLocaleUpperCase(LOCALE) + n.slice(1);
 }
-const fileValue = (k, v) => (k === "lang" || k === "sub" ? audioLang(v) : k === "hdr" && v === "SDR" ? L("SDR (sans HDR)") : v);
+function fileValue(k, v) {
+  if (k === "lang" || k === "sub") return audioLang(v);
+  if (k === "hdr" && v === "SDR") return L("SDR (sans HDR)");
+  if (k === "gb") return GB_NAMES[v] || v;
+  if (k === "note") return NOTE_NAMES[v] || v;
+  if (k === "year") return v === "none" ? L("Sans année") : v === "old" ? L("Avant 1970") : L`Années ${v}`;
+  if (k === "genre" && v === "none") return L("Sans genre");
+  if (k === "plat") return v === "none" ? L("Aucune") : PLAT_NAMES[v] || v;
+  return v;
+}
 
 function renderFilters(d) {
   // Types : ceux que contient Emby (au dernier scan), plus celui qui est choisi s'il a disparu.
@@ -484,6 +557,7 @@ function renderFilters(d) {
   }
   // Fichier : un bouton par critère choisi (« + filtre ») ou en cours ; valeurs lues dans les fiches techniques.
   FX.last = d;
+  Object.assign(PLAT_NAMES, d.platforms || {});
   const fc = d.file_counts || {};
   const avail = FILE_KEYS.filter((k) => Object.keys(fc[k] || {}).length || F[k].length);
   for (const k of FILE_KEYS) {
@@ -501,7 +575,11 @@ function renderFilters(d) {
   // « + filtre » : les critères Fichier qui ne sont pas encore à l'écran (maquette filt, validée le 22 décembre 2026).
   const addable = avail.filter((k) => !F[k].length && !FX.added.has(k));
   if (addable.length) {
-    fx.push(fxGroup({ key: "add", label: L("+ filtre"), menu: true, opts: [["", L("Fichier"), null, true], ...addable.map((k) => [k, FILE_NAMES[k]])],
+    const opts = ADD_GROUPS.flatMap(([g, keys]) => {
+      const ks = keys.filter((k) => addable.includes(k));
+      return ks.length ? [["", g, null, true], ...ks.map((k) => [k, FILE_NAMES[k]])] : [];
+    });
+    fx.push(fxGroup({ key: "add", label: L("+ filtre"), menu: true, opts,
       on: () => false, toggle: (k) => {
         FX.added.add(k);
         FX.open = k;
@@ -513,8 +591,16 @@ function renderFilters(d) {
   // Le focus reste sur le bouton touché : la liste est redessinée à chaque réponse.
   const all = () => [...$("#fbar").querySelectorAll("button")];
   const foc = document.activeElement?.closest?.("#fbar") ? all().indexOf(/** @type {any} */ (document.activeElement)) : -1;
+  fx.push(savedGroup());
+  const known = SAVED.list.some((x) => x.query === savedQuery());
   $("#fbar").replaceChildren(...fx,
-    el("button", { type: "button", class: "link fx-reset", hidden: !activeFilters(), onclick: resetFilters }, L("Tout effacer")));
+    el("button", { type: "button", class: "link fx-reset", hidden: !activeFilters(), onclick: resetFilters }, L("Tout effacer")),
+    el("button", { type: "button", class: "link fx-star", hidden: !activeFilters() || known, onclick: (e) => {
+      e.stopPropagation();  // sinon le clic, hors des listes, referme celle qu'on ouvre
+      openFx("saved");
+      if (small.matches) $('#fbar .fx[data-k="saved"]')?.scrollIntoView({ block: "nearest" });
+      $("#fx-save-name")?.focus();
+    } }, L("☆ Enregistrer")));
   if (foc >= 0) all()[foc]?.focus({ preventScroll: true });
 }
 // Nombre de filtres actifs (le type a ses onglets, il n'est pas compté).
@@ -3537,6 +3623,7 @@ $("#ab-check").addEventListener("click", () => {
 addEventListener("online", () => { renderAbout(); refreshNews(); });
 addEventListener("offline", renderAbout);
 guard(loadNews)();
+guard(loadSaved)();
 
 // --- remplir en lot ------------------------------------------------------------------
 // Paramètres (version A du 10 décembre 2026) : type, puis médiathèques qui en contiennent, puis statut ;

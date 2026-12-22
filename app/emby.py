@@ -124,7 +124,7 @@ class Emby:
                 return self._get("/Items", {**params, "userId": uid}).json()
             raise
 
-    FIELDS = "Path,ProviderIds,ProductionYear,OriginalTitle,SeriesId,ParentId,IndexNumber,SeriesName,ImageTags,DateCreated"
+    FIELDS = "Path,ProviderIds,ProductionYear,OriginalTitle,SeriesId,ParentId,IndexNumber,SeriesName,ImageTags,DateCreated,Genres,CommunityRating"
 
     def items(self, types: str, parent_id: str | None = None, streams: bool = False):
         """Titres des types demandés. streams : avec les flux vidéo et audio (qualité des films : 4K, HDR…)."""

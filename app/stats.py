@@ -66,7 +66,10 @@ def titles(cfg: dict | None = None) -> list[dict]:
     return out
 
 
-FILE_KEYS = ("res", "hdr", "vcodec", "acodec", "version", "lang", "sub")  # filtres Fichier de la Médiathèque
+# Filtres de « + filtre » dans la Médiathèque : Fichier (dont gb, la taille par tranche), Titre (year : décennie,
+# genre, note : note du public), Gestion (plat : plateformes de streaming).
+FILE_KEYS = ("res", "hdr", "vcodec", "acodec", "version", "lang", "sub", "gb", "year", "genre", "note", "plat")
+GB = ((5e9, "lt5"), (20e9, "5-20"), (50e9, "20-50"), (100e9, "50-100"))
 _FILE_CACHE: dict = {}
 
 
@@ -107,11 +110,53 @@ def file_index(by_id: dict) -> dict[str, dict]:
     return out
 
 
+def _gb(size) -> str | None:
+    if not size:
+        return None
+    return next((k for limit, k in GB if size < limit), "gt100")
+
+
+def _decade(year) -> str:
+    if not year:
+        return "none"
+    return "old" if year < 1970 else str(year // 10 * 10)
+
+
+def _note(rating) -> str:
+    if rating is None:
+        return "none"
+    return "8" if rating >= 8 else "7" if rating >= 7 else "6" if rating >= 6 else "lt6"
+
+
+def filter_index(by_id: dict, tag_idx: dict | None, cfg: dict) -> dict[str, dict]:
+    """Fiche de chaque film et série pour les filtres de « + filtre » : celle de file_index, plus la taille par
+    tranche, la décennie, les genres, la note par tranche et les plateformes (None : offre jamais lue)."""
+    fidx = file_index(by_id)
+    offers = db.stream_all(OFFERS_MAX_AGE)
+    country = cfg.get("streaming_country") or "FR"
+    out: dict[str, dict] = {}
+    for it in by_id.values():
+        if it["type"] not in ("Movie", "Series"):
+            continue
+        t = dict(fidx.get(it["id"]) or {})
+        a = (tag_idx or {}).get(it["id"])
+        t["size"] = t.get("size") or (a["size"] if a and a.get("size") else None)
+        t["gb"] = _gb(t["size"])
+        t["year"] = _decade(it.get("year"))
+        t["genre"] = set((it.get("genres") or "").split("|")) - {""} or {"none"}
+        t["note"] = _note(it.get("rating"))
+        tmdb = it.get("tmdb") or (a and a.get("tmdb"))
+        names = offers.get(f"{'movie' if it['type'] == 'Movie' else 'tv'}:{int(tmdb)}:{country}") if tmdb else None
+        t["plat"] = None if names is None else (streaming.platforms_of(names) & set(streaming.PLATFORMS)) or {"none"}
+        out[it["id"]] = t
+    return out
+
+
 def page_extra(page: list[dict], fidx: dict, tag_idx: dict | None, cfg: dict) -> None:
     """Colonnes de la vue Tableau pour les titres d'une page : résolution, taille (fichiers analysés, sinon Radarr ou
     Sonarr), tags et plateformes de streaming (offres gardées par la synchronisation des tags)."""
     for it in page:
-        t, a = fidx.get(it["id"]) or {}, (tag_idx or {}).get(it["id"])
+        t, a = fidx.get(it["parent_id"] if it["type"] == "Season" else it["id"]) or {}, (tag_idx or {}).get(it["id"])
         it["res"] = t.get("res")
         it["size"] = t.get("size") or (a["size"] if a and a.get("size") else None)
         it["tags"] = a["tags"] if a else None
@@ -128,7 +173,9 @@ def size_of(it: dict, fidx: dict, tag_idx: dict | None):
     return t.get("size") or (a["size"] if a and a.get("size") else None)
 
 
-FILE_ORDER = {"res": ORDER["res"], "version": ORDER["langs"], "hdr": ["Dolby Vision", "HDR10", "HLG", "HDR", "SDR"]}
+FILE_ORDER = {"res": ORDER["res"], "version": ORDER["langs"], "hdr": ["Dolby Vision", "HDR10", "HLG", "HDR", "SDR"],
+              "gb": ["lt5", "5-20", "20-50", "50-100", "gt100"], "note": ["8", "7", "6", "lt6"],
+              "year": [str(y) for y in range(2100, 1960, -10)] + ["old"], "plat": list(streaming.PLATFORMS)}
 
 
 def file_counts(counters: dict[str, Counter]) -> dict[str, dict[str, int]]:

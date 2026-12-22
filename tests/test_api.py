@@ -2590,3 +2590,48 @@ def test_seerr_cle_refusee_et_adresse_d_un_autre_service():
     radarr = httpx.MockTransport(lambda r: httpx.Response(200, json={"appName": "Radarr", "version": "7"}))
     with pytest.raises(UserError, match="pas un Seerr"):
         arr.Seerr("http://s", "k", transport=radarr).ping()
+
+
+def test_filtres_titre_et_gestion(env):
+    """« + filtre » : Taille (tranches), Année (décennie), Genre, Note (note du public), Plateforme (offres gardées) ;
+    genres et note lus au scan ; une saison suit sa série."""
+    from app import db
+    client, tmp, imp, calls = env
+    calls["items"]["L1"][0].update(Genres=["Science Fiction", "Aventure"], CommunityRating=7.84)
+    calls["items"]["L2"][0].update(Genres=["Drame"], CommunityRating=8.7)
+    client.post("/api/scan")
+    with db.conn() as c:  # base partagée par les tests : ni fichiers ni offres d'un test précédent
+        c.execute("DELETE FROM media_files")
+        c.execute("DELETE FROM streaming_cache")
+    db.file_put("/f/dune.mkv", "10", 30 * 10**9, 0, {"res": "4K"})
+    db.stream_put("movie:438631:FR", ["Netflix", "Canal+"])
+    fc = client.get("/api/items?status=all").json()["file_counts"]
+    assert fc["year"] == {"2020": 2} and fc["note"] == {"8": 1, "7": 1}
+    assert fc["genre"] == {"Aventure": 1, "Drame": 1, "Science Fiction": 1}
+    assert fc["gb"] == {"20-50": 1} and fc["plat"] == {"netflix": 1, "canal": 1}  # Severance : ni taille, ni offre lue
+    ids = lambda q: sorted(i["id"] for i in client.get("/api/items?status=all&" + q).json()["items"])  # noqa: E731
+    assert ids("genre=Drame") == ["20"] and ids("genre=Drame&genre=Aventure") == ["10", "20"]
+    assert ids("note=8") == ["20"] and ids("year=2010") == [] and ids("gb=20-50") == ["10"] and ids("plat=netflix") == ["10"]
+    assert ids("type=Season&genre=Drame") == ["21"]
+    d = client.get("/api/items?status=all&genre=Drame").json()["file_counts"]
+    assert d["genre"]["Aventure"] == 1 and d["note"] == {"8": 1}  # compté avec les autres filtres
+    assert client.get("/api/items/20/neighbors?genre=Drame").json()["total"] == 1
+
+
+def test_mes_filtres(env):
+    """Mes filtres : enregistrés dans la base (nom unique : réenregistrer remplace), triés par nom, supprimables."""
+    from app import plex
+    client, *_ = env
+    assert client.get("/api/filters").json() == {"filters": []}
+    r = client.post("/api/filters", json={"name": " 4K  sans keep ", "query": "?res=4K&tag=keep&xtag=1"}).json()
+    assert r["filters"] == [{"id": r["id"], "name": "4K sans keep", "query": "res=4K&tag=keep&xtag=1"}]
+    client.post("/api/filters", json={"name": "4K sans keep", "query": "res=4K"})
+    client.post("/api/filters", json={"name": "à revoir", "query": "status=todo"})
+    f = client.get("/api/filters").json()["filters"]
+    assert [(x["name"], x["query"]) for x in f] == [("4K sans keep", "res=4K"), ("à revoir", "status=todo")]
+    assert client.post("/api/filters", json={"name": "x", "query": "https://ailleurs.example/"}).status_code == 400
+    assert client.post("/api/filters", json={"name": "", "query": "a=1"}).status_code == 422
+    assert [x["name"] for x in client.delete(f"/api/filters/{f[0]['id']}").json()["filters"]] == ["à revoir"]
+    assert client.delete(f"/api/filters/{f[0]['id']}").status_code == 404
+    # Plex : genres et note du public, comme Emby les donne
+    assert plex._genres_rating({"Genre": [{"tag": "Drame"}], "audienceRating": 7.5}) == {"Genres": ["Drame"], "CommunityRating": 7.5}

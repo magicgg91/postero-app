@@ -1,4 +1,9 @@
 {"entries": [
+  {"version": 89, "date": "2026-12-22", "items": [
+  {"kind": "new", "text": "Médiathèque : « + filtre » propose aussi Taille (par tranche), Année (par décennie), Genre, Note (note du public) et Plateforme de streaming, rangés en Fichier, Titre et Gestion.", "en": "Library: \"+ filter\" also offers Size (by range), Year (by decade), Genre, Rating (audience rating) and Streaming platform, grouped as File, Title and Management."},
+  {"kind": "new", "text": "Mes filtres : enregistrer les filtres en cours sous un nom ; ils sont listés dans le menu, sous Médiathèque, et dans « Mes filtres ».", "en": "My filters: save the current filters under a name; they are listed in the menu, under Library, and in \"My filters\"."},
+  {"kind": "better", "text": "Listes des filtres : elles s'élargissent au lieu de couper un nom sur deux lignes.", "en": "Filter lists: they widen instead of breaking a name over two lines."}
+  ]},
   {"version": 88, "date": "2026-12-22", "items": [
   {"kind": "new", "text": "Médiathèque : vue Tableau (titre, type, résolution, taille, affiche, streaming, tags), en liste sur téléphone ; le choix Grille ou Tableau reste sur l'appareil. Tri par taille.", "en": "Library: Table view (title, type, resolution, size, poster, streaming, tags), as a list on phones; the Grid or Table choice stays on the device. Sort by size."},
   {"kind": "new", "text": "Sélection : nombre et taille des titres cochés, « Tout le filtre » pour prendre tous les titres du filtre, Tags (ajouter ou retirer, avec un aperçu par service) et Affiches (Remplir en lot sur la sélection).", "en": "Selection: number and size of the checked titles, \"Whole filter\" to take every title of the filter, Tags (add or remove, with a preview per service) and Posters (Fill in bulk on the selection)."}

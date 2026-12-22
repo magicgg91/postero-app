@@ -898,7 +898,8 @@ label.inline { display:flex; gap:6px; align-items:center; }
   .fx-btn.fx-add { border-style:dashed; border-color:var(--accent); color:var(--accent-txt); background:transparent; padding:0 12px; }
   .fx-btn.fx-add svg { display:none; }
   .fx[data-k="add"] .fx-pop { left:auto; right:0; min-width:220px; }
-  .fx-pop { position:absolute; left:0; top:calc(100% + 6px); z-index:30; min-width:260px; max-width:360px; max-height:min(60vh, 520px); overflow-y:auto;
+  #fbar .fx-opt .lbl { white-space:nowrap; overflow-wrap:normal; }  /* la liste s'élargit, le texte ne passe pas à la ligne */
+  .fx-pop { position:absolute; left:0; top:calc(100% + 6px); z-index:30; min-width:260px; width:max-content; max-width:min(560px, calc(100vw - 40px)); max-height:min(60vh, 520px); overflow-y:auto;
     padding:10px; border-radius:12px; background:var(--card2); border:1px solid var(--line); box-shadow:0 14px 40px var(--shadow); }
   /* Bulle des boutons sans texte (thème, compte). */
   #tip { display:block; position:fixed; z-index:60; transform:translateY(-50%); pointer-events:none; padding:5px 10px; border-radius:8px; white-space:nowrap;
@@ -1535,3 +1536,20 @@ body:not([data-tab="items"]) #f-view { display:none; }
   .r-tags { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
   .ps { font-size:14px; }
 }
+
+/* --- Mes filtres (maquette filt, 22 décembre 2026) : sous Médiathèque dans le menu, et liste de la barre ------- */
+.nav-saved { display:grid; gap:1px; margin:-2px 0 4px; }
+.nav-saved[hidden] { display:none; }
+#nav .nav-sub { min-height:32px; padding:5px 10px 5px 40px; font-size:13.5px; }
+.fx-saved { display:flex; align-items:center; gap:2px; }
+.fx-saved .fx-pick { flex:1; min-width:0; }
+.fx-saved .fx-pick[aria-current="true"] { color:var(--accent-txt); font-weight:600; }
+.fx-del { width:30px; height:30px; flex:none; } .fx-del svg { width:15px; height:15px; }
+.fx-save { display:flex; gap:8px; padding:10px; border-top:1px solid var(--line); }
+.fx-list + .fx-save { margin-top:4px; } .fx-pop > .fx-save:first-child { border-top:0; }
+.fx-save input { flex:1; min-width:0; }
+.fx-empty { margin:6px 10px; font-size:13px; }
+.fx[data-k="saved"] .fx-pop { min-width:280px; }
+@media (min-width:1000px) { .fx[data-k="saved"] .fx-pop { left:auto; right:0; } }
+.fx-star { white-space:nowrap; font-weight:600; text-decoration:none; margin-left:auto; }
+@media (max-width:999px) { .fx-save input { font-size:16px; } .fx-star { display:none; } }

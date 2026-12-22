@@ -93,6 +93,14 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await audit(page, `${tag}, sélection`);
     await page.click("#sel-cancel");
     await page.click("#f-view [data-v=grid]");
+    // Mes filtres : la liste ouverte avec un filtre en cours (de quoi l'enregistrer).
+    if (dev === "ordinateur") await page.click(".fx[data-k=saved] .fx-btn");
+    else { await page.click("#filters-open"); await page.waitForSelector("body.sheet-open"); await page.click(".fx[data-k=saved] .fx-btn"); }
+    await page.waitForSelector("#fx-saved:not([hidden])");
+    await page.waitForTimeout(300);
+    await audit(page, `${tag}, mes filtres`);
+    await page.keyboard.press("Escape");
+    if (dev !== "ordinateur") { await page.keyboard.press("Escape"); await page.waitForSelector("body:not(.sheet-open)"); }
     // Page Affiches
     await menu("[data-tab=posters]");
     await page.waitForSelector("#posters-states .h-tile");

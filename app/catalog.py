@@ -109,6 +109,8 @@ def _row(it: dict, library: str) -> dict:
         "has_primary": 1 if (it.get("ImageTags") or {}).get("Primary") else 0,
         "ptag": str((it.get("ImageTags") or {}).get("Primary") or ""),  # change quand l'affiche change
         "added": it.get("DateCreated") or "",
+        "genres": "|".join(g for g in it.get("Genres") or [] if isinstance(g, str)),
+        "rating": round(float(it["CommunityRating"]), 1) if isinstance(it.get("CommunityRating"), int | float) else None,
         "quality": ",".join(_quality(it)),
         "qkey": it.get("_qkey") or "",  # Plex : signature des fichiers du film, pour sa qualité complète
         # Fiche technique lue dans les flux (films) : statistiques sans analyse des fichiers
@@ -353,6 +355,11 @@ class Filters(BaseModel):
     version: list[str] = []
     lang: list[str] = []
     sub: list[str] = []
+    gb: list[str] = []  # taille par tranche (stats.GB)
+    year: list[str] = []  # décennie (« old » : avant 1970, « none » : sans année)
+    genre: list[str] = []
+    note: list[str] = []  # note du public : 8, 7, 6 (et plus), lt6, none
+    plat: list[str] = []  # plateformes de streaming (« none » : aucune)
     sort: str = "alpha"
 
     def file_on(self) -> bool:
@@ -360,7 +367,7 @@ class Filters(BaseModel):
 
 
 STATUSES = ("todo", "redhead", "done", "ignored")
-FILE_KEYS = ("res", "hdr", "vcodec", "acodec", "version", "lang", "sub")
+FILE_KEYS = ("res", "hdr", "vcodec", "acodec", "version", "lang", "sub", "gb", "year", "genre", "note", "plat")
 
 
 def file_fails(it: dict, f: Filters, file_idx: dict | None) -> list[str]:

@@ -1391,7 +1391,30 @@
   "{n} ne l'ont pas": "{n} don't have it",
   "{n} sélectionné": "{n} selected",
   "{n} sélectionnés": "{n} selected",
-  "à remplacer": "to replace"
+  "à remplacer": "to replace",
+  "20 à 50 Go": "20 to 50 GB",
+  "5 à 20 Go": "5 to 20 GB",
+  "50 à 100 Go": "50 to 100 GB",
+  "6 à 7": "6 to 7",
+  "7 à 8": "7 to 8",
+  "8 et plus": "8 and above",
+  "Année": "Year",
+  "Années {0}": "{0}s",
+  "Aucun filtre enregistré.": "No saved filter.",
+  "Avant 1970": "Before 1970",
+  "Filtre {0} enregistré": "Filter {0} saved",
+  "Genre": "Genre",
+  "Gestion": "Management",
+  "Mes filtres": "My filters",
+  "Moins de 5 Go": "Under 5 GB",
+  "Moins de 6": "Under 6",
+  "Nom du filtre": "Filter name",
+  "Plus de 100 Go": "Over 100 GB",
+  "Sans année": "No year",
+  "Sans genre": "No genre",
+  "Sans note": "No rating",
+  "Supprimer le filtre {0}": "Delete filter {0}",
+  "☆ Enregistrer": "☆ Save"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
@@ -1587,6 +1610,10 @@
   "{why} : port oublié ? ({name} : {port} par défaut)": "{why}: forgot the port? ({name}: {port} by default)",
   "{name} renvoie vers {where} : proxy avec page de connexion ? Essayez son adresse interne (ex. http://192.168.1.10:{port})": "{name} redirects to {where}: a proxy with a sign-in page? Try its internal address (e.g. http://192.168.1.10:{port})",
   "{src} : pas de réponse, tags de plateforme inchangés": "{src}: no answer, platform tags unchanged",
-  "Tags de plateforme : TMDB ou Seerr à connecter (Réglages › Connexions)": "Platform tags: connect TMDB or Seerr (Settings › Connections)"
+  "Tags de plateforme : TMDB ou Seerr à connecter (Réglages › Connexions)": "Platform tags: connect TMDB or Seerr (Settings › Connections)",
+  "Donnez un nom au filtre": "Give the filter a name",
+  "Filtre invalide": "Invalid filter",
+  "{n} filtres au plus : supprimez-en un d'abord": "{n} filters at most: delete one first",
+  "Filtre inconnu": "Unknown filter"
  }
 }
