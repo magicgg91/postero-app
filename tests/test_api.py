@@ -2334,3 +2334,70 @@ def test_connexions_un_service_a_la_fois(env, monkeypatch):
     client.post("/api/connections/tmdb/forget")
     assert config.load()["tmdb_key"] == ""
     assert client.post("/api/connections/emby/forget").status_code == 400
+
+
+def test_analyse_valeurs_lisibles():
+    """Règles reprises de MyMediaLibrary : résolution (films recadrés), langues VF / VO / MULTI, HDR, codecs."""
+    from app import analysis as a
+    assert [a.resolution(*r) for r in ((3840, 1600), (2100, 2100), (1920, 800), (1280, 1024), (1280, 536), (720, 576))] == \
+        ["4K", "1080p", "1080p", "720p", "720p", "SD"]
+    assert (a.langs_simple(["fre"]), a.langs_simple(["fra", "eng"]), a.langs_simple(["eng"]), a.langs_simple(["und"])) == \
+        ("VF", "MULTI", "VO", None)
+    t = a.from_ffprobe({"streams": [
+        {"codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}, "width": 600, "height": 900},
+        {"codec_type": "video", "codec_name": "hevc", "width": 3840, "height": 2160, "color_transfer": "smpte2084",
+         "side_data_list": [{"side_data_type": "DOVI configuration record"}]},
+        {"codec_type": "audio", "codec_name": "truehd", "tags": {"language": "eng"}},
+        {"codec_type": "audio", "codec_name": "eac3", "disposition": {"default": 1}, "tags": {"language": "fre"}},
+        {"codec_type": "subtitle", "codec_name": "subrip", "tags": {"language": "fre"}}], "format": {"duration": "7200.4"}})
+    assert (t["res"], t["vcodec"], t["acodec"], t["langs"], t["subs"], t["hdr"], t["duration"]) == \
+        ("4K", "H.265", "E-AC3", ["eng", "fre"], ["fre"], "Dolby Vision", 7200)
+    s = a.from_streams([{"Type": "Video", "Codec": "h264", "Width": 1920, "Height": 1080, "VideoRange": "SDR"},
+                        {"Type": "Audio", "Codec": "dts", "Profile": "DTS-HD MA", "Language": "fre"}])
+    assert (s["res"], s["vcodec"], s["acodec"], s["langs"], s["hdr"]) == ("1080p", "H.264", "DTS-HD MA", ["fre"], None)
+
+
+def test_statistiques_et_analyse_des_fichiers(env, monkeypatch):
+    """Statistiques : films d'après les flux du serveur sans analyse ; avec l'analyse, chaque fichier vidéo lu une
+    fois (relu seulement s'il change), la taille vient des fichiers ; un relevé d'historique par jour."""
+    from app import analysis, stats
+    client, tmp, imp, calls = env
+    calls["items"]["L1"][0]["MediaStreams"] = [
+        {"Type": "Video", "Codec": "hevc", "Width": 3840, "Height": 1600},
+        {"Type": "Audio", "Codec": "eac3", "Language": "fre"}, {"Type": "Audio", "Codec": "ac3", "Language": "eng"}]
+    client.post("/api/scan")
+    o = client.get("/api/stats?by=count").json()
+    assert o["titles"] == 2 and o["by"] == "count"
+    assert o["rings"]["res"] == [{"key": "4K", "value": 1, "pct": 0.5}, {"key": "?", "value": 1, "pct": 0.5}]
+    assert o["rings"]["langs"][0]["key"] == "MULTI" and o["rings"]["library"][0]["value"] == 1
+    assert client.get("/api/stats?by=size").json()["by"] == "count"  # aucune taille connue : en nombre
+    assert client.get("/api/stats?kind=Series&by=count").json()["rings"]["res"] == [{"key": "?", "value": 1, "pct": 1.0}]
+    assert o["history"] and o["history"][-1]["all"]["n"] == 2  # relevé fait au scan
+
+    # Analyse des fichiers (ffprobe simulé) : le film et deux épisodes de la série
+    ep = tmp / "series" / "Severance" / "Season 1"
+    (ep / "S01E01.mkv").write_bytes(b"x" * 300)
+    (ep / "S01E02.mkv").write_bytes(b"x" * 500)
+    (ep / "notes.txt").write_text("pas une vidéo")
+    probed = []
+
+    def probe(path):
+        probed.append(path)
+        return {"res": "1080p", "vcodec": "H.264", "acodec": "AAC", "langs": ["eng"], "hdr": None}
+    monkeypatch.setattr(analysis, "probe", probe)
+    r = analysis.run()
+    assert (r["files"], r["probed"], r["missing"]) == (3, 3, 0)
+    assert analysis.run()["probed"] == 0 and len(probed) == 3  # inchangés : rien n'est relu
+    (ep / "S01E02.mkv").write_bytes(b"x" * 600)
+    assert analysis.run()["probed"] == 1
+    o = client.get("/api/stats?kind=Series").json()
+    assert (o["by"], o["size"], o["files"]) == ("size", 900, 2)
+    assert o["rings"]["res"] == [{"key": "1080p", "value": 900, "pct": 1.0}] and o["rings"]["langs"][0]["key"] == "VO"
+    # Un dossier absent (partage non monté) : ses fichiers déjà lus sont gardés
+    monkeypatch.setattr(analysis, "_local", lambda it, cfg: str(tmp / "absent") if it["type"] == "Series" else it["path"])
+    assert analysis.run()["missing"] == 1 and stats.overview("Series")["files"] == 2
+    snap = stats.snapshot()
+    assert snap["Series"] == {"n": 1, "size": 900, "files": 2}
+    days = [p["day"] for p in db.history_points()]
+    assert len(days) == len(set(days))  # un relevé par jour
+    db.meta_set("analysis", None)

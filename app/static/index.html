@@ -42,7 +42,8 @@
     <button type="button" data-tab="lot"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="13" height="16" rx="2"></rect><path d="M4 7v12a2 2 0 0 0 2 2h10"></path><path d="M11 9l2 2 4-4"></path></svg><span class="lbl">Remplir en lot</span></button>
     <button type="button" data-tab="import"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"></path></svg><span class="lbl">Import</span><span class="n"></span></button>
     <button type="button" data-tab="history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg><span class="lbl">Journal</span></button>
-    <h2 class="nav-h" id="nav-analyse" hidden>Analyse</h2>
+    <h2 class="nav-h" id="nav-analyse">Analyse</h2>
+    <button type="button" data-tab="stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"></path></svg><span class="lbl">Statistiques</span></button>
     <button type="button" data-tab="tags" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path><circle cx="7.5" cy="7.5" r="1.5"></circle></svg><span class="lbl">Tags</span><span class="n"></span></button>
     <h2 class="nav-h">Système</h2>
     <button type="button" data-tab="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg><span class="lbl">Réglages</span></button>
@@ -112,6 +113,23 @@
   </section>
 
   <!-- Tags Radarr et Sonarr (maquette du 22 décembre 2026) : chaque tag, son nombre de titres et leur taille. -->
+  <section id="tab-stats" hidden>
+    <div class="home-head st-head">
+      <div><h2>Statistiques</h2><p id="st-sub" class="muted" role="status"></p></div>
+      <div class="st-ctl">
+        <div id="st-kind" class="seg" role="group" aria-label="Titres"><button type="button" data-v="all" aria-pressed="true">Tout</button><button type="button" data-v="Movie" aria-pressed="false">Films</button><button type="button" data-v="Series" aria-pressed="false">Séries</button></div>
+        <div id="st-by" class="seg" role="group" aria-label="Mesure"><button type="button" data-v="size" aria-pressed="true">Taille</button><button type="button" data-v="count" aria-pressed="false">Nombre</button></div>
+      </div>
+    </div>
+    <p id="st-note" class="st-note" hidden></p>
+    <div id="st-rings" class="st-rings"></div>
+    <section class="st-card st-hist" aria-labelledby="st-hist-h">
+      <div class="st-card-head"><h3 id="st-hist-h">Historique</h3>
+        <div id="st-range" class="seg st-mini" role="group" aria-label="Période"><button type="button" data-v="365" aria-pressed="true">12 mois</button><button type="button" data-v="30" aria-pressed="false">30 jours</button><button type="button" data-v="0" aria-pressed="false">Tout</button></div></div>
+      <div id="st-hist-body"></div>
+    </section>
+  </section>
+
   <section id="tab-tags" hidden>
     <div class="home-head">
       <div><h2>Tags</h2><p id="tags-sub" class="muted"></p></div>
@@ -400,6 +418,11 @@
         </select></label>
           <p id="scan-info" class="muted note-tight"></p>
           <div id="emby-libs" class="elibs" hidden></div>
+          <h4 class="sub-h">Analyse des fichiers</h4>
+          <label class="check"><input type="checkbox" name="analysis_enabled" class="sw" role="switch"> <span>Analyser les fichiers vidéo après chaque scan (ffprobe : résolution, codecs, HDR, langues audio, taille), pour les statistiques</span></label>
+          <p class="muted note-tight">Lecture seule : rien n'est écrit dans la médiathèque. Seuls les fichiers nouveaux ou modifiés sont relus.</p>
+          <p class="muted note-tight">Dossiers trouvés avec la correspondance de chemins : <button type="button" class="link" data-part="set-files">Fichiers et chemins</button>.</p>
+          <div class="row-acts"><button type="button" id="an-run">Analyser maintenant</button><span id="an-info" class="muted" role="status"></span></div>
         </section>
         <section class="set-card" id="set-sources">
           <h3>Sources d'affiches</h3>

@@ -15,10 +15,11 @@ ENV PYTHONUNBUFFERED=1 \
     IMPORT_DIR=/import
 
 # Polices libres : Liberation (métriques d'Arial) et DejaVu. Les polices perso se déposent dans /data/fonts.
-# Versions non figées : seulement des polices, prises dans la Debian de l'image de base (elle-même figée).
+# ffmpeg : seulement pour ffprobe (analyse des fichiers, option des Réglages ; lecture seule de la médiathèque).
+# Versions non figées : prises dans la Debian de l'image de base (elle-même figée).
 # hadolint ignore=DL3008
 RUN apt-get update \
- && apt-get install -y --no-install-recommends fonts-liberation fonts-dejavu-core \
+ && apt-get install -y --no-install-recommends fonts-liberation fonts-dejavu-core ffmpeg \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /srv

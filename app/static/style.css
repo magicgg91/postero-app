@@ -1396,3 +1396,52 @@ body.selecting .tile[aria-pressed="true"]::after { content:"✓"; position:absol
   .cx-url { display:block; }
 }
 
+/* --- Statistiques (étape 3a) : couleurs des anneaux, palette catégorielle vérifiée (daltonisme) en sombre et clair --- */
+:root { --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#e24d8b; --s6:#0aac23; --s7:#9887ef;
+  --s-other:#6b6b78; --s-none:#3a3a44; }
+:root[data-theme="light"] { --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --s5:#ee7fac; --s6:#008a17; --s7:#6a4ce2;
+  --s-other:#9a9aa6; --s-none:#d4d4dc; }
+@media (prefers-color-scheme: light) { :root:not([data-theme]) { --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --s5:#ee7fac;
+  --s6:#008a17; --s7:#6a4ce2; --s-other:#9a9aa6; --s-none:#d4d4dc; } }
+.st-head { flex-wrap:wrap; }
+.st-ctl { display:flex; gap:10px; flex-wrap:wrap; }
+.st-note { margin:-6px 0 14px; color:var(--muted); font-size:14px; }
+.st-rings { display:grid; grid-template-columns:repeat(auto-fill, minmax(330px, 1fr)); gap:14px; }
+.st-card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px 18px; min-width:0; }
+.st-card-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
+.st-card h3 { margin:0; font-size:16px; }
+.st-body { display:grid; grid-template-columns:104px minmax(0, 1fr); gap:16px; align-items:center; }
+.st-donut { width:104px; height:104px; display:block; }
+.st-donut circle { transition:opacity .15s; stroke-linecap:butt; }
+.st-donut:hover circle:not(:hover) { opacity:.55; }
+.st-leg { width:100%; border-collapse:collapse; font-size:14px; }
+.st-leg th { text-align:left; font-weight:400; padding:3px 0; width:100%; overflow-wrap:break-word; hyphens:auto; }
+.st-leg th i { flex:none; transform:translateY(-1px); }
+.st-lab { display:flex; align-items:baseline; gap:8px; }
+.st-leg th i { display:inline-block; width:9px; height:9px; border-radius:3px; }
+.st-leg td { text-align:right; padding:3px 0 3px 10px; font-variant-numeric:tabular-nums; font-weight:600; white-space:nowrap; }
+.st-leg td.st-v { color:var(--muted); font-weight:400; font-size:13px; }
+.st-empty { margin:6px 0; font-size:14px; }
+.st-hist { margin-top:14px; }
+.seg.st-mini { padding:2px; border-radius:9px; } .seg.st-mini button { padding:4px 9px; font-size:13px; }
+.st-trend { margin:0 0 8px; font-size:13px; }
+.st-plot { position:relative; height:150px; touch-action:pan-y; }
+.st-line { width:100%; height:100%; display:block; overflow:visible; }
+.st-grid { stroke:var(--line); stroke-width:1; vector-effect:non-scaling-stroke; }
+.st-path { fill:none; stroke:var(--s3); stroke-width:2; vector-effect:non-scaling-stroke; stroke-linejoin:round; }
+.st-cross { position:absolute; top:0; bottom:0; width:1px; background:var(--muted); opacity:.5; pointer-events:none; }
+.st-dot { position:absolute; width:10px; height:10px; margin:-5px 0 0 -5px; border-radius:50%; background:var(--s3); box-shadow:0 0 0 2px var(--card); pointer-events:none; }
+.st-tip { position:absolute; top:-6px; transform:translate(-50%, -100%); background:var(--card2); border:1px solid var(--line); border-radius:8px;
+  padding:4px 8px; font-size:13px; white-space:nowrap; pointer-events:none; box-shadow:0 4px 12px var(--shadow); }
+.st-axis { display:flex; justify-content:space-between; color:var(--muted); font-size:12px; margin-top:6px; font-variant-numeric:tabular-nums; }
+.st-table { margin-top:10px; font-size:13px; }
+.st-table summary { cursor:pointer; color:var(--muted); }
+.st-table table { margin-top:6px; border-collapse:collapse; max-height:240px; display:block; overflow:auto; }
+.st-table td, .st-table th { padding:3px 18px 3px 0; text-align:left; } .st-table .num { text-align:right; font-variant-numeric:tabular-nums; }
+.row-acts { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.set-card h4.sub-h { margin-top:18px; }
+@media (max-width:999px) {
+  .st-head .st-ctl { width:100%; justify-content:space-between; }
+  .st-rings { grid-template-columns:1fr; }
+  .st-card { padding:16px; }
+}

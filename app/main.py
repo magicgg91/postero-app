@@ -31,6 +31,7 @@ from .routes import items as r_items
 from .routes import lot as r_lot
 from .routes import posters as r_posters
 from .routes import settings as r_settings
+from .routes import stats as r_stats
 from .routes import tags as r_tags
 
 
@@ -216,7 +217,7 @@ def health():
     return {"ok": True, "version": deps._asset_version()}
 
 
-for _r in (r_settings, r_home, r_items, r_imports, r_posters, r_history, r_lot, r_badges, r_repose, r_tags, r_auth):
+for _r in (r_settings, r_home, r_items, r_imports, r_posters, r_history, r_lot, r_badges, r_repose, r_stats, r_tags, r_auth):
     app.include_router(_r.router)
 
 
