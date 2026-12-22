@@ -15,7 +15,7 @@ ThePosterDB est désactivé par défaut. Les images TMDB sont réservées à un 
 
 ## Installation
 
-L'image est publiée sur GitHub (`ghcr.io/magicgg91/postero-app`, amd64 et arm64) : pas besoin de cloner le dépôt.
+L'image est publiée sur GitHub (`ghcr.io/magicgg91/postero-app`, amd64 ; pour arm64, le tag `latest-arm64`) : pas besoin de cloner le dépôt.
 
 ```bash
 mkdir -p postero/data postero/import && cd postero
