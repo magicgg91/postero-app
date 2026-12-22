@@ -117,13 +117,13 @@ function setTab(tab) {
   markMenu();
   document.querySelectorAll("main > section").forEach((s) => (s.hidden = s.id !== "tab-" + tab));
   if (tab === "home") guard(loadHome)();
-  if (tab === "history") { guard(loadCoverage)(); guard(loadHistory)(); }
+  if (tab === "history") guard(loadJournal)();
   if (tab === "settings") { openSub(wide.matches ? pcPart : null, false); guard(loadSettings)(); guard(loadAbout)(); }
   if (tab === "import") guard(loadImportInfo)();
   if (tab === "lot") guard(loadLot)();
   if (tab === "tags") guard(loadTags)();
   if (tab === "posters") guard(loadPosters)();
-  if (tab === "stats") guard(loadStats)();
+  if (tab === "stats") { guard(loadStats)(); guard(loadCoverage)(); }
   if (tab === "stream") guard(loadStream)();
   if (tab !== "items" && SEL.on) setSel(false);
   if (tab !== "lot" && SEL.lot) lqDropSel();
@@ -2380,29 +2380,10 @@ function whenShort(ts) {
   return d.toLocaleDateString(LOCALE, { day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) }) + " " + t;
 }
 const lowerDay = (t) => t.replace(/^(Aujourd'hui|Hier|Demain)/, (w) => w.toLowerCase());
-const J = { tab: "posted", rows: [], shown: 50, sums: {} };
-function setJTab(tab) {
-  J.tab = tab;
-  document.querySelectorAll(".j-tabs [role=tab]").forEach((b) => {
-    const on = b.dataset.j === tab;
-    b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1;
-  });
-  document.querySelectorAll(".j-pane").forEach((p) => (p.hidden = p.id !== "j-" + tab));
-  $("#j-sum").textContent = J.sums[tab] || "";
-}
-$(".j-tabs").addEventListener("click", (e) => { const b = e.target.closest("[role=tab]"); if (b) setJTab(b.dataset.j); });
-$(".j-tabs").addEventListener("keydown", (e) => {
-  const tabs = [...document.querySelectorAll(".j-tabs [role=tab]")];
-  const i = tabs.findIndex((b) => b.dataset.j === J.tab);
-  const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
-  if (to == null) return;
-  e.preventDefault();
-  const b = tabs[(to + tabs.length) % tabs.length];
-  setJTab(b.dataset.j); b.focus();
-});
+const srcKind = (h) => h.source.split(":")[0];
+// Couverture (carte des Statistiques) : une ligne par médiathèque, le total en pied ; chaque chiffre ouvre la liste.
 async function loadCoverage() {
   const d = await api("/api/coverage");
-  J.sums.cov = d.last_scan ? L`D'après le scan du ${whenFull(d.last_scan)} · un chiffre ouvre la liste` : L`Aucun scan ${SRV_DE} pour l'instant`;
   const th = (t, title) => el("th", { scope: "col", title }, t);
   $("#cov").replaceChildren(
     el("thead", {}, el("tr", {}, th(L("Médiathèque")), th(L("Titres")), el("th", { scope: "col", colspan: "2" }, L("Remplacés")),
@@ -2411,75 +2392,185 @@ async function loadCoverage() {
     el("tbody", {}, ...(d.libraries.length ? d.libraries.map((r) => covRow(r, r.library))
       : [el("tr", {}, el("td", { colspan: "8", class: "muted" }, L`Aucun scan ${SRV_DE} pour l'instant : lancez « Scanner ${SRV} » dans la liste des titres.`))])),
     ...(d.libraries.length > 1 ? [el("tfoot", {}, covRow(d.total, ""))] : []));
-  $("#jn-scans").textContent = d.scans.length ? nf(d.scans.length) : "";
-  const last = d.scans[0];
-  J.sums.scans = [last ? L`Dernier scan ${lowerDay(whenShort(last.ts))} · ${last.auto ? L("automatique") : L("manuel")}` : "",
-    d.next_scan ? L`prochain scan automatique ${lowerDay(whenShort(d.next_scan))}` : L("pas de scan automatique (Réglages > Serveur)")].filter(Boolean).join(" · ");
-  $("#scans").replaceChildren(...(d.scans.length ? d.scans.map((s) => el("li", { class: s.error ? "err" : "" },
-    el("span", { class: "s-when" }, whenShort(s.ts)),
-    el("span", { class: "muted" }, [s.auto ? L("automatique") : L("manuel"), `${s.duration.toLocaleString(LOCALE, { maximumFractionDigits: 1 })} s`].join(" · ")),
-    s.error ? el("span", { class: "s-err" }, L("Échec : ") + s.error)
-      : el("span", {}, L`${nf(s.total)} titres`, s.added ? el("span", { class: "s-add" }, ` · +${nf(s.added)}`) : "",
-        s.removed ? el("span", { class: "s-del" }, ` · −${nf(s.removed)}`) : "")))
-    : [el("li", { class: "muted" }, L("Aucun scan noté pour l'instant."))]));
-  $("#j-sum").textContent = J.sums[J.tab] || "";
 }
-const MODE_SHORT = { file: L("Fichier"), api: "API", both: L("Fichier et API") };
-const srcKind = (h) => h.source.split(":")[0];
-function fillSelect(sel, values, label) {
-  const cur = sel.value;
-  sel.replaceChildren(el("option", { value: "" }, sel.options[0]?.textContent || ""), ...values.map((v) => el("option", { value: v }, label(v))));
-  sel.value = values.includes(cur) ? cur : "";
+
+// --- journal global (maquette journal du 22 décembre 2026) -----------------------------------
+// Tout ce que Postero a fait ou changé, par jour : affiches, tags, actions, scans, réglages. Filtres : type,
+// qui (vous, scan auto, API), période, titre. Une opération en lot se déplie ; « Annuler » remet l'état d'avant
+// (affiche sauvegardée, tags tels qu'ils étaient).
+const JG = { rows: [], shown: 100, kind: "", open: new Set() };
+const JG_ICON = {
+  poster: ["M5 2h14v20H5zM5 16l4-4 3 3 3-3 4 4", [10, 7.5, 1.5]], tags: ["M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z", [7.5, 7.5, 1.5]],
+  action: ["M12 3v12M7 10l5 5 5-5M5 21h14"], scan: ["M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3z"],
+  settings: ["M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1", [12, 12, 3.5]],
+};
+const JG_BY = { get user() { return L("vous"); }, get scan() { return L("scan auto"); }, api: "API" };
+const JG_SVC = { radarr: "Radarr", sonarr: "Sonarr", seerr: "Seerr", tmdb: "TMDB", fanart: "Fanart.tv", get emby() { return SRV; } };
+// « **gras** » dans un texte traduit : le nom d'un titre ou d'un tag.
+const rich = (s) => s.split(/\*\*(.+?)\*\*/).map((p, i) => (i % 2 ? el("b", {}, p) : p));
+const plain = (s) => s.replace(/\*\*/g, "");
+const dur = (s) => s < 60 ? L`${Math.round(s)} s` : L`${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
+const listOf = (xs, n = 3) => xs.slice(0, n).join(", ") + (xs.length > n ? " " + nt(xs.length - n, "et {n} autre", "et {n} autres") : "");
+// Section des Réglages d'un réglage : son titre, lu dans la page.
+const setPart = (k) => document.querySelector(`#tab-settings [name="${CSS.escape(k)}"]`)?.closest(".set-card")?.querySelector("h3")?.textContent?.trim();
+const TAG_STATE = { get done() { return null; }, get same() { return L("déjà là"); }, get missing() { return L("hors Radarr et Sonarr"); } };
+
+/** Titre, ligne de détail et panneau dépliable d'une entrée (ou d'un groupe d'affiches posées). */
+function jgText(e) {
+  const d = e.detail || {};
+  if (e.group) {
+    const names = e.group.map((h) => h.name);
+    return { title: nt(names.length, "{n} affiche posée", "{n} affiches posées"), sub: listOf(names),
+      more: () => el("ul", { class: "jg-items" }, ...e.group.map((h) => el("li", {},
+        el("button", { type: "button", class: "jg-link", onclick: () => openDrawer(h.item_id) }, h.name),
+        el("span", { class: "muted" }, SRC_LABEL[srcKind(h)] || srcKind(h)),
+        h.undone ? el("span", { class: "muted" }, L("restaurée")) : ""))) };
+  }
+  if (e.kind === "poster") {
+    return { title: L`Affiche posée sur **${e.name}**`, sub: [SRC_LABEL[srcKind(e)] || srcKind(e), MODE_LABEL[e.mode] || e.mode].join(" · "),
+      more: () => el("div", { class: "jg-pair" }, el("div", { class: "h-pair" }, histThumb({ ...e, id: e.hid }, "before"),
+        el("span", { class: "h-arrow", "aria-hidden": "true" }, "→"), histThumb({ ...e, id: e.hid }, "after")),
+        el("button", { type: "button", class: "jg-link", onclick: () => openDrawer(e.item_id) }, L("Voir le titre"))) };
+  }
+  if (e.kind === "scan") {
+    if (e.action === "error") return { title: L("Scan en échec"), sub: d.error || "" };
+    return { title: nt(d.total, "Scan terminé · {n} titre", "Scan terminé · {n} titres"),
+      sub: [d.added ? nt(d.added, "{n} nouveau", "{n} nouveaux") : "", d.removed ? nt(d.removed, "{n} disparu", "{n} disparus") : "",
+        d.duration != null ? dur(d.duration) : ""].filter(Boolean).join(", ") };
+  }
+  if (e.kind === "tags") {
+    const svc = (d.services || []).map((s) => JG_SVC[s] || s).join(L(" et "));
+    if (e.action === "apply") {
+      const c = d.counts || {}, items = d.items || [];
+      const sub = [c.same ? (d.add ? nt(c.same, "{n} l'avait déjà", "{n} l'avaient déjà") : nt(c.same, "{n} ne l'avait pas", "{n} ne l'avaient pas")) : "",
+        c.missing ? nt(c.missing, "{n} hors Radarr et Sonarr", "{n} hors Radarr et Sonarr") : ""].filter(Boolean).join(" · ");
+      const total = (c.done || 0) + (c.same || 0) + (c.missing || 0);
+      return { title: (d.add ? L`**+ ${d.label}** sur ${nt(c.done, "{n} titre", "{n} titres")}` : L`**− ${d.label}** sur ${nt(c.done, "{n} titre", "{n} titres")}`),
+        sub, more: () => el("table", { class: "jg-tab" }, el("tbody", {}, ...items.slice(0, 50).map(([name, service, st]) => el("tr", {},
+          el("th", { scope: "row" }, name), el("td", { class: "muted" }, JG_SVC[service] || ""),
+          el("td", { class: "jg-st " + (st === "done" ? "jg-ok" : "muted") }, st === "done" ? (d.add ? L("ajouté") : L("retiré")) : TAG_STATE[st]))),
+          ...(total > 50 ? [el("tr", {}, el("td", { colspan: "3", class: "muted" }, nt(total - 50, "… et {n} autre", "… et {n} autres")))] : []))) };
+    }
+    if (e.action === "platform") {
+      const ch = d.changes || [];
+      return { title: L("Tags de plateforme : ") + ch.map((c) => L`${c.op === "+" ? "+\u00a0" : "−\u00a0"}**${c.tag}** sur ${fmtN(c.count)}`).join(", "),
+        sub: L("d'après la dispo en streaming"),
+        more: () => el("table", { class: "jg-tab" }, el("tbody", {}, ...ch.map((c) => el("tr", {},
+          el("th", { scope: "row", class: "jg-nw" }, `${c.op === "+" ? "+" : "−"}\u00a0${c.tag}`), el("td", { class: "muted" }, JG_SVC[c.service] || c.service),
+          el("td", {}, listOf(c.titles || [], 8)))))) };
+    }
+    if (e.action === "rename") return { title: L`Tag **${d.old}** renommé en **${d.new}**`, sub: [svc, nt(d.count || 0, "{n} titre", "{n} titres")].filter(Boolean).join(" · ") };
+    if (e.action === "delete") return { title: L`Tag **${d.label}** supprimé`, sub: [svc, nt(d.count || 0, "retiré de {n} titre", "retiré de {n} titres")].filter(Boolean).join(" · ") };
+    return { title: L`Tag **${d.label}** créé`, sub: L("Radarr et Sonarr") };
+  }
+  if (e.kind === "settings") {
+    if (e.action === "connection") {
+      const n = JG_SVC[d.service] || d.service;
+      const title = { added: L`Connexion **${n}** ajoutée`, removed: L`Connexion **${n}** retirée` }[d.state] || L`Connexion **${n}** modifiée`;
+      return { title, sub: d.url || "" };
+    }
+    const keys = d.keys || [];
+    return { title: nt(keys.length, "{n} réglage modifié", "{n} réglages modifiés"), sub: [...new Set(keys.map(setPart).filter(Boolean))].join(", ") };
+  }
+  if (e.action === "restore_all") return { title: L("Affiches d'origine remises"), sub: [d.library || L("Toutes les médiathèques"), nt(d.count || 0, "{n} titre", "{n} titres")].join(" · ") };
+  if (e.action === "prune") return { title: L("Sauvegardes nettoyées"), sub: [nt(d.files || 0, "{n} fichier", "{n} fichiers"), L`${size(d.bytes || 0)} libérés`].join(" · ") };
+  if (e.action === "orphans") return { title: L("Titres disparus nettoyés"), sub: [nt(d.count || 0, "{n} titre", "{n} titres"), L`${size(d.bytes || 0)} libérés`].join(" · ") };
+  return { title: e.action, sub: "" };
 }
-async function loadHistory() {
-  J.rows = await api("/api/history");
-  J.shown = 50;
-  $("#jn-posted").textContent = J.rows.length ? nf(J.rows.length) : "";
-  J.sums.posted = J.rows.length ? L`Dernière pose ${lowerDay(whenShort(J.rows[0].ts))}` : "";
-  const uniq = (xs) => [...new Set(xs.filter(Boolean))].sort((a, b) => a.localeCompare(b, LOCALE));
-  fillSelect($("#j-lib"), uniq(J.rows.map((h) => h.library)), (v) => v);
-  fillSelect($("#j-src"), uniq(J.rows.map(srcKind)), (v) => SRC_LABEL[v] || v);
-  renderHistory();
-  $("#j-sum").textContent = J.sums[J.tab] || "";
+// Affiches posées d'affilée (même source, même auteur, moins de 2 minutes d'écart) : une ligne dépliable.
+function jgGroup(rows) {
+  const out = [];
+  for (const e of rows) {
+    const prev = out[out.length - 1], head = prev?.group?.[0] || prev;
+    if (e.kind === "poster" && head?.kind === "poster" && head.actor === e.actor && srcKind(head) === srcKind(e)
+      && Math.abs((prev.group ? prev.group[prev.group.length - 1] : prev).ts - e.ts) <= 120) {
+      if (!prev.group) out[out.length - 1] = { ...prev, id: "g" + prev.id, group: [prev] };
+      const g = out[out.length - 1];
+      g.group.push(e);
+      g.undone = g.group.every((h) => h.undone) ? g.undone || e.undone : null;
+      g.can_undo = g.group.some((h) => h.can_undo);
+    } else out.push(e);
+  }
+  return out;
 }
-function renderHistory() {
-  const q = $("#j-q").value.trim().toLocaleLowerCase(LOCALE), lib = $("#j-lib").value, src = $("#j-src").value;
-  const rows = J.rows.filter((h) => (!q || h.name.toLocaleLowerCase(LOCALE).includes(q)) && (!lib || h.library === lib) && (!src || srcKind(h) === src));
-  $(".j-bar").hidden = !J.rows.length;
+function jgMatch(e, q) {
+  if (!q) return true;
+  const d = e.detail || {};
+  const hay = [e.name, d.label, d.old, d.new, ...(e.group || []).map((h) => h.name), ...(d.items || []).map((x) => x[0]),
+    ...(d.changes || []).flatMap((c) => [c.tag, ...(c.titles || [])])];
+  return hay.some((t) => t && t.toLocaleLowerCase(LOCALE).includes(q));
+}
+async function jgUndo(e, t) {
+  if (!confirm(L`Annuler « ${plain(t.title)} » ?`)) return;
+  if (e.kind === "poster") {
+    for (const h of e.group || [e]) if (h.can_undo) await api(`/api/history/${h.hid}/restore`, { method: "POST" });
+  } else await api(`/api/journal/${e.id.slice(1)}/undo`, { method: "POST" });
+  toast(e.kind === "poster" ? L("Affiche d'avant remise") : L("Annulé"), true);
+  await loadJournal();
+}
+function jgRow(e) {
+  const t = jgText(e), when = new Date(e.ts * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
+  const by = JG_BY[e.actor] || e.actor || "";
+  const open = JG.open.has(e.id), [d, circle] = JG_ICON[e.kind] || JG_ICON.action;
+  const title = t.more
+    ? el("button", { type: "button", class: "jg-t", "aria-expanded": String(open), onclick: () => {
+      if (JG.open.has(e.id)) JG.open.delete(e.id); else JG.open.add(e.id);
+      renderJournal();
+    } }, ...rich(t.title))
+    : el("div", { class: "jg-t" }, ...rich(t.title));
+  const act = e.undone ? el("span", { class: "chip" }, e.kind === "poster" ? L("Restaurée") : L("Annulé"))
+    : e.can_undo ? el("button", { type: "button", class: "jg-undo", onclick: guard(() => jgUndo(e, t)) }, L("Annuler")) : "";
+  return el("li", { class: `jg-row k-${e.kind}` + (e.undone ? " undone" : "") },
+    el("span", { class: "jg-time", title: whenFull(e.ts) }, when),
+    el("span", { class: "jg-ic" }, strokeIcon(d, circle)),
+    el("div", { class: "jg-main" }, title,
+      el("div", { class: "jg-s muted" }, el("span", { class: "jg-m" }, when, " · "), t.sub, el("span", { class: "jg-m" }, by ? " · " + by : ""))),
+    el("span", { class: "jg-by muted" }, by),
+    el("div", { class: "jg-act" }, act),
+    open && t.more ? el("div", { class: "jg-more" }, t.more()) : "");
+}
+// « Aujourd'hui », « Hier », sinon la date.
+function jgDay(ts) {
+  const d = new Date(ts * 1000), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(new Date()) - day(d)) / 864e5);
+  return diff === 0 ? L("Aujourd'hui") : diff === 1 ? L("Hier")
+    : d.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
+}
+function renderJournal() {
+  const q = $("#jg-q").value.trim().toLocaleLowerCase(LOCALE), by = $("#jg-by").value;
+  const rows = jgGroup(JG.rows.filter((e) => (!JG.kind || e.kind === JG.kind) && (!by || e.actor === by))).filter((e) => jgMatch(e, q));
   if (!rows.length) {
-    $("#hist").replaceChildren(el("li", { class: "empty muted" }, J.rows.length ? L("Aucune affiche posée ne correspond.") : L("Aucune affiche posée pour l'instant.")));
-    $("#j-more").hidden = true;
+    $("#jg-list").replaceChildren(el("p", { class: "empty muted" }, JG.rows.length ? L("Rien ne correspond.") : L("Rien sur cette période.")));
+    $("#jg-more").hidden = true;
     return;
   }
-  $("#hist").replaceChildren(...rows.slice(0, J.shown).map((h) => {
-    const [kind, ...ref] = h.source.split(":");
-    const src = SRC_LABEL[kind] || kind;
-    const ret = h.detail?.retouches;
-    const action = h.restored ? el("span", { class: "chip" }, L("Restaurée"))
-      : h.detail?.pruned ? el("span", { class: "chip", title: L("Sauvegarde supprimée par un nettoyage. « Revenir à l'origine », sur la page du titre, reste possible.") }, L("Sauvegarde supprimée"))
-      : el("button", { type: "button", onclick: guard(async () => {
-        await api(`/api/history/${h.id}/restore`, { method: "POST" });
-        toast(L("Affiche d'avant remise"), true);
-        await loadHistory();
-      }) }, svgIcon("M3 12a9 9 0 1 0 3-6.7M3 4v5h5"), L("Restaurer"));
-    return el("li", { class: "hrow" + (h.restored ? " restored" : "") },
-      el("span", { class: "h-when", title: whenFull(h.ts) }, whenShort(h.ts)),
-      el("div", { class: "h-pair" }, histThumb(h, "before"), el("span", { class: "h-arrow", "aria-hidden": "true" }, "→"), histThumb(h, "after")),
-      el("div", { class: "h-text" },
-        el("button", { type: "button", class: "h-name", onclick: () => openDrawer(h.item_id) }, h.name),
-        el("div", { class: "muted" }, [h.library, KIND[h.type]].filter(Boolean).join(" · ") || L`Titre disparu ${SRV_DE}`)),
-      el("div", { class: "h-src muted", title: kind === "import" && ref.length ? ref.join(":") : null },
-        src, ret ? ` · ${ret.length ? ret.join(", ") : L("telle quelle")}` : ""),
-      el("div", { class: "h-mode muted", title: MODE_LABEL[h.mode] || h.mode }, MODE_SHORT[h.mode] || h.mode),
-      el("div", { class: "h-act" }, action));
-  }));
-  const left = rows.length - J.shown;
-  $("#j-more").hidden = left <= 0;
-  $("#j-more").textContent = nt(left, "{n} autre · Afficher plus", "{n} autres · Afficher plus");
+  const days = [];
+  for (const e of rows.slice(0, JG.shown)) {
+    const k = jgDay(e.ts);
+    if (days[days.length - 1]?.k !== k) days.push({ k, rows: [] });
+    days[days.length - 1].rows.push(e);
+  }
+  $("#jg-list").replaceChildren(...days.flatMap((g) => [el("h3", { class: "jg-day" }, g.k), el("ul", { class: "jg-ul" }, ...g.rows.map(jgRow))]));
+  const left = rows.length - JG.shown;
+  $("#jg-more").hidden = left <= 0;
+  $("#jg-more").textContent = nt(left, "{n} autre · Afficher plus", "{n} autres · Afficher plus");
 }
-$("#j-more").addEventListener("click", () => { J.shown += 50; renderHistory(); });
-for (const id of ["#j-lib", "#j-src"]) $(id).addEventListener("change", () => { J.shown = 50; renderHistory(); });
-$("#j-q").addEventListener("input", () => { J.shown = 50; renderHistory(); });
+async function loadJournal() {
+  JG.rows = await api("/api/journal?days=" + $("#jg-days").value);
+  renderJournal();
+}
+function jgKind(v) {
+  JG.kind = v; JG.shown = 100;
+  $("#jg-kind").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.v === v)));
+}
+$("#jg-kind").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button");
+  if (b) { jgKind(b.dataset.v || ""); renderJournal(); }
+});
+$("#jg-more").addEventListener("click", () => { JG.shown += 100; renderJournal(); });
+$("#jg-by").addEventListener("change", () => { JG.shown = 100; renderJournal(); });
+$("#jg-days").addEventListener("change", guard(loadJournal));
+$("#jg-q").addEventListener("input", () => { JG.shown = 100; renderJournal(); });
 
 // --- apparence : sombre, clair ou comme le système, retenu sur cet appareil ------
 function applyTheme(t) {
@@ -4145,7 +4236,7 @@ $("#tab-posters").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-go-tab]");
   if (b) setTab(b.dataset.goTab);
 });
-$("#posters-log").addEventListener("click", () => setTab("history"));
+$("#posters-log").addEventListener("click", () => { jgKind("poster"); setTab("history"); });
 $("#posters-models").addEventListener("click", () => { setTab("settings"); openSub("set-models", false); });
 async function loadHome() {
   const h = await api("/api/home");
@@ -4176,7 +4267,7 @@ async function loadHome() {
   const cover = pct(st.done, posters - st.ignored);
   const done = [
     homeTile({ label: L("Affiches posées"), n: st.done, detail: month(h.posted.recent), values: h.posted.spark, go: () => goList("", "done") }),
-    homeTile({ label: L("Couverture"), n: cover, text: L`${cover} %`, detail: L("des titres à traiter ont leur affiche"), go: () => setTab("history") }),
+    homeTile({ label: L("Couverture"), n: cover, text: L`${cover} %`, detail: L("des titres à traiter ont leur affiche"), go: () => setTab("stats") }),
     st.ignored ? homeTile({ label: L("Ignorés"), n: st.ignored, go: () => goList("", "ignored") }) : "",
   ].filter(Boolean);
   // Tags Radarr et Sonarr : titres sans aucun tag, et marqués delete (affichés seulement, cadrage du 22 décembre 2026).

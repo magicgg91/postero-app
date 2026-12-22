@@ -101,6 +101,7 @@ async def require_login(request: Request, call_next):
     sess = auth.read_session(request.cookies.get(auth.COOKIE))
     if sess:
         request.state.user = sess
+        db.ACTOR.set("user")
         return await call_next(request)
     given = auth.basic_credentials(request.headers.get("authorization", ""))
     if given is not None:  # scripts : en-tête Basic nom:mot de passe du compte local, freiné comme le formulaire
@@ -111,6 +112,7 @@ async def require_login(request: Request, call_next):
                                 headers={"Retry-After": str(wait)})
         if await run_in_threadpool(auth.password_ok, ip, *given):  # scrypt : hors de la boucle
             request.state.user = {"u": auth.account()["user"], "via": "basic"}
+            db.ACTOR.set("api")  # journal : « API »
             return await call_next(request)
     if path.startswith("/api/"):
         return JSONResponse({"detail": tr("Connexion nécessaire")}, status_code=401)

@@ -1,4 +1,10 @@
 {"entries": [
+  {"version": 90, "date": "2026-12-22", "items": [
+  {"kind": "new", "text": "Journal : une seule page pour tout ce que Postero a fait ou changé (affiches, tags, actions, scans, réglages), par jour, gardé un an. Filtres par type, par auteur (vous, scan auto, API), par période et par titre.", "en": "Log: one page for everything Postero did or changed (posters, tags, actions, scans, settings), by day, kept one year. Filters by type, by author (you, auto scan, API), by period and by title."},
+  {"kind": "new", "text": "Une opération en lot se déplie titre par titre (ajouté, déjà là, hors Radarr et Sonarr) ; des affiches posées d'affilée forment une seule ligne.", "en": "A bulk operation expands title by title (added, already there, not in Radarr or Sonarr); posters applied in a row form a single line."},
+  {"kind": "new", "text": "« Annuler » dans le Journal : une affiche revient à celle d'avant ; un tag posé, retiré, renommé ou supprimé revient comme il était.", "en": "\"Undo\" in the Log: a poster goes back to the previous one; a tag added, removed, renamed or deleted goes back to how it was."},
+  {"kind": "better", "text": "La couverture des affiches par médiathèque passe dans les Statistiques.", "en": "Poster coverage per library moves to Statistics."}
+  ]},
   {"version": 89, "date": "2026-12-22", "items": [
   {"kind": "new", "text": "Médiathèque : « + filtre » propose aussi Taille (par tranche), Année (par décennie), Genre, Note (note du public) et Plateforme de streaming, rangés en Fichier, Titre et Gestion.", "en": "Library: \"+ filter\" also offers Size (by range), Year (by decade), Genre, Rating (audience rating) and Streaming platform, grouped as File, Title and Management."},
   {"kind": "new", "text": "Mes filtres : enregistrer les filtres en cours sous un nom ; ils sont listés dans le menu, sous Médiathèque, et dans « Mes filtres ».", "en": "My filters: save the current filters under a name; they are listed in the menu, under Library, and in \"My filters\"."},

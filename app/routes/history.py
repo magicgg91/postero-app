@@ -1,4 +1,4 @@
-"""Routes : journal, restauration, import en lot, sauvegardes et titres disparus."""
+"""Routes : journal global et journal des affiches, restauration, import en lot, sauvegardes et titres disparus."""
 import time
 from typing import Literal
 
@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from .. import config, db, deps, manual, paths
+from .. import config, db, deps, journal, manual, paths
 from ..catalog import Filters, _by_id, _display, _walk
 from ..deps import BgJob
 from ..errors import UserError
@@ -32,12 +32,8 @@ router = APIRouter()
 
 
 
-@router.get("/api/history")
-def get_history(item: str = ""):
-    """Le journal (5 000 entrées au plus) ; item : seulement les entrées de ce titre (fiche du titre)."""
-    rows = db.history(5000)
-    if item:
-        rows = [r for r in rows if r["item_id"] == item]
+def _enrich(rows: list[dict]) -> list[dict]:
+    """Médiathèque, type et miniatures disponibles de chaque affiche posée."""
     by_id = _by_id()
     for r in rows:
         it = by_id.get(r["item_id"])
@@ -47,6 +43,37 @@ def get_history(item: str = ""):
         if not r["thumbs"]["after"] and r["detail"].get("api"):
             r["thumbs"]["after"] = _in_place(r)  # lue chez Emby à la première demande
     return rows
+
+
+@router.get("/api/history")
+def get_history(item: str = ""):
+    """Le journal des affiches (5 000 entrées au plus) ; item : seulement les entrées de ce titre (fiche du titre)."""
+    rows = db.history(5000)
+    if item:
+        rows = [r for r in rows if r["item_id"] == item]
+    return _enrich(rows)
+
+
+@router.get("/api/journal")
+def get_journal(days: int = 30):
+    """Journal global des N derniers jours (un an au plus) : tags, actions, réglages, scans et affiches posées."""
+    days = max(1, min(days, db.EVENTS_DAYS))
+    out = journal.feed(days)
+    since = time.time() - days * 86400
+    for h in _enrich([h for h in db.history(5000) if h["ts"] >= since]):
+        out.append({"id": f"h{h['id']}", "hid": h["id"], "ts": h["ts"], "kind": "poster", "action": "apply",
+                    "actor": h.get("actor") or "user", "item_id": h["item_id"], "name": h["name"], "source": h["source"],
+                    "mode": h["mode"], "detail": h["detail"], "library": h["library"], "type": h["type"],
+                    "thumbs": h["thumbs"], "undone": h["restored"] or None,
+                    "can_undo": not h["restored"] and not h["detail"].get("pruned")})
+    out.sort(key=lambda r: r["ts"], reverse=True)
+    return out
+
+
+@router.post("/api/journal/{eid}/undo")
+def journal_undo(eid: int):
+    """« Annuler » d'une entrée de tags : les titres reviennent comme avant."""
+    return journal.undo(eid)
 
 
 @router.get("/api/history/{hid}/thumb/{which}")
@@ -129,6 +156,7 @@ def restore_all(body: LibraryJobIn):
         raise UserError(tr("Aucune affiche posée par Postero à annuler dans cette médiathèque"))
     emby = deps.make_emby(cfg) if cfg["refresh_after"] else None
     RESTORE_JOB.start(body.library, todo, lambda t: _restore_item(t["id"], cfg, emby))
+    journal.log("action", "restore_all", {"library": body.library, "count": len(todo)})
     return {"dry_run": False, "started": True, "titles": len(todo)}
 
 
@@ -222,6 +250,8 @@ def backups_prune(body: PruneIn):
                     p.parent.rmdir()
         r["detail"]["pruned"] = time.time()  # « Restaurer » de cette entrée n'est plus possible
         db.set_detail(r["id"], r["detail"])
+    if files:
+        journal.log("action", "prune", {"files": files, "bytes": size, "days": body.older_than_days})
     return {"files": files, "bytes": size}
 
 
@@ -267,4 +297,6 @@ def orphans_delete(body: OrphansIn):
         db.set_tmdb_match(item_id, None)
         db.watch_delete(item_id)
         removed += 1
+    if removed:
+        journal.log("action", "orphans", {"count": removed, "files": files, "bytes": size})
     return {"removed": removed, "files": files, "bytes": size}

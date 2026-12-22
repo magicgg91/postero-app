@@ -1,4 +1,5 @@
 """Services partagés par les routes : clients des serveurs et des sources, tâches de fond, dossier de données."""
+import contextvars
 import hashlib
 import logging
 import os
@@ -139,7 +140,9 @@ class BgJob:
                 raise HTTPException(409, i18n.tr("Une tâche de ce genre est déjà en cours"))
             self.state.update(running=True, library=library, total=len(todo), done=0, entries=0, errors=[],
                               started=time.time(), finished=None)
-        self.thread = threading.Thread(target=self._run, args=(todo, work), name=f"postero-{self.name}", daemon=True)
+        ctx = contextvars.copy_context()  # le journal garde qui a lancé la tâche
+        self.thread = threading.Thread(target=ctx.run, args=(self._run, todo, work), name=f"postero-{self.name}",
+                                       daemon=True)
         self.thread.start()
 
     def _run(self, todo: list[dict], work) -> None:

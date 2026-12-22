@@ -108,6 +108,10 @@
         <div id="st-range" class="seg st-mini" role="group" aria-label="Période"><button type="button" data-v="365" aria-pressed="true">12 mois</button><button type="button" data-v="30" aria-pressed="false">30 jours</button><button type="button" data-v="0" aria-pressed="false">Tout</button></div></div>
       <div id="st-hist-body"></div>
     </section>
+    <section class="st-card st-cov" aria-labelledby="st-cov-h">
+      <div class="st-card-head"><h3 id="st-cov-h">Couverture des affiches</h3></div>
+      <div class="cov-wrap"><table id="cov" class="cov-t"></table></div>
+    </section>
   </section>
 
   <!-- Streaming (étape 3b, maquette du 22 décembre 2026) : titres dispo sur les abonnements, place récupérable. -->
@@ -299,35 +303,22 @@
     <div id="ib-plan" class="ib-plan"></div>
   </section>
 
+  <!-- Journal global (maquette journal du 22 décembre 2026) : tout ce que Postero a fait ou changé, par jour. -->
   <section id="tab-history" hidden>
-    <!-- Journal en trois onglets : affiches posées (par défaut), couverture par médiathèque, scans d'Emby. -->
-    <div class="j-top">
-      <h2>Journal</h2>
-      <div class="j-tabs" role="tablist" aria-label="Journal">
-        <button type="button" role="tab" id="jt-posted" data-j="posted" aria-controls="j-posted" aria-selected="true">Affiches<span class="j-l"> posées</span><em id="jn-posted"></em></button>
-        <button type="button" role="tab" id="jt-cov" data-j="cov" aria-controls="j-cov" aria-selected="false" tabindex="-1">Couverture</button>
-        <button type="button" role="tab" id="jt-scans" data-j="scans" aria-controls="j-scans" aria-selected="false" tabindex="-1">Scans<span class="j-l"> <span class="srv-de">d'Emby</span></span><em id="jn-scans"></em></button>
-      </div>
-      <span id="j-sum" class="muted"></span>
+    <div class="home-head jg-head">
+      <div><h2>Journal</h2><p class="muted">Tout ce que Postero a fait ou changé · gardé 1 an</p></div>
+      <label class="search jg-q">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <input id="jg-q" type="search" placeholder="Chercher un titre" aria-label="Chercher un titre dans le journal">
+      </label>
     </div>
-    <div id="j-posted" class="j-pane" role="tabpanel" aria-labelledby="jt-posted">
-      <div class="j-bar">
-        <label class="search">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-          <input id="j-q" type="search" placeholder="Rechercher un titre" aria-label="Rechercher dans le journal">
-        </label>
-        <select id="j-lib" aria-label="Médiathèque"><option value="">Toutes médiathèques</option></select>
-        <select id="j-src" aria-label="Source"><option value="">Toutes sources</option></select>
-      </div>
-      <ul id="hist" class="hist"></ul>
-      <button type="button" id="j-more" class="j-more" hidden></button>
+    <div class="jg-bar">
+      <div id="jg-kind" class="seg" role="group" aria-label="Type"><button type="button" data-v="" aria-pressed="true">Tout</button><button type="button" data-v="poster" aria-pressed="false">Affiches</button><button type="button" data-v="tags" aria-pressed="false">Tags</button><button type="button" data-v="action" aria-pressed="false">Actions</button><button type="button" data-v="scan" aria-pressed="false">Scans</button><button type="button" data-v="settings" aria-pressed="false">Réglages</button></div>
+      <select id="jg-by" aria-label="Par"><option value="">Par : tous</option><option value="user">Par : vous</option><option value="scan">Par : scan auto</option><option value="api">Par : API</option></select>
+      <select id="jg-days" aria-label="Période"><option value="7">7 jours</option><option value="30" selected>30 jours</option><option value="365">1 an</option></select>
     </div>
-    <div id="j-cov" class="j-pane" role="tabpanel" aria-labelledby="jt-cov" hidden>
-      <div class="cov-wrap"><table id="cov" class="cov-t"></table></div>
-    </div>
-    <div id="j-scans" class="j-pane" role="tabpanel" aria-labelledby="jt-scans" hidden>
-      <ul id="scans" class="scans-list"></ul>
-    </div>
+    <div id="jg-list" class="jg-list"></div>
+    <button type="button" id="jg-more" class="j-more" hidden></button>
   </section>
 
   <section id="tab-settings" hidden>

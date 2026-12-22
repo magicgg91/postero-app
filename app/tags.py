@@ -6,6 +6,7 @@ scan fait foi, un tag de plateforme retiré à la main revient si le titre est t
 (keep, delete…) ne sont touchés qu'à la main, sur un titre ou en lot.
 
 Un titre d'Emby retrouve son film ou sa série par le numéro TMDB (films) ou TVDB puis TMDB (séries)."""
+import contextvars
 import logging
 import threading
 import time
@@ -22,6 +23,7 @@ NONE = "__none__"  # filtre « aucun tag »
 _KIND = {"radarr": "movie", "sonarr": "tv"}  # sorte de titre chez TMDB
 _EMBY = {"radarr": "Movie", "sonarr": "Series"}  # type des titres d'Emby gérés par chaque service
 LOCK = threading.Lock()
+ITEMS_KEPT = 500  # titres détaillés dans le journal pour une pose en lot (le compte, lui, est entier)
 
 
 def configured(cfg: dict | None = None) -> list[str]:
@@ -179,6 +181,8 @@ def sync() -> dict:
     db.meta_set("arr_tags", names)
     state = {"at": t0, "duration": round(time.time() - t0, 1), "changes": changes, "error": " ; ".join(errors) or None}
     db.meta_set("tags_sync", state)
+    if changes:
+        db.add_event("tags", "platform", {"changes": changes})
     return state
 
 
@@ -194,7 +198,8 @@ def start() -> bool:
             except Exception:
                 log.exception("Synchronisation des tags")
 
-    threading.Thread(target=run, name="tags-sync", daemon=True).start()
+    ctx = contextvars.copy_context()  # tags de plateforme : posés par le scan automatique ou par vous
+    threading.Thread(target=ctx.run, args=(run,), name="tags-sync", daemon=True).start()
     return True
 
 
@@ -232,6 +237,22 @@ def apply(item_ids: list[str], label: str, add: bool, by_id: dict) -> dict:
             per.setdefault(idx[i]["service"], []).append(idx[i]["arr_id"])
     cfg, names, done = config.load(), labels(), 0
     rows = {(m["service"], m["arr_id"]): m for m in db.arr_media()}
+    from .catalog import _display  # import tardif : catalog importe ce module
+    tag_ids = {s: next((k for k, v in names.get(s, {}).items() if v == label), None) for s in per}
+    items, changed = [], {}
+    for i in item_ids:
+        m = idx.get(i)
+        name = _display(by_id[i]) if i in by_id else i
+        if not m:
+            items.append([name, "", "missing"])
+            continue
+        tid = tag_ids.get(m["service"])
+        has = tid is not None and int(tid) in rows.get((m["service"], m["arr_id"]), {}).get("tags", [])
+        if has == add:
+            items.append([name, m["service"], "same"])
+        else:
+            items.append([name, m["service"], "done"])
+            changed.setdefault(m["service"], []).append(m["arr_id"])
     for service, ids in per.items():
         arr = make(service, cfg)
         tn = arr.tags()
@@ -250,7 +271,34 @@ def apply(item_ids: list[str], label: str, add: bool, by_id: dict) -> dict:
         db.arr_set_tags(service, upd)
         done += len(ids)
     db.meta_set("arr_tags", names)
+    if changed:
+        counts = {s: sum(1 for x in items if x[2] == s) for s in ("done", "same", "missing")}
+        items.sort(key=lambda x: (x[2] != "done", x[0].casefold()))
+        db.add_event("tags", "apply", {"label": label, "add": add, "counts": counts, "items": items[:ITEMS_KEPT]},
+                     {"op": "tags", "label": label, "add": not add, "ids": changed})
     return {"done": done, "missing": len(item_ids) - done}
+
+
+def set_on(label: str, ids: dict[str, list[int]], add: bool) -> None:
+    """Pose ou retire un tag sur des titres de Radarr et Sonarr ({service: [numéros]}) : « Annuler » du journal."""
+    cfg, names = config.load(), labels()
+    rows = {(m["service"], m["arr_id"]): m for m in db.arr_media()}
+    for service, arr_ids in ids.items():
+        if service not in configured(cfg):
+            raise UserError(tr("{name} n'est plus configuré", name=SERVICES.get(service, service)))
+        arr = make(service, cfg)
+        tn = arr.tags()
+        tag_id = next((k for k, v in tn.items() if v == label), None)
+        if tag_id is None:
+            if not add:
+                continue
+            tag_id = arr.create_tag(label)  # tag supprimé entre-temps : recréé
+            tn[tag_id] = label
+        arr.edit_tags(arr_ids, [tag_id], add)
+        names[service] = {str(k): v for k, v in tn.items()}
+        db.arr_set_tags(service, {i: sorted([t for t in rows[(service, i)]["tags"] if t != tag_id] + ([tag_id] if add else []))
+                                  for i in arr_ids if (service, i) in rows})
+    db.meta_set("arr_tags", names)
 
 
 def create(label: str) -> str:
@@ -267,6 +315,7 @@ def create(label: str) -> str:
         arr.create_tag(label)
         names[s] = {str(k): v for k, v in arr.tags().items()}
     db.meta_set("arr_tags", names)
+    db.add_event("tags", "create", {"label": label})
     return label
 
 
@@ -295,7 +344,7 @@ def _relabel_settings(old: str, new: str | None) -> None:
         config.save(patch)
 
 
-def rename(old: str, new: str) -> str:
+def rename(old: str, new: str, record: bool = True) -> str:
     """Renomme un tag dans Radarr et Sonarr (ses titres le gardent). Refusé si le nouveau nom existe déjà."""
     old, new = config.tag_label(old), config.tag_label(new)
     if not old or not new:
@@ -309,11 +358,15 @@ def rename(old: str, new: str) -> str:
         if new in arr.tags().values():
             raise UserError(tr("Le tag {label} existe déjà dans {name}", label=new, name=arr.name))
     names = labels()
+    count = sum(1 for m in db.arr_media() for s, _a, tid in found if m["service"] == s and tid in m["tags"])
     for s, arr, tid in found:
         arr.rename_tag(tid, new)
         names[s] = {str(k): v for k, v in arr.tags().items()}
     db.meta_set("arr_tags", names)
     _relabel_settings(old, new)
+    if record:
+        db.add_event("tags", "rename", {"old": old, "new": new, "count": count, "services": [s for s, _a, _t in found]},
+                     {"op": "rename", "from": new, "to": old})
     return new
 
 
@@ -324,14 +377,17 @@ def delete(label: str) -> dict:
     found = _find(label) if label else []
     if not found:
         raise UserError(tr("Tag inconnu : {label}", label=label))
-    names, done = labels(), 0
+    names, done, ids = labels(), 0, {}
     rows = db.arr_media()
     for s, arr, tid in found:
         mine = [m for m in rows if m["service"] == s and tid in m["tags"]]
+        ids[s] = [m["arr_id"] for m in mine]
         arr.edit_tags([m["arr_id"] for m in mine], [tid], False)
         db.arr_set_tags(s, {m["arr_id"]: [t for t in m["tags"] if t != tid] for m in mine})
         done += len(mine)
         arr.delete_tag(tid)
         names[s] = {str(k): v for k, v in arr.tags().items()}
     db.meta_set("arr_tags", names)
+    db.add_event("tags", "delete", {"label": label, "count": done, "services": [s for s, _a, _t in found]},
+                 {"op": "recreate", "label": label, "ids": ids})
     return {"label": label, "removed": done}

@@ -2292,6 +2292,30 @@ def test_radarr_sonarr_tags_and_platform_tags(env, monkeypatch):
         b = client.get("/api/stats?by=count").json()["tags"]
         assert [(t["label"], t["count"]) for t in b["tags"]][:1] == [("delete", 2)] and b["none"]["count"] == 0
         assert client.get("/api/stats?kind=Movie&by=count").json()["tags"]["tags"][0]["count"] == 1
+
+        # Journal global : poses, renommages, suppressions notés ; « Annuler » remet les titres comme avant
+        j = client.get("/api/journal").json()
+        ev = {e["action"] for e in j if e["kind"] == "tags"}
+        assert {"platform", "apply", "create", "rename", "delete"} <= ev
+        last = next(e for e in j if e["action"] == "apply")
+        assert last["detail"]["label"] == "delete" and last["detail"]["counts"] == {"done": 2, "same": 0, "missing": 0}
+        assert last["can_undo"] and last["actor"] == "user" and last["detail"]["items"][0][2] == "done"
+        assert client.post(f"/api/journal/{last['id'][1:]}/undo").json() == {"ok": True}
+        assert client.get("/api/items/10").json()["arr"]["tags"] == []
+        assert "delete" not in client.get("/api/items/20").json()["arr"]["tags"]
+        assert client.post(f"/api/journal/{last['id'][1:]}/undo").status_code == 400  # déjà annulée
+        j = client.get("/api/journal").json()
+        assert not next(e for e in j if e["id"] == last["id"])["can_undo"]
+        gone = next(e for e in j if e["action"] == "delete" and e["detail"]["label"] == "garder")
+        assert gone["detail"]["count"] == 1
+        client.post(f"/api/journal/{gone['id'][1:]}/undo")  # tag supprimé : recréé et reposé sur ses titres
+        assert client.get("/api/items/10").json()["arr"]["tags"] == ["garder"]
+        rn = next(e for e in j if e["action"] == "rename" and e["detail"]["new"] == "appletv")
+        client.post(f"/api/journal/{rn['id'][1:]}/undo")
+        assert "apple" in [x["label"] for x in st["sonarr"]["tags"]] and config.load()["streaming_tags"]["apple"] == "apple"
+        scan = next(e for e in j if e["kind"] == "scan")
+        assert scan["actor"] == "user" and scan["detail"]["total"] == 3 and not scan["can_undo"]
+        assert client.post("/api/journal/999999/undo").status_code == 400
     finally:
         config.save({"radarr_url": "", "sonarr_url": "", "streaming_tags": {},
                      "recoverable_include": ["delete"], "recoverable_exclude": ["keep"]})
