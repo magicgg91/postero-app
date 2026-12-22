@@ -13,13 +13,20 @@ UNKNOWN = "?"  # valeur inconnue (fichier non lu) : tranche grise « Inconnu » 
 OFFERS_MAX_AGE = 30 * 86400
 
 
-def _platform(it: dict, cfg: dict) -> str | None:
-    """Première plateforme connue d'un titre (ordre de Réglages › Streaming), « Autres » pour une offre non suivie,
-    « Aucune » sans offre ; None quand l'offre n'a pas été lue (titre absent de Radarr et Sonarr, pas de clé TMDB)."""
-    if not it.get("tmdb"):
+def _offers(it: dict, cfg: dict, tmdb_id=None) -> list[str] | None:
+    """Noms des offres d'un titre gardées par la synchronisation des tags ; None quand elles n'ont pas été lues
+    (titre absent de Radarr et Sonarr, ni TMDB ni Seerr). tmdb_id : numéro de Radarr ou Sonarr, si le serveur
+    multimédia n'en a pas."""
+    tmdb_id = it.get("tmdb") or tmdb_id
+    if not tmdb_id:
         return None
     kind = "movie" if it["type"] == "Movie" else "tv"
-    names = db.stream_get(f"{kind}:{int(it['tmdb'])}:{cfg.get('streaming_country') or 'FR'}", OFFERS_MAX_AGE)
+    return db.stream_get(f"{kind}:{int(tmdb_id)}:{cfg.get('streaming_country') or 'FR'}", OFFERS_MAX_AGE)
+
+
+def _platform(names: list[str] | None) -> str | None:
+    """Première plateforme connue d'un titre (ordre de Réglages › Streaming), « Autres » pour une offre non suivie,
+    « Aucune » sans offre ; None quand l'offre n'a pas été lue."""
     if names is None:
         return None
     if not names:
@@ -37,6 +44,7 @@ def titles(cfg: dict | None = None) -> list[dict]:
     arr = tags.index({i["id"]: i for i in items})
     out = []
     for it in items:
+        a = arr.get(it["id"])
         fs = [f for f in files.get(it["id"], []) if f["tech"] and "error" not in f["tech"]]
         if fs:
             techs = [f["tech"] for f in fs]
@@ -46,11 +54,15 @@ def titles(cfg: dict | None = None) -> list[dict]:
         else:
             raw = json.loads(it.get("tech") or "{}") if it.get("tech") else {}
             tech = {**raw, "langs": analysis.langs_simple(raw.get("langs"))} if raw else {}
-            a = arr.get(it["id"])
             size, nfiles = (a["size"] or None) if a else None, None
+        names = _offers(it, cfg, a and a.get("tmdb"))
+        found = streaming.platforms_of(names or [])
         out.append({"id": it["id"], "type": it["type"], "library": it["library"] or "", "size": size, "files": nfiles,
                     "res": tech.get("res"), "vcodec": tech.get("vcodec"), "acodec": tech.get("acodec"),
-                    "langs": tech.get("langs"), "hdr": tech.get("hdr"), "platform": _platform(it, cfg)})
+                    "langs": tech.get("langs"), "hdr": tech.get("hdr"), "platform": _platform(names),
+                    "platforms": [k for k in streaming.PLATFORMS if k in found], "offers_read": names is not None,
+                    "name": it.get("name") or "", "year": it.get("year"), "tags": a["tags"] if a else [],
+                    "service": a["service"] if a else None})
     return out
 
 
@@ -87,13 +99,69 @@ def overview(kind: str = "all", by: str = "size") -> dict:
             "history": db.history_points(), "libraries": db.meta_get("libraries") or []}
 
 
+def rules(cfg: dict, include=None, exclude=None) -> dict:
+    """Règles de la place récupérable : abonnements (Réglages › Streaming), tags inclus et exclus (ceux des réglages,
+    ou ceux donnés pour un aperçu)."""
+    inc = config._clean("recoverable_include", include) if include is not None else cfg.get("recoverable_include") or []
+    exc = config._clean("recoverable_exclude", exclude) if exclude is not None else cfg.get("recoverable_exclude") or []
+    return {"subs": set(cfg.get("streaming_tags") or {}), "include": inc, "exclude": exc}
+
+
+def why_recoverable(r: dict, ru: dict) -> list[str]:
+    """Raisons qui rendent un titre récupérable (plateformes abonnées, tags inclus) ; vide s'il ne l'est pas, ou
+    s'il porte un tag exclu (le tag exclu l'emporte toujours)."""
+    tags_ = set(r["tags"])
+    if tags_ & set(ru["exclude"]):
+        return []
+    return [p for p in r["platforms"] if p in ru["subs"]] + [t for t in ru["include"] if t in tags_]
+
+
+def recoverable(rows: list[dict], ru: dict) -> dict:
+    part = [r for r in rows if why_recoverable(r, ru)]
+    return {"n": len(part), "size": sum(r["size"] or 0 for r in part)}
+
+
+def streaming_page(platform: str = "", include=None, exclude=None) -> dict:
+    """Page Streaming : titres dispo sur les abonnements ou récupérables, du plus gros au plus petit ; par plateforme
+    abonnée, le nombre de titres et leur taille ; la place récupérable avec les règles (ou celles d'un aperçu)."""
+    cfg = config.load()
+    rows = titles(cfg)
+    ru = rules(cfg, include, exclude)
+    subs = [k for k in streaming.PLATFORMS if k in ru["subs"]]
+    per = {k: {"key": k, "label": streaming.PLATFORMS[k][0], "tag": (cfg.get("streaming_tags") or {})[k], "n": 0, "size": 0}
+           for k in subs}
+    out = []
+    for r in rows:
+        on = [p for p in r["platforms"] if p in ru["subs"]]
+        for p in on:
+            per[p]["n"] += 1
+            per[p]["size"] += r["size"] or 0
+        why = why_recoverable(r, ru)
+        if not (on or why) or (platform and platform not in on):
+            continue
+        out.append({"id": r["id"], "name": r["name"], "year": r["year"], "type": r["type"], "size": r["size"],
+                    "platforms": on, "tags": r["tags"], "recoverable": bool(why), "excluded": bool(on) and not why})
+    out.sort(key=lambda r: (-(r["size"] or 0), r["name"].lower()))
+    return {"platforms": list(per.values()), "titles": out[:1000], "count": len(out),
+            "size": sum(r["size"] or 0 for r in out), "recoverable": recoverable(rows, ru),
+            "include": ru["include"], "exclude": ru["exclude"], "country": cfg.get("streaming_country") or "FR",
+            "offers_read": sum(1 for r in rows if r["offers_read"]), "total": len(rows),
+            "sources": [n for n, ok in (("TMDB", cfg.get("tmdb_key")), ("Seerr", cfg.get("seerr_url") and cfg.get("seerr_key"))) if ok],
+            "sync": db.meta_get("tags_sync") or {}, "tags": sorted({t for r in rows for t in r["tags"]}),
+            "arr": bool(tags.configured(cfg))}
+
+
 def snapshot() -> dict:
-    """Relevé du jour (un par jour, le dernier gagne) : titres, taille et fichiers, pour tout, les films, les séries."""
-    rows = titles()
+    """Relevé du jour (un par jour, le dernier gagne) : titres, taille, fichiers et place récupérable, pour tout,
+    les films, les séries."""
+    cfg = config.load()
+    rows = titles(cfg)
+    ru = rules(cfg)
     data = {}
     for kind in ("all", "Movie", "Series"):
         part = [r for r in rows if kind == "all" or r["type"] == kind]
-        data[kind] = {"n": len(part), "size": sum(r["size"] or 0 for r in part), "files": sum(r["files"] or 0 for r in part)}
+        data[kind] = {"n": len(part), "size": sum(r["size"] or 0 for r in part), "files": sum(r["files"] or 0 for r in part),
+                      "rec": recoverable(part, ru)}
     now = time.time()
     db.history_put(time.strftime("%Y-%m-%d", time.localtime(now)), now, data)
     return data

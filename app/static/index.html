@@ -44,6 +44,7 @@
     <button type="button" data-tab="history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg><span class="lbl">Journal</span></button>
     <h2 class="nav-h" id="nav-analyse">Analyse</h2>
     <button type="button" data-tab="stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"></path></svg><span class="lbl">Statistiques</span></button>
+    <button type="button" data-tab="stream"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"></circle><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"></path></svg><span class="lbl">Streaming</span><span class="n"></span></button>
     <button type="button" data-tab="tags" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path><circle cx="7.5" cy="7.5" r="1.5"></circle></svg><span class="lbl">Tags</span><span class="n"></span></button>
     <h2 class="nav-h">Système</h2>
     <button type="button" data-tab="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg><span class="lbl">Réglages</span></button>
@@ -108,6 +109,8 @@
   <!-- Accueil (maquette 2 du 22 décembre 2026) : tuiles groupées par thème, chacune mène à sa liste. -->
   <section id="tab-home" hidden>
     <div class="home-head"><div><h2 id="home-title">Accueil</h2><p id="home-sub" class="muted"></p></div></div>
+    <!-- Bandeau « mis à jour » : sur l'Accueil, page d'arrivée (retour du 22 décembre 2026). -->
+    <div id="news-bar" class="news-bar" role="status" hidden><span class="nb-star"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6L2.5 9.4l6.6-.8z"></path></svg></span><span class="nb-tx"><b>Postero a été mis à jour</b><button type="button" id="news-open" class="link">Voir les nouveautés</button></span><button type="button" id="news-close" class="nb-x" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
     <div id="home-groups" class="home-groups"></div>
     <div id="home-more" class="home-more"></div>
   </section>
@@ -128,6 +131,15 @@
         <div id="st-range" class="seg st-mini" role="group" aria-label="Période"><button type="button" data-v="365" aria-pressed="true">12 mois</button><button type="button" data-v="30" aria-pressed="false">30 jours</button><button type="button" data-v="0" aria-pressed="false">Tout</button></div></div>
       <div id="st-hist-body"></div>
     </section>
+  </section>
+
+  <!-- Streaming (étape 3b, maquette du 22 décembre 2026) : titres dispo sur les abonnements, place récupérable. -->
+  <section id="tab-stream" hidden>
+    <div class="home-head">
+      <div><h2>Streaming</h2><p id="sm-sub" class="muted"></p></div>
+      <div class="tags-act"><button type="button" id="sm-set">Abonnements et règles</button></div>
+    </div>
+    <div id="sm-body"></div>
   </section>
 
   <section id="tab-tags" hidden>
@@ -159,7 +171,6 @@
     </div>
     <div id="quick" class="quick" aria-label="Filtres en cours"></div>
     <!-- Après une mise à jour (choix du 10 décembre 2026) : bandeau jusqu'à ce qu'on lise « Quoi de neuf » ou qu'on le ferme. -->
-    <div id="news-bar" class="news-bar" role="status" hidden><span class="nb-star"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6L2.5 9.4l6.6-.8z"></path></svg></span><span class="nb-tx"><b>Postero a été mis à jour</b><button type="button" id="news-open" class="link">Voir les nouveautés</button></span><button type="button" id="news-close" class="nb-x" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
     <!-- Badges de qualité à refaire (case « Badges à refaire » de la barre latérale, choix du 13 décembre 2026). -->
     <section id="badges-panel" class="badges-panel" aria-labelledby="bd-h" hidden>
       <h3 id="bd-h">Badges à refaire</h3>
@@ -385,6 +396,11 @@
           <label>Clé API de Sonarr<input name="sonarr_key" type="password" autocomplete="off"></label>
           <p class="muted note-tight">Dans Sonarr : Settings › General › API Key.</p>
               </div>
+              <div class="cx-f" data-svc="seerr">
+          <label>Adresse de Seerr<input name="seerr_url" type="text" inputmode="url" placeholder="http://seerr:5055" autocomplete="off"></label>
+          <label>Clé API de Seerr<input name="seerr_key" type="password" autocomplete="off"></label>
+          <p class="muted note-tight">Dans Seerr : Paramètres › Général › Clé API. Sert à la dispo en streaming quand TMDB n'est pas connecté ou ne répond pas.</p>
+              </div>
               <div class="cx-f" data-svc="tmdb">
           <label class="check cx-use"><input type="checkbox" name="tmdb_enabled" class="sw" role="switch"> <span>Chercher des affiches sur TMDB (coupé : la clé reste pour le streaming, l'onglet TMDB disparaît de la fiche)</span></label>
           <label>Clé API TMDB (v3 ou jeton v4)<input name="tmdb_key" type="password" autocomplete="off"></label>
@@ -430,7 +446,11 @@
           <option value="12">Toutes les 12 heures</option>
           <option value="24">Une fois par jour</option>
           <option value="168">Une fois par semaine</option>
+          <option value="cron">Planning personnalisé (cron)</option>
         </select></label>
+          <label id="cron-f" hidden>Planning cron (minute, heure, jour du mois, mois, jour de la semaine)
+            <input name="scan_cron" placeholder="0 4 * * *" autocomplete="off" spellcheck="false" pattern="\S+(\s+\S+){4}">
+            <small class="seg-hint">« 0 4 * * * » : tous les jours à 4 h. « 30 2 * * 1 » : le lundi à 2 h 30. « 0 */6 * * * » : toutes les 6 heures. Heure du serveur (variable TZ).</small></label>
           <p id="scan-info" class="muted note-tight"></p>
           <div id="emby-libs" class="elibs" hidden></div>
           <h4 class="sub-h">Analyse des fichiers</h4>
@@ -477,7 +497,22 @@
             <span id="plats-h">Plateformes abonnées et leur tag</span>
             <ul id="plats" class="plats"></ul>
           </div>
-          <p class="muted note-tight">Disponibilités d'après TMDB (données JustWatch), relues tous les 3 jours pour chaque titre. Il faut une clé TMDB (Connexions).</p>
+          <p class="muted note-tight">Disponibilités d'après TMDB (données JustWatch), relues tous les 3 jours pour chaque titre ; Seerr prend le relais si TMDB n'est pas connecté ou ne répond pas.</p>
+          <p id="stream-src" class="muted note-tight stream-src"></p>
+          <h4 class="sub-h">Place récupérable</h4>
+          <p class="muted note-tight">Taille des titres dispo sur vos abonnements, plus ceux qui portent un tag inclus ; un titre qui porte un tag exclu n'est jamais compté. Détail : page Streaming.</p>
+          <div class="field" role="group" aria-labelledby="rec-inc-h">
+            <span id="rec-inc-h">Inclure les titres avec le tag (même hors streaming)</span>
+            <div class="tagset" data-for="recoverable_include"></div>
+            <input type="hidden" name="recoverable_include">
+          </div>
+          <div class="field" role="group" aria-labelledby="rec-exc-h">
+            <span id="rec-exc-h">Exclure les titres avec le tag</span>
+            <div class="tagset" data-for="recoverable_exclude"></div>
+            <input type="hidden" name="recoverable_exclude">
+          </div>
+          <datalist id="arr-tags"></datalist>
+          <p id="rec-preview" class="rec-preview" role="status"></p>
         </section>
         <section class="set-card" id="set-notify">
           <h3>Notifications</h3>

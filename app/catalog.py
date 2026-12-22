@@ -9,7 +9,7 @@ import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel
 
-from . import analysis, badges, config, db, deps, notify, repose, stats, tags
+from . import analysis, badges, config, cron, db, deps, notify, repose, stats, tags
 from .deps import _cache, log
 from .errors import UserError
 from .i18n import tr
@@ -23,13 +23,23 @@ def _public(cfg: dict | None = None) -> dict:
     return out
 
 
+def _due_at(cfg: dict, last: float | None) -> float | None:
+    """Heure du scan automatique qui suit le dernier : planning cron s'il y en a un, sinon toutes les N heures ;
+    None si le scan automatique est coupé."""
+    base = time.time() if last is None else last  # jamais scanné : 0, le scan est dû tout de suite
+    if cfg.get("scan_cron"):
+        try:
+            return cron.next_after(cfg["scan_cron"], base)
+        except ValueError:
+            return None
+    every = cfg["scan_every"]
+    return base + every * 3600 if every else None
+
+
 def _next_scan(cfg: dict | None = None) -> float | None:
     """Prochain scan automatique (jamais avant maintenant), ou None si le scan automatique est coupé."""
-    every = (cfg or config.load())["scan_every"]
-    if not every:
-        return None
-    last = db.meta_get("last_scan")
-    return max((last or time.time()) + every * 3600, time.time())
+    at = _due_at(cfg or config.load(), db.meta_get("last_scan"))
+    return None if at is None else max(at, time.time())
 
 
 def _why(e: Exception) -> str:
@@ -210,11 +220,9 @@ class AutoScan:
         self.thread.start()
 
     def due(self, now: float | None = None) -> bool:
-        every = config.load()["scan_every"]
-        if not every:
-            return False
         last = max(db.meta_get("last_scan") or 0, db.meta_get("auto_scan_try") or 0)
-        return (now or time.time()) - last >= every * 3600
+        at = _due_at(config.load(), last)
+        return at is not None and (now or time.time()) >= at
 
     def run_once(self) -> bool:
         """Lance le scan s'il est dû ; True si un scan a eu lieu."""

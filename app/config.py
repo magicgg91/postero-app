@@ -8,7 +8,7 @@ from pathlib import Path
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 TMDB_LANGUAGES = "null,fr,en"  # sans texte d'abord, puis français, puis anglais
 OLD_TMDB_LANGUAGES = "fr,en,null"  # ancienne valeur par défaut (l'ordre ne comptait pas alors)
-SECRET_KEYS = ("emby_key", "tmdb_key", "tpdb_cookie", "fanart_key", "notify_url", "radarr_key", "sonarr_key")
+SECRET_KEYS = ("emby_key", "tmdb_key", "tpdb_cookie", "fanart_key", "notify_url", "radarr_key", "sonarr_key", "seerr_key")
 _lock = threading.Lock()
 
 
@@ -62,6 +62,7 @@ def defaults() -> dict:
         # Médiathèques d'Emby coupées dans Réglages > Emby (par leur nom) : Postero les ignore partout
         "skip_libraries": [],
         "scan_every": 0,  # scan automatique d'Emby toutes les N heures (0 : jamais)
+        "scan_cron": "",  # ou planning cron (« 0 4 * * * ») : il passe avant scan_every (voir cron.py)
         "analysis_enabled": False,  # analyse des fichiers par ffprobe après chaque scan (statistiques)
         # Notifications Apprise : une adresse par ligne (secrète : elle contient souvent un jeton)
         "notify_url": os.environ.get("NOTIFY_URL", ""),
@@ -78,6 +79,13 @@ def defaults() -> dict:
         # dispo sur chaque plateforme abonnée ({"netflix": "netflix"} ; plateforme absente : pas d'abonnement).
         "streaming_country": "FR",
         "streaming_tags": {},
+        # Seerr : seconde source de la dispo en streaming, après TMDB (Réglages › Connexions)
+        "seerr_url": os.environ.get("SEERR_URL", ""),
+        "seerr_key": os.environ.get("SEERR_API_KEY", ""),
+        # « Place récupérable » (page Streaming) : titres dispo sur un abonnement ou portant un tag inclus, sauf ceux
+        # qui portent un tag exclu
+        "recoverable_include": ["delete"],
+        "recoverable_exclude": ["keep"],
     }
 
 
@@ -186,8 +194,14 @@ def _clean(key, value):
         return "\n".join(u.strip() for u in str(value).splitlines() if u.strip())
     if key == "tpdb_cookie":
         return str(value).replace("\n", " ").replace("\r", " ").strip()
-    if key in ("radarr_url", "sonarr_url"):
+    if key in ("radarr_url", "sonarr_url", "seerr_url"):
         return arr_url(value)
+    if key == "scan_cron":
+        from .cron import clean  # import tardif, comme streaming
+        return clean(value)
+    if key in ("recoverable_include", "recoverable_exclude"):
+        vals = value if isinstance(value, list) else str(value or "").split(",")
+        return list(dict.fromkeys(t for t in (tag_label(v) for v in vals) if t))[:20]
     if key == "streaming_country":
         v = str(value).strip().upper()
         return v if re.fullmatch(r"[A-Z]{2}", v) else "FR"

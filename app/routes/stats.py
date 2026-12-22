@@ -22,3 +22,10 @@ def analysis_status():
 def analysis_run():
     """Analyse des fichiers tout de suite, même si l'option n'est pas cochée (bouton des Réglages)."""
     return {"started": analysis.start(force=True), **analysis.status()}
+
+
+@router.get("/api/streaming")
+def streaming_page(platform: str = "", include: str | None = None, exclude: str | None = None):
+    """Page Streaming. platform : une plateforme abonnée seulement. include, exclude : tags séparés par des virgules,
+    pour un aperçu de la place récupérable avant d'enregistrer (Réglages › Streaming)."""
+    return stats.streaming_page(platform, include, exclude)

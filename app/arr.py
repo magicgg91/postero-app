@@ -1,26 +1,30 @@
-"""Clients Radarr et Sonarr (API v3) : état, tags, films ou séries, création d'un tag, tags en lot.
+"""Clients Radarr et Sonarr (API v3) : état, tags, films ou séries, création d'un tag, tags en lot. Et Seerr (API v1) :
+offres de streaming d'un titre, seconde source après TMDB.
 
 Radarr range les films, Sonarr les séries ; les deux ont la même API pour les tags. La clé part dans l'en-tête
-X-Api-Key, jamais dans l'adresse (elle finirait dans les journaux d'un proxy)."""
+X-Api-Key (Seerr aussi), jamais dans l'adresse (elle finirait dans les journaux d'un proxy)."""
 import httpx
 
 from .errors import UserError
 from .i18n import tr
 
 SERVICES = {"radarr": "Radarr", "sonarr": "Sonarr"}
+NAMES = {**SERVICES, "seerr": "Seerr"}
+PORTS = {"radarr": 7878, "sonarr": 8989, "seerr": 5055}  # ports par défaut, pour les messages d'erreur
 # Chemin des titres et nom de leur liste dans l'éditeur en lot, par service.
 _MEDIA = {"radarr": ("movie", "movieIds"), "sonarr": ("series", "seriesIds")}
 
 
 class Arr:
     def __init__(self, kind: str, url: str, key: str, transport=None):
-        if kind not in SERVICES:
+        if kind not in NAMES:
             raise ValueError(kind)
         if not url or not key:
-            raise UserError(tr("{name} n'est pas configuré", name=SERVICES[kind]))
+            raise UserError(tr("{name} n'est pas configuré", name=NAMES[kind]))
         if not url.lower().startswith(("http://", "https://")):
-            raise UserError(tr("Adresse de {name} invalide (http:// ou https://)", name=SERVICES[kind]))
-        self.kind, self.name = kind, SERVICES[kind]
+            raise UserError(tr("Adresse de {name} invalide (http:// ou https://)", name=NAMES[kind]))
+        self.kind, self.name = kind, NAMES[kind]
+        self.api = "/api/v1" if kind == "seerr" else "/api/v3"
         self.url = url.rstrip("/")
         self.c = httpx.Client(headers={"X-Api-Key": key.strip()}, timeout=30, transport=transport)
 
@@ -28,7 +32,7 @@ class Arr:
         """Requête à l'API. Une redirection sur la même machine (http vers https, sous-dossier ajouté) est suivie,
         la clé avec elle ; vers une autre machine (page de connexion d'un proxy), jamais : la clé n'y part pas, et
         le message dit où le service renvoie."""
-        url = httpx.URL(f"{self.url}/api/v3{path}")
+        url = httpx.URL(f"{self.url}{self.api}{path}")
         for _ in range(5):
             r = self.c.request(method, url, **kw)
             if not r.is_redirect:
@@ -38,9 +42,10 @@ class Arr:
             if not same or (method != "GET" and r.status_code in (301, 302, 303)):
                 where = f"{nxt.host}{nxt.path}" if nxt.host != url.host else nxt.path
                 raise UserError(tr("{name} renvoie vers {where} : proxy avec page de connexion ? Essayez son adresse "
-                                   "interne (ex. http://192.168.1.10:7878)", name=self.name, where=where))
-            if nxt.path.endswith(f"/api/v3{path}"):  # adresse de base corrigée (https, sous-dossier) : gardée
-                self.url = str(nxt.copy_with(path=nxt.path[: -len(f"/api/v3{path}")], query=None)).rstrip("/")
+                                   "interne (ex. http://192.168.1.10:{port})", name=self.name, where=where,
+                                   port=PORTS[self.kind]))
+            if nxt.path.endswith(f"{self.api}{path}"):  # adresse de base corrigée (https, sous-dossier) : gardée
+                self.url = str(nxt.copy_with(path=nxt.path[: -len(f"{self.api}{path}")], query=None)).rstrip("/")
             url = nxt
         else:
             raise UserError(tr("{name} renvoie vers une autre page : adresse à vérifier (sous-dossier, proxy avec connexion)", name=self.name))
@@ -99,3 +104,36 @@ class Arr:
             return
         path, field = _MEDIA[self.kind]
         self._req("PUT", f"/{path}/editor", json={field: ids, "tags": tag_ids, "applyTags": "add" if add else "remove"})
+
+
+class Seerr(Arr):
+    """Seerr (Overseerr, Jellyseerr) : la fiche d'un film ou d'une série donne ses offres de streaming par pays,
+    lues chez TMDB par Seerr. Sert quand Postero n'a pas de clé TMDB, ou quand TMDB ne répond pas."""
+
+    def __init__(self, url: str, key: str, transport=None):
+        super().__init__("seerr", url, key, transport)
+
+    def ping(self) -> dict:
+        """Version (page publique /status), puis clé vérifiée sur /auth/me (refusée : 401 ou 403)."""
+        s = self._req("GET", "/status")
+        if not isinstance(s, dict) or "version" not in s or "commitTag" not in s:
+            raise UserError(tr("Ce service n'est pas un {name}", name=self.name))
+        try:
+            me = self._req("GET", "/auth/me")
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 403:
+                raise UserError(tr("Clé API de {name} refusée", name=self.name)) from None
+            raise
+        if not isinstance(me, dict) or "id" not in me:
+            raise UserError(tr("Clé API de {name} refusée", name=self.name))
+        return {"name": self.name, "version": str(s.get("version") or "")}
+
+    def watch_providers(self, kind: str, tmdb_id: int) -> dict:
+        """Offres d'un titre (kind : movie ou tv), au format de TMDB : {"results": {"FR": {"flatrate": [...]}}}."""
+        d = self._req("GET", f"/{'movie' if kind == 'movie' else 'tv'}/{int(tmdb_id)}") or {}
+        out = {}
+        for w in d.get("watchProviders") or []:
+            country = str(w.get("iso_3166_1") or "").upper()
+            if country:
+                out[country] = {"flatrate": [{"provider_name": p.get("name") or ""} for p in w.get("flatrate") or []]}
+        return {"results": out}

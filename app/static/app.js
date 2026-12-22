@@ -123,6 +123,7 @@ function setTab(tab) {
   if (tab === "lot") guard(loadLot)();
   if (tab === "tags") guard(loadTags)();
   if (tab === "stats") guard(loadStats)();
+  if (tab === "stream") guard(loadStream)();
   if (tab !== "items" && SEL.on) setSel(false);
 }
 // Entrées de la Médiathèque et d'« À remplacer » : des vues de la liste des titres, d'après son adresse.
@@ -2748,6 +2749,10 @@ async function loadSettings() {
   }
   renderLangs();
   renderPlatforms(s.streaming_tags || {});
+  if (s.scan_cron) form.elements.scan_every.value = "cron";
+  cronField();
+  renderTagsets();
+  recPreview();
   syncSegs();
   settingsSummaries(s);
   toolSummaries().catch(() => {});
@@ -2819,6 +2824,10 @@ form.addEventListener("submit", guard(async (e) => {
     } else patch[el_.name] = el_.type === "checkbox" ? el_.checked : el_.value;
   }
   patch.streaming_tags = platformsPatch();
+  if (form.elements.scan_every.value === "cron") {
+    if (!/^\S+(\s+\S+){4}$/.test(String(patch.scan_cron).trim())) throw new Error(L("Planning cron : cinq champs attendus, ex. « 0 4 * * * »"));
+    patch.scan_every = 0;
+  } else patch.scan_cron = "";
   if ($("#emby-libs").dataset.ready !== undefined)  // liste lue : les médiathèques gérées coupées
     patch.skip_libraries = [...document.querySelectorAll("#emby-libs input[data-lib]")].filter((x) => !x.checked).map((x) => x.dataset.lib);
   await api("/api/settings", { method: "PUT", json: patch });
@@ -3052,7 +3061,7 @@ $("#theme").addEventListener("change", lookSummary);
 $("#insp-layout").addEventListener("change", lookSummary);
 function settingsSummaries(s) {
   const every = { 0: L("scan à la main"), 1: L("scan toutes les heures"), 6: L("scan toutes les 6 h"), 12: L("scan toutes les 12 h"), 24: L("scan chaque jour"), 168: L("scan chaque semaine") };
-  sum("emby", [(SERVERS[s.server_kind] || SERVERS.emby)[0], every[s.scan_every] || ""].filter(Boolean).join(" · "));
+  sum("emby", [(SERVERS[s.server_kind] || SERVERS.emby)[0], s.scan_cron ? L`scan planifié (${s.scan_cron})` : every[s.scan_every] || ""].filter(Boolean).join(" · "));
   const n = s.path_map.length, x = (s.exclude_dirs || []).length + (s.exclude_dirs_env || []).length;
   const plats = Object.keys(s.streaming_tags || {}).map((k) => PLATFORMS[k] || k);
   sum("stream", plats.length ? plats.join(", ") : L("aucun abonnement"));
@@ -4219,7 +4228,7 @@ const CX = {
   emby: { get name() { return SRV; }, use: L("Titres, affiches, scan"), keys: ["emby_url", "emby_key"] },
   radarr: { name: "Radarr", use: L("Films : tags, taille, lien depuis la fiche"), keys: ["radarr_url", "radarr_key"], forget: true },
   sonarr: { name: "Sonarr", use: L("Séries : tags, taille, lien depuis la fiche"), keys: ["sonarr_url", "sonarr_key"], forget: true },
-  seerr: { name: "Seerr", use: L("Demandes, dispo en streaming"), soon: true },
+  seerr: { name: "Seerr", use: L("Dispo en streaming, après TMDB"), keys: ["seerr_url", "seerr_key"], forget: true },
   prowlarr: { name: "Prowlarr", use: L("Indexeurs"), soon: true },
   transmission: { name: "Transmission", use: L("File de téléchargement"), soon: true },
   tmdb: { name: "TMDB", use: L("Affiches, dispo en streaming"), keys: ["tmdb_key"], forget: true },
@@ -4432,7 +4441,12 @@ function stCard(key, title, vocab, o) {
 function stHistory(o) {
   const body = $("#st-hist-body"), metric = ST.by === "size" ? "size" : "n";
   const since = ST.range ? Date.now() / 1000 - ST.range * 86400 : 0;
-  const pts = (o.history || []).filter((p) => p.ts >= since).map((p) => ({ ts: p.ts, day: p.day, v: (p[o.kind] || {})[metric] || 0 }));
+  // Seconde courbe « Récupérable » (même unité, même axe) : relevée depuis l'étape 3b, absente des relevés plus anciens.
+  const pts = (o.history || []).filter((p) => p.ts >= since).map((p) => {
+    const d = p[o.kind] || {};
+    return { ts: p.ts, day: p.day, v: d[metric] || 0, r: d.rec ? d.rec[metric] || 0 : null };
+  });
+  const hasRec = pts.some((p) => p.r);
   const fmtDay = (ts) => new Date(ts * 1000).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: ST.range === 30 ? undefined : "2-digit" });
   const val = (v) => metric === "size" ? size(v) : nt(v, "{n} titre", "{n} titres");
   if (pts.length < 2) {
@@ -4441,7 +4455,7 @@ function stHistory(o) {
     return;
   }
   const NS = "http://www.w3.org/2000/svg", W = 600, H = 150;
-  const t0 = pts[0].ts, t1 = pts[pts.length - 1].ts, vs = pts.map((p) => p.v);
+  const t0 = pts[0].ts, t1 = pts[pts.length - 1].ts, vs = [...pts.map((p) => p.v), ...(hasRec ? pts.filter((p) => p.r != null).map((p) => p.r) : [])];
   let lo = Math.min(...vs), hi = Math.max(...vs);
   const pad = (hi - lo) * 0.15 || hi * 0.05 || 1;
   lo = Math.max(0, lo - pad); hi += pad;
@@ -4457,6 +4471,12 @@ function stHistory(o) {
   path.setAttribute("d", pts.map((p, i) => `${i ? "L" : "M"}${x(p.ts).toFixed(1)},${y(p.v).toFixed(1)}`).join(""));
   path.setAttribute("class", "st-path");
   svg.append(path);
+  if (hasRec) {
+    const rp = document.createElementNS(NS, "path"), rpts = pts.filter((p) => p.r != null);
+    rp.setAttribute("d", rpts.map((p, i) => `${i ? "L" : "M"}${x(p.ts).toFixed(1)},${y(p.r).toFixed(1)}`).join(""));
+    rp.setAttribute("class", "st-path st-path-rec");
+    svg.append(rp);
+  }
   const cross = el("div", { class: "st-cross", hidden: true }), dot = el("div", { class: "st-dot", hidden: true });
   const tip = el("div", { class: "st-tip", hidden: true });
   const plot = el("div", { class: "st-plot" }, svg, cross, dot, tip);
@@ -4466,7 +4486,7 @@ function stHistory(o) {
     const px = x(p.ts) / W * 100, py = y(p.v) / H * 100;
     cross.style.left = dot.style.left = px + "%";
     dot.style.top = py + "%";
-    tip.textContent = `${fmtDay(p.ts)} · ${val(p.v)}`;
+    tip.textContent = `${fmtDay(p.ts)} · ${val(p.v)}` + (hasRec && p.r != null ? L` · récupérable ${val(p.r)}` : "");
     tip.style.left = Math.min(Math.max(px, 12), 88) + "%";
     cross.hidden = dot.hidden = tip.hidden = false;
   };
@@ -4476,9 +4496,12 @@ function stHistory(o) {
   const axis = el("div", { class: "st-axis", "aria-hidden": "true" }, el("span", {}, fmtDay(t0)), el("span", {}, fmtDay(t1)));
   const first = pts[0].v, last = pts[pts.length - 1].v;
   const table = el("details", { class: "st-table" }, el("summary", {}, L("Valeurs")),
-    el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, L("Jour")), el("th", { scope: "col", class: "num" }, ST.by === "size" ? L("Taille") : L("Titres")))),
-      el("tbody", {}, ...pts.slice().reverse().map((p) => el("tr", {}, el("td", {}, fmtDay(p.ts)), el("td", { class: "num" }, val(p.v)))))));
-  body.replaceChildren(el("p", { class: "muted st-trend" }, L`${val(first)} le ${fmtDay(t0)} → ${val(last)} le ${fmtDay(t1)}`), plot, axis, table);
+    el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, L("Jour")), el("th", { scope: "col", class: "num" }, ST.by === "size" ? L("Taille") : L("Titres")),
+      ...(hasRec ? [el("th", { scope: "col", class: "num" }, L("Récupérable"))] : []))),
+      el("tbody", {}, ...pts.slice().reverse().map((p) => el("tr", {}, el("td", {}, fmtDay(p.ts)), el("td", { class: "num" }, val(p.v)),
+        ...(hasRec ? [el("td", { class: "num" }, p.r == null ? "—" : val(p.r))] : []))))));
+  const legend = hasRec ? el("p", { class: "st-legend" }, el("span", { class: "st-key" }), L("Médiathèque"), el("span", { class: "st-key rec" }), L("Récupérable")) : "";
+  body.replaceChildren(el("p", { class: "muted st-trend" }, L`${val(first)} le ${fmtDay(t0)} → ${val(last)} le ${fmtDay(t1)}`), legend, plot, axis, table);
 }
 function renderStats() {
   const o = ST.data;
@@ -4506,6 +4529,104 @@ async function loadStats() {
   ST.data = await api(`/api/stats?kind=${ST.kind}&by=${ST.by}`);
   renderStats();
 }
+// --- Streaming (étape 3b, maquette du 22 décembre 2026) ---------------------------------------------------------
+// Titres dispo sur les abonnements (Réglages › Streaming) ou récupérables, du plus gros au plus petit ; une puce par
+// plateforme filtre la liste. La place récupérable suit les règles de tags des Réglages.
+const SM = { platform: "", data: null };
+async function loadStream() {
+  SM.data = await api(`/api/streaming?platform=${encodeURIComponent(SM.platform)}`);
+  renderStream();
+}
+function renderStream() {
+  const o = SM.data, body = $("#sm-body");
+  if (!o) return;
+  const subs = o.platforms;
+  $("#sm-sub").textContent = subs.length ? L`${nt(o.count, "{n} titre", "{n} titres")} · ${size(o.size)} · offres ${o.country}` : "";
+  if (!subs.length) {
+    body.replaceChildren(el("p", { class: "muted st-empty" }, L("Aucun abonnement coché."), " ",
+      el("button", { type: "button", class: "link", onclick: () => openStreamSettings() }, L("Choisir mes abonnements"))));
+    return;
+  }
+  const notes = [];
+  if (!o.sources.length) notes.push(L("Ni TMDB ni Seerr ne sont connectés : les offres ne sont pas lues (Réglages › Connexions)."));
+  else if (!o.arr) notes.push(L("Radarr et Sonarr ne sont pas connectés : les offres sont lues pour leurs titres seulement."));
+  else if (o.offers_read < o.total) notes.push(L`Offres connues pour ${o.offers_read} titre(s) sur ${o.total} : celles des titres de Radarr et Sonarr, relues à chaque scan.`);
+  if (o.sync?.error) notes.push(o.sync.error);
+  const rec = o.recoverable;
+  const rules = el("p", { class: "muted" }, ...(o.include.length ? [L("Inclus : "), ...o.include.map((t) => el("span", { class: "chip inc" }, t)), " "] : []),
+    ...(o.exclude.length ? [L("Exclus : "), ...o.exclude.map((t) => el("span", { class: "chip exc" }, t))] : []));
+  const head = el("div", { class: "sm-top" },
+    el("section", { class: "sm-rec", "aria-labelledby": "sm-rec-h" }, el("h3", { id: "sm-rec-h" }, L("Place récupérable")),
+      el("p", { class: "sm-big" }, size(rec.size)), el("p", { class: "muted" }, nt(rec.n, "{n} titre", "{n} titres")), rules),
+    el("div", { class: "sm-plats", role: "group", "aria-label": L("Plateforme") },
+      el("button", { type: "button", "aria-pressed": String(!SM.platform), "data-p": "" }, el("b", {}, L("Toutes")), el("span", {}, nt(o.count, "{n} titre", "{n} titres"))),
+      ...subs.map((p) => el("button", { type: "button", "aria-pressed": String(SM.platform === p.key), "data-p": p.key },
+        el("b", {}, p.label), el("span", {}, `${nt(p.n, "{n} titre", "{n} titres")} · ${size(p.size)}`)))));
+  const label = (k) => PLATFORMS[k] || k;
+  const rows = o.titles.map((t) => el("tr", { class: t.recoverable ? "" : "sm-keep" },
+    el("th", { scope: "row" }, el("button", { type: "button", class: "link", onclick: () => guard(openDrawer)(t.id) }, t.name), t.year ? el("span", { class: "muted" }, ` ${t.year}`) : ""),
+    el("td", {}, t.type === "Series" ? L("Série") : L("Film")),
+    el("td", {}, t.platforms.map(label).join(", ")),
+    el("td", {}, ...t.tags.map((g) => el("span", { class: "chip" + (o.exclude.includes(g) ? " exc" : o.include.includes(g) ? " inc" : "") }, g))),
+    el("td", { class: "num" }, t.size ? size(t.size) : "—"),
+    el("td", { class: "sm-r" }, t.recoverable ? el("span", { class: "chip inc", title: L("Compté dans la place récupérable") }, "✓", el("span", { class: "sr-only" }, L(" récupérable"))) : el("span", { class: "muted", title: L("Tag exclu : pas compté") }, L("exclu")))));
+  const table = o.titles.length ? el("div", { class: "tags-wrap" }, el("table", { class: "tags-table sm-table" },
+    el("caption", { class: "sr-only" }, L("Titres dispo sur les abonnements ou récupérables, du plus gros au plus petit")),
+    el("thead", {}, el("tr", {}, ...[L("Titre"), L("Type"), L("Plateformes"), L("Tags"), L("Taille"), L("Récupérable")].map((h, i) => el("th", { scope: "col", class: i === 4 ? "num" : "" }, h)))),
+    el("tbody", {}, ...rows))) : el("p", { class: "muted st-empty" }, L("Aucun titre dispo sur ces abonnements pour l'instant."));
+  body.replaceChildren(...notes.map((n) => el("p", { class: "muted note-tight" }, n)), head, table,
+    o.count > o.titles.length ? el("p", { class: "muted" }, L`Les ${o.titles.length} plus gros affichés.`) : "");
+}
+$("#sm-body").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-p]");
+  if (!b) return;
+  SM.platform = b.dataset.p;
+  guard(loadStream)();
+});
+function openStreamSettings() {
+  if (document.body.dataset.tab !== "settings") setTab("settings");
+  openSub("set-stream");
+}
+$("#sm-set").addEventListener("click", () => openStreamSettings());
+
+// Réglages › Streaming : tags inclus et exclus de la place récupérable, en puces ; un aperçu suit chaque changement.
+function renderTagsets() {
+  for (const box of document.querySelectorAll(".tagset")) {
+    const input = form.elements[box.dataset.for];
+    const vals = input.value.split(",").map((v) => v.trim()).filter(Boolean);
+    const set = (list) => { input.value = list.join(","); renderTagsets(); recPreview(); };
+    const add = el("input", { list: "arr-tags", maxlength: 40, autocomplete: "off", placeholder: L("tag"), "aria-label": L("Tag à ajouter") });
+    const push = () => {
+      const v = add.value.trim().toLowerCase().replace(/\s+/g, "-");
+      if (/^[a-z0-9][a-z0-9-]{0,39}$/.test(v) && !vals.includes(v)) set([...vals, v]);
+      else add.value = "";
+    };
+    add.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); push(); } });
+    box.replaceChildren(...vals.map((v) => el("span", { class: "chip " + (box.dataset.for.endsWith("include") ? "inc" : "exc") }, v,
+      el("button", { type: "button", class: "chip-x", "aria-label": L`Retirer ${v}`, title: L`Retirer ${v}`, onclick: () => set(vals.filter((x) => x !== v)) }, "×"))),
+      el("span", { class: "tag-add" }, add, el("button", { type: "button", onclick: push }, L("Ajouter"))));
+  }
+}
+let recTimer = 0;
+function recPreview() {
+  clearTimeout(recTimer);
+  recTimer = setTimeout(guard(async () => {
+    const q = new URLSearchParams({ include: form.elements.recoverable_include.value, exclude: form.elements.recoverable_exclude.value });
+    const o = await api("/api/streaming?" + q);
+    $("#arr-tags").replaceChildren(...o.tags.map((t) => el("option", { value: t })));
+    $("#rec-preview").replaceChildren(el("b", {}, size(o.recoverable.size)), " ", L`· ${nt(o.recoverable.n, "{n} titre", "{n} titres")}, aperçu avec ces règles`);
+    const src = o.sources;
+    $("#stream-src").replaceChildren(L("Sources connectées : "), src.length ? src.join(", ") : L("aucune"), " · ",
+      el("button", { type: "button", class: "link", "data-cx": src.includes("TMDB") ? "seerr" : "tmdb" }, L("Connexions")));
+  }), 250);
+}
+function cronField() {
+  const on = form.elements.scan_every.value === "cron";
+  $("#cron-f").hidden = !on;
+  form.elements.scan_cron.required = on;
+}
+form.elements.scan_every.addEventListener("change", cronField);
+
 for (const [id, key] of [["#st-kind", "kind"], ["#st-by", "by"], ["#st-range", "range"]]) {
   $(id).addEventListener("click", (e) => {
     const b = e.target.closest("button[data-v]");

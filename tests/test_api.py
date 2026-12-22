@@ -2397,7 +2397,7 @@ def test_statistiques_et_analyse_des_fichiers(env, monkeypatch):
     monkeypatch.setattr(analysis, "_local", lambda it, cfg: str(tmp / "absent") if it["type"] == "Series" else it["path"])
     assert analysis.run()["missing"] == 1 and stats.overview("Series")["files"] == 2
     snap = stats.snapshot()
-    assert snap["Series"] == {"n": 1, "size": 900, "files": 2}
+    assert snap["Series"] == {"n": 1, "size": 900, "files": 2, "rec": {"n": 0, "size": 0}}
     days = [p["day"] for p in db.history_points()]
     assert len(days) == len(set(days))  # un relevé par jour
     db.meta_set("analysis", None)
@@ -2417,3 +2417,118 @@ def test_arr_port_oublie(env, monkeypatch):
     r = client.post("/api/settings/test?part=sonarr", json={"sonarr_url": "http://192.168.10.34:8989", "sonarr_key": "k"}).json()
     assert "port oublié" not in r["sonarr"]["detail"]
     db.meta_set("conn_tests", None)
+
+
+def test_planning_cron_du_scan(env):
+    """Planning cron : prochains passages, expressions refusées, scan dû d'après le dernier passage."""
+    import time as t_
+
+    from app import catalog, cron
+    base = t_.mktime((2026, 12, 22, 10, 7, 0, 0, 0, -1))  # mardi 22 décembre 2026, 10 h 07 (heure locale)
+
+    def nxt(expr):
+        return t_.localtime(cron.next_after(expr, base))[:5]
+    assert nxt("0 4 * * *") == (2026, 12, 23, 4, 0)
+    assert nxt("*/15 * * * *") == (2026, 12, 22, 10, 15)
+    assert nxt("30 2 * * 1") == (2026, 12, 28, 2, 30)  # le lundi suivant
+    assert nxt("0 0 1 1 *") == (2027, 1, 1, 0, 0)
+    assert nxt("0 12 25 * 0") == (2026, 12, 25, 12, 0)  # le 25 OU le dimanche, comme cron
+    assert nxt("0 9 * * 7") == (2026, 12, 27, 9, 0)  # 7 : dimanche aussi
+    assert cron.next_after("0 0 31 2 *", base) is None
+    assert cron.clean(" 0  4 * * * ") == "0 4 * * *"
+    assert cron.clean("60 * * * *") == cron.clean("bonjour") == cron.clean("* * * *") == ""
+    client = env[0]
+    try:
+        assert client.put("/api/settings", json={"scan_cron": "pas un cron"}).json()["scan_cron"] == ""
+        s = client.put("/api/settings", json={"scan_cron": "0 4 * * *", "scan_every": 0}).json()
+        assert s["scan_cron"] == "0 4 * * *" and t_.localtime(s["scan"]["next"])[3:5] == (4, 0)
+        db.meta_set("auto_scan_try", None)
+        db.meta_set("last_scan", t_.time())
+        assert not catalog.AUTO.due()
+        db.meta_set("last_scan", t_.time() - 2 * 86400)  # un passage de 4 h manqué depuis : dû
+        assert catalog.AUTO.due()
+    finally:
+        config.save({"scan_cron": ""})
+        db.meta_set("last_scan", None)
+    assert not catalog.AUTO.due()
+
+
+def test_seerr_streaming_et_place_recuperable(env, monkeypatch):
+    """Seerr prend le relais de TMDB pour les offres ; page Streaming et place récupérable (abonnements, tags inclus
+    et exclus) ; relevé de l'historique."""
+    from app import arr, stats, tags, tmdb
+    client, _tmp, _imp, calls = env
+    calls["items"]["L2"][0]["ProviderIds"] = {"Tvdb": "371980"}
+    client.post("/api/scan")
+    st, handler, _tm = _fake_arr()
+    seen = []
+
+    def seerr(req: httpx.Request) -> httpx.Response:
+        assert req.headers["X-Api-Key"] == "k-seerr"
+        seen.append(req.url.path)
+        if req.url.path == "/api/v1/status":
+            return httpx.Response(200, json={"version": "2.7.3", "commitTag": "local"})
+        if req.url.path == "/api/v1/auth/me":
+            return httpx.Response(200, json={"id": 1})
+        m = re.match(r"/api/v1/(movie|tv)/(\d+)$", req.url.path)
+        names = st["offers"].get(f"{m[1]}/{m[2]}", []) if m else []
+        return httpx.Response(200, json={"id": 1, "watchProviders": [
+            {"iso_3166_1": "US", "flatrate": [{"name": "Hulu"}]},
+            {"iso_3166_1": "FR", "flatrate": [{"name": n} for n in names]}]})
+    monkeypatch.setattr(deps, "make_arr", lambda kind, cfg=None: arr.Arr(
+        kind, (cfg or config.load())[kind + "_url"], "k-" + kind, transport=httpx.MockTransport(handler(kind))))
+    monkeypatch.setattr(deps, "make_seerr", lambda cfg=None: arr.Seerr(
+        (cfg or config.load())["seerr_url"], "k-seerr", transport=httpx.MockTransport(seerr)))
+    monkeypatch.setattr(deps, "make_tmdb", lambda cfg=None: tmdb.Tmdb("cle", transport=httpx.MockTransport(lambda r: httpx.Response(503))))
+    with db.conn() as c:  # offres gardées par les tests d'avant : relues ici
+        c.execute("DELETE FROM streaming_cache")
+    config.save({"radarr_url": "http://radarr:7878", "radarr_key": "k-radarr", "sonarr_url": "http://sonarr:8989",
+                 "sonarr_key": "k-sonarr", "tmdb_key": "cle", "seerr_url": "seerr:5055", "seerr_key": "k-seerr",
+                 "streaming_tags": {"netflix": "netflix", "apple": "apple"}})
+    try:
+        s = client.get("/api/settings").json()
+        assert s["seerr_key_set"] and "seerr_key" not in s and s["seerr_url"] == "http://seerr:5055"
+        r = client.post("/api/settings/test?part=seerr").json()["seerr"]
+        assert r == {"ok": True, "detail": "Seerr 2.7.3"}
+        assert client.get("/api/connections").json()["seerr"]["set"]
+        state = tags.sync()  # TMDB en panne : Seerr répond, les tags sont posés quand même
+        assert state["error"] is None and {(c["tag"], c["op"]) for c in state["changes"]} == {("netflix", "+"), ("apple", "+")}
+        assert "/api/v1/movie/438631" in seen
+
+        o = client.get("/api/streaming").json()
+        assert [(p["key"], p["n"]) for p in o["platforms"]] == [("netflix", 1), ("apple", 1)]
+        sz = {p["key"]: p["size"] for p in o["platforms"]}  # taille : Radarr / Sonarr, ou les fichiers analysés
+        # Dune porte « keep » (exclu par défaut) : dispo sur Netflix, mais pas récupérable
+        rows = {t["id"]: t for t in o["titles"]}
+        assert rows["10"]["platforms"] == ["netflix"] and not rows["10"]["recoverable"] and rows["10"]["excluded"]
+        assert o["recoverable"] == {"n": 1, "size": sz["apple"]} and o["sources"] == ["TMDB", "Seerr"]
+        assert [t["size"] for t in o["titles"]] == sorted(sz.values(), reverse=True)  # du plus gros au plus petit
+        assert [t["id"] for t in client.get("/api/streaming?platform=apple").json()["titles"]] == ["20"]
+        # Aperçu : sans exclusion, Dune compte ; un tag inclus ajoute un titre hors streaming
+        assert client.get("/api/streaming?exclude=").json()["recoverable"] == {"n": 2, "size": sum(sz.values())}
+        db.stream_put("movie:438631:FR", [])  # Dune n'est plus sur Netflix : récupérable par son tag seulement
+        o = client.get("/api/streaming?include=keep&exclude=").json()
+        assert o["recoverable"]["n"] == 2 and {t["id"] for t in o["titles"] if t["recoverable"]} == {"20", "10"}
+        assert client.get("/api/streaming").json()["recoverable"]["n"] == 1
+        assert client.put("/api/settings", json={"recoverable_include": "Delete, a voir,!!"}).json()["recoverable_include"] == ["delete", "a-voir"]
+        assert stats.snapshot()["all"]["rec"] == {"n": 1, "size": sz["apple"]}
+    finally:
+        config.save({"radarr_url": "", "sonarr_url": "", "seerr_url": "", "streaming_tags": {},
+                     "recoverable_include": ["delete"], "recoverable_exclude": ["keep"]})
+        config.forget(["seerr_key"])
+        tags.sync()
+
+
+def test_seerr_cle_refusee_et_adresse_d_un_autre_service():
+    from app import arr
+    from app.errors import UserError
+
+    def refuse(req):
+        if req.url.path == "/api/v1/status":
+            return httpx.Response(200, json={"version": "2.7.3", "commitTag": "x"})
+        return httpx.Response(403, json={"message": "no"})
+    with pytest.raises(UserError, match="Clé API de Seerr refusée"):
+        arr.Seerr("http://s", "k", transport=httpx.MockTransport(refuse)).ping()
+    radarr = httpx.MockTransport(lambda r: httpx.Response(200, json={"appName": "Radarr", "version": "7"}))
+    with pytest.raises(UserError, match="pas un Seerr"):
+        arr.Seerr("http://s", "k", transport=radarr).ping()
