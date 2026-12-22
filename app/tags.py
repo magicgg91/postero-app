@@ -197,6 +197,28 @@ def start() -> bool:
     return True
 
 
+def preview(item_ids: list[str], label: str, add: bool, by_id: dict) -> dict:
+    """Aperçu d'un tag en lot : titres changés par service, titres qui l'ont déjà (ou ne l'ont pas, pour un retrait),
+    titres hors de Radarr et Sonarr ; platform : le tag est posé par la synchronisation des plateformes."""
+    label = config.tag_label(label)
+    if not label:
+        raise UserError(tr("Nom de tag invalide : minuscules, chiffres et tirets"))
+    idx = index({i: by_id[i] for i in item_ids if i in by_id})
+    per: dict[str, int] = {}
+    same = 0
+    for i in item_ids:
+        m = idx.get(i)
+        if not m:
+            continue
+        if (label in m["tags"]) == add:
+            same += 1
+        else:
+            per[m["service"]] = per.get(m["service"], 0) + 1
+    mapping = config.load().get("streaming_tags") or {}
+    return {"label": label, "change": per, "same": same, "missing": len(item_ids) - sum(per.values()) - same,
+            "platform": label in mapping.values()}
+
+
 def apply(item_ids: list[str], label: str, add: bool, by_id: dict) -> dict:
     """Ajoute ou retire un tag sur des titres d'Emby, chacun dans son service ; le tag est créé au besoin."""
     label = config.tag_label(label)

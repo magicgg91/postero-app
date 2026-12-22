@@ -81,6 +81,18 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.waitForTimeout(300);
     await audit(page, `${tag}, filtres`);
     await page.keyboard.press("Escape");
+    if (dev !== "ordinateur") { await page.keyboard.press("Escape"); await page.waitForSelector("body:not(.sheet-open)"); }
+    // Vue Tableau (maquette lib2) puis sélection : deux titres cochés, barre du bas.
+    await page.click("#f-view [data-v=table]");
+    await page.waitForSelector("#ltable tbody tr");
+    await audit(page, `${tag}, tableau`);
+    if (dev !== "ordinateur") await page.click("#sel-open");
+    await page.locator("#ltable .rsel").nth(0).check();
+    await page.locator("#ltable .rsel").nth(1).check();
+    await page.waitForSelector("#selbar:not([hidden])");
+    await audit(page, `${tag}, sélection`);
+    await page.click("#sel-cancel");
+    await page.click("#f-view [data-v=grid]");
     // Page Affiches
     await menu("[data-tab=posters]");
     await page.waitForSelector("#posters-states .h-tile");

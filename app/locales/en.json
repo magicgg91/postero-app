@@ -438,7 +438,14 @@
   "Journal des affiches": "Poster log",
   "Modèles": "Presets",
   "Une affiche pour chaque titre (TMDB, Fanart.tv) selon un modèle ; rien n'est écrit avant votre validation.": "A poster for each title (TMDB, Fanart.tv) from a preset; nothing is written until you approve.",
-  "Vos propres fichiers, reconnus par leur nom.": "Your own files, recognised by their name."
+  "Vos propres fichiers, reconnus par leur nom.": "Your own files, recognised by their name.",
+  "Annuler la sélection": "Cancel selection",
+  "Appliquer": "Apply",
+  "Grille": "Grid",
+  "Tableau": "Table",
+  "Taille (plus gros d'abord)": "Size (largest first)",
+  "Un tag de plateforme sera recalculé au prochain scan.": "A platform tag will be recomputed at the next scan.",
+  "Vue": "View"
  },
  "same": [
   "1500 px",
@@ -468,7 +475,9 @@
   "docker exec -it postero postero-reset",
   "http://emby:8096",
   "postero",
-  "http://seerr:5055"
+  "http://seerr:5055",
+  "Action",
+  "tag…"
  ],
  "js": {
   " (dossier introuvable pour l'outil)": " (folder not found by Postero)",
@@ -1362,7 +1371,27 @@
   "Sous-titres": "Subtitles",
   "HDR": "HDR",
   "Version": "Version",
-  "Recherche des fichiers : {0} / {1} titres parcourus": "Looking for files: {0} / {1} titles checked"
+  "Recherche des fichiers : {0} / {1} titres parcourus": "Looking for files: {0} / {1} titles checked",
+  "Proposés :": "Suggested:",
+  "Retirer": "Remove",
+  "Streaming": "Streaming",
+  "Sélection": "Selection",
+  "Sélection de la Médiathèque": "Library selection",
+  "Sélectionner {0}": "Select {0}",
+  "Tags sur {0}": "Tags on {0}",
+  "Titres de la Médiathèque": "Library titles",
+  "Tout ({0})": "All ({0})",
+  "Tout le filtre ({0})": "Whole filter ({0})",
+  "manquante": "missing",
+  "sur {0}": "on {0}",
+  "{0} hors de Radarr et Sonarr": "{0} not in Radarr or Sonarr",
+  "{n} l'a déjà": "{n} already has it",
+  "{n} l'ont déjà": "{n} already have it",
+  "{n} ne l'a pas": "{n} doesn't have it",
+  "{n} ne l'ont pas": "{n} don't have it",
+  "{n} sélectionné": "{n} selected",
+  "{n} sélectionnés": "{n} selected",
+  "à remplacer": "to replace"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

@@ -1386,6 +1386,12 @@ def test_lot_options_counts(env, monkeypatch):
     assert [s["id"] for s in o["sample"]] == ["10"] and o["sample"][0]["display"] == "Dune"
     o = client.get("/api/lot/options?type=Season&status=missing").json()
     assert o["counts"] == {"todo": 1, "missing": 1, "all": 1} and o["sample"] == []  # pas d'affiche Emby : pas d'aperçu
+    # sélection de la Médiathèque (bouton « Affiches ») : ces titres, tous types confondus
+    o = client.post("/api/lot/options", json={"ids": ["10", "20", "nope"]}).json()
+    assert o["counts"]["all"] == 2 and [x["id"] for x in o["sample"]][:1] == ["10"]
+    from app.routes import lot
+    by_id = lot._by_id()
+    assert [t["id"] for t in lot._lot_titles(by_id, lot.LotParams(ids=["20", "10", "10"], status="all"))] == ["20", "10"]
     client.post("/api/items/10/decision", json={"status": "ignored"})
     o = client.get("/api/lot/options?type=Movie&status=all").json()
     assert o["counts"]["all"] == 0 and "Movie" not in o["types"]  # un titre ignoré n'est jamais repris en lot
@@ -2209,6 +2215,15 @@ def test_radarr_sonarr_tags_and_platform_tags(env, monkeypatch):
         assert rows["netflix"]["auto"] == "Netflix" and rows["keep"]["auto"] is None and rows["keep"]["count"] == 1
         assert o["none"] == {"count": 1, "size": 500} and o["total"]["count"] == 3
         assert [i["id"] for i in client.get("/api/items?status=all&tag=netflix").json()["items"]] == ["10"]
+        rows = {i["id"]: i for i in client.get("/api/items").json()["items"]}  # colonnes de la vue Tableau
+        assert (rows["10"]["tags"], rows["10"]["platforms"], rows["20"]["platforms"]) == (["keep", "netflix"], ["Netflix"], ["Apple TV+"])
+        # sélection : « Tout le filtre » (numéros et tailles), aperçu d'un tag en lot sans rien changer
+        d = client.get("/api/items?status=all&ids=1").json()
+        assert d["total"] == len(d["ids"]) and "items" not in d and {i for i, _ in d["ids"]} >= {"10", "20"}
+        pv = client.post("/api/tags/preview", json={"items": ["10", "20", "x"], "label": "netflix", "add": True}).json()
+        assert (pv["change"], pv["same"], pv["missing"], pv["platform"]) == ({"sonarr": 1}, 1, 1, True)
+        pv = client.post("/api/tags/preview", json={"items": ["10"], "label": "keep", "add": False}).json()
+        assert (pv["change"], pv["same"], pv["platform"]) == ({"radarr": 1}, 0, False)
         assert client.get("/api/items?status=all&tag=__none__").json()["total"] == 0  # « Autre » n'est pas dans Emby
         # plusieurs tags : l'un ou l'autre ; Exclure : aucun d'eux (seuls les titres de Radarr et Sonarr passent)
         ids = lambda qs: [i["id"] for i in client.get("/api/items?" + qs).json()["items"]]
@@ -2430,6 +2445,12 @@ def test_statistiques_et_analyse_des_fichiers(env, monkeypatch):
     n = client.get("/api/items/10/neighbors?lang=en&vcodec=H.264").json()
     assert (n["total"], n["next"]["id"]) == (2, "20")  # le titre ouvert garde sa place
     assert client.get("/api/items/21/neighbors?type=Season&res=1080p").json()["total"] == 1  # la saison suit sa série
+    # Vue Tableau : résolution, taille (fichiers), tags et plateformes de chaque titre de la page ; tri par taille
+    d = client.get("/api/items?sort=size").json()
+    assert [(i["id"], i["res"], i["size"]) for i in d["items"]] == [("20", "1080p", 900), ("10", "4K", 1)]
+    assert d["items"][0]["tags"] is None and d["items"][0]["platforms"] is None  # ni Radarr, ni Sonarr, ni offre lue
+    assert [i["id"] for i in client.get("/api/items?sort=alpha").json()["items"]] == ["10", "20"]
+    assert client.get("/api/items/10/neighbors?sort=size").json()["prev"]["id"] == "20"
     # Un dossier absent (partage non monté) : ses fichiers déjà lus sont gardés
     monkeypatch.setattr(analysis, "_local", lambda it, cfg: str(tmp / "absent") if it["type"] == "Series" else it["path"])
     assert analysis.run()["missing"] == 1 and stats.overview("Series")["files"] == 2
