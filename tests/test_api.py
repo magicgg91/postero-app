@@ -2242,9 +2242,37 @@ def test_arr_explique_une_mauvaise_adresse():
     html = httpx.MockTransport(lambda r: httpx.Response(200, text="<html>Login</html>", headers={"content-type": "text/html"}))
     with pytest.raises(UserError, match="adresse à vérifier"):
         arr.Arr("radarr", "http://x", "k", transport=html).ping()
-    moved = httpx.MockTransport(lambda r: httpx.Response(302, headers={"location": "/login"}))
-    with pytest.raises(UserError, match="sous-dossier"):
+    moved = httpx.MockTransport(lambda r: httpx.Response(302, headers={"location": "/login"}) if "/api/" in r.url.path
+                                else httpx.Response(200, text="<html>Login</html>"))
+    with pytest.raises(UserError, match=r"ne répond pas comme une API \(/login\)"):
         arr.Arr("sonarr", "http://x", "k", transport=moved).ping()
+    seen = []
+
+    def proxy(r):  # proxy avec page de connexion sur une autre machine : la clé n'y part pas
+        seen.append((r.url.host, r.headers.get("x-api-key")))
+        return httpx.Response(302, headers={"location": "https://auth.example.org/login?rd=x"})
+    with pytest.raises(UserError, match="renvoie vers auth.example.org/login : proxy"):
+        arr.Arr("radarr", "https://movies.example.org", "k", transport=httpx.MockTransport(proxy)).ping()
+    assert seen == [("movies.example.org", "k")]
+
+
+def test_arr_suit_une_redirection_sur_la_meme_machine():
+    """http vers https et sous-dossier ajouté par le proxy : suivis, et l'adresse corrigée sert ensuite."""
+    from app import arr
+    seen = []
+
+    def handler(r):
+        seen.append((str(r.url), r.headers.get("x-api-key")))
+        if r.url.scheme == "http":
+            return httpx.Response(301, headers={"location": str(r.url.copy_with(scheme="https"))})
+        if not r.url.path.startswith("/radarr/"):
+            return httpx.Response(308, headers={"location": "/radarr" + r.url.path})
+        return httpx.Response(200, json={"appName": "Radarr", "version": "6"} if r.url.path.endswith("status") else [])
+    a = arr.Arr("radarr", "http://nas.lan", "k", transport=httpx.MockTransport(handler))
+    assert a.ping() == {"name": "Radarr", "version": "6"}
+    assert seen == [("http://nas.lan/api/v3/system/status", "k"), ("https://nas.lan/api/v3/system/status", "k"),
+                    ("https://nas.lan/radarr/api/v3/system/status", "k")]
+    assert a.url == "https://nas.lan/radarr" and a.tags() == {} and seen[-1][0] == "https://nas.lan/radarr/api/v3/tag"
 
 
 

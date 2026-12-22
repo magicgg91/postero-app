@@ -1437,10 +1437,11 @@
   "TMDB ne répond pas : tags de plateforme inchangés": "TMDB does not answer: platform tags unchanged",
   "{name} n'est pas configuré": "{name} is not set up",
   "{name} renvoie vers une autre page : adresse à vérifier (sous-dossier, proxy avec connexion)": "{name} redirects to another page: check the address (sub-folder, proxy with login)",
-  "{name} ne répond pas comme une API : adresse à vérifier": "{name} does not answer like an API: check the address",
   "adresse et clé à renseigner": "address and key needed",
   "Ce service ne se déconnecte pas": "This service cannot be disconnected",
   "Tags de plateforme : clé TMDB à renseigner (Réglages › Connexions)": "Platform tags: set a TMDB key (Settings › Connections)",
-  "clé à renseigner": "key to fill in"
+  "clé à renseigner": "key to fill in",
+  "{name} ne répond pas comme une API ({where}) : adresse à vérifier": "{name} does not answer like an API ({where}): check the address",
+  "{name} renvoie vers {where} : proxy avec page de connexion ? Essayez son adresse interne (ex. http://192.168.1.10:7878)": "{name} redirects to {where}: a proxy with a sign-in page? Try its internal address (e.g. http://192.168.1.10:7878)"
  }
 }

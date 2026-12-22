@@ -3036,7 +3036,6 @@ addEventListener("popstate", () => {
   if (sub) {
     if (tab !== "settings") setTab("settings");
     openSub(sub, false);
-    if (sub === "set-conn" && history.state.svc) openConn(history.state.svc, false);
     return;
   }
   if (tab === "settings") openSub(wide.matches ? pcPart : null, false);
@@ -4262,20 +4261,28 @@ function cxRow(k) {
     el("span", { class: "cx-st " + st.tone }, cxMark(st) + st.text),
     el("span", { class: "cx-btns" }, ...(d.soon ? [] : [
       ...(d.test === false || !set ? [] : [el("button", { type: "button", class: "small cx-tbtn", "data-cx-test": k, "aria-label": L`Tester ${d.name}`, disabled: !!c.busy }, L("Tester"))]),
-      el("button", { type: "button", class: "small cx-edit", "data-cx": k, "aria-label": `${edit} ${d.name}` },
-        el("span", { class: "cx-etx" }, edit), svgIcon("M9 6l6 6-6 6"))])));
+      el("button", { type: "button", class: "small cx-edit", "data-cx-toggle": k, "aria-expanded": String(k === cxSvc),
+        "aria-controls": "cx-ed", "aria-label": `${edit} ${d.name}` }, el("span", { class: "cx-etx" }, edit), svgIcon("M9 6l6 6-6 6"))])));
 }
+// Bloc de configuration : un seul, déplié sous la ligne du service ouvert (toute la largeur). Toujours dans la
+// page, même replié, pour que ses champs restent dans le formulaire des Réglages.
+const CX_ED = $("#cx-ed");
 function renderConn() {
+  $(".cx").append(CX_ED);
   $("#cx-list").replaceChildren(...CX_GROUPS.map(([g, ks]) => {
     const real = ks.filter((k) => !CX[k].soon), ok = real.filter((k) => cxState(k).tone === "ok").length;
     return el("div", { class: "cx-grp" }, el("h4", {}, g, real.length ? el("span", { class: "n" }, `${ok} / ${real.length}`) : ""), ...ks.map(cxRow));
   }));
+  const row = cxSvc && $(`.cx-row[data-k="${cxSvc}"]`);
+  if (row) row.after(CX_ED);
+  CX_ED.hidden = !row;
   const real = Object.keys(CX).filter((k) => !CX[k].soon), ko = real.filter((k) => cxState(k).tone === "ko").map((k) => CX[k].name);
   const ok = real.filter((k) => cxState(k).tone === "ok").length;
   sum("conn", ko.length ? L`En échec : ${ko.join(", ")}` : nt(ok, "{n} service connecté", "{n} services connectés"));
-  if (cxSvc) renderCxEd();
+  if (row) renderCxEd();
 }
 function renderCxEd() {
+  if (!cxSvc) return;
   const k = cxSvc, d = CX[k], c = CONN[k] || {}, st = cxState(k);
   document.querySelectorAll(".cx-f").forEach((f) => (f.hidden = f.dataset.svc !== k));
   $("#cx-ed-title").textContent = d.name;
@@ -4288,7 +4295,6 @@ function renderCxEd() {
   $("#cx-last").replaceChildren(...[
     c.last && L`Dernier test : ${ago(c.last.at)}`,
     c.read && L`Dernière lecture réussie : ${cxWhen(c.read)}`].filter(Boolean).map((t) => el("span", {}, t)));
-  document.querySelectorAll(".cx-row").forEach((r) => r.classList.toggle("on", r.dataset.k === k));
 }
 async function loadConn() {
   const busy = Object.fromEntries(Object.entries(CONN).filter(([, v]) => v.busy));
@@ -4296,30 +4302,26 @@ async function loadConn() {
   for (const k of Object.keys(busy)) CONN[k] = { ...CONN[k], busy: true };
   renderConn();
 }
-// Partie ouverte : la liste ; sur ordinateur, le panneau montre le service en échec, sinon le serveur.
+// Partie ouverte : la liste, avec le bloc du premier service en échec déplié (aucun sinon).
 function connOpened() {
-  const pick = () => Object.keys(CX).find((k) => cxState(k).tone === "ko") || "emby";
-  cxSvc = wide.matches ? cxSvc || pick() : "";
-  $("#set-conn").toggleAttribute("data-ed", !!cxSvc && !wide.matches);
+  const pick = () => Object.keys(CX).find((k) => cxState(k).tone === "ko") || "";
+  cxSvc = cxSvc || pick();
   renderConn();
-  loadConn().then(() => { if (wide.matches && !cxSvc) { cxSvc = pick(); renderCxEd(); } }).catch(() => {});
+  loadConn().then(() => { if (!cxSvc && (cxSvc = pick())) renderConn(); }).catch(() => {});
 }
-/** Ouvre un service : panneau à droite sur ordinateur, page à part sur téléphone (avec « ‹ Connexions »). */
+/** Déplie le bloc d'un service (lien depuis une autre partie ou page : Sources, Scan, Tags…). */
 function openConn(k, push = true) {
   if (document.body.dataset.tab !== "settings") setTab("settings");
   if ($("#tab-settings").dataset.sub !== "set-conn") openSub("set-conn", push && !wide.matches);
   cxSvc = k;
-  $("#set-conn").toggleAttribute("data-ed", !wide.matches);
   renderConn();
-  renderCxEd();
-  if (!wide.matches) {
-    $("#sub-title").textContent = CX[k].name;
-    $(".sub-head .sub-back").lastChild.textContent = L("Connexions");
-    if (push) history.pushState({ sub: "set-conn", svc: k }, "");
-    scrollTo(0, 0);
-  } else if (push && $("#cx-ed").offsetTop > $("#cx-list").offsetTop + 10) {
-    $("#cx-ed").scrollIntoView({ block: "nearest", behavior: "smooth" });  // partie étroite : panneau sous la liste
-  }
+  $(`.cx-row[data-k="${k}"]`)?.scrollIntoView({ block: "nearest", behavior: push ? "smooth" : "auto" });
+}
+/** Clic sur la ligne d'un service ou sur son bouton : déplie son bloc, ou le replie s'il est déjà ouvert. */
+function toggleConn(k) {
+  cxSvc = cxSvc === k ? "" : k;
+  renderConn();
+  if (cxSvc) $(`.cx-row[data-k="${k}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 async function cxTest(k) {
   const typed = Object.fromEntries((CX[k].keys || []).map((n) => [n, form.elements[n].value]));
@@ -4338,6 +4340,12 @@ document.addEventListener("click", (e) => {
   if (!(b instanceof HTMLElement)) return;
   if (b.dataset.cxTest) guard(cxTest)(b.dataset.cxTest);
   else if (b.dataset.cx) guard(openConn)(b.dataset.cx);
+});
+// Un clic n'importe où sur la ligne d'un service (hors « Tester ») déplie ou replie son bloc.
+$("#cx-list").addEventListener("click", (e) => {
+  const row = e.target.closest(".cx-row");
+  if (!row || row.classList.contains("soon") || e.target.closest("button:not([data-cx-toggle]), a")) return;
+  toggleConn(row.dataset.k);
 });
 $("#cx-test").addEventListener("click", () => { if (cxSvc) guard(cxTest)(cxSvc); });
 // Tout tester : les services renseignés, avec les valeurs enregistrées.

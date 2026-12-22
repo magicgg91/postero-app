@@ -25,18 +25,35 @@ class Arr:
         self.c = httpx.Client(headers={"X-Api-Key": key.strip()}, timeout=30, transport=transport)
 
     def _req(self, method: str, path: str, **kw):
-        r = self.c.request(method, f"{self.url}/api/v3{path}", **kw)
+        """Requête à l'API. Une redirection sur la même machine (http vers https, sous-dossier ajouté) est suivie,
+        la clé avec elle ; vers une autre machine (page de connexion d'un proxy), jamais : la clé n'y part pas, et
+        le message dit où le service renvoie."""
+        url = httpx.URL(f"{self.url}/api/v3{path}")
+        for _ in range(5):
+            r = self.c.request(method, url, **kw)
+            if not r.is_redirect:
+                break
+            nxt = url.join(r.headers.get("location", ""))
+            same = nxt.host == url.host and (nxt.scheme == url.scheme or (url.scheme, nxt.scheme) == ("http", "https"))
+            if not same or (method != "GET" and r.status_code in (301, 302, 303)):
+                where = f"{nxt.host}{nxt.path}" if nxt.host != url.host else nxt.path
+                raise UserError(tr("{name} renvoie vers {where} : proxy avec page de connexion ? Essayez son adresse "
+                                   "interne (ex. http://192.168.1.10:7878)", name=self.name, where=where))
+            if nxt.path.endswith(f"/api/v3{path}"):  # adresse de base corrigée (https, sous-dossier) : gardée
+                self.url = str(nxt.copy_with(path=nxt.path[: -len(f"/api/v3{path}")], query=None)).rstrip("/")
+            url = nxt
+        else:
+            raise UserError(tr("{name} renvoie vers une autre page : adresse à vérifier (sous-dossier, proxy avec connexion)", name=self.name))
         if r.status_code == 401:
             raise UserError(tr("Clé API de {name} refusée", name=self.name))
-        if r.is_redirect:  # reverse proxy avec page de connexion, ou adresse incomplète (sous-dossier oublié)
-            raise UserError(tr("{name} renvoie vers une autre page : adresse à vérifier (sous-dossier, proxy avec connexion)", name=self.name))
         r.raise_for_status()
         if not r.content:
             return None
         try:
             return r.json()
         except ValueError:  # page HTML : ce n'est pas l'API (adresse d'un autre service, sous-dossier oublié)
-            raise UserError(tr("{name} ne répond pas comme une API : adresse à vérifier", name=self.name)) from None
+            raise UserError(tr("{name} ne répond pas comme une API ({where}) : adresse à vérifier", name=self.name,
+                               where=r.url.path)) from None
 
     def ping(self) -> dict:
         """Nom et version du service (vérifie aussi que l'adresse est bien celle d'un Radarr ou d'un Sonarr)."""

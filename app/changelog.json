@@ -1,4 +1,8 @@
 {"entries": [
+ {"version": 83, "date": "2026-12-22", "items": [
+  {"kind": "better", "text": "Réglages › Connexions : un clic sur la ligne d'un service déplie ses réglages juste en dessous, sur toute la largeur ; un second clic les replie.", "en": "Settings › Connections: clicking a service's row unfolds its settings right below, full width; a second click folds them."},
+  {"kind": "fix", "text": "Radarr et Sonarr : une redirection vers la même adresse (https, sous-dossier) est suivie ; vers une autre machine, le message dit laquelle (page de connexion d'un proxy).", "en": "Radarr and Sonarr: a redirect to the same address (https, subfolder) is followed; to another machine, the message names it (a proxy's sign-in page)."}
+ ]},
  {"version": 82, "date": "2026-12-22", "items": [
   {"kind": "new", "text": "Réglages › Connexions : le serveur multimédia, Radarr, Sonarr, TMDB, Fanart.tv et ThePosterDB au même endroit, chacun avec son état, son bouton « Tester » et ses réglages ; « Tout tester » en haut.", "en": "Settings › Connections: the media server, Radarr, Sonarr, TMDB, Fanart.tv and ThePosterDB in one place, each with its status, its own \"Test\" button and its settings; \"Test all\" at the top."},
   {"kind": "new", "text": "« Déconnecter » efface l'adresse et la clé d'un service.", "en": "\"Disconnect\" erases a service's address and key."},
