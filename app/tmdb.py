@@ -37,6 +37,10 @@ class Tmdb:
             params["year" if kind == "movie" else "first_air_date_year"] = year
         return self._get(f"/search/{kind}", **params).get("results", [])
 
+    def watch_providers(self, kind: str, tmdb_id: int) -> dict:
+        """Offres de streaming d'un film ou d'une série, par pays (données JustWatch)."""
+        return self._get(f"/{kind}/{int(tmdb_id)}/watch/providers")
+
     def details(self, kind: str, tmdb_id: int) -> dict:
         """Nom et année d'un numéro TMDB (film, série ou saga), en français."""
         return brief(self._get(f"/{kind}/{int(tmdb_id)}", language="fr-FR"))

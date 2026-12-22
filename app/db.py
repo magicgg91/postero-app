@@ -41,6 +41,10 @@ def init() -> None:
             CREATE TABLE IF NOT EXISTS poster_watch(item_id TEXT PRIMARY KEY, hid INTEGER, tag_before TEXT, tag TEXT,
               state TEXT, since REAL);
             CREATE TABLE IF NOT EXISTS poster_sig(key TEXT PRIMARY KEY, sig TEXT);
+            CREATE TABLE IF NOT EXISTS arr_media(
+              service TEXT, arr_id INTEGER, tmdb INTEGER, tvdb INTEGER, title TEXT, year INTEGER, tags TEXT,
+              size INTEGER, path TEXT, slug TEXT, PRIMARY KEY(service, arr_id));
+            CREATE TABLE IF NOT EXISTS streaming_cache(key TEXT PRIMARY KEY, ts REAL, offers TEXT);
             CREATE TABLE IF NOT EXISTS scans(
               id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, duration REAL, total INTEGER,
               added INTEGER, removed INTEGER, error TEXT, auto INTEGER);
@@ -376,3 +380,44 @@ def rename_preset(old: str, new: str) -> bool:
 def delete_preset(name: str) -> None:
     with conn() as c:
         c.execute("DELETE FROM presets WHERE name=?", (name,))
+
+
+# --- Radarr et Sonarr : titres et tags relus à chaque synchronisation (tags.py) ---------------------------
+def arr_replace(service: str, rows: list[dict]) -> None:
+    with conn() as c:
+        c.execute("DELETE FROM arr_media WHERE service=?", (service,))
+        c.executemany("INSERT INTO arr_media VALUES(?,?,?,?,?,?,?,?,?,?)",
+                      [(service, r["id"], r["tmdb"], r["tvdb"], r["title"], r["year"], json.dumps(r["tags"]),
+                        r["size"], r["path"], r["slug"]) for r in rows])
+
+
+def arr_clear(service: str) -> None:
+    with conn() as c:
+        c.execute("DELETE FROM arr_media WHERE service=?", (service,))
+
+
+def arr_media() -> list[dict]:
+    with conn() as c:
+        rows = [dict(r) for r in c.execute("SELECT * FROM arr_media")]
+    for r in rows:
+        r["tags"] = json.loads(r["tags"] or "[]")
+    return rows
+
+
+def arr_set_tags(service: str, changes: dict[int, list[int]]) -> None:
+    with conn() as c:
+        c.executemany("UPDATE arr_media SET tags=? WHERE service=? AND arr_id=?",
+                      [(json.dumps(t), service, i) for i, t in changes.items()])
+
+
+def stream_get(key: str, max_age: float):
+    with conn() as c:
+        r = c.execute("SELECT ts, offers FROM streaming_cache WHERE key=?", (key,)).fetchone()
+    if r and time.time() - r["ts"] < max_age:
+        return json.loads(r["offers"])
+    return None
+
+
+def stream_put(key: str, offers: list[str]) -> None:
+    with conn() as c:
+        c.execute("INSERT OR REPLACE INTO streaming_cache VALUES(?,?,?)", (key, time.time(), json.dumps(offers)))

@@ -4,7 +4,8 @@ from pathlib import Path
 import httpx
 from fastapi import APIRouter
 
-from .. import changelog, config, deps, i18n
+from .. import changelog, config, deps, i18n, tags
+from ..arr import SERVICES
 from ..catalog import _public, _read_libraries, _why
 from ..deps import _detect_other
 from ..errors import UserError
@@ -51,9 +52,14 @@ def get_settings():
 
 @router.put("/api/settings")
 def put_settings(patch: dict):
+    before = config.load()
     cfg = config.save(patch)
     if "import_dir" in patch:
         INDEX.build(cfg["import_dir"])
+    # Radarr, Sonarr ou les plateformes changés : titres et tags relus tout de suite, sans attendre le scan
+    keys = ("radarr_url", "radarr_key", "sonarr_url", "sonarr_key", "streaming_tags", "streaming_country")
+    if any(before.get(k) != cfg.get(k) for k in keys):
+        tags.start()
     return _public(cfg)
 
 
@@ -99,6 +105,15 @@ def test_settings(part: str = "", kind: str = ""):
                 out["fanart"] = {"ok": True, "detail": tr("clé valide")}
             except (ValueError, httpx.HTTPError) as e:
                 out["fanart"] = {"ok": False, "detail": _why(e)}
+    if part in ("", "arr"):
+        for k in SERVICES:
+            if not (cfg[k + "_url"] or cfg[k + "_key"]):
+                continue  # service non renseigné : rien à tester
+            try:
+                info = deps.make_arr(k, cfg).ping()
+                out[k] = {"ok": True, "detail": f"{info['name']} {info['version']}".strip()}
+            except (ValueError, httpx.HTTPError) as e:
+                out[k] = {"ok": False, "detail": _why(e)}
     if part == "":
         root = Path(cfg["import_dir"])
         out["import"] = {"ok": root.is_dir(), "detail": tr("{n} affiche(s) indexée(s)", n=len(INDEX.local))

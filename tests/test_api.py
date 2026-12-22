@@ -1,6 +1,7 @@
 """Test de bout en bout contre un faux serveur Emby (httpx.MockTransport)."""
 import base64
 import copy
+import json
 import re
 import io
 from pathlib import Path
@@ -2108,3 +2109,119 @@ def test_home_tiles_and_history_of_one_title(env):
     # journal d'un seul titre (fiche du média)
     assert {r["item_id"] for r in client.get("/api/history?item=10").json()} == {"10"}
     assert client.get("/api/history?item=20").json() == []
+
+
+def _fake_arr():
+    """Faux Radarr et Sonarr (API v3) et faux TMDB (offres de streaming), avec leur état modifiable."""
+    st = {
+        "radarr": {"tags": [{"id": 1, "label": "keep"}], "items": [
+            {"id": 1, "title": "Dune", "year": 2021, "tmdbId": 438631, "tags": [1], "sizeOnDisk": 1000, "titleSlug": "dune-2021",
+             "path": "/m/Dune"},
+            {"id": 2, "title": "Autre", "year": 2020, "tmdbId": 999, "tags": [], "sizeOnDisk": 500, "titleSlug": "autre"}]},
+        "sonarr": {"tags": [], "items": [
+            {"id": 5, "title": "Severance", "year": 2022, "tvdbId": 371980, "tmdbId": 95396, "tags": [],
+             "statistics": {"sizeOnDisk": 2000}, "titleSlug": "severance", "path": "/s/Severance"}]},
+        "offers": {"movie/438631": ["Netflix"], "movie/999": [], "tv/95396": ["Apple TV"]},
+        "calls": [],
+    }
+
+    def handler(kind):
+        def h(req: httpx.Request) -> httpx.Response:
+            s, path = st[kind], req.url.path
+            assert req.headers["X-Api-Key"] == "k-" + kind and "k-" + kind not in str(req.url)  # clé dans l'en-tête
+            st["calls"].append((kind, req.method, path))
+            if path == "/api/v3/system/status":
+                return httpx.Response(200, json={"appName": kind.capitalize(), "version": "7.0"})
+            if path == "/api/v3/tag" and req.method == "GET":
+                return httpx.Response(200, json=s["tags"])
+            if path == "/api/v3/tag":
+                t = {"id": max([x["id"] for x in s["tags"]] + [10]) + 1, "label": json.loads(req.content)["label"]}
+                s["tags"].append(t)
+                return httpx.Response(201, json=t)
+            if path in ("/api/v3/movie", "/api/v3/series"):
+                return httpx.Response(200, json=s["items"])
+            if path.endswith("/editor"):
+                b = json.loads(req.content)
+                ids = b.get("movieIds") or b.get("seriesIds")
+                for it in s["items"]:
+                    if it["id"] in ids:
+                        tags = set(it["tags"])
+                        it["tags"] = sorted(tags | set(b["tags"]) if b["applyTags"] == "add" else tags - set(b["tags"]))
+                return httpx.Response(202, json=[])
+            return httpx.Response(404)
+        return h
+
+    def tmdb(req: httpx.Request) -> httpx.Response:
+        m = re.match(r"/3/(movie|tv)/(\d+)/watch/providers", req.url.path)
+        names = st["offers"].get(f"{m[1]}/{m[2]}", []) if m else []
+        return httpx.Response(200, json={"results": {"FR": {"flatrate": [{"provider_name": n} for n in names]}}})
+
+    return st, handler, tmdb
+
+
+def test_radarr_sonarr_tags_and_platform_tags(env, monkeypatch):
+    from app import arr, streaming, tags, tmdb
+
+    client, _tmp, _imp, calls = env
+    calls["items"]["L2"][0]["ProviderIds"] = {"Tvdb": "371980"}
+    client.post("/api/scan")  # avant Radarr et Sonarr : le scan ne lance pas de synchronisation
+    st, handler, tm = _fake_arr()
+    monkeypatch.setattr(deps, "make_arr", lambda kind, cfg=None: arr.Arr(
+        kind, f"http://{kind}:7878", "k-" + kind, transport=httpx.MockTransport(handler(kind))))
+    monkeypatch.setattr(deps, "make_tmdb", lambda cfg=None: tmdb.Tmdb("cle", transport=httpx.MockTransport(tm)))
+    config.save({"radarr_url": "http://radarr:7878", "radarr_key": "k-radarr", "sonarr_url": "http://sonarr:8989",
+                 "sonarr_key": "k-sonarr", "tmdb_key": "cle", "streaming_tags": {"netflix": "netflix", "apple": "apple", "x": "y"}})
+    try:
+        s = client.get("/api/settings").json()
+        assert s["radarr_key_set"] and "radarr_key" not in s and s["streaming_tags"] == {"netflix": "netflix", "apple": "apple"}
+        assert config.save({"sonarr_url": "javascript:alert(1)"})["sonarr_url"] == ""  # lien de la fiche : http(s) seulement
+        config.save({"sonarr_url": "http://sonarr:8989/"})
+        assert config.load()["sonarr_url"] == "http://sonarr:8989"
+        r = client.post("/api/settings/test?part=arr").json()
+        assert r["radarr"]["ok"] and r["sonarr"]["ok"] and "7.0" in r["radarr"]["detail"]
+
+        state = tags.sync()
+        assert state["error"] is None
+        # tags de plateforme posés d'après TMDB : Dune sur Netflix, Severance sur Apple TV+ ; l'autre film sans offre
+        assert [x["label"] for x in st["radarr"]["tags"]] == ["keep", "netflix"]
+        dune = st["radarr"]["items"][0]
+        assert len(dune["tags"]) == 2 and st["radarr"]["items"][1]["tags"] == []
+        assert st["sonarr"]["items"][0]["tags"] == [st["sonarr"]["tags"][0]["id"]]
+        assert {(c["tag"], c["op"]) for c in state["changes"]} == {("netflix", "+"), ("apple", "+")}
+
+        o = client.get("/api/tags").json()
+        rows = {t["label"]: t for t in o["tags"]}
+        assert rows["netflix"]["auto"] == "Netflix" and rows["keep"]["auto"] is None and rows["keep"]["count"] == 1
+        assert o["none"] == {"count": 1, "size": 500} and o["total"]["count"] == 3
+        assert [i["id"] for i in client.get("/api/items?status=all&tag=netflix").json()["items"]] == ["10"]
+        assert client.get("/api/items?status=all&tag=__none__").json()["total"] == 0  # « Autre » n'est pas dans Emby
+        assert "netflix" in client.get("/api/items?status=all").json()["tags"]
+        d = client.get("/api/items/10").json()["arr"]
+        assert d["service"] == "radarr" and d["url"] == "http://radarr:7878/movie/dune-2021" and d["tags"] == ["keep", "netflix"]
+        assert client.get("/api/home").json()["tags"]["none"]["count"] == 1
+
+        # le scan fait foi : Dune n'est plus sur Netflix → tag retiré ; Netflix retiré à la main de rien d'autre
+        st["offers"]["movie/438631"] = []
+        db.stream_put("movie:438631:FR", [])
+        state = tags.sync()
+        assert dune["tags"] == [1] and ("netflix", "-") in {(c["tag"], c["op"]) for c in state["changes"]}
+        # TMDB muet pour un titre : son tag n'est pas retiré
+        monkeypatch.setattr(streaming, "offers", lambda *a: None)
+        st["sonarr"]["items"][0]["tags"] = [st["sonarr"]["tags"][0]["id"]]
+        tags.sync()
+        assert st["sonarr"]["items"][0]["tags"]
+
+        # à la main : delete sur Severance (créé dans Sonarr), puis retiré ; un titre hors Radarr / Sonarr compté à part
+        r = client.post("/api/tags/apply", json={"items": ["20", "21"], "label": "delete", "add": True}).json()
+        assert r == {"done": 1, "missing": 1}
+        assert "delete" in [x["label"] for x in st["sonarr"]["tags"]]
+        assert "delete" in client.get("/api/items/20").json()["arr"]["tags"]
+        client.post("/api/tags/apply", json={"items": ["20"], "label": "delete", "add": False})
+        assert "delete" not in client.get("/api/items/20").json()["arr"]["tags"]
+        assert client.post("/api/tags/apply", json={"items": ["20"], "label": "Pas Bon!", "add": True}).status_code == 400
+        assert client.post("/api/tags", json={"label": "a-voir"}).json()["label"] == "a-voir"
+        assert "a-voir" in [x["label"] for x in st["radarr"]["tags"]]
+    finally:
+        config.save({"radarr_url": "", "sonarr_url": "", "streaming_tags": {}})
+        tags.sync()
+    assert db.arr_media() == [] and client.get("/api/home").json()["tags"] is None
