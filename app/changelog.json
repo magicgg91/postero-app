@@ -1,4 +1,8 @@
 {"entries": [
+ {"version": 81, "date": "2026-12-22", "items": [
+  {"kind": "fix", "text": "Radarr et Sonarr : une adresse tapée sans http:// (« radarr:7878 ») n'empêche plus l'enregistrement, et le test essaie les valeurs tapées sans attendre qu'elles soient enregistrées.", "en": "Radarr and Sonarr: an address typed without http:// (\"radarr:7878\") no longer blocks saving, and the test uses the typed values before they are saved."},
+  {"kind": "better", "text": "Un bouton « Tester » pour Radarr et un pour Sonarr ; message clair quand l'adresse mène à une autre page (sous-dossier oublié, proxy avec connexion).", "en": "One \"Test\" button for Radarr and one for Sonarr, with a clear message when the address leads to another page (missing sub-folder, proxy with login)."}
+ ]},
  {"version": 80, "date": "2026-12-22", "items": [
   {"kind": "new", "text": "Tags Radarr et Sonarr : une page Tags (nombre de titres et taille par tag, titres sans aucun tag), un filtre par tag dans la Médiathèque, les tags dans la fiche d'un média, à ajouter ou retirer d'un clic.", "en": "Radarr and Sonarr tags: a Tags page (titles and size per tag, titles with no tag), a tag filter in the library, and tags on the media page, added or removed in one click."},
   {"kind": "new", "text": "Sélection de plusieurs titres dans Films, Séries ou Collections pour leur ajouter ou retirer un tag en une fois.", "en": "Select several titles in Movies, Series or Collections to add or remove a tag on all of them at once."},

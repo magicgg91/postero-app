@@ -148,6 +148,15 @@ def tmdb_languages(value) -> str:
     return ",".join(out) or TMDB_LANGUAGES
 
 
+def arr_url(value) -> str:
+    """Adresse de Radarr ou de Sonarr : http:// ajouté s'il manque (« radarr:7878 »), sans / final. Reprise en lien
+    dans la fiche d'un titre : tout ce qui n'est pas une adresse http ou https est refusé (chaîne vide)."""
+    v = str(value or "").strip().rstrip("/")
+    if v and not re.match(r"[a-z][a-z0-9+.-]*://", v, re.I):
+        v = "http://" + v
+    return v if re.fullmatch(r"https?://[^\s\"'<>]+", v, re.I) else ""
+
+
 def tag_label(value) -> str:
     """Nom de tag accepté par Radarr et Sonarr : minuscules, chiffres et tirets, 40 caractères au plus."""
     v = str(value or "").strip().lower().replace(" ", "-")
@@ -175,9 +184,8 @@ def _clean(key, value):
         return "\n".join(u.strip() for u in str(value).splitlines() if u.strip())
     if key == "tpdb_cookie":
         return str(value).replace("\n", " ").replace("\r", " ").strip()
-    if key in ("radarr_url", "sonarr_url"):  # repris en lien dans la fiche : http ou https seulement
-        v = str(value).strip().rstrip("/")
-        return v if re.match(r"https?://[^\s\"'<>]+$", v) else ""
+    if key in ("radarr_url", "sonarr_url"):
+        return arr_url(value)
     if key == "streaming_country":
         v = str(value).strip().upper()
         return v if re.fullmatch(r"[A-Z]{2}", v) else "FR"
