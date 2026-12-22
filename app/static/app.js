@@ -121,7 +121,7 @@ function setTab(tab) {
   if (tab === "settings") { openSub(wide.matches ? pcPart : null, false); guard(loadSettings)(); guard(loadAbout)(); }
   if (tab === "import") guard(loadImportInfo)();
   if (tab === "lot") guard(loadLot)();
-  if (tab === "tags") guard(loadTags)();
+  if (tab === "tags") { setTab("settings"); openSub("set-tags"); return; }  // ancienne page Tags (liens gardés)
   if (tab === "posters") guard(loadPosters)();
   if (tab === "stats") { guard(loadStats)(); guard(loadCoverage)(); }
   if (tab === "stream") guard(loadStream)();
@@ -3696,6 +3696,7 @@ function onSubOpen(id) {
   $("#set-head-back").hidden = id !== "set-news";
   if (id === "set-about") renderAbout();
   if (id === "set-models") guard(renderModels)();
+  if (id === "set-tags") guard(loadTags)();
   if (id === "set-news" && NEWS) {
     renderNews();
     if (NEWS.latest > NEWS.seen) guard(markNews)({ seen: NEWS.latest });  // la page est lue : bandeau et pastilles s'en vont
@@ -4214,8 +4215,6 @@ function renderMenuCounts(h) {
   const total = (h.types.Movie || 0) + (h.types.Series || 0) + (h.types.BoxSet || 0);
   $('#nav [data-list="lib"] .n').textContent = total ? fmt(total) : "";
   // Tags : l'entrée n'apparaît qu'avec Radarr ou Sonarr ; le nombre est celui des titres sans aucun tag.
-  $('#nav [data-tab="tags"]').hidden = !h.tags;
-  $('#nav [data-tab="tags"] .n').textContent = h.tags?.none.count ? fmt(h.tags.none.count) : "";
 }
 async function refreshMenuCounts() { renderMenuCounts(await api("/api/home")); }
 // Page Affiches : l'état des affiches (chaque tuile ouvre la Médiathèque filtrée) et les outils.
@@ -4276,7 +4275,7 @@ async function loadHome() {
       go: () => goList("", "all", false, { tag: NO_TAG }) }),
     h.tags.delete ? homeTile({ label: L("À supprimer"), n: h.tags.delete.count, tone: "warn", detail: L`Tag delete · ${size(h.tags.delete.size)}`,
       go: () => goList("", "all", false, { tag: "delete" }) }) : "",
-    homeTile({ label: L("Radarr et Sonarr"), n: h.tags.total.count, detail: L`Titres suivis · ${size(h.tags.total.size)}`, go: () => setTab("tags") }),
+    homeTile({ label: L("Radarr et Sonarr"), n: h.tags.total.count, detail: L`Titres suivis · ${size(h.tags.total.size)}`, go: () => openTagSettings() }),
   ].filter(Boolean) : [];
   $("#home-groups").replaceChildren(group(L("Médiathèque"), lib), group(L("À faire"), todo), group(L("Affiches"), done), group(L("Tags"), tg));
   // Affiches par statut : une barre segmentée, sa légende donne les nombres (la couleur n'est jamais seule).
@@ -4716,7 +4715,6 @@ function renderTags(o) {
     : o.running ? L("Lecture de Radarr et Sonarr en cours…")
     : [L("Radarr et Sonarr"), nt(o.tags.length, "{n} tag", "{n} tags"), s.at ? L`relus ${lowerDay(ago(s.at))}` : L("pas encore relus")].join(" · ");
   $("#tags-sync").disabled = !on || o.running;
-  $("#tags-new").disabled = !on;
   if (!on) {
     $("#tags-body").replaceChildren(el("p", { class: "muted" }, L("Renseignez l'adresse et la clé de Radarr ou de Sonarr dans les Réglages."), " ",
       el("button", { type: "button", class: "link", onclick: () => guard(openConn)("radarr") }, L("Ouvrir les réglages"))));
@@ -4763,20 +4761,17 @@ function renderTags(o) {
     el("thead", {}, el("tr", {}, el("th", { scope: "col" }, L("Tag")), el("th", { scope: "col", class: "num" }, L("Titres")),
       el("th", { scope: "col", class: "num" }, L("Taille")), el("th", { scope: "col" }, el("span", { class: "sr-only" }, L("Actions"))))),
     el("tbody", {}, ...o.tags.map(row)));
-  const note = el("p", { class: "muted tags-note" }, L("Pour poser ou retirer un tag sur des titres : choisissez-les dans la Médiathèque, puis « Tags »."),
+  const note = el("p", { class: "muted tags-note" }, L("Pour poser ou retirer un tag : sélection de la Médiathèque ou fiche d'un titre ; un nom nouveau crée le tag."),
     o.tags.some((t) => t.auto) ? el("span", {}, " ", ICO_STREAM(), " ", L("Tag de plateforme : posé et retiré par le scan d'après la dispo en streaming.")) : "",
     s.error ? el("span", { class: "err" }, " ", s.error) : "");
   $("#tags-body").replaceChildren(o.tags.length ? el("div", { class: "tags-wrap" }, table) : el("p", { class: "muted" }, L("Aucun tag.")), note);
-  if (o.running) setTimeout(() => { if (document.body.dataset.tab === "tags") guard(loadTags)(); }, 3000);
+  if (o.running) setTimeout(() => { if ($("#tab-settings").dataset.sub === "set-tags") guard(loadTags)(); }, 3000);
+}
+function openTagSettings() {
+  if (document.body.dataset.tab !== "settings") setTab("settings");
+  openSub("set-tags");
 }
 $("#tags-sync").addEventListener("click", guard(async () => renderTags(await api("/api/tags/sync", { method: "POST" }))));
-$("#tags-new").addEventListener("click", guard(async () => {
-  const v = prompt(L("Nom du nouveau tag (minuscules, chiffres et tirets)"));
-  if (!v) return;
-  const o = await api("/api/tags", { method: "POST", json: { label: v } });
-  toast(L`Tag ${o.label} créé`, true);
-  renderTags(o);
-}));
 
 // Réglages > Streaming : une ligne par plateforme, une case « abonné » et le tag posé (son nom par défaut).
 const PLATFORMS = { netflix: "Netflix", prime: "Prime Video", disney: "Disney+", apple: "Apple TV+", canal: "Canal+", paramount: "Paramount+", max: "Max" };

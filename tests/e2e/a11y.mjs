@@ -183,7 +183,9 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await audit(page, `${tag}, Statistiques filtrées`);
 
     await page.goto(BASE + "/");
-    await menu("[data-tab=tags]");  // page Tags (faux Radarr) : la liste, puis un renommage ouvert
+    await menu("[data-tab=settings]");  // Réglages › Tags (faux Radarr) : la liste, puis un renommage ouvert
+    await page.waitForTimeout(200);
+    await visible(page, "[data-go=set-tags]").click();
     await page.waitForSelector("#tags-body .tags-table");
     await audit(page, `${tag}, Tags`);
     await page.click('#tags-body button[aria-label$=" keep"].tg-btn');

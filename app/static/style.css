@@ -1340,6 +1340,8 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
 
 /* --- Tags Radarr et Sonarr (étape 2) ------------------------------------------------------------- */
 .tags-act { display:flex; gap:8px; }
+.tags-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
+.tags-head p { margin:0; }
 .tags-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:14px; background:var(--card); }
 .tags-table { width:100%; border-collapse:collapse; font-size:14px; }
 .tags-table th, .tags-table td { padding:10px 14px; text-align:left; border-bottom:1px solid var(--line); white-space:nowrap; }

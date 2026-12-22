@@ -1556,7 +1556,8 @@
   "{n} épisode": "{n} episode",
   "{n} épisodes": "{n} episodes",
   "Écrite dans": "Written to",
-  "Épisodes": "Episodes"
+  "Épisodes": "Episodes",
+  "Pour poser ou retirer un tag : sélection de la Médiathèque ou fiche d'un titre ; un nom nouveau crée le tag.": "To add or remove a tag: Library selection or a title's sheet; a new name creates the tag."
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
