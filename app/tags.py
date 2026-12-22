@@ -61,7 +61,7 @@ def index(by_id: dict) -> dict[str, dict]:
             continue
         if m:
             tn = names.get(m["service"], {})
-            out[it["id"]] = {"service": m["service"], "arr_id": m["arr_id"], "size": m["size"], "slug": m["slug"],
+            out[it["id"]] = {"service": m["service"], "arr_id": m["arr_id"], "size": m["size"], "slug": m["slug"], "tmdb": m["tmdb"],
                              "tags": sorted(tn.get(str(t), str(t)) for t in m["tags"])}
     return out
 
@@ -103,10 +103,11 @@ def overview() -> dict:
             "sync": db.meta_get("tags_sync") or {}, "running": LOCK.locked()}
 
 
-def _platform_tags(cfg: dict, service: str, arr: Arr, media: list[dict], tm) -> list[dict]:
-    """Pose et retire les tags de plateforme d'un service ; renvoie les changements faits."""
+def _platform_tags(cfg: dict, service: str, arr: Arr, media: list[dict], sources: list) -> list[dict]:
+    """Pose et retire les tags de plateforme d'un service ; renvoie les changements faits. sources : [(nom, client)]
+    de la dispo en streaming (TMDB, Seerr)."""
     mapping = cfg.get("streaming_tags") or {}
-    if not mapping or tm is None:
+    if not mapping or not sources:
         return []
     country = cfg.get("streaming_country") or "FR"
     want: dict[str, set[int]] = {label: set() for label in mapping.values()}
@@ -116,7 +117,7 @@ def _platform_tags(cfg: dict, service: str, arr: Arr, media: list[dict], tm) -> 
             return []
         if not m["tmdb"]:
             continue
-        names = streaming.offers(tm, _KIND[service], m["tmdb"], country)
+        names = streaming.offers([c for _, c in sources], _KIND[service], m["tmdb"], country)
         if names is None:
             continue
         known.add(m["id"])
@@ -124,7 +125,7 @@ def _platform_tags(cfg: dict, service: str, arr: Arr, media: list[dict], tm) -> 
             if p in mapping:
                 want[mapping[p]].add(m["id"])
     if media and not known:
-        raise UserError(tr("TMDB ne répond pas : tags de plateforme inchangés"))
+        raise UserError(tr("{src} : pas de réponse, tags de plateforme inchangés", src=" / ".join(n for n, _ in sources)))
     titles = {m["id"]: m["title"] for m in media}
     changes = []
     for label, ids in want.items():
@@ -155,14 +156,9 @@ def sync() -> dict:
     cfg = config.load()
     t0, changes, errors = time.time(), [], []
     names = labels()
-    tm = None
-    if cfg.get("streaming_tags") and cfg.get("tmdb_key"):
-        try:
-            tm = deps.make_tmdb(cfg)
-        except (ValueError, httpx.HTTPError):
-            tm = None
-    if cfg.get("streaming_tags") and tm is None:
-        errors.append(tr("Tags de plateforme : clé TMDB à renseigner (Réglages › Connexions)"))
+    sources = deps.stream_sources(cfg) if cfg.get("streaming_tags") else []
+    if cfg.get("streaming_tags") and not sources:
+        errors.append(tr("Tags de plateforme : TMDB ou Seerr à connecter (Réglages › Connexions)"))
     for service in SERVICES:
         if service not in configured(cfg):
             db.arr_clear(service)
@@ -172,7 +168,7 @@ def sync() -> dict:
             arr = make(service, cfg)
             media = arr.media()
             try:
-                changes += _platform_tags(cfg, service, arr, media, tm)
+                changes += _platform_tags(cfg, service, arr, media, sources)
             except (ValueError, httpx.HTTPError) as e:
                 errors.append(f"{SERVICES[service]} : {_why(e)}")
             names[service] = {str(k): v for k, v in arr.tags().items()}

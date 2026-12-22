@@ -12,7 +12,7 @@ import httpx
 from fastapi import HTTPException, Request
 
 from . import config, db, fanart, i18n
-from .arr import Arr
+from .arr import Arr, Seerr
 from .emby import Emby
 from .plex import Plex
 from .tmdb import Tmdb
@@ -44,6 +44,25 @@ def make_arr(kind: str, cfg: dict | None = None) -> Arr:
     """Client Radarr ou Sonarr (Réglages > Radarr et Sonarr)."""
     cfg = cfg or config.load()
     return Arr(kind, cfg[kind + "_url"], cfg[kind + "_key"])
+
+
+def make_seerr(cfg: dict | None = None) -> Seerr:
+    """Client Seerr (Réglages › Connexions) : seconde source de la dispo en streaming."""
+    cfg = cfg or config.load()
+    return Seerr(cfg["seerr_url"], cfg["seerr_key"])
+
+
+def stream_sources(cfg: dict) -> list[tuple[str, object]]:
+    """Sources de la dispo en streaming, dans l'ordre : TMDB (clé renseignée), puis Seerr (adresse et clé)."""
+    out: list[tuple[str, object]] = []
+    for name, ok, make in (("TMDB", cfg.get("tmdb_key"), make_tmdb),
+                           ("Seerr", cfg.get("seerr_url") and cfg.get("seerr_key"), make_seerr)):
+        if ok:
+            try:
+                out.append((name, make(cfg)))
+            except (ValueError, httpx.HTTPError):
+                pass
+    return out
 
 
 def make_tmdb(cfg: dict | None = None) -> Tmdb:

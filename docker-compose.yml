@@ -42,6 +42,8 @@ services:
       # RADARR_API_KEY: ""
       # SONARR_URL: ""
       # SONARR_API_KEY: ""
+      # SEERR_URL: ""        # Seerr (dispo en streaming, après TMDB), facultatif
+      # SEERR_API_KEY: ""
       # Optionnel : dossiers à laisser de côté, séparés par « ; » (en plus de ceux des Réglages).
       # Un nom de dossier (cherché à n'importe quel niveau) ou un chemin complet sur le serveur ; majuscules ignorées.
       # EXCLUDE_DIRS: "Specials;/mnt/nas/films/Enfants"

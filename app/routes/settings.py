@@ -6,7 +6,7 @@ import httpx
 from fastapi import APIRouter, Body
 
 from .. import changelog, config, db, deps, i18n, tags, tpdb
-from ..arr import SERVICES
+from ..arr import NAMES, PORTS, SERVICES
 from ..catalog import _public, _read_libraries, _why
 from ..deps import _detect_other
 from ..errors import UserError
@@ -58,17 +58,19 @@ def put_settings(patch: dict):
     if "import_dir" in patch:
         INDEX.build(cfg["import_dir"])
     # Radarr, Sonarr ou les plateformes changés : titres et tags relus tout de suite, sans attendre le scan
-    keys = ("radarr_url", "radarr_key", "sonarr_url", "sonarr_key", "streaming_tags", "streaming_country")
+    keys = ("radarr_url", "radarr_key", "sonarr_url", "sonarr_key", "streaming_tags", "streaming_country",
+            "seerr_url", "seerr_key")
     if any(before.get(k) != cfg.get(k) for k in keys):
         tags.start()
     return _public(cfg)
 
 
 # Réglages › Connexions : un service par ligne, testé seul ; « Tout tester » passe sur ceux qui sont renseignés.
-CONN = ("emby", "radarr", "sonarr", "tmdb", "fanart")
-FORGET = {"radarr": ("radarr_url", "radarr_key"), "sonarr": ("sonarr_url", "sonarr_key"),
+CONN = ("emby", "radarr", "sonarr", "seerr", "tmdb", "fanart")
+FORGET = {"radarr": ("radarr_url", "radarr_key"), "sonarr": ("sonarr_url", "sonarr_key"), "seerr": ("seerr_url", "seerr_key"),
           "tmdb": ("tmdb_key",), "fanart": ("fanart_key",)}
-TYPED = ("emby_url", "emby_key", "tmdb_key", "fanart_key", "radarr_url", "radarr_key", "sonarr_url", "sonarr_key")
+TYPED = ("emby_url", "emby_key", "tmdb_key", "fanart_key", "radarr_url", "radarr_key", "sonarr_url", "sonarr_key",
+         "seerr_url", "seerr_key")
 
 
 def _typed(cfg: dict, typed: dict | None) -> dict:
@@ -83,7 +85,7 @@ def _typed(cfg: dict, typed: dict | None) -> dict:
             if v:
                 cfg[k] = v
         else:
-            cfg[k] = config.arr_url(v) if k in ("radarr_url", "sonarr_url") else v.rstrip("/")
+            cfg[k] = config.arr_url(v) if k in ("radarr_url", "sonarr_url", "seerr_url") else v.rstrip("/")
     return cfg
 
 
@@ -117,12 +119,9 @@ def _test_key(make, cfg: dict) -> dict:
         return {"ok": False, "detail": _why(e)}
 
 
-ARR_PORTS = {"radarr": 7878, "sonarr": 8989}
-
-
 def _test_arr(k: str, cfg: dict) -> dict:
     try:
-        info = deps.make_arr(k, cfg).ping()
+        info = (deps.make_seerr(cfg) if k == "seerr" else deps.make_arr(k, cfg)).ping()
         return {"ok": True, "detail": f"{info['name']} {info['version']}".strip()}
     except (ValueError, httpx.HTTPError) as e:
         detail = _why(e)
@@ -132,7 +131,7 @@ def _test_arr(k: str, cfg: dict) -> dict:
             url = None
         # Adresse sans port qui ne répond pas : souvent le port oublié (http://192.168.1.10 au lieu de :7878)
         if isinstance(e, httpx.ConnectError | httpx.TimeoutException) and url is not None and url.host and url.port is None:
-            detail = tr("{why} : port oublié ? ({name} : {port} par défaut)", why=detail, name=SERVICES[k], port=ARR_PORTS[k])
+            detail = tr("{why} : port oublié ? ({name} : {port} par défaut)", why=detail, name=NAMES[k], port=PORTS[k])
         return {"ok": False, "detail": detail}
 
 
@@ -160,8 +159,8 @@ def test_settings(part: str = "", kind: str = "", typed: dict | None = Body(None
             out["fanart"] = {"ok": False, "detail": tr("clé à renseigner")}
         elif cfg["fanart_key"] and (cfg["fanart_enabled"] or one):
             out["fanart"] = _test_key(deps.make_fanart, cfg)
-    if part in ("", "arr", *SERVICES):
-        for k in [part] if part in SERVICES else SERVICES:
+    if part in ("", "arr", "seerr", *SERVICES):
+        for k in [part] if part in NAMES else [*SERVICES, "seerr"] if part == "" else SERVICES:
             if not (cfg[k + "_url"] or cfg[k + "_key"]):
                 if part:
                     out[k] = {"ok": False, "detail": tr("adresse et clé à renseigner")}
@@ -205,6 +204,7 @@ def connections():
         ok = k in counts and not err.startswith(name) and f"; {name}" not in err
         out[k] = {"set": bool(cfg[k + "_url"] and cfg[k + "_key"]), "url": cfg[k + "_url"],
                   "read": sync.get("at") if ok else None, "count": counts.get(k, 0)}
+    out["seerr"] = {"set": bool(cfg["seerr_url"] and cfg["seerr_key"]), "url": cfg["seerr_url"]}
     for k in CONN:
         out[k]["last"] = last.get(k)
     return out

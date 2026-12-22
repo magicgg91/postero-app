@@ -1,4 +1,11 @@
 {"entries": [
+ {"version": 85, "date": "2026-12-22", "items": [
+  {"kind": "new", "text": "Page Streaming : les titres dispo sur vos abonnements, par plateforme, du plus gros au plus petit, avec la place récupérable.", "en": "Streaming page: titles available on your subscriptions, per platform, largest first, with the recoverable space."},
+  {"kind": "new", "text": "Place récupérable : titres dispo sur un abonnement ou portant un tag inclus (delete), sauf ceux qui portent un tag exclu (keep) ; règles et aperçu dans Réglages › Streaming, courbe dans l'historique des Statistiques.", "en": "Recoverable space: titles available on a subscription or carrying an included tag (delete), except those carrying an excluded tag (keep); rules and preview in Settings › Streaming, curve in the Statistics history."},
+  {"kind": "new", "text": "Seerr dans Réglages › Connexions : il prend le relais de TMDB pour la dispo en streaming.", "en": "Seerr in Settings › Connections: it takes over from TMDB for streaming availability."},
+  {"kind": "new", "text": "Scan automatique : planning personnalisé au format cron (ex. « 0 4 * * * », tous les jours à 4 h).", "en": "Automatic scan: custom cron schedule (e.g. \"0 4 * * *\", every day at 4 am)."},
+  {"kind": "fix", "text": "Le bandeau « Postero a été mis à jour » s'affiche sur l'Accueil, et non plus sur la liste des titres.", "en": "The \"Postero has been updated\" banner now shows on the Home page, no longer on the title list."}
+ ]},
  {"version": 84, "date": "2026-12-22", "items": [
   {"kind": "new", "text": "Page Statistiques : médiathèques, résolution, codecs vidéo et audio, langues audio et plateformes, en taille ou en nombre, pour les films, les séries ou tout.", "en": "Statistics page: libraries, resolution, video and audio codecs, audio languages and platforms, by size or count, for movies, series or both."},
   {"kind": "new", "text": "Historique : un relevé par jour à chaque scan, courbe sur 30 jours, 12 mois ou tout.", "en": "History: one reading a day at each scan, curve over 30 days, 12 months or everything."},
