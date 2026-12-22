@@ -117,12 +117,23 @@ def _test_key(make, cfg: dict) -> dict:
         return {"ok": False, "detail": _why(e)}
 
 
+ARR_PORTS = {"radarr": 7878, "sonarr": 8989}
+
+
 def _test_arr(k: str, cfg: dict) -> dict:
     try:
         info = deps.make_arr(k, cfg).ping()
         return {"ok": True, "detail": f"{info['name']} {info['version']}".strip()}
     except (ValueError, httpx.HTTPError) as e:
-        return {"ok": False, "detail": _why(e)}
+        detail = _why(e)
+        try:
+            url = httpx.URL(cfg.get(f"{k}_url") or "")
+        except httpx.InvalidURL:
+            url = None
+        # Adresse sans port qui ne répond pas : souvent le port oublié (http://192.168.1.10 au lieu de :7878)
+        if isinstance(e, httpx.ConnectError | httpx.TimeoutException) and url is not None and url.host and url.port is None:
+            detail = tr("{why} : port oublié ? ({name} : {port} par défaut)", why=detail, name=SERVICES[k], port=ARR_PORTS[k])
+        return {"ok": False, "detail": detail}
 
 
 @router.post("/api/settings/test")

@@ -2401,3 +2401,19 @@ def test_statistiques_et_analyse_des_fichiers(env, monkeypatch):
     days = [p["day"] for p in db.history_points()]
     assert len(days) == len(set(days))  # un relevé par jour
     db.meta_set("analysis", None)
+
+
+def test_arr_port_oublie(env, monkeypatch):
+    """Adresse sans port qui ne répond pas : le message suggère le port par défaut du service."""
+    from app import arr
+    client, *_ = env
+
+    def refuse(r):
+        raise httpx.ConnectError("refused", request=r)
+    monkeypatch.setattr(deps, "make_arr", lambda kind, cfg=None: arr.Arr(kind, (cfg or config.load())[f"{kind}_url"], "k",
+                                                                          transport=httpx.MockTransport(refuse)))
+    r = client.post("/api/settings/test?part=radarr", json={"radarr_url": "http://192.168.10.34", "radarr_key": "k"}).json()
+    assert r["radarr"]["ok"] is False and "port oublié ? (Radarr : 7878" in r["radarr"]["detail"]
+    r = client.post("/api/settings/test?part=sonarr", json={"sonarr_url": "http://192.168.10.34:8989", "sonarr_key": "k"}).json()
+    assert "port oublié" not in r["sonarr"]["detail"]
+    db.meta_set("conn_tests", None)

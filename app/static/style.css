@@ -1357,6 +1357,7 @@ body.selecting .tile[aria-pressed="true"]::after { content:"✓"; position:absol
   align-items:center; gap:1px 12px; padding:10px 12px; border-top:1px solid var(--line); }
 .cx-row.on { background:color-mix(in srgb, var(--accent) 9%, transparent); box-shadow:inset 3px 0 0 var(--accent); }
 .cx-row:not(.soon) { cursor:pointer; }
+.cx-row.on .cx-tbtn { visibility:hidden; }  /* bloc ouvert : son « Tester » (valeurs tapées) suffit */
 .cx-row:not(.soon):not(.on):hover { background:color-mix(in srgb, var(--text) 4%, transparent); }
 .cx-dot { grid-area:dot; width:9px; height:9px; border-radius:50%; background:var(--line); }
 .cx-dot.ok { background:var(--ok); } .cx-dot.ko { background:var(--err); } .cx-dot.info { background:var(--info); }
