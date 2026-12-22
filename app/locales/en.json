@@ -460,7 +460,8 @@
   "Par : API": "By: API",
   "7 jours": "7 days",
   "Couverture des affiches": "Poster coverage",
-  "Type": "Type"
+  "Type": "Type",
+  "Copier": "Copy"
  },
  "same": [
   "1500 px",
@@ -492,7 +493,8 @@
   "postero",
   "http://seerr:5055",
   "Action",
-  "tag…"
+  "tag…",
+  "Seerr"
  ],
  "js": {
   " (dossier introuvable pour l'outil)": " (folder not found by Postero)",
@@ -1524,7 +1526,37 @@
   "Taille par titre": "Size per title",
   "Décennie": "Decade",
   "Note du public": "Audience rating",
-  "Genres": "Genres"
+  "Genres": "Genres",
+  " Mb/s": " Mb/s",
+  "+{0}": "+{0}",
+  "Audio": "Audio",
+  "Autres fichiers": "Other files",
+  "Chemin copié": "Path copied",
+  "Durée": "Runtime",
+  "Fichiers": "Files",
+  "Illisible": "Unreadable",
+  "Langues": "Languages",
+  "Non réglée": "Not set",
+  "OK": "OK",
+  "Pas encore analysé": "Not analysed yet",
+  "Saison {0}": "Season {0}",
+  "Saisons et épisodes": "Seasons and episodes",
+  "Spéciaux": "Specials",
+  "Tout déplier": "Expand all",
+  "Tout replier": "Collapse all",
+  "Vidéo": "Video",
+  "ajouté le {0}": "added {0}",
+  "cible {0}": "target {0}",
+  "{0} : saison {1}": "{0}: season {1}",
+  "{0} h {1}": "{0} h {1}",
+  "{0} min": "{0} min",
+  "{0} à {1}": "{0} to {1}",
+  "{n} trop gros": "{n} too large",
+  "{n} ép.": "{n} ep.",
+  "{n} épisode": "{n} episode",
+  "{n} épisodes": "{n} episodes",
+  "Écrite dans": "Written to",
+  "Épisodes": "Episodes"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

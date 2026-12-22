@@ -67,6 +67,11 @@ class Emby:
     def ping(self) -> dict:
         return self._get("/System/Info").json()
 
+    def server_id(self) -> str | None:
+        """Identifiant du serveur, pour les liens « Ouvrir dans Emby » (ou Jellyfin) de la fiche du média."""
+        info = self._get("/System/Info/Public").json()
+        return str(info.get("Id") or "") or None if isinstance(info, dict) else None
+
     def libraries(self) -> list[dict]:
         """Médiathèques (/Library/VirtualFolders), chacune avec son identifiant (ItemId). Jellyfin 13 ne le donne
         plus dans cette liste (vu chez un ami de Guillaume le 11 décembre 2026 : seulement Name, CollectionType et

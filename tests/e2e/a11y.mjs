@@ -141,6 +141,18 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.keyboard.press("Escape");
     await page.waitForSelector("#media:not([open])", { state: "attached" });
 
+    // Fiche d'une série (fichiers analysés) : tuiles, puis une saison dépliée en épisodes, sans débordement
+    await page.evaluate(() => openMedia("502"));
+    await page.waitForSelector("#media[open] #mf-files:not([hidden]) .mf-srow");
+    if (await page.locator("#mf-tiles .mf-tile").count() !== 8) problems.push(`${tag} : la fiche de la série n'a pas ses 8 tuiles`);
+    await page.locator("#mf-files .mf-srow").last().click();
+    await page.waitForSelector("#mf-files .mf-eps .mf-ep");
+    const over = await page.evaluate(() => { const m = document.querySelector("#media"); return m.scrollWidth > m.clientWidth + 1; });
+    if (over) problems.push(`${tag} : la fiche de la série déborde en largeur`);
+    await audit(page, `${tag}, fiche d'une série`);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("#media:not([open])", { state: "attached" });
+
     await page.goto(BASE + "/?status=all&badges=1");  // panneau des badges de qualité à refaire
     await page.waitForSelector("#badges-panel:not([hidden])");
     await audit(page, `${tag}, badges à refaire`);

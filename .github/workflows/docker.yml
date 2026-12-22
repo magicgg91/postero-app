@@ -1,5 +1,7 @@
 # Image Docker construite à chaque fusion sur main (et sur les tags de version v…), publiée sur
-# ghcr.io/magicgg91/postero-app. Seul le GITHUB_TOKEN du workflow sert (droit packages: write).
+# ghcr.io/magicgg91/postero-app, en amd64 seulement (22 décembre 2026 : l'arm64 émulé prenait l'essentiel du temps ;
+# il est construit à part, sans bloquer, par docker-arm64.yml). La publication reprend le cache de l'image d'essai.
+# Seul le GITHUB_TOKEN du workflow sert (droit packages: write).
 # Avant la publication : scan de l'image (Trivy), qui bloque sur une faille critique corrigeable.
 # L'image publiée porte sa liste de composants (SBOM) et sa provenance (attestations BuildKit).
 # Actions épinglées par empreinte de commit (version en commentaire) ; Dependabot les tient à jour.
@@ -27,7 +29,6 @@ jobs:
       # Le dossier .git récupéré ici donne le commit installé (étape « commit » du Dockerfile) :
       # « À propos » et la recherche d'une nouvelle version restent justes.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # Image d'essai (amd64), chargée localement pour le scan ; le cache sert ensuite à la publication.
       - name: Image à scanner
@@ -62,7 +63,7 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

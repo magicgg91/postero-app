@@ -2,6 +2,7 @@
 en taille ou en nombre, et historique relevé à chaque scan. Données : analysis (fiches techniques), Radarr et Sonarr
 (taille quand les fichiers ne sont pas analysés), offres de streaming gardées par la synchronisation des tags."""
 import json
+import re
 import time
 from collections import Counter
 
@@ -386,3 +387,91 @@ def snapshot() -> dict:
     now = time.time()
     db.history_put(time.strftime("%Y-%m-%d", time.localtime(now)), now, data)
     return data
+
+
+# --- Fiche du média (maquette B du 22 décembre 2026) : la fiche technique de chaque fichier, par saison ---------------
+_SE = re.compile(r"[Ss](\d{1,2})[ ._-]?[Ee](\d{1,3})")
+_SEASON_DIR = re.compile(r"(?:season|saison|staffel|temporada|stagione)[ ._-]*(\d{1,3})", re.I)
+
+
+def season_episode(path: str) -> tuple[int | None, int | None]:
+    """Saison et épisode d'un fichier d'après son nom (S01E02), sinon la saison d'après son dossier (Season 1)."""
+    name = path.replace("\\", "/").rsplit("/", 1)[-1]
+    m = _SE.search(name)
+    if m:
+        return int(m.group(1)), int(m.group(2))
+    m = _SEASON_DIR.search(path.replace("\\", "/").rsplit("/", 1)[0].rsplit("/", 1)[-1])
+    return (int(m.group(1)), None) if m else (None, None)
+
+
+def _range(values) -> list:
+    vs = [v for v in values if v]
+    return [min(vs), max(vs)] if vs else []
+
+
+def _summary(fs: list[dict]) -> dict:
+    """Résumé d'un groupe de fichiers : la valeur la plus fréquente, les autres avec leur nombre de fichiers ; langues
+    et sous-titres : toutes celles des fichiers ; taille et durée : le total ; taille attendue : fichiers trop gros."""
+    out: dict = {"count": len(fs), "size": sum(f["size"] or 0 for f in fs),
+                 "duration": sum(f.get("duration") or 0 for f in fs) or None,
+                 "bitrate": _range(f.get("bitrate") for f in fs),
+                 "langs": sorted(set().union(*(set(f.get("langs") or []) for f in fs))),
+                 "subs": sorted(set().union(*(set(f.get("subs") or []) for f in fs))),
+                 "over": sum(1 for f in fs if f.get("fit") == "over"), "judged": sum(1 for f in fs if f.get("fit")),
+                 "excess": sum(f.get("excess") or 0 for f in fs)}
+    for k in ("res", "hdr", "vcodec", "acodec", "version"):
+        c = Counter(f.get(k) for f in fs if f.get(k))
+        top = c.most_common(1)[0][0] if c else None
+        out[k] = top
+        out[k + "_other"] = [[v, n] for v, n in c.most_common() if v != top]
+    return out
+
+
+def media_files(it: dict, cfg: dict) -> dict | None:
+    """Fichiers d'un film ou d'une série avec leur fiche technique (analyse des fichiers), triés par saison et épisode ;
+    le résumé de tout le titre et de chaque saison. Sans analyse : la fiche lue par le serveur multimédia (films)."""
+    if it["type"] not in ("Movie", "Series"):
+        return None
+    kind = "movie" if it["type"] == "Movie" else "episode"
+    targets = cfg.get("size_targets") or {}
+    rows = db.files_by_item().get(it["id"], [])
+    files = []
+    for r in rows:
+        t = r["tech"] or {}
+        ok = bool(r["tech"]) and "error" not in t
+        s, e = season_episode(r["path"]) if kind == "episode" else (None, None)
+        f = {"path": r["path"], "size": r["size"], "season": s, "episode": e, "analysed": ok,
+             "error": t.get("error") if r["tech"] and not ok else None}
+        if ok:
+            f.update({k: t.get(k) for k in ("res", "vcodec", "acodec", "duration", "bitrate")})
+            f["hdr"] = t.get("hdr") or ("SDR" if t.get("res") else None)
+            f["langs"] = sorted(analysis.lang_codes(t.get("langs")))
+            f["subs"] = sorted(analysis.lang_codes(t.get("subs")))
+            f["version"] = analysis.langs_simple(t.get("langs"))
+            f["fit"], f["excess"] = fit([(t.get("res"), t.get("vcodec"), r["size"] or 0)], kind, targets)
+            cell = (targets.get(kind) or {}).get(f"{t.get('res')}|{t.get('vcodec')}")
+            f["target"] = int(cell * 1e9) if cell is not None else None
+        files.append(f)
+    files.sort(key=lambda f: (f["season"] is None, f["season"] or 0, f["episode"] is None, f["episode"] or 0, f["path"]))
+    done = [f for f in files if f["analysed"]]
+    out: dict = {"files": files, "analysed": len(done), "summary": _summary(done) if done else None, "seasons": []}
+    if done:
+        out["summary"]["size"] = sum(f["size"] or 0 for f in files)  # tous les fichiers, analysés ou non
+    if not done:
+        try:
+            raw = json.loads(it.get("tech") or "{}") if it.get("tech") else {}
+        except ValueError:
+            raw = {}
+        if raw:  # fiche du serveur multimédia (films, sans analyse) : pas de taille ni de durée
+            langs = sorted(analysis.lang_codes(raw.get("langs")))
+            out["summary"] = {**_summary([]), "count": 0, "size": 0, "res": raw.get("res"), "vcodec": raw.get("vcodec"),
+                              "acodec": raw.get("acodec"), "hdr": raw.get("hdr") or ("SDR" if raw.get("res") else None),
+                              "langs": langs, "version": analysis.langs_simple(raw.get("langs")), "from_server": True}
+    if kind == "episode":
+        groups: dict = {}
+        for f in files:
+            groups.setdefault(f["season"], []).append(f)
+        out["seasons"] = [{**_summary([f for f in g if f["analysed"]]), "season": s, "files": len(g),
+                           "size": sum(f["size"] or 0 for f in g)}
+                          for s, g in sorted(groups.items(), key=lambda x: (x[0] is None, x[0] or 0))]
+    return out

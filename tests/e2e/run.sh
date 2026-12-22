@@ -22,4 +22,17 @@ curl -sf -X POST http://127.0.0.1:8100/api/tags/sync "${H[@]}" -o /dev/null
 for _ in $(seq 1 30); do curl -sf http://127.0.0.1:8100/api/tags "${H[@]}" | grep -q '"running":false' && break; sleep 0.5; done
 # Journal : une pose de tag en lot, dépliable
 curl -sf -X POST http://127.0.0.1:8100/api/tags/apply "${H[@]}" -d '{"items":["100","101","102","103"],"label":"a-voir","add":true}' -o /dev/null
+# Fiche d'une série : fichiers analysés (deux saisons, un épisode trop gros) pour « Saisons et épisodes »
+DATA_DIR="$TMP/data" "$PY" - <<'PY'
+from app import config, db
+t = config.load()["size_targets"]
+t["episode"]["1080p|H.265"] = 2
+config.save({"size_targets": t})
+for s in (1, 2):
+    for e in range(1, 4):
+        db.file_put(f"/media/series/Severance/Season {s}/Severance.S0{s}E0{e}.MULTi.1080p.WEB.H265-FLUX.mkv", "502",
+                    int(2.6e9 if (s, e) == (2, 3) else 1.8e9), 0,
+                    {"res": "1080p", "vcodec": "H.265", "acodec": "E-AC3", "langs": ["fre", "eng"], "subs": ["fre"],
+                     "bitrate": 4100000, "duration": 3240})
+PY
 node tests/e2e/a11y.mjs

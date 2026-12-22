@@ -820,15 +820,23 @@
       <p id="mf-meta" class="mf-meta"></p>
       <div id="mf-tags" class="mf-tags"></div>
     </div>
-    <div class="mf-actions"><button type="button" id="mf-edit" class="primary"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"></rect><path d="M5 16l4-4 3 3 3-3 4 4"></path><circle cx="10" cy="7.5" r="1.5"></circle></svg>Changer l'affiche</button><a id="mf-arr" target="_blank" rel="noopener noreferrer" hidden></a><a id="mf-tmdb" class="btn" target="_blank" rel="noopener noreferrer" hidden>TMDB</a></div>
+    <div class="mf-actions"><button type="button" id="mf-edit" class="primary"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"></rect><path d="M5 16l4-4 3 3 3-3 4 4"></path><circle cx="10" cy="7.5" r="1.5"></circle></svg>Changer l'affiche</button><a id="mf-srv" class="btn" target="_blank" rel="noopener noreferrer" hidden></a><a id="mf-arr" target="_blank" rel="noopener noreferrer" hidden></a><a id="mf-seerr" class="btn" target="_blank" rel="noopener noreferrer" hidden>Seerr</a><a id="mf-tmdb" class="btn" target="_blank" rel="noopener noreferrer" hidden>TMDB</a></div>
+    <div id="mf-chips" class="mf-chips"></div>
   </div>
+  <!-- Fiche B (22 décembre 2026) : le fichier (ou le dossier d'une série) en pleine largeur, la fiche technique en tuiles. -->
+  <div id="mf-pathbar" class="mf-pathbar" hidden><span id="mf-path-k" class="mf-path-k"></span><code id="mf-path" class="mf-path"></code>
+    <button type="button" id="mf-copy" class="mf-copy">Copier</button></div>
+  <div id="mf-tiles" class="mf-tiles" hidden></div>
   <div class="mf-blocks">
-    <section class="mf-card" aria-labelledby="mf-file-h"><h3 id="mf-file-h">Fichier</h3><dl id="mf-file" class="mf-dl"></dl></section>
-    <section class="mf-card" aria-labelledby="mf-poster-h"><h3 id="mf-poster-h">Affiche</h3><div id="mf-state"></div><div id="mf-seasons" hidden></div></section>
     <section class="mf-card" aria-labelledby="mf-tags-h" id="mf-tagbox" hidden><h3 id="mf-tags-h">Tags</h3><div id="mf-taglist" class="mf-taglist"></div>
       <form id="mf-tagadd" class="mf-tagadd"><input id="mf-tagin" list="tag-names" aria-label="Tag à ajouter" placeholder="Ajouter un tag" autocomplete="off" maxlength="40"><button type="submit">Ajouter</button></form></section>
+    <section class="mf-card" aria-labelledby="mf-poster-h"><h3 id="mf-poster-h">Affiche</h3><div id="mf-state"></div><div id="mf-seasons" hidden></div></section>
     <section class="mf-card" aria-labelledby="mf-hist-h"><h3 id="mf-hist-h">Historique</h3><ul id="mf-hist" class="mf-hist"></ul></section>
   </div>
+  <section id="mf-files" class="mf-card mf-files" aria-labelledby="mf-files-h" hidden>
+    <div class="mf-files-head"><h3 id="mf-files-h"></h3><button type="button" id="mf-unfold" class="link"></button></div>
+    <div id="mf-files-body"></div>
+  </section>
 </dialog>
 <datalist id="tag-names"></datalist>
 <!-- Sélection de la Médiathèque : tags en lot sur les titres cochés. -->

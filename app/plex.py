@@ -141,6 +141,12 @@ class Plex:
             return None
         return "plex" if isinstance(mc, dict) and mc.get("machineIdentifier") else None
 
+    def server_id(self) -> str | None:
+        """machineIdentifier du serveur, pour le lien « Ouvrir dans Plex » de la fiche du média."""
+        r = self._get("/identity")
+        mc = (r.json() or {}).get("MediaContainer") or {}
+        return str(mc.get("machineIdentifier") or "") or None
+
     def ping(self) -> dict:
         mc = self._mc("/")
         return {"ServerName": mc.get("friendlyName") or "Plex", "Version": mc.get("version") or "", "ProductName": "Plex Media Server"}
