@@ -37,7 +37,6 @@
     <button type="button" data-list="lib"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"></rect><rect x="14" y="3" width="7" height="9" rx="1"></rect><rect x="3" y="15" width="7" height="6" rx="1"></rect><rect x="14" y="15" width="7" height="6" rx="1"></rect></svg><span class="lbl">Médiathèque</span><span class="n"></span></button>
     <div id="nav-saved" class="nav-saved" hidden></div>
     <button type="button" data-tab="posters"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"></rect><path d="M5 16l4-4 3 3 3-3 4 4"></path><circle cx="10" cy="7.5" r="1.5"></circle></svg><span class="lbl">Affiches</span></button>
-    <button type="button" data-tab="tags" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path><circle cx="7.5" cy="7.5" r="1.5"></circle></svg><span class="lbl">Tags</span><span class="n"></span></button>
     <button type="button" data-tab="stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"></path></svg><span class="lbl">Statistiques</span></button>
     <button type="button" data-tab="stream"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"></circle><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"></path></svg><span class="lbl">Streaming</span><span class="n"></span></button>
     <button type="button" data-tab="history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg><span class="lbl">Journal</span></button>
@@ -144,14 +143,6 @@
         <button type="button" id="posters-models">Modèles</button></section>
     </div>
   </section>
-  <section id="tab-tags" hidden>
-    <div class="home-head">
-      <div><h2>Tags</h2><p id="tags-sub" class="muted"></p></div>
-      <div class="tags-act"><button type="button" id="tags-sync">Relire</button><button type="button" id="tags-new" class="primary">Nouveau tag</button></div>
-    </div>
-    <div id="tags-body" class="tags-body"></div>
-  </section>
-
   <section id="tab-items">
     <div class="tools">
       <!-- Téléphone (choix 1 du 8 décembre 2026) : le statut en titre, puis loupe, thème et Filtres ; la loupe remplace la ligne par le champ. -->
@@ -330,6 +321,7 @@
         <button type="button" data-go="set-conn"><span class="sm-ic" style="background:#22c55e"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"></path></svg></span><span class="sm-tx"><b>Connexions</b><i id="sum-conn"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-emby"><span class="sm-ic" style="background:#3b82f6"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg></span><span class="sm-tx"><b>Scan et médiathèques</b><i id="sum-emby"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-stream"><span class="sm-ic" style="background:#6366f1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"></circle><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"></path></svg></span><span class="sm-tx"><b>Streaming</b><i id="sum-stream"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <button type="button" data-go="set-tags"><span class="sm-ic" style="background:#d97706"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path><circle cx="7.5" cy="7.5" r="1.5"></circle></svg></span><span class="sm-tx"><b>Tags</b></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-files"><span class="sm-ic" style="background:#f59e0b"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg></span><span class="sm-tx"><b>Fichiers et chemins</b><i id="sum-files"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-write"><span class="sm-ic" style="background:#ef4444"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path><path d="M13 7l4 4"></path></svg></span><span class="sm-tx"><b>Écriture</b><i id="sum-write"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-notify"><span class="sm-ic" style="background:#ec4899"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"></path><path d="M10 20a2 2 0 0 0 4 0"></path></svg></span><span class="sm-tx"><b>Notifications</b><i id="sum-notify"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
@@ -349,6 +341,7 @@
         <button type="button" data-go="set-conn">Connexions</button>
         <button type="button" data-go="set-emby">Scan et médiathèques</button>
         <button type="button" data-go="set-stream">Streaming</button>
+        <button type="button" data-go="set-tags">Tags</button>
         <button type="button" data-go="set-files">Fichiers et chemins</button>
         <button type="button" data-go="set-write">Écriture</button>
         <button type="button" data-go="set-notify">Notifications</button>
@@ -527,6 +520,14 @@
         </section>
         <div class="bar set-save"><button class="primary" type="submit">Enregistrer</button><span class="test-res" role="status"></span></div>
       </form>
+      <!-- Tags de Radarr et Sonarr (22 décembre 2026 : la page Tags quitte le menu). Poser ou retirer un tag : Médiathèque
+           (sélection) ou fiche d'un titre, un nom nouveau crée le tag ; ici, renommer et supprimer pour tous les titres.
+           Relus à chaque scan ; « Relire » force. -->
+      <section class="set-card" id="set-tags">
+        <h3>Tags</h3>
+        <div class="tags-head"><p id="tags-sub" class="muted"></p><button type="button" id="tags-sync">Relire</button></div>
+        <div id="tags-body" class="tags-body"></div>
+      </section>
       <section class="set-card" id="set-look">
         <h3>Apparence</h3>
         <p class="muted set-desc">Sur cet appareil seulement. Le bouton en bas du menu bascule aussi entre clair et sombre.</p>
@@ -812,6 +813,12 @@
      ouvre l'éditeur. Ouverte depuis la Médiathèque (Films, Séries, Collections). -->
 <dialog id="media" aria-labelledby="mf-title">
   <div class="mf-banner" aria-hidden="true"><img id="mf-bg" alt=""></div>
+  <!-- Titre précédent et suivant de la Médiathèque (même ordre et mêmes filtres) ; flèches ← et → du clavier. -->
+  <div id="mf-nav" class="mf-nav" hidden>
+    <button type="button" id="mf-prev" class="mf-close" aria-label="Titre précédent" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></button>
+    <span id="mf-pos" class="mf-pos"></span>
+    <button type="button" id="mf-next" class="mf-close" aria-label="Titre suivant" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg></button>
+  </div>
   <button type="button" id="mf-close" class="mf-close" aria-label="Fermer" title="Fermer (Échap)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
   <div class="mf-head">
     <img id="mf-poster" class="mf-poster" alt="">

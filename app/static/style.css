@@ -1244,7 +1244,13 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
 .mf-banner::after { content:""; position:absolute; inset:0; background:linear-gradient(to bottom, transparent 20%, var(--card)); }
 .mf-close { position:absolute; top:12px; right:12px; z-index:2; width:40px; height:40px; padding:0; display:grid; place-items:center; border-radius:50%;
   background:color-mix(in srgb, var(--card) 75%, transparent); }
-.mf-close svg, .mf-actions svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.mf-nav { position:absolute; top:12px; right:60px; z-index:2; display:flex; align-items:center; gap:6px; }
+.mf-nav .mf-close { position:static; }
+.mf-nav .mf-close:disabled { opacity:.35; cursor:default; }
+.mf-pos { font-size:13px; font-variant-numeric:tabular-nums; white-space:nowrap; padding:2px 8px; border-radius:8px;
+  background:color-mix(in srgb, var(--card) 75%, transparent); }
+.mf-pos:empty { display:none; }
+.mf-close svg, .mf-nav svg, .mf-actions svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
 .mf-head { position:relative; display:grid; grid-template-columns:170px minmax(0, 1fr); grid-template-areas:"poster id" "poster act"; gap:0 24px;
   align-items:end; padding:90px 28px 8px; }
 .mf-poster { grid-area:poster; } .mf-id { grid-area:id; } .mf-actions { grid-area:act; align-self:start; }
@@ -1306,6 +1312,8 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
 @media (max-width:759px) {
   #media { width:100vw; max-width:100vw; height:100dvh; max-height:100dvh; margin:0; border:0; border-radius:0; padding-bottom:env(safe-area-inset-bottom); }
   .mf-close { top:calc(10px + env(safe-area-inset-top)); }
+  .mf-nav { top:calc(10px + env(safe-area-inset-top)); right:58px; }
+  .mf-nav .mf-close { top:auto; }
   .mf-head { grid-template-columns:110px minmax(0, 1fr); gap:16px; padding:calc(70px + env(safe-area-inset-top)) 16px 4px; align-items:end; }
   .mf-poster { width:110px; }
   .mf-id h2 { font-size:22px; }
@@ -1332,6 +1340,8 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
 
 /* --- Tags Radarr et Sonarr (étape 2) ------------------------------------------------------------- */
 .tags-act { display:flex; gap:8px; }
+.tags-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
+.tags-head p { margin:0; }
 .tags-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:14px; background:var(--card); }
 .tags-table { width:100%; border-collapse:collapse; font-size:14px; }
 .tags-table th, .tags-table td { padding:10px 14px; text-align:left; border-bottom:1px solid var(--line); white-space:nowrap; }
