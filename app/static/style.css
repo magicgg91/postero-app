@@ -423,8 +423,8 @@ fieldset { border:1px solid var(--line); border-radius:8px; margin:0; padding:8p
 .test-res { display:inline-flex; flex-wrap:wrap; gap:6px; align-items:center; } .test-res:empty { display:none; }
 .test-pill { display:inline-flex; align-items:center; gap:2px; white-space:nowrap; padding:6px 11px; border-radius:999px; font-size:13px; font-weight:600; line-height:1.2; }
 .test-pill small { font-size:12px; font-weight:500; opacity:.85; }
-.test-pill.ok { color:var(--ok); background:color-mix(in srgb, var(--ok) 14%, transparent); }
-.test-pill.ko { color:var(--err); background:color-mix(in srgb, var(--err) 14%, transparent); }
+.test-pill.ok { color:color-mix(in srgb, var(--ok) 80%, var(--text)); background:color-mix(in srgb, var(--ok) 14%, transparent); }
+.test-pill.ko { color:color-mix(in srgb, var(--err) 80%, var(--text)); background:color-mix(in srgb, var(--err) 14%, transparent); }
 .test-pill.busy { color:var(--muted); background:var(--card); }
 /* Page de connexion */
 .login-box [hidden], #account[hidden], #me[hidden] { display:none; }
@@ -754,9 +754,8 @@ label.inline { display:flex; gap:6px; align-items:center; }
   /* Sous-page : le titre « Réglages » n'est plus montré, mais reste le titre de niveau 2 au-dessus de la partie. */
   #tab-settings[data-sub] > h2 { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
   #tab-settings[data-sub]:not([data-form]) .set-save { display:none; }
-  /* Enregistrer seulement en haut ; en bas, « Tester la connexion » ou « Tester les clés » là où il y en a. */
-  .set-save button[type=submit] { display:none; }
-  #tab-settings[data-sub]:not([data-sub="set-emby"]):not([data-sub="set-sources"]) .set-save { display:none; }
+  /* Enregistrer seulement en haut (chaque service des Connexions a son propre Tester). */
+  .set-save { display:none; }
   .sub-head { position:sticky; top:var(--head-h, 62px); z-index:4; display:none; grid-template-columns:1fr auto 1fr; align-items:center; min-height:48px; margin:-6px -14px 10px;
     padding:4px 10px; background:color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); }
   #tab-settings[data-sub] .sub-head { display:grid; }
@@ -978,6 +977,10 @@ label.inline { display:flex; gap:6px; align-items:center; }
   #tab-settings .set-card.cur > .set-desc:first-of-type { margin-top:0; }
   #tab-settings:not([data-form]) #settings { display:none; } /* partie hors du formulaire : pas de ligne vide au-dessus */
   #set-notify .bar { display:none; }  /* Envoyer un test et son résultat : en haut de la partie */
+  #tab-settings[data-sub="set-conn"] .set-layout { grid-template-columns:190px minmax(0, 1180px); }
+  #tab-settings[data-sub="set-conn"] .set-body { max-width:none; }
+  #cx-all { display:none; }  /* « Tout tester » : en haut de la partie */
+  .cx-top { margin-top:0; }
 }
 
 /* Réglages > Sauvegardes : titres disparus d'Emby */
@@ -1340,7 +1343,55 @@ body.selecting .tile[aria-pressed="true"]::after { content:"✓"; position:absol
   .selbar #sel-cancel { grid-column:1 / -1; justify-self:center; }
 }
 .tags-changes .err { color:var(--err); }
-fieldset.arr-svc { border:1px solid var(--line); border-radius:12px; padding:6px 14px 14px; margin:0 0 14px; display:grid; gap:10px; }
-fieldset.arr-svc legend { padding:0 6px; font-weight:600; }
-.arr-test { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
-.test-one:empty { display:none; }
+/* Réglages › Connexions (maquette du 22 décembre 2026) : une ligne par service, le service ouvert dans le panneau.
+   Requêtes de conteneur : panneau à droite si la partie fait 720 px ou plus (en dessous sinon), une ligne par
+   service si la liste fait 620 px ou plus (nom et état l'un sous l'autre sinon). */
+.set-body { container:setbody / inline-size; }
+.cx-top { display:flex; align-items:center; gap:12px; margin:-8px 0 2px; } .cx-top .set-desc { margin:0; flex:1; }
+.cx { display:grid; gap:14px; align-items:start; }
+.cx-list { container:cxlist / inline-size; display:grid; gap:12px; min-width:0; }
+.cx-grp { border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+.set-card .cx-grp h4 { display:flex; justify-content:space-between; margin:0; padding:10px 12px 8px; color:var(--muted); }
+.cx-grp h4 .n { font-weight:500; letter-spacing:0; }
+.cx-row { position:relative; display:grid; grid-template-columns:10px minmax(0, 1fr) auto; grid-template-areas:"dot name btns" ". st btns";
+  align-items:center; gap:1px 12px; padding:10px 12px; border-top:1px solid var(--line); }
+.cx-row.on { background:color-mix(in srgb, var(--accent) 9%, transparent); box-shadow:inset 3px 0 0 var(--accent); }
+.cx-dot { grid-area:dot; width:9px; height:9px; border-radius:50%; background:var(--line); }
+.cx-dot.ok { background:var(--ok); } .cx-dot.ko { background:var(--err); } .cx-dot.info { background:var(--info); }
+.cx-name { grid-area:name; min-width:0; } .cx-name b { display:block; font-weight:600; }
+.cx-name small { display:block; color:var(--muted); font-size:12px; }
+.cx-url { display:none; grid-area:url; color:var(--muted); font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cx-st { grid-area:st; font-size:13px; min-width:0; overflow-wrap:anywhere; }
+.cx-st.ko { color:var(--err); } .cx-st.off, .cx-st.info { color:var(--muted); }
+.cx-btns { grid-area:btns; display:flex; justify-content:flex-end; gap:6px; }
+.cx-edit svg { display:none; }
+.cx-ed { display:grid; gap:12px; min-width:0; background:var(--card2); border:1px solid var(--line); border-radius:12px; padding:16px; }
+.cx-ed-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; }
+.set-card .cx-ed-head h4 { margin:0; font-size:16px; text-transform:none; letter-spacing:0; color:var(--text); }
+.cx-f { display:grid; gap:12px; } .cx-f[hidden] { display:none; }
+.cx-acts { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.cx-acts [hidden] { display:none; }
+#cx-forget { margin-left:auto; color:var(--err); }
+#cx-last { display:grid; gap:2px; font-size:12.5px; } #cx-last:empty { display:none; }
+/* Téléphone : la liste, puis une page par service (« ‹ Connexions » en haut), chevron à la place des boutons. */
+@media (max-width:999px) {
+  #set-conn[data-ed] .cx-list, #set-conn[data-ed] .cx-top, #set-conn[data-ed] > h3, #set-conn:not([data-ed]) .cx-ed { display:none; }
+  .cx-row .cx-tbtn { display:none; }
+  .cx-row .cx-edit { width:34px; padding:0; border:0; background:none; color:var(--muted); }
+  .cx-row .cx-edit::after { content:""; position:absolute; inset:0; }
+  .cx-row .cx-etx { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  .cx-row .cx-edit svg { display:block; width:18px; height:18px; margin:auto; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .cx-row.on { background:none; box-shadow:none; }
+  .cx-ed { background:none; border:0; padding:0; }
+  .set-card .cx-ed-head h4 { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  .cx-acts { display:grid; grid-template-columns:1fr 1fr; }
+  #cx-forget { grid-column:1 / -1; margin:6px auto 0; }
+}
+@container cxlist (min-width:620px) {
+  .cx-row { grid-template-columns:10px minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.1fr) 168px; grid-template-areas:"dot name url st btns"; }
+  .cx-url { display:block; }
+}
+@container setbody (min-width:720px) {
+  .cx { grid-template-columns:minmax(0, 1fr) 310px; }
+  .cx-ed { position:sticky; top:60px; }
+}

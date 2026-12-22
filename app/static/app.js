@@ -2752,6 +2752,7 @@ async function loadSettings() {
   savedKind = s.server_kind;
   showScanInfo(s.scan);
   renderEmbyLibs().catch(() => {});
+  loadConn().catch(() => {});
   const env = s.exclude_dirs_env || [];
   $("#exclude-env").hidden = !env.length;
   $("#exclude-env").textContent = env.length ? L`Toujours exclus par la variable EXCLUDE_DIRS du compose : ${env.join(" ; ")}` : "";
@@ -2826,7 +2827,6 @@ form.addEventListener("submit", guard(async (e) => {
 }));
 // Résultat d'un test (choix A du 8 décembre 2026) : une pastille verte « ✓ … » ou rouge « ✕ … · cause »
 // à côté du bouton, une par service testé. Elle reste jusqu'au changement de partie.
-const TEST_NAMES = { get emby() { return SRV; }, tmdb: "TMDB", fanart: "Fanart.tv", radarr: "Radarr", sonarr: "Sonarr", import: L("Dossier d'import") };
 const pill = (ok, label, detail) => el("span", { class: "test-pill " + (ok ? "ok" : "ko") }, `${ok ? "✓" : "✕"} ${label}`,
   ...(detail ? [el("small", {}, ` · ${detail}`)] : []));
 function showTest(nodes, where = ".test-res") {
@@ -2840,25 +2840,6 @@ $("#notify-test").addEventListener("click", guard(async () => {
   const r = await api("/api/notify/test", { json: { urls: form.elements.notify_url.value } }).catch((e) => ({ ok: false, detail: e.message }));
   showTest([pill(r.ok, r.ok ? L("Notification envoyée") : L("Échec"), r.ok ? "" : r.detail)], where);
 }));
-// Connexions : Emby dans la partie Emby, TMDB (et Fanart.tv) dans les Sources.
-$("#test").addEventListener("click", guard(async () => {
-  const part = { "set-emby": "emby", "set-sources": "sources", "set-arr": "arr" }[$("#tab-settings").dataset.sub] || "";
-  const btns = [$("#test"), $("#set-head-test")];
-  btns.forEach((b) => (b.disabled = true));
-  showTest(testing());
-  try {
-    // Partie Serveur : le type affiché est vérifié, même s'il n'est pas encore enregistré.
-    const kind = part === "emby" ? "&kind=" + encodeURIComponent(form.elements.server_kind.value) : "";
-    // Radarr et Sonarr : les adresses et clés tapées sont testées, même pas encore enregistrées.
-    const typed = part === "arr" ? Object.fromEntries(["radarr_url", "radarr_key", "sonarr_url", "sonarr_key"].map((k) => [k, form.elements[k].value])) : null;
-    const r = await api("/api/settings/test?part=" + part + kind, { method: "POST", ...(typed ? { json: typed } : {}) });
-    const one = part === "emby";
-    showTest(Object.entries(r).map(([k, v]) => pill(v.ok, one ? (v.ok ? L("Connexion OK") : L("Échec")) : TEST_NAMES[k] || k, v.detail)));
-    if (r.emby?.ok) guard(renderEmbyLibs)();  // médiathèques et types lus pendant le test
-  } catch (e) { showTest([pill(false, L("Échec"), e.message)]); }
-  finally { btns.forEach((b) => (b.disabled = false)); }
-}));
-
 // --- démarrage ----------------------------------------------------------------
 (async () => {
   readUrl();
@@ -3003,15 +2984,15 @@ document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".view-w
 // Sur ordinateur, la même mécanique : le sommaire à gauche ouvre une partie à la fois (choix P1 du 8 décembre 2026),
 // avec son titre, Tester et Enregistrer en haut.
 const tocBtns = [...document.querySelectorAll(".set-toc button")];
-const FORM_SECS = ["set-emby", "set-sources", "set-arr", "set-stream", "set-files", "set-write", "set-notify"];
+const FORM_SECS = ["set-conn", "set-emby", "set-sources", "set-stream", "set-files", "set-write", "set-notify"];
 const wide = matchMedia("(min-width:1000px)");
-const SET_TEST = { "set-emby": [L("Tester la connexion"), "#test"], "set-sources": [L("Tester les clés"), "#test"], "set-arr": [L("Tester la connexion"), "#test"], "set-notify": [L("Envoyer un test"), "#notify-test"] };
-let pcPart = "set-emby";
+const SET_TEST = { "set-conn": [L("Tout tester"), "#cx-all"], "set-notify": [L("Envoyer un test"), "#notify-test"] };
+let pcPart = "set-conn";
 try { pcPart = localStorage.getItem("postero.setPart") || pcPart; } catch { /* stockage indisponible */ }
 function openSub(id, push = true) {
   const t = $("#tab-settings");
   document.querySelectorAll(".set-card.cur").forEach((c) => c.classList.remove("cur"));
-  if (id && document.getElementById(id)?.hidden) id = "set-emby";  // partie masquée (Compte sans connexion)
+  if (id && (!document.getElementById(id) || document.getElementById(id)?.hidden)) id = "set-conn";  // partie retirée (Radarr et Sonarr) ou masquée (Compte sans connexion)
   // Repris sur <body> : Safari sur iPhone ne réévalue pas toujours le :has() qui masquait la barre du site.
   document.body.toggleAttribute("data-setsub", !!id);
   if (!id) { delete t.dataset.sub; delete t.dataset.form; return; }
@@ -3030,8 +3011,6 @@ function openSub(id, push = true) {
   $("#set-head-hint").textContent = id === "set-look" ? L("Appliquée tout de suite, sur cet appareil") : "";
   showTest([]);
   showTest([], "#notify-out");
-  $("#test").hidden = !(id === "set-emby" || id === "set-sources");  // téléphone : Tester dans la barre du bas
-  if (SET_TEST[id]) $("#test").textContent = SET_TEST[id][0];
   const part = id === "set-news" ? "set-about" : id;
   tocBtns.forEach((b) => b.classList.toggle("on", b.dataset.go === part));
   if (wide.matches) { pcPart = part; try { localStorage.setItem("postero.setPart", part); } catch { /* stockage indisponible */ } }
@@ -3054,7 +3033,12 @@ document.querySelectorAll(".sub-back").forEach((b) => b.addEventListener("click"
 $("#sub-save").addEventListener("click", () => form.requestSubmit());
 addEventListener("popstate", () => {
   const sub = history.state?.sub, tab = document.body.dataset.tab;
-  if (sub) { if (tab !== "settings") setTab("settings"); openSub(sub, false); return; }
+  if (sub) {
+    if (tab !== "settings") setTab("settings");
+    openSub(sub, false);
+    if (sub === "set-conn" && history.state.svc) openConn(history.state.svc, false);
+    return;
+  }
   if (tab === "settings") openSub(wide.matches ? pcPart : null, false);
 });
 // Résumé de chaque partie, sous son nom dans la liste.
@@ -3067,12 +3051,10 @@ $("#theme").addEventListener("change", lookSummary);
 $("#insp-layout").addEventListener("change", lookSummary);
 function settingsSummaries(s) {
   const every = { 0: L("scan à la main"), 1: L("scan toutes les heures"), 6: L("scan toutes les 6 h"), 12: L("scan toutes les 12 h"), 24: L("scan chaque jour"), 168: L("scan chaque semaine") };
-  sum("emby", [(SERVERS[s.server_kind] || SERVERS.emby)[0], s.emby_url || L("adresse à renseigner"), every[s.scan_every] || ""].filter(Boolean).join(" · "));
+  sum("emby", [(SERVERS[s.server_kind] || SERVERS.emby)[0], every[s.scan_every] || ""].filter(Boolean).join(" · "));
   const src = [s.tmdb_enabled && s.tmdb_key_set && "TMDB", s.fanart_enabled && s.fanart_key_set && "Fanart.tv", s.tpdb_enabled && "ThePosterDB"].filter(Boolean);
   sum("sources", src.length ? src.join(", ") : L("aucune source configurée"));
   const n = s.path_map.length, x = (s.exclude_dirs || []).length + (s.exclude_dirs_env || []).length;
-  const arr = [s.radarr_url && s.radarr_key_set && "Radarr", s.sonarr_url && s.sonarr_key_set && "Sonarr"].filter(Boolean);
-  sum("arr", arr.length ? arr.join(L(" et ")) : L("non configurés"));
   const plats = Object.keys(s.streaming_tags || {}).map((k) => PLATFORMS[k] || k);
   sum("stream", plats.length ? plats.join(", ") : L("aucun abonnement"));
   sum("files", `${plural(n, "correspondance")} · ${nt(x, "{n} dossier exclu", "{n} dossiers exclus")}`);
@@ -3427,6 +3409,7 @@ function renderNews() {
 }
 function onSubOpen(id) {
   $(".sub-head .sub-back").lastChild.textContent = id === "set-news" ? L("À propos") : L("Réglages");
+  if (id === "set-conn") connOpened();
   $("#set-head-back").hidden = id !== "set-news";
   if (id === "set-about") renderAbout();
   if (id === "set-models") guard(renderModels)();
@@ -4182,7 +4165,7 @@ function renderTags(o) {
   $("#tags-new").disabled = !on;
   if (!on) {
     $("#tags-body").replaceChildren(el("p", { class: "muted" }, L("Renseignez l'adresse et la clé de Radarr ou de Sonarr dans les Réglages."), " ",
-      el("button", { type: "button", class: "link", onclick: () => { setTab("settings"); guard(openSub)("set-arr"); } }, L("Ouvrir les réglages"))));
+      el("button", { type: "button", class: "link", onclick: () => guard(openConn)("radarr") }, L("Ouvrir les réglages"))));
     return;
   }
   const go = (tag) => () => goList("", "all", false, { tag });
@@ -4227,17 +4210,148 @@ function platformsPatch() {
   return out;
 }
 
-// Réglages › Radarr et Sonarr : un bouton « Tester » par service, avec les valeurs tapées (pas encore enregistrées).
-document.querySelectorAll("[data-arr-test]").forEach((b) => b.addEventListener("click", guard(async () => {
-  const k = b.dataset.arrTest, res = $(`[data-arr-res="${k}"]`);
-  b.disabled = true;
-  res.replaceChildren(...testing());
+// --- Réglages › Connexions (maquette validée le 22 décembre 2026) -----------------------------------------------
+// Tous les services au même endroit, une ligne par service : état, test seul, modification. « Modifier » ouvre le
+// service dans le panneau à droite (une page sur téléphone). Les champs restent dans le formulaire des Réglages :
+// « Enregistrer » garde tout, comme ailleurs. ThePosterDB n'est jamais testé (une recherche à l'ouverture d'un titre,
+// rien d'autre : accord du 8 décembre 2026).
+/** @type {[string, string[]][]} */
+const CX_GROUPS = [[L("Serveur multimédia"), ["emby"]], [L("Gestion des médias"), ["radarr", "sonarr", "seerr", "prowlarr"]],
+  [L("Téléchargement"), ["transmission"]], [L("Sources d'affiches"), ["tmdb", "fanart", "tpdb"]]];
+/** @type {Record<string, {name: string, use: string, keys?: string[], forget?: boolean, soon?: boolean, test?: boolean}>} */
+const CX = {
+  emby: { get name() { return SRV; }, use: L("Titres, affiches, scan"), keys: ["emby_url", "emby_key"] },
+  radarr: { name: "Radarr", use: L("Films : tags, taille, lien depuis la fiche"), keys: ["radarr_url", "radarr_key"], forget: true },
+  sonarr: { name: "Sonarr", use: L("Séries : tags, taille, lien depuis la fiche"), keys: ["sonarr_url", "sonarr_key"], forget: true },
+  seerr: { name: "Seerr", use: L("Demandes, dispo en streaming"), soon: true },
+  prowlarr: { name: "Prowlarr", use: L("Indexeurs"), soon: true },
+  transmission: { name: "Transmission", use: L("File de téléchargement"), soon: true },
+  tmdb: { name: "TMDB", use: L("Affiches, dispo en streaming"), keys: ["tmdb_key"], forget: true },
+  fanart: { name: "Fanart.tv", use: L("Affiches"), keys: ["fanart_key"], forget: true },
+  tpdb: { name: "ThePosterDB", use: L("Affiches, à l'ouverture d'un titre"), test: false },
+};
+/** @type {Record<string, any>} */
+let CONN = {};
+let cxSvc = "";
+const hm = (t) => new Date(t * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
+const cxWhen = (t) => new Date(t * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" });
+// État d'un service : couleur de la pastille (ok, ko, info, off), texte, et ✓ ou ✕ s'il vient d'un test.
+function cxState(k) {
+  const c = CONN[k] || {}, d = CX[k];
+  if (d.soon) return { tone: "off", text: L("Bientôt") };
+  if (c.busy) return { tone: "info", text: L("Test en cours…") };
+  if (k === "tpdb") {
+    if (!c.enabled) return { tone: "off", text: L("Source coupée") };
+    if (c.paused) return { tone: "ko", text: L`En pause jusqu'à ${hm(c.paused)}`, mark: true };
+    return { tone: "ok", text: c.cookie ? L("Activée, avec cookie") : L("Activée, sans cookie") };
+  }
+  const off = (k === "tmdb" || k === "fanart") && c.set && !c.enabled ? L(" · source coupée") : "";
+  if (c.last) return { tone: c.last.ok ? "ok" : "ko", text: c.last.detail + off, mark: true };
+  if (!c.set) return { tone: "off", text: L("Non connecté") };
+  if (c.read) return { tone: "ok", text: nt(c.count, "{n} titre", "{n} titres") + " · " + L`lu ${ago(c.read)}` + off };
+  return { tone: "info", text: L("Pas encore testé") + off };
+}
+const cxMark = (st) => (st.mark ? (st.tone === "ok" ? "✓ " : "✕ ") : "");
+function cxRow(k) {
+  const d = CX[k], c = CONN[k] || {}, st = cxState(k), set = c.set || !!c.last;
+  const edit = set ? L("Modifier") : L("Connecter");
+  return el("div", { class: "cx-row" + (k === cxSvc ? " on" : "") + (d.soon ? " soon" : ""), "data-k": k },
+    el("span", { class: "cx-dot " + st.tone, "aria-hidden": "true" }),
+    el("span", { class: "cx-name" }, el("b", {}, d.name), el("small", {}, d.use)),
+    el("span", { class: "cx-url" }, c.url || ""),
+    el("span", { class: "cx-st " + st.tone }, cxMark(st) + st.text),
+    el("span", { class: "cx-btns" }, ...(d.soon ? [] : [
+      ...(d.test === false || !set ? [] : [el("button", { type: "button", class: "small cx-tbtn", "data-cx-test": k, "aria-label": L`Tester ${d.name}`, disabled: !!c.busy }, L("Tester"))]),
+      el("button", { type: "button", class: "small cx-edit", "data-cx": k, "aria-label": `${edit} ${d.name}` },
+        el("span", { class: "cx-etx" }, edit), svgIcon("M9 6l6 6-6 6"))])));
+}
+function renderConn() {
+  $("#cx-list").replaceChildren(...CX_GROUPS.map(([g, ks]) => {
+    const real = ks.filter((k) => !CX[k].soon), ok = real.filter((k) => cxState(k).tone === "ok").length;
+    return el("div", { class: "cx-grp" }, el("h4", {}, g, real.length ? el("span", { class: "n" }, `${ok} / ${real.length}`) : ""), ...ks.map(cxRow));
+  }));
+  const real = Object.keys(CX).filter((k) => !CX[k].soon), ko = real.filter((k) => cxState(k).tone === "ko").map((k) => CX[k].name);
+  const ok = real.filter((k) => cxState(k).tone === "ok").length;
+  sum("conn", ko.length ? L`En échec : ${ko.join(", ")}` : nt(ok, "{n} service connecté", "{n} services connectés"));
+  if (cxSvc) renderCxEd();
+}
+function renderCxEd() {
+  const k = cxSvc, d = CX[k], c = CONN[k] || {}, st = cxState(k);
+  document.querySelectorAll(".cx-f").forEach((f) => (f.hidden = f.dataset.svc !== k));
+  $("#cx-ed-title").textContent = d.name;
+  $("#cx-ed-state").replaceChildren(el("span", { class: "test-pill " + (st.tone === "ok" || st.tone === "ko" ? st.tone : "busy") }, cxMark(st) + st.text));
+  $("#cx-ed-use").textContent = d.use;
+  $("#cx-test").hidden = d.test === false;
+  $("#cx-test").disabled = !!c.busy;
+  $("#cx-forget").hidden = !d.forget || !c.set;
+  $("#cx-forget").textContent = L`Déconnecter ${d.name}`;
+  $("#cx-last").replaceChildren(...[
+    c.last && L`Dernier test : ${ago(c.last.at)}`,
+    c.read && L`Dernière lecture réussie : ${cxWhen(c.read)}`].filter(Boolean).map((t) => el("span", {}, t)));
+  document.querySelectorAll(".cx-row").forEach((r) => r.classList.toggle("on", r.dataset.k === k));
+}
+async function loadConn() {
+  const busy = Object.fromEntries(Object.entries(CONN).filter(([, v]) => v.busy));
+  CONN = await api("/api/connections");
+  for (const k of Object.keys(busy)) CONN[k] = { ...CONN[k], busy: true };
+  renderConn();
+}
+// Partie ouverte : la liste ; sur ordinateur, le panneau montre le service en échec, sinon le serveur.
+function connOpened() {
+  const pick = () => Object.keys(CX).find((k) => cxState(k).tone === "ko") || "emby";
+  cxSvc = wide.matches ? cxSvc || pick() : "";
+  $("#set-conn").toggleAttribute("data-ed", !!cxSvc && !wide.matches);
+  renderConn();
+  loadConn().then(() => { if (wide.matches && !cxSvc) { cxSvc = pick(); renderCxEd(); } }).catch(() => {});
+}
+/** Ouvre un service : panneau à droite sur ordinateur, page à part sur téléphone (avec « ‹ Connexions »). */
+function openConn(k, push = true) {
+  if (document.body.dataset.tab !== "settings") setTab("settings");
+  if ($("#tab-settings").dataset.sub !== "set-conn") openSub("set-conn", push && !wide.matches);
+  cxSvc = k;
+  $("#set-conn").toggleAttribute("data-ed", !wide.matches);
+  renderConn();
+  renderCxEd();
+  if (!wide.matches) {
+    $("#sub-title").textContent = CX[k].name;
+    $(".sub-head .sub-back").lastChild.textContent = L("Connexions");
+    if (push) history.pushState({ sub: "set-conn", svc: k }, "");
+    scrollTo(0, 0);
+  } else if (push && $("#cx-ed").offsetTop > $("#cx-list").offsetTop + 10) {
+    $("#cx-ed").scrollIntoView({ block: "nearest", behavior: "smooth" });  // partie étroite : panneau sous la liste
+  }
+}
+async function cxTest(k) {
+  const typed = Object.fromEntries((CX[k].keys || []).map((n) => [n, form.elements[n].value]));
+  const kind = k === "emby" ? "&kind=" + encodeURIComponent(form.elements.server_kind.value) : "";
+  CONN[k] = { ...CONN[k], busy: true };
+  renderConn();
   try {
-    const typed = { [k + "_url"]: form.elements[k + "_url"].value, [k + "_key"]: form.elements[k + "_key"].value };
-    const r = await api("/api/settings/test?part=" + k, { method: "POST", json: typed });
-    const v = r[k];
-    res.replaceChildren(pill(v.ok, v.ok ? L("Connexion OK") : L("Échec"), v.detail));
-  } catch (e) { res.replaceChildren(pill(false, L("Échec"), e.message)); }
-  finally { b.disabled = false; }
-})));
-
+    const r = await api(`/api/settings/test?part=${k}${kind}`, { method: "POST", json: typed });
+    CONN[k] = { ...CONN[k], last: { ...r[k], at: Date.now() / 1000 } };
+    if (k === "emby" && r.emby?.ok) guard(renderEmbyLibs)();  // médiathèques lues pendant le test
+  } catch (e) { CONN[k] = { ...CONN[k], last: { ok: false, detail: e.message, at: Date.now() / 1000 } }; }
+  finally { delete CONN[k].busy; renderConn(); }
+}
+document.addEventListener("click", (e) => {
+  const b = /** @type {HTMLElement} */ (e.target).closest?.("[data-cx], [data-cx-test]");
+  if (!(b instanceof HTMLElement)) return;
+  if (b.dataset.cxTest) guard(cxTest)(b.dataset.cxTest);
+  else if (b.dataset.cx) guard(openConn)(b.dataset.cx);
+});
+$("#cx-test").addEventListener("click", () => { if (cxSvc) guard(cxTest)(cxSvc); });
+// Tout tester : les services renseignés, avec les valeurs enregistrées.
+$("#cx-all").addEventListener("click", guard(async () => {
+  const ks = Object.keys(CX).filter((k) => !CX[k].soon && CX[k].test !== false && CONN[k]?.set);
+  ks.forEach((k) => (CONN[k] = { ...CONN[k], busy: true }));
+  renderConn();
+  try { await api("/api/settings/test", { method: "POST" }); }
+  finally { ks.forEach((k) => delete CONN[k].busy); await loadConn(); }
+}));
+$("#cx-forget").addEventListener("click", guard(async () => {
+  const d = CX[cxSvc];
+  if (!confirm(L`Déconnecter ${d.name} ? Son adresse et sa clé sont effacées de Postero.`)) return;
+  await api(`/api/connections/${cxSvc}/forget`, { method: "POST" });
+  toast(L`${d.name} déconnecté`, true);
+  await loadSettings();
+}));

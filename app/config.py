@@ -245,15 +245,31 @@ def save(patch: dict) -> dict:
             if k in SECRET_KEYS and (v is None or v == ""):
                 continue  # une clé vide ne remplace pas la clé enregistrée
             cur[k] = _clean(k, v)
-        DATA_DIR.mkdir(parents=True, exist_ok=True)
-        tmp = DATA_DIR / "settings.json.tmp"
-        tmp.write_text(json.dumps(cur, ensure_ascii=False, indent=2), "utf-8")
-        os.replace(tmp, DATA_DIR / "settings.json")
-        try:
-            os.chmod(DATA_DIR / "settings.json", 0o600)
-        except OSError:
-            pass
+        _write(cur)
         return cur
+
+
+def forget(keys) -> dict:
+    """Efface des réglages, clés comprises (« Déconnecter » dans Réglages › Connexions) : ils reviennent à vide,
+    pas à la valeur d'environnement, qui reviendrait au prochain chargement sinon."""
+    with _lock:
+        cur = load()
+        for k in keys:
+            if k in cur:
+                cur[k] = ""
+        _write(cur)
+        return cur
+
+
+def _write(cur: dict) -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = DATA_DIR / "settings.json.tmp"
+    tmp.write_text(json.dumps(cur, ensure_ascii=False, indent=2), "utf-8")
+    os.replace(tmp, DATA_DIR / "settings.json")
+    try:
+        os.chmod(DATA_DIR / "settings.json", 0o600)
+    except OSError:
+        pass
 
 
 def public(cfg: dict | None = None) -> dict:

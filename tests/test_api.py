@@ -2246,3 +2246,63 @@ def test_arr_explique_une_mauvaise_adresse():
     with pytest.raises(UserError, match="sous-dossier"):
         arr.Arr("sonarr", "http://x", "k", transport=moved).ping()
 
+
+
+def test_connexions_un_service_a_la_fois(env, monkeypatch):
+    """Réglages › Connexions : chaque service testé seul avec les valeurs tapées, résultat gardé, « Déconnecter »
+    efface adresse et clé ; ThePosterDB n'est jamais interrogé pour un test."""
+    import time
+
+    from app import arr, fanart, tmdb
+    client, *_ = env
+    seen = {}
+    db.meta_set("conn_tests", None)  # résultats gardés par les tests d'avant
+    config.forget(["radarr_url", "radarr_key", "sonarr_url", "sonarr_key"])
+
+    def make_tmdb(cfg=None):
+        seen["tmdb"] = (cfg or config.load())["tmdb_key"]
+        return tmdb.Tmdb(seen["tmdb"], transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"images": {}})))
+    monkeypatch.setattr(deps, "make_tmdb", make_tmdb)
+    monkeypatch.setattr(deps, "make_fanart", lambda cfg=None: fanart.Fanart("f", transport=httpx.MockTransport(
+        lambda r: httpx.Response(200, json={"name": "The Matrix"}))))
+    client.put("/api/settings", json={"tmdb_key": "", "fanart_key": "", "fanart_enabled": False})
+    config.forget(["tmdb_key"])
+    # Rien d'enregistré : dit tel quel ; une clé tapée est essayée sans être enregistrée
+    assert client.post("/api/settings/test?part=tmdb").json() == {"tmdb": {"ok": False, "detail": "clé à renseigner"}}
+    assert client.post("/api/settings/test?part=tmdb", json={"tmdb_key": " tapee "}).json()["tmdb"]["ok"]
+    assert seen["tmdb"] == "tapee" and not config.load()["tmdb_key"]
+    # Fanart.tv coupé : testé quand même s'il est demandé seul, pas par « Tout tester »
+    client.put("/api/settings", json={"fanart_key": "f"})
+    assert client.post("/api/settings/test?part=fanart").json()["fanart"] == {"ok": True, "detail": "clé valide"}
+    assert "fanart" not in client.post("/api/settings/test").json()
+    # Serveur : l'adresse tapée est celle testée
+    urls = []
+    monkeypatch.setattr(deps, "make_emby", lambda cfg=None: urls.append(cfg["emby_url"]) or Emby(
+        cfg["emby_url"], "k", transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"ServerName": "S", "Version": "1"}))))
+    assert client.post("/api/settings/test?part=emby", json={"emby_url": "http://autre:8096/ "}).json()["emby"]["ok"]
+    assert urls[-1] == "http://autre:8096"
+
+    c = client.get("/api/connections").json()
+    # « Tout tester » est passé en dernier : TMDB sans clé enregistrée y a échoué
+    assert c["tmdb"]["last"]["ok"] is False and c["tmdb"]["set"] is False and c["fanart"]["last"]["detail"] == "clé valide"
+    assert c["emby"]["last"]["detail"] == "S 1" and "at" in c["emby"]["last"]
+    assert c["radarr"] == {"set": False, "url": "", "read": None, "count": 0, "last": None}
+    assert "last" not in c["tpdb"] and c["tpdb"]["paused"] is None
+    monkeypatch.setitem(tpdb.PAUSE, "until", time.time() + 600)
+    assert client.get("/api/connections").json()["tpdb"]["paused"] > time.time()
+    assert "tpdb" not in client.post("/api/settings/test").json()  # jamais testé : une requête de plus au site
+
+    # Déconnecter : adresse et clé effacées, titres du service retirés ; la clé d'environnement ne revient pas
+    monkeypatch.setattr(deps, "make_arr", lambda kind, cfg=None: arr.Arr(kind, (cfg or config.load())[kind + "_url"], "k",
+                        transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"appName": "Radarr", "version": "5"}))))
+    config.save({"radarr_url": "http://radarr:7878", "radarr_key": "k"})
+    assert client.post("/api/settings/test?part=radarr").json()["radarr"] == {"ok": True, "detail": "Radarr 5"}
+    db.arr_replace("radarr", [{"id": 1, "tmdb": 603, "tvdb": None, "title": "M", "year": 1999, "tags": [], "size": 1, "path": "", "slug": "m"}])
+    s = client.post("/api/connections/radarr/forget").json()
+    assert s["radarr_url"] == "" and s["radarr_key_set"] is False and db.arr_media() == []
+    assert client.get("/api/connections").json()["radarr"]["last"] is None
+    monkeypatch.setenv("TMDB_API_KEY", "cle-env")
+    config.save({"tmdb_key": "k2"})
+    client.post("/api/connections/tmdb/forget")
+    assert config.load()["tmdb_key"] == ""
+    assert client.post("/api/connections/emby/forget").status_code == 400

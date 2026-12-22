@@ -300,9 +300,9 @@
     <!-- Téléphone : la page Réglages est une liste ; chaque ligne ouvre sa partie (ou Import, Journal) en sous-page. -->
     <nav class="set-menu" aria-label="Réglages et outils">
       <h2 class="sm-h">Réglages</h2><div class="sm-grp">
-        <button type="button" data-go="set-emby"><span class="sm-ic" style="background:#3b82f6"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg></span><span class="sm-tx"><b>Serveur</b><i id="sum-emby"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <button type="button" data-go="set-conn"><span class="sm-ic" style="background:#22c55e"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"></path></svg></span><span class="sm-tx"><b>Connexions</b><i id="sum-conn"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <button type="button" data-go="set-emby"><span class="sm-ic" style="background:#3b82f6"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg></span><span class="sm-tx"><b>Scan et médiathèques</b><i id="sum-emby"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-sources"><span class="sm-ic" style="background:#a855f7"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="12" height="16" rx="2"></rect><path d="M8 21h10a2 2 0 0 0 2-2V7"></path></svg></span><span class="sm-tx"><b>Sources d'affiches</b><i id="sum-sources"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
-        <button type="button" data-go="set-arr"><span class="sm-ic" style="background:#f97316"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path><circle cx="7.5" cy="7.5" r="1.5"></circle></svg></span><span class="sm-tx"><b>Radarr et Sonarr</b><i id="sum-arr"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-stream"><span class="sm-ic" style="background:#6366f1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"></circle><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"></path></svg></span><span class="sm-tx"><b>Streaming</b><i id="sum-stream"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-files"><span class="sm-ic" style="background:#f59e0b"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg></span><span class="sm-tx"><b>Fichiers et chemins</b><i id="sum-files"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-write"><span class="sm-ic" style="background:#ef4444"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path><path d="M13 7l4 4"></path></svg></span><span class="sm-tx"><b>Écriture</b><i id="sum-write"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
@@ -320,9 +320,9 @@
     <!-- Une partie par sujet ; sur ordinateur, le sommaire à gauche sert d'onglets : une partie affichée à la fois. -->
     <div class="set-layout">
       <nav class="set-toc" aria-label="Parties des réglages">
-        <button type="button" data-go="set-emby">Serveur</button>
+        <button type="button" data-go="set-conn">Connexions</button>
+        <button type="button" data-go="set-emby">Scan et médiathèques</button>
         <button type="button" data-go="set-sources">Sources d'affiches</button>
-        <button type="button" data-go="set-arr">Radarr et Sonarr</button>
         <button type="button" data-go="set-stream">Streaming</button>
         <button type="button" data-go="set-files">Fichiers et chemins</button>
         <button type="button" data-go="set-write">Écriture</button>
@@ -338,9 +338,17 @@
       <div class="set-head"><button type="button" id="set-head-back" class="link" hidden>‹ À propos</button><h3 id="set-head-title"></h3><span id="set-head-hint" class="muted" hidden></span>
         <span class="test-res" role="status"></span><button type="button" id="set-head-test" hidden></button><button type="button" id="set-head-save" class="primary" hidden>Enregistrer</button></div>
       <form id="settings" autocomplete="off">
-        <section class="set-card" id="set-emby">
-          <h3>Serveur</h3>
-          <p class="muted set-desc">Le serveur multimédia d'où viennent les titres et où partent les affiches.</p>
+        <!-- Connexions (maquette validée le 22 décembre 2026) : tous les services au même endroit, une ligne par service
+             (état, test, modification) ; « Modifier » ouvre le service dans le panneau à droite (une page sur téléphone). -->
+        <section class="set-card" id="set-conn">
+          <h3>Connexions</h3>
+          <div class="cx-top"><p class="muted set-desc">Les services que Postero lit ou pilote. Les clés ne sont jamais réaffichées.</p><button type="button" id="cx-all">Tout tester</button></div>
+          <div class="cx">
+            <div class="cx-list" id="cx-list"></div>
+            <div class="cx-ed" id="cx-ed" role="region" aria-labelledby="cx-ed-title">
+              <div class="cx-ed-head"><h4 id="cx-ed-title"></h4><span id="cx-ed-state" role="status"></span></div>
+              <p id="cx-ed-use" class="muted note-tight"></p>
+              <div class="cx-f" data-svc="emby">
           <label>Type de serveur
         <select name="server_kind" data-seg="Emby|Jellyfin|Plex">
           <option value="emby">Emby</option>
@@ -350,6 +358,37 @@
           <label><span>URL <span class="srv-de">d'Emby</span></span><input name="emby_url" placeholder="http://emby:8096"></label>
           <label><span><span class="key-lbl">Clé API</span> <span class="srv-de">d'Emby</span></span><input name="emby_key" type="password" placeholder="">
             <small class="seg-hint plex-only">Le jeton X-Plex-Token d'un compte administrateur : <a href="https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/" target="_blank" rel="noopener">où le trouver</a>.</small></label>
+              </div>
+              <div class="cx-f" data-svc="radarr">
+          <label>Adresse de Radarr<input name="radarr_url" type="text" inputmode="url" placeholder="http://radarr:7878" autocomplete="off"></label>
+          <label>Clé API de Radarr<input name="radarr_key" type="password" autocomplete="off"></label>
+          <p class="muted note-tight">Dans Radarr : Settings › General › API Key.</p>
+              </div>
+              <div class="cx-f" data-svc="sonarr">
+          <label>Adresse de Sonarr<input name="sonarr_url" type="text" inputmode="url" placeholder="http://sonarr:8989" autocomplete="off"></label>
+          <label>Clé API de Sonarr<input name="sonarr_key" type="password" autocomplete="off"></label>
+          <p class="muted note-tight">Dans Sonarr : Settings › General › API Key.</p>
+              </div>
+              <div class="cx-f" data-svc="tmdb">
+          <label>Clé API TMDB (v3 ou jeton v4)<input name="tmdb_key" type="password" autocomplete="off"></label>
+          <p class="muted note-tight">Sur themoviedb.org : Paramètres › API.</p>
+              </div>
+              <div class="cx-f" data-svc="fanart">
+          <label>Clé API personnelle Fanart.tv<input name="fanart_key" type="password" autocomplete="off"></label>
+          <p class="muted note-tight">Sur fanart.tv : votre profil › API.</p>
+              </div>
+              <div class="cx-f" data-svc="tpdb">
+          <label>Cookie de session (facultatif, à copier depuis votre navigateur connecté)<input name="tpdb_cookie" type="password" autocomplete="off"></label>
+          <p class="muted note-tight">Pas de test : ThePosterDB n'est interrogé qu'à l'ouverture d'un titre, et se met en pause une heure s'il refuse (403, 429).</p>
+              </div>
+              <div class="cx-acts"><button type="button" id="cx-test">Tester</button><button type="submit" class="primary">Enregistrer</button><button type="button" id="cx-forget">Déconnecter</button></div>
+              <p id="cx-last" class="muted note-tight"></p>
+            </div>
+          </div>
+        </section>
+        <section class="set-card" id="set-emby">
+          <h3>Scan et médiathèques</h3>
+          <p class="muted set-desc">Quand relire les titres <span class="srv-de">d'Emby</span>, et quelles médiathèques gérer. Adresse et clé : <button type="button" class="link" data-cx="emby">Connexions</button>.</p>
           <label><span>Scan automatique <span class="srv-de">d'Emby</span></span>
         <select name="scan_every">
           <option value="0">Jamais (bouton « Scanner » seulement)</option>
@@ -371,7 +410,7 @@
           <details class="src-blk" open>
             <summary><span class="name">TMDB</span><span class="sw-slot" aria-hidden="true"></span></summary>
             <div class="blk-body">
-          <label>Clé API TMDB (v3 ou jeton v4)<input name="tmdb_key" type="password"></label>
+          <p class="muted note-tight">Clé : <button type="button" class="link" data-cx="tmdb">Connexions › TMDB</button>.</p>
           <div class="field" role="group" aria-labelledby="langs-h">
             <span id="langs-h">Langues des affiches TMDB, dans l'ordre d'affichage</span>
             <ol id="langs" class="langs"></ol>
@@ -392,7 +431,7 @@
             <div class="blk-body">
           <p class="muted note-tight">Une recherche à l'ouverture d'un titre, rien d'autre ; pause d'une heure si le site refuse (403, 429).</p>
           <label>Artiste préféré, facultatif (ses affiches passent en tête)<input name="tpdb_user" placeholder="Nom d'un artiste ThePosterDB"></label>
-          <label>Cookie de session (facultatif, à copier depuis votre navigateur connecté)<input name="tpdb_cookie" type="password"></label>
+          <p class="muted note-tight">Cookie de session : <button type="button" class="link" data-cx="tpdb">Connexions › ThePosterDB</button>.</p>
           <label>Délai entre deux requêtes (secondes, minimum 1)<input name="tpdb_delay" type="number" min="1" max="30" step="0.5"></label>
             </div>
           </details></div>
@@ -401,7 +440,7 @@
             <summary><span class="name">Fanart.tv</span><span class="sw-slot" aria-hidden="true"></span></summary>
             <div class="blk-body">
           <p class="muted note-tight">Affiches de films, de séries et de saisons, dans l'ordre des langues de TMDB.</p>
-          <label>Clé API personnelle Fanart.tv<input name="fanart_key" type="password"></label>
+          <p class="muted note-tight">Clé : <button type="button" class="link" data-cx="fanart">Connexions › Fanart.tv</button>.</p>
             </div>
           </details></div>
         </section>
@@ -435,21 +474,6 @@
           <label class="check"><input type="checkbox" name="refresh_after" class="sw" role="switch"> <span>Demander un rafraîchissement des images à <span class="srv">Emby</span> après écriture</span></label>
           <label class="check"><input type="checkbox" name="dry_run" class="sw" role="switch"> Mode simulation (n'écrit rien)</label>
         </section>
-        <section class="set-card" id="set-arr">
-          <h3>Radarr et Sonarr</h3>
-          <p class="muted set-desc">Tags des films (Radarr) et des séries (Sonarr) : relus après chaque scan, ajoutés ou retirés depuis Postero. Chaque titre retrouve le sien par ses numéros TMDB et TVDB.</p>
-          <fieldset class="arr-svc"><legend>Radarr</legend>
-          <label>Adresse de Radarr<input name="radarr_url" type="text" inputmode="url" placeholder="http://radarr:7878" autocomplete="off"></label>
-          <label>Clé API de Radarr<input name="radarr_key" type="password" autocomplete="off"></label>
-          <div class="arr-test"><button type="button" data-arr-test="radarr">Tester Radarr</button><span class="test-one" role="status" data-arr-res="radarr"></span></div>
-          </fieldset>
-          <fieldset class="arr-svc"><legend>Sonarr</legend>
-          <label>Adresse de Sonarr<input name="sonarr_url" type="text" inputmode="url" placeholder="http://sonarr:8989" autocomplete="off"></label>
-          <label>Clé API de Sonarr<input name="sonarr_key" type="password" autocomplete="off"></label>
-          <div class="arr-test"><button type="button" data-arr-test="sonarr">Tester Sonarr</button><span class="test-one" role="status" data-arr-res="sonarr"></span></div>
-          </fieldset>
-          <p class="muted note-tight">La clé se trouve dans Settings › General de chaque service. Elle n'est jamais réaffichée.</p>
-        </section>
         <section class="set-card" id="set-stream">
           <h3>Streaming</h3>
           <p class="muted set-desc">Vos abonnements : à chaque scan, les titres disponibles sur une plateforme reçoivent son tag dans Radarr ou Sonarr, et le perdent quand ils n'y sont plus. Le scan fait foi : un tag retiré à la main revient si le titre est toujours disponible.</p>
@@ -458,7 +482,7 @@
             <span id="plats-h">Plateformes abonnées et leur tag</span>
             <ul id="plats" class="plats"></ul>
           </div>
-          <p class="muted note-tight">Disponibilités d'après TMDB (données JustWatch), relues tous les 3 jours pour chaque titre. Il faut une clé TMDB (Sources d'affiches).</p>
+          <p class="muted note-tight">Disponibilités d'après TMDB (données JustWatch), relues tous les 3 jours pour chaque titre. Il faut une clé TMDB (Connexions).</p>
         </section>
         <section class="set-card" id="set-notify">
           <h3>Notifications</h3>
@@ -471,7 +495,7 @@
           <label class="check"><input type="checkbox" name="notify_errors" class="sw" role="switch"> Erreurs : scan automatique raté, ThePosterDB en pause</label>
           <div class="bar"><button type="button" id="notify-test">Tester</button><span id="notify-out" class="muted" role="status"></span></div>
         </section>
-        <div class="bar set-save"><button class="primary" type="submit">Enregistrer</button><button type="button" id="test">Tester les connexions</button><span class="test-res" role="status"></span></div>
+        <div class="bar set-save"><button class="primary" type="submit">Enregistrer</button><span class="test-res" role="status"></span></div>
       </form>
       <section class="set-card" id="set-look">
         <h3>Apparence</h3>
