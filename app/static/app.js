@@ -145,6 +145,7 @@ function markMenu() {
     x.classList.toggle("on", on);
     if (on) x.setAttribute("aria-current", "page"); else x.removeAttribute("aria-current");
   });
+  renderNavSaved();
 }
 // Téléphone : le menu glisse depuis la gauche (bouton ☰), fermé par un choix, Échap, le fond ou la croix.
 function openMenu() {
@@ -199,7 +200,12 @@ const F = { type: "", lib: /** @type {string[]} */ ([]), status: /** @type {stri
   version: /** @type {string[]} */ ([]), lang: /** @type {string[]} */ ([]), sub: /** @type {string[]} */ ([]) };
 const FLAGS = ["missing", "new", "badges", "notmdb", "repose"];
 // Filtres Fichier (analyse des fichiers, ou flux lus par le scan pour les films) : un bouton chacun, ajouté par « + filtre ».
-const FILE_KEYS = ["res", "hdr", "vcodec", "acodec", "version", "lang", "sub"];
+const FILE_KEYS = ["res", "hdr", "vcodec", "acodec", "version", "lang", "sub", "gb", "year", "genre", "note", "plat", "fit"];
+// « + filtre » (maquette filt) : critères par groupe.
+const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", "hdr", "vcodec", "acodec", "lang", "sub", "version", "gb"]], [L("Titre"), ["year", "genre", "note"]],
+  [L("Gestion"), ["fit", "plat"]]]);
+// Mes filtres : filtres de la Médiathèque enregistrés dans la base (nom et adresse de la liste).
+const SAVED = { list: /** @type {{id: number, name: string, query: string}[]} */ ([]) };
 const noFile = () => Object.fromEntries(FILE_KEYS.map((k) => [k, []]));
 const ST_KEYS = ["todo", "redhead", "done", "ignored"];
 // Mode « affiches » : un état d'affiche choisi (Inclure) ; un clic sur une vignette ouvre alors l'éditeur d'affiche.
@@ -221,7 +227,7 @@ function listParams(extra = {}) {
 // Sélection de la Médiathèque (tags en lot, plus bas) : déclarée ici, setTab la lit dès le démarrage.
 const SEL = { on: false, ids: /** @type {Set<string>} */ (new Set()), sizes: /** @type {Map<string, number>} */ (new Map()),
   arr: false, page: /** @type {Map<string, any>} */ (new Map()), lot: false };
-const SORTS = ["alpha", "added", "year", "year_asc"];
+const SORTS = ["alpha", "added", "year", "year_asc", "size", "excess"];
 let lastTotal = 0;
 
 function readUrl() {
@@ -411,6 +417,60 @@ function fxGroup({ key, label, opts, on, toggle, excl = null, extra = [], xon = 
     extra.length ? el("div", { class: "fx-list fx-extra" }, ...extra.map(row(xon, xtoggle))) : "");
   return el("div", { class: "fx", "data-k": key }, btn, pop);
 }
+// Mes filtres : la liste (un clic l'applique, ✕ la supprime) et, avec des filtres en cours, de quoi les enregistrer.
+function savedQuery() {
+  const u = new URLSearchParams(location.search);
+  u.delete("page"); u.delete("item");
+  return u.toString();
+}
+function savedGroup() {
+  const key = "saved", id = "fx-saved", open = FX.open === key, cur = savedQuery();
+  const btn = el("button", { type: "button", class: "fx-btn", "aria-expanded": String(open), "aria-controls": id,
+    onclick: () => openFx(FX.open === key ? "" : key) }, el("span", { class: "fx-l" }, L("Mes filtres")), chev());
+  const rows = SAVED.list.map((f) => el("div", { class: "fx-saved" },
+    el("button", { type: "button", class: "fx-opt fx-pick", "aria-current": f.query === cur ? "true" : false, onclick: () => applySaved(f) },
+      el("span", { class: "lbl" }, f.name)),
+    el("button", { type: "button", class: "icon-btn fx-del", "aria-label": L`Supprimer le filtre ${f.name}`, title: L`Supprimer le filtre ${f.name}`,
+      onclick: guard(async () => { SAVED.list = (await api("/api/filters/" + f.id, { method: "DELETE" })).filters; renderSaved(); }) })));
+  for (const r of rows) r.querySelector(".fx-del").innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>';
+  const form = activeFilters() ? el("form", { class: "fx-save", onsubmit: guard(async (e) => {
+    e.preventDefault();
+    const name = $("#fx-save-name").value.trim();
+    if (!name) return;
+    SAVED.list = (await api("/api/filters", { json: { name, query: savedQuery() } })).filters;
+    toast(L`Filtre ${name} enregistré`, true);
+    renderSaved();
+  }) }, el("input", { id: "fx-save-name", "aria-label": L("Nom du filtre"), placeholder: L("Nom du filtre"), maxlength: "60", autocomplete: "off" }),
+  el("button", { type: "submit", class: "primary" }, L("Enregistrer"))) : "";
+  const pop = el("div", { class: "fx-pop", id, role: "group", "aria-label": L("Mes filtres"), hidden: !open },
+    rows.length ? el("div", { class: "fx-list" }, ...rows) : "", form,
+    !rows.length && !form ? el("p", { class: "muted fx-empty" }, L("Aucun filtre enregistré.")) : "");
+  return el("div", { class: "fx", "data-k": key }, btn, pop);
+}
+function applySaved(f) {
+  history.pushState(null, "", "/?" + (f.query || "status=all"));
+  listSearch = listPart(location.search);
+  FX.open = ""; FX.added.clear();
+  closeMenu();
+  if (small.matches && document.body.classList.contains("sheet-open")) closeSheet();
+  showRoute();
+}
+async function loadSaved() {
+  SAVED.list = (await api("/api/filters")).filters;
+  renderSaved();
+}
+// Le menu (sous Médiathèque) et la liste « Mes filtres » de la barre.
+function renderSaved() {
+  renderNavSaved();
+  if (FX.last && document.body.dataset.tab === "items") renderFilters(FX.last);
+}
+function renderNavSaved() {
+  const cur = document.body.dataset.tab === "items" ? savedQuery() : null;
+  $("#nav-saved").hidden = !SAVED.list.length;
+  $("#nav-saved").replaceChildren(...SAVED.list.map((f) => el("button", { type: "button", class: "nav-sub" + (f.query === cur ? " on" : ""),
+    "aria-current": f.query === cur ? "page" : false, onclick: () => applySaved(f) }, el("span", { class: "lbl" }, f.name))));
+}
+
 function openFx(key) {
   FX.open = key;
   for (const g of document.querySelectorAll("#fbar .fx")) {
@@ -431,7 +491,12 @@ const sumOf = (names, x) => names.length ? (x ? L("sans ") : "") + (names.length
 const ST_NAMES = { todo: L("À traiter"), redhead: L("Importée"), done: L("Remplacée"), ignored: L("Ignorée") };
 const tagName = (t) => (t === NO_TAG ? L("Aucun tag") : t);
 const FILE_NAMES = { res: L("Résolution"), hdr: L("HDR"), vcodec: L("Codec vidéo"), acodec: L("Codec audio"), version: L("Version"),
-  lang: L("Langue audio"), sub: L("Sous-titres") };
+  lang: L("Langue audio"), sub: L("Sous-titres"), gb: L("Taille"), year: L("Année"), genre: L("Genre"), note: L("Note"),
+  plat: L("Plateforme"), fit: L("Taille attendue") };
+const FIT_NAMES = { over: L("Trop gros"), ok: L("Dans la cible") };
+const GB_NAMES = { lt5: L("Moins de 5 Go"), "5-20": L("5 à 20 Go"), "20-50": L("20 à 50 Go"), "50-100": L("50 à 100 Go"), gt100: L("Plus de 100 Go") };
+const NOTE_NAMES = { 8: L("8 et plus"), 7: L("7 à 8"), 6: L("6 à 7"), lt6: L("Moins de 6"), none: L("Sans note") };
+const PLAT_NAMES = /** @type {Record<string, string>} */ ({});  // nom des plateformes, donné par la liste
 let langNames = null;
 // Langue d'après son code (fr, en, ja…), dans la langue de l'interface : « Français », « Anglais ».
 function audioLang(code) {
@@ -441,7 +506,17 @@ function audioLang(code) {
   try { n = langNames.of(code) || code; } catch { /* code inconnu : tel quel */ }
   return n.charAt(0).toLocaleUpperCase(LOCALE) + n.slice(1);
 }
-const fileValue = (k, v) => (k === "lang" || k === "sub" ? audioLang(v) : k === "hdr" && v === "SDR" ? L("SDR (sans HDR)") : v);
+function fileValue(k, v) {
+  if (k === "lang" || k === "sub") return audioLang(v);
+  if (k === "hdr" && v === "SDR") return L("SDR (sans HDR)");
+  if (k === "gb") return GB_NAMES[v] || v;
+  if (k === "note") return NOTE_NAMES[v] || v;
+  if (k === "year") return v === "none" ? L("Sans année") : v === "old" ? L("Avant 1970") : L`Années ${v}`;
+  if (k === "genre" && v === "none") return L("Sans genre");
+  if (k === "plat") return v === "none" ? L("Aucune") : PLAT_NAMES[v] || v;
+  if (k === "fit") return FIT_NAMES[v] || v;
+  return v;
+}
 
 function renderFilters(d) {
   // Types : ceux que contient Emby (au dernier scan), plus celui qui est choisi s'il a disparu.
@@ -484,6 +559,7 @@ function renderFilters(d) {
   }
   // Fichier : un bouton par critère choisi (« + filtre ») ou en cours ; valeurs lues dans les fiches techniques.
   FX.last = d;
+  Object.assign(PLAT_NAMES, d.platforms || {});
   const fc = d.file_counts || {};
   const avail = FILE_KEYS.filter((k) => Object.keys(fc[k] || {}).length || F[k].length);
   for (const k of FILE_KEYS) {
@@ -501,7 +577,11 @@ function renderFilters(d) {
   // « + filtre » : les critères Fichier qui ne sont pas encore à l'écran (maquette filt, validée le 22 décembre 2026).
   const addable = avail.filter((k) => !F[k].length && !FX.added.has(k));
   if (addable.length) {
-    fx.push(fxGroup({ key: "add", label: L("+ filtre"), menu: true, opts: [["", L("Fichier"), null, true], ...addable.map((k) => [k, FILE_NAMES[k]])],
+    const opts = ADD_GROUPS.flatMap(([g, keys]) => {
+      const ks = keys.filter((k) => addable.includes(k));
+      return ks.length ? [["", g, null, true], ...ks.map((k) => [k, FILE_NAMES[k]])] : [];
+    });
+    fx.push(fxGroup({ key: "add", label: L("+ filtre"), menu: true, opts,
       on: () => false, toggle: (k) => {
         FX.added.add(k);
         FX.open = k;
@@ -513,8 +593,16 @@ function renderFilters(d) {
   // Le focus reste sur le bouton touché : la liste est redessinée à chaque réponse.
   const all = () => [...$("#fbar").querySelectorAll("button")];
   const foc = document.activeElement?.closest?.("#fbar") ? all().indexOf(/** @type {any} */ (document.activeElement)) : -1;
+  fx.push(savedGroup());
+  const known = SAVED.list.some((x) => x.query === savedQuery());
   $("#fbar").replaceChildren(...fx,
-    el("button", { type: "button", class: "link fx-reset", hidden: !activeFilters(), onclick: resetFilters }, L("Tout effacer")));
+    el("button", { type: "button", class: "link fx-reset", hidden: !activeFilters(), onclick: resetFilters }, L("Tout effacer")),
+    el("button", { type: "button", class: "link fx-star", hidden: !activeFilters() || known, onclick: (e) => {
+      e.stopPropagation();  // sinon le clic, hors des listes, referme celle qu'on ouvre
+      openFx("saved");
+      if (small.matches) $('#fbar .fx[data-k="saved"]')?.scrollIntoView({ block: "nearest" });
+      $("#fx-save-name")?.focus();
+    } }, L("☆ Enregistrer")));
   if (foc >= 0) all()[foc]?.focus({ preventScroll: true });
 }
 // Nombre de filtres actifs (le type a ses onglets, il n'est pas compté).
@@ -2902,6 +2990,7 @@ async function loadSettings() {
   }
   renderLangs();
   renderPlatforms(s.streaming_tags || {});
+  renderSizeTargets(s.size_targets);
   if (s.scan_cron) form.elements.scan_every.value = "cron";
   cronField();
   renderTagsets();
@@ -2977,6 +3066,7 @@ form.addEventListener("submit", guard(async (e) => {
     } else patch[el_.name] = el_.type === "checkbox" ? el_.checked : el_.value;
   }
   patch.streaming_tags = platformsPatch();
+  patch.size_targets = sizeTargetsPatch();
   if (form.elements.scan_every.value === "cron") {
     if (!/^\S+(\s+\S+){4}$/.test(String(patch.scan_cron).trim())) throw new Error(L("Planning cron : cinq champs attendus, ex. « 0 4 * * * »"));
     patch.scan_every = 0;
@@ -3537,6 +3627,7 @@ $("#ab-check").addEventListener("click", () => {
 addEventListener("online", () => { renderAbout(); refreshNews(); });
 addEventListener("offline", renderAbout);
 guard(loadNews)();
+guard(loadSaved)();
 
 // --- remplir en lot ------------------------------------------------------------------
 // Paramètres (version A du 10 décembre 2026) : type, puis médiathèques qui en contiennent, puis statut ;
@@ -4350,7 +4441,33 @@ $("#mf-tagadd").addEventListener("submit", guard(async (e) => {
   $("#mf-tagin").value = "";
 }));
 
-// Page Tags : chaque tag, s'il est posé par le scan (plateforme) ou à la main, ses titres et leur taille.
+// Page Tags (maquette tags2 validée le 22 décembre 2026) : la liste des tags de Radarr et Sonarr, leurs titres et
+// leur taille ; « Voir dans la Médiathèque », renommer, supprimer, « Nouveau tag ». La pose en masse se fait depuis la
+// sélection de la Médiathèque. Un tag de plateforme (icône) est posé et retiré par le scan.
+/** Icône en traits (24 × 24) : d est le tracé, circle un rond [cx, cy, r]. @param {string} d @param {number[]} [circle] */
+function strokeIcon(d, circle) {
+  const svg = document.createElementNS(SVGNS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("class", "ico");
+  const p = document.createElementNS(SVGNS, "path");
+  p.setAttribute("d", d);
+  svg.append(p);
+  if (circle) {
+    const c = document.createElementNS(SVGNS, "circle");
+    c.setAttribute("cx", String(circle[0])); c.setAttribute("cy", String(circle[1])); c.setAttribute("r", String(circle[2]));
+    svg.append(c);
+  }
+  return svg;
+}
+const ICO_STREAM = () => strokeIcon("M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5", [12, 12, 2]);
+const ICO_EDIT = () => strokeIcon("M17 3a2.85 2.85 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z");
+const ICO_DEL = () => strokeIcon("M18 6 6 18M6 6l12 12");
+// Puce d'un tag : rouge s'il compte dans la place récupérable, vert s'il l'exclut (Réglages › Streaming).
+function tagChip(label, o) {
+  const cls = o.include?.includes(label) ? " t-inc" : o.exclude?.includes(label) ? " t-exc" : "";
+  return el("span", { class: "tchip" + cls }, label);
+}
+const autoChip = (name) => el("span", { class: "tchip auto", title: L("Tag de plateforme : posé et retiré par le scan d'après la dispo en streaming") }, ICO_STREAM(), name);
+const TG = { edit: "" };
 async function loadTags() {
   const o = await api("/api/tags");
   renderTags(o);
@@ -4360,7 +4477,7 @@ function renderTags(o) {
   const s = o.sync || {};
   $("#tags-sub").textContent = !on ? L("Radarr et Sonarr ne sont pas configurés.")
     : o.running ? L("Lecture de Radarr et Sonarr en cours…")
-    : s.at ? L`${nt(o.total.count, "{n} titre", "{n} titres")} dans Radarr et Sonarr · relus ${lowerDay(ago(s.at))}` : L("Pas encore relus.");
+    : [L("Radarr et Sonarr"), nt(o.tags.length, "{n} tag", "{n} tags"), s.at ? L`relus ${lowerDay(ago(s.at))}` : L("pas encore relus")].join(" · ");
   $("#tags-sync").disabled = !on || o.running;
   $("#tags-new").disabled = !on;
   if (!on) {
@@ -4368,21 +4485,51 @@ function renderTags(o) {
       el("button", { type: "button", class: "link", onclick: () => guard(openConn)("radarr") }, L("Ouvrir les réglages"))));
     return;
   }
-  const go = (tag) => () => goList("", "all", false, { tag });
-  const row = (label, managed, n, bytes, tag) => el("tr", {},
-    el("th", { scope: "row" }, el("button", { type: "button", class: "link", onclick: go(tag), disabled: !n }, label)),
-    el("td", {}, managed), el("td", { class: "num" }, fmt(n)), el("td", { class: "num" }, n ? size(bytes) : ""));
+  const rename = (t) => guard(async (e) => {
+    e.preventDefault();
+    const v = /** @type {HTMLInputElement} */ (e.target.elements.label).value.trim();
+    TG.edit = "";
+    if (!v || v === t.label) return renderTags(o);
+    const r = await api(`/api/tags/${encodeURIComponent(t.label)}`, { method: "PUT", json: { label: v } });
+    toast(L`Tag ${t.label} renommé en ${r.label}`, true);
+    renderTags(r);
+  });
+  const remove = (t) => guard(async () => {
+    const msg = [L`Supprimer le tag ${t.label} dans Radarr et Sonarr ?`,
+      t.count ? L`Il est retiré de ${nt(t.count, "{n} titre", "{n} titres")}.` : "",
+      t.auto ? L`Le scan le reposera tant que ${t.auto} est cochée dans Réglages › Streaming.` : ""].filter(Boolean).join(" ");
+    if (!confirm(msg)) return;
+    const r = await api(`/api/tags/${encodeURIComponent(t.label)}`, { method: "DELETE" });
+    toast(L`Tag ${r.label} supprimé`, true);
+    renderTags(r);
+  });
+  const row = (t) => {
+    const editing = TG.edit === t.label;
+    const name = editing
+      ? el("form", { class: "tg-ren", onsubmit: rename(t) },
+        el("input", { name: "label", value: t.label, maxlength: 40, required: true, autocomplete: "off", spellcheck: "false",
+          "aria-label": L`Nouveau nom du tag ${t.label}`, onkeydown: (e) => { if (e.key === "Escape") { e.stopPropagation(); TG.edit = ""; renderTags(o); } } }),
+        el("button", { type: "submit", class: "small primary" }, L("Renommer")),
+        el("button", { type: "button", class: "small", onclick: () => { TG.edit = ""; renderTags(o); } }, L("Annuler")))
+      : el("span", { class: "tg-name" }, tagChip(t.label, o), t.auto ? autoChip(t.auto) : "");
+    return el("tr", {},
+      el("th", { scope: "row" }, name),
+      el("td", { class: "num" }, fmt(t.count)),
+      el("td", { class: "num" }, t.count ? size(t.size) : "—"),
+      el("td", { class: "tg-act" }, el("div", { class: "tg-acts" },
+        el("button", { type: "button", class: "link", disabled: !t.count, onclick: () => goList("", "all", false, { tag: t.label }) }, L("Voir dans la Médiathèque")),
+        el("button", { type: "button", class: "tg-btn", title: L("Renommer"), "aria-label": L`Renommer ${t.label}`,
+          onclick: () => { TG.edit = t.label; renderTags(o); $("#tags-body .tg-ren input")?.focus(); } }, ICO_EDIT()),
+        el("button", { type: "button", class: "tg-btn danger", title: L("Supprimer"), "aria-label": L`Supprimer ${t.label}`, onclick: remove(t) }, ICO_DEL()))));
+  };
   const table = el("table", { class: "tags-table" },
-    el("thead", {}, el("tr", {}, ...[L("Tag"), L("Géré"), L("Titres"), L("Taille")].map((h, i) => el("th", { scope: "col", class: i > 1 ? "num" : "" }, h)))),
-    el("tbody", {}, ...o.tags.map((t) => row(t.label, t.auto ? el("span", { class: "chip auto" }, L`Auto · ${t.auto}`) : L("À la main"), t.count, t.size, t.label)),
-      row(L("Aucun tag"), "", o.none.count, o.none.size, NO_TAG)));
-  const ch = s.changes || [];
-  const changes = el("section", { class: "tags-changes", "aria-labelledby": "tags-ch-h" }, el("h3", { id: "tags-ch-h" }, L("Dernière relecture")),
-    s.error ? el("p", { class: "err" }, s.error) : "",
-    ch.length ? el("ul", {}, ...ch.map((c) => el("li", {}, el("b", {}, `${c.op === "+" ? "+" : "−"} ${c.tag}`), " ",
-      nt(c.count, "{n} titre", "{n} titres"), el("span", { class: "muted" }, ` · ${c.titles.join(", ")}${c.count > c.titles.length ? "…" : ""}`))))
-      : el("p", { class: "muted" }, L("Aucun tag de plateforme changé.")));
-  $("#tags-body").replaceChildren(el("div", { class: "tags-wrap" }, table), changes);
+    el("thead", {}, el("tr", {}, el("th", { scope: "col" }, L("Tag")), el("th", { scope: "col", class: "num" }, L("Titres")),
+      el("th", { scope: "col", class: "num" }, L("Taille")), el("th", { scope: "col" }, el("span", { class: "sr-only" }, L("Actions"))))),
+    el("tbody", {}, ...o.tags.map(row)));
+  const note = el("p", { class: "muted tags-note" }, L("Pour poser ou retirer un tag sur des titres : choisissez-les dans la Médiathèque, puis « Tags »."),
+    o.tags.some((t) => t.auto) ? el("span", {}, " ", ICO_STREAM(), " ", L("Tag de plateforme : posé et retiré par le scan d'après la dispo en streaming.")) : "",
+    s.error ? el("span", { class: "err" }, " ", s.error) : "");
+  $("#tags-body").replaceChildren(o.tags.length ? el("div", { class: "tags-wrap" }, table) : el("p", { class: "muted" }, L("Aucun tag.")), note);
   if (o.running) setTimeout(() => { if (document.body.dataset.tab === "tags") guard(loadTags)(); }, 3000);
 }
 $("#tags-sync").addEventListener("click", guard(async () => renderTags(await api("/api/tags/sync", { method: "POST" }))));
@@ -4400,6 +4547,28 @@ function renderPlatforms(map) {
   $("#plats").replaceChildren(...Object.entries(PLATFORMS).map(([k, name]) => el("li", {},
     el("label", { class: "check" }, el("input", { type: "checkbox", class: "sw", role: "switch", "data-plat": k, checked: k in map }), " ", name),
     el("input", { "data-plat-tag": k, value: map[k] || k, maxlength: 40, "aria-label": L`Tag posé pour ${name}`, autocomplete: "off" }))));
+}
+// Réglages › Analyse des fichiers : taille attendue d'un fichier par résolution et codec, pour un film et pour un
+// épisode (demande du 22 décembre 2026). Au-delà : « Trop gros » dans la Médiathèque. Case vide : pas de limite.
+const SZT_RES = ["4K", "1080p", "720p", "SD"], SZT_CODECS = ["H.264", "H.265", "AV1"];
+function renderSizeTargets(map) {
+  const table = (kind, title) => el("table", { class: "szt-t" },
+    el("caption", {}, title),
+    el("thead", {}, el("tr", {}, el("th", { scope: "col" }, el("span", { class: "sr-only" }, L("Résolution"))),
+      ...SZT_CODECS.map((c) => el("th", { scope: "col" }, c)))),
+    el("tbody", {}, ...SZT_RES.map((r) => el("tr", {}, el("th", { scope: "row" }, r),
+      ...SZT_CODECS.map((c) => el("td", {}, el("input", { type: "number", inputmode: "decimal", min: "0.1", max: "1000", step: "0.1",
+        "data-st": `${kind}|${r}|${c}`, value: map?.[kind]?.[`${r}|${c}`] ?? "", placeholder: "–",
+        "aria-label": L`${title}, ${r} ${c} (Go)` })))))));
+  $("#szt").replaceChildren(table("movie", L("Film")), table("episode", L("Épisode de série")));
+}
+function sizeTargetsPatch() {
+  const out = { movie: {}, episode: {} };
+  for (const i of document.querySelectorAll("#szt input[data-st]")) {
+    const [kind, r, c] = i.dataset.st.split("|");
+    if (i.value.trim()) out[kind][`${r}|${c}`] = Number(i.value.replace(",", "."));
+  }
+  return out;
 }
 function platformsPatch() {
   const out = {};
@@ -4633,6 +4802,28 @@ function stCard(key, title, vocab, o) {
         el("td", { class: "st-v" }, stVal(s.value)), el("td", {}, pctTxt(s.pct))))))));
   return card;
 }
+// Carte « Tags » (maquette tagstats) : un titre peut porter plusieurs tags, donc des barres et pas un anneau. Un clic
+// ouvre la Médiathèque filtrée sur le tag (et sur Films ou Séries si la page l'est).
+function stTags(o) {
+  const b = o.tags;
+  if (!b || (!b.tags.length && !b.none.count)) return "";
+  const metric = ST.by === "size" && o.sized ? "size" : "count";
+  const rows = [...b.tags, { label: NO_TAG, ...b.none }];
+  const max = Math.max(1, ...rows.map((t) => t[metric]));
+  const type = ST.kind === "all" ? "" : ST.kind;
+  const row = (t) => {
+    const none = t.label === NO_TAG;
+    const txt = `${size(t.size)} · ${fmt(t.count)}`;
+    return el("li", {}, el("button", { type: "button", class: "tb-row", disabled: !t.count,
+      onclick: () => goList("", "all", false, { tag: t.label, type }) },
+      none ? el("span", { class: "tb-none" }, L("sans tag")) : tagChip(t.label, b),
+      el("span", { class: "tb-track", "aria-hidden": "true" }, el("span", { class: "tb-fill" + (none ? " none" : ""), style: `width:${(t[metric] / max * 100).toFixed(1)}%` })),
+      el("span", { class: "tb-v" }, txt, el("span", { class: "sr-only" }, " ", t.count > 1 ? L("titres") : L("titre")))));
+  };
+  return el("section", { class: "st-card st-tags", "aria-labelledby": "st-h-tags" },
+    el("div", { class: "st-card-head" }, el("h3", { id: "st-h-tags" }, L("Tags"))),
+    el("ul", { class: "tb-list" }, ...rows.map(row)));
+}
 function stHistory(o) {
   const body = $("#st-hist-body"), metric = ST.by === "size" ? "size" : "n";
   const since = ST.range ? Date.now() / 1000 - ST.range * 86400 : 0;
@@ -4716,6 +4907,7 @@ function renderStats() {
   note.replaceChildren(...parts);
   note.hidden = !parts.length;
   $("#st-rings").replaceChildren(...ST_RINGS.map(([k, t, v]) => stCard(k, t, v, o)));
+  $("#st-tags").replaceChildren(stTags(o));
   stHistory(o);
   clearTimeout(ST.timer);
   if (a.running) ST.timer = setTimeout(() => { if (document.body.dataset.tab === "stats") guard(loadStats)(); }, 4000);

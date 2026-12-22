@@ -93,6 +93,14 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await audit(page, `${tag}, sélection`);
     await page.click("#sel-cancel");
     await page.click("#f-view [data-v=grid]");
+    // Mes filtres : la liste ouverte avec un filtre en cours (de quoi l'enregistrer).
+    if (dev === "ordinateur") await page.click(".fx[data-k=saved] .fx-btn");
+    else { await page.click("#filters-open"); await page.waitForSelector("body.sheet-open"); await page.click(".fx[data-k=saved] .fx-btn"); }
+    await page.waitForSelector("#fx-saved:not([hidden])");
+    await page.waitForTimeout(300);
+    await audit(page, `${tag}, mes filtres`);
+    await page.keyboard.press("Escape");
+    if (dev !== "ordinateur") { await page.keyboard.press("Escape"); await page.waitForSelector("body:not(.sheet-open)"); }
     // Page Affiches
     await menu("[data-tab=posters]");
     await page.waitForSelector("#posters-states .h-tile");
@@ -140,7 +148,16 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.goto(BASE + "/");
     await menu("[data-tab=stats]");
     await page.waitForSelector("#st-rings .st-card");
+    await page.waitForSelector("#st-tags .tb-row");
     await audit(page, `${tag}, Statistiques`);
+
+    await page.goto(BASE + "/");
+    await menu("[data-tab=tags]");  // page Tags (faux Radarr) : la liste, puis un renommage ouvert
+    await page.waitForSelector("#tags-body .tags-table");
+    await audit(page, `${tag}, Tags`);
+    await page.click('#tags-body button[aria-label$=" keep"].tg-btn');
+    await page.waitForSelector("#tags-body .tg-ren input");
+    await audit(page, `${tag}, Tags, renommer`);
 
     await page.goto(BASE + "/");
     await menu("[data-tab=stream]");

@@ -2151,6 +2151,17 @@ def _fake_arr():
                 t = {"id": max([x["id"] for x in s["tags"]] + [10]) + 1, "label": json.loads(req.content)["label"]}
                 s["tags"].append(t)
                 return httpx.Response(201, json=t)
+            m = re.fullmatch(r"/api/v3/tag/(\d+)", path)
+            if m and req.method == "PUT":
+                t = next(x for x in s["tags"] if x["id"] == int(m[1]))
+                t["label"] = json.loads(req.content)["label"]
+                return httpx.Response(202, json=t)
+            if m and req.method == "DELETE":
+                tid = int(m[1])
+                if tid in s.get("busy", []) or any(tid in it["tags"] for it in s["items"]):
+                    return httpx.Response(400, json=[{"errorMessage": "in use"}])
+                s["tags"] = [x for x in s["tags"] if x["id"] != tid]
+                return httpx.Response(200)
             if path in ("/api/v3/movie", "/api/v3/series"):
                 return httpx.Response(200, json=s["items"])
             if path.endswith("/editor"):
@@ -2258,8 +2269,32 @@ def test_radarr_sonarr_tags_and_platform_tags(env, monkeypatch):
         assert client.post("/api/tags/apply", json={"items": ["20"], "label": "Pas Bon!", "add": True}).status_code == 400
         assert client.post("/api/tags", json={"label": "a-voir"}).json()["label"] == "a-voir"
         assert "a-voir" in [x["label"] for x in st["radarr"]["tags"]]
+
+        # Page Tags : renommer (ses titres le gardent ; un tag de plateforme suit dans les réglages), supprimer
+        config.save({"recoverable_exclude": ["keep"]})
+        o = client.put("/api/tags/keep", json={"label": "garder"}).json()
+        assert o["label"] == "garder" and "garder" in {t["label"] for t in o["tags"]} and o["exclude"] == ["garder"]
+        assert client.get("/api/items/10").json()["arr"]["tags"] == ["garder"]
+        assert client.put("/api/tags/garder", json={"label": "a-voir"}).status_code == 400  # existe déjà
+        assert client.put("/api/tags/inconnu", json={"label": "x"}).status_code == 400
+        st["offers"]["movie/438631"] = ["Netflix"]
+        client.put("/api/tags/apple", json={"label": "appletv"})
+        assert config.load()["streaming_tags"]["apple"] == "appletv"
+        o = client.delete("/api/tags/garder").json()
+        assert o["removed"] == 1 and "garder" not in {t["label"] for t in o["tags"]}
+        assert st["radarr"]["items"][0]["tags"] == [] and "garder" not in [x["label"] for x in st["radarr"]["tags"]]
+        assert client.get("/api/items/10").json()["arr"]["tags"] == []
+        st["radarr"]["busy"] = [x["id"] for x in st["radarr"]["tags"] if x["label"] == "a-voir"]  # sert à un indexeur
+        r = client.delete("/api/tags/a-voir")
+        assert r.status_code == 400 and "sert encore ailleurs" in r.json()["detail"]
+        # Statistiques : barres par tag (un titre en porte plusieurs), titres de Radarr et Sonarr sans tag
+        client.post("/api/tags/apply", json={"items": ["10", "20"], "label": "delete", "add": True})
+        b = client.get("/api/stats?by=count").json()["tags"]
+        assert [(t["label"], t["count"]) for t in b["tags"]][:1] == [("delete", 2)] and b["none"]["count"] == 0
+        assert client.get("/api/stats?kind=Movie&by=count").json()["tags"]["tags"][0]["count"] == 1
     finally:
-        config.save({"radarr_url": "", "sonarr_url": "", "streaming_tags": {}})
+        config.save({"radarr_url": "", "sonarr_url": "", "streaming_tags": {},
+                     "recoverable_include": ["delete"], "recoverable_exclude": ["keep"]})
         tags.sync()
     assert db.arr_media() == [] and client.get("/api/home").json()["tags"] is None
 
@@ -2590,3 +2625,79 @@ def test_seerr_cle_refusee_et_adresse_d_un_autre_service():
     radarr = httpx.MockTransport(lambda r: httpx.Response(200, json={"appName": "Radarr", "version": "7"}))
     with pytest.raises(UserError, match="pas un Seerr"):
         arr.Seerr("http://s", "k", transport=radarr).ping()
+
+
+def test_filtres_titre_et_gestion(env):
+    """« + filtre » : Taille (tranches), Année (décennie), Genre, Note (note du public), Plateforme (offres gardées) ;
+    genres et note lus au scan ; une saison suit sa série."""
+    from app import db
+    client, tmp, imp, calls = env
+    calls["items"]["L1"][0].update(Genres=["Science Fiction", "Aventure"], CommunityRating=7.84)
+    calls["items"]["L2"][0].update(Genres=["Drame"], CommunityRating=8.7)
+    client.post("/api/scan")
+    with db.conn() as c:  # base partagée par les tests : ni fichiers ni offres d'un test précédent
+        c.execute("DELETE FROM media_files")
+        c.execute("DELETE FROM streaming_cache")
+    db.file_put("/f/dune.mkv", "10", 30 * 10**9, 0, {"res": "4K"})
+    db.stream_put("movie:438631:FR", ["Netflix", "Canal+"])
+    fc = client.get("/api/items?status=all").json()["file_counts"]
+    assert fc["year"] == {"2020": 2} and fc["note"] == {"8": 1, "7": 1}
+    assert fc["genre"] == {"Aventure": 1, "Drame": 1, "Science Fiction": 1}
+    assert fc["gb"] == {"20-50": 1} and fc["plat"] == {"netflix": 1, "canal": 1}  # Severance : ni taille, ni offre lue
+    ids = lambda q: sorted(i["id"] for i in client.get("/api/items?status=all&" + q).json()["items"])  # noqa: E731
+    assert ids("genre=Drame") == ["20"] and ids("genre=Drame&genre=Aventure") == ["10", "20"]
+    assert ids("note=8") == ["20"] and ids("year=2010") == [] and ids("gb=20-50") == ["10"] and ids("plat=netflix") == ["10"]
+    assert ids("type=Season&genre=Drame") == ["21"]
+    d = client.get("/api/items?status=all&genre=Drame").json()["file_counts"]
+    assert d["genre"]["Aventure"] == 1 and d["note"] == {"8": 1}  # compté avec les autres filtres
+    assert client.get("/api/items/20/neighbors?genre=Drame").json()["total"] == 1
+
+
+def test_taille_attendue(env):
+    """Taille attendue par résolution et codec (film, épisode) : filtre « Trop gros » / « Dans la cible », tri par
+    excédent ; un fichier sans taille réglée pour sa résolution et son codec n'est pas jugé."""
+    from app import config, db, stats
+    client, tmp, imp, calls = env
+    client.post("/api/scan")
+    with db.conn() as c:
+        c.execute("DELETE FROM media_files")
+    # Dune : film 1080p H.265 de 12 Go (cible 8) ; Severance : deux épisodes 1080p H.265 de 2 Go (cible 2,5).
+    db.file_put("/f/dune.mkv", "10", 12 * 10**9, 0, {"res": "1080p", "vcodec": "H.265"})
+    db.file_put("/s/e1.mkv", "20", 2 * 10**9, 0, {"res": "1080p", "vcodec": "H.265"})
+    db.file_put("/s/e2.mkv", "20", 2 * 10**9, 0, {"res": "1080p", "vcodec": "H.265"})
+    fc = client.get("/api/items?status=all").json()["file_counts"]
+    assert fc["fit"] == {"over": 1, "ok": 1}
+    ids = lambda q: [i["id"] for i in client.get("/api/items?status=all&" + q).json()["items"]]  # noqa: E731
+    assert ids("fit=over") == ["10"] and ids("fit=ok") == ["20"] and ids("type=Season&fit=ok") == ["21"]
+    assert ids("sort=excess")[:2] == ["10", "20"]
+    # Épisodes de 3 Go : trop gros aussi ; une case vidée n'est plus jugée.
+    targets = config.load()["size_targets"]
+    targets["episode"]["1080p|H.265"] = "1,5"
+    targets["movie"].pop("1080p|H.265")
+    assert client.put("/api/settings", json={"size_targets": targets}).status_code == 200
+    s = config.load()["size_targets"]
+    assert s["episode"]["1080p|H.265"] == 1.5 and "1080p|H.265" not in s["movie"]
+    assert client.get("/api/items?status=all").json()["file_counts"]["fit"] == {"over": 1}
+    assert ids("fit=over") == ["20"]
+    assert config.size_targets({"movie": {"8K|H.264": 3, "4K|VP9": 3, "4K|H.264": 0, "SD|AV1": "x"}, "x": {}}) == {"movie": {}, "episode": {}}
+    assert stats.fit([("1080p", "H.265", 3 * 10**9)], "episode", s) == ("over", 15 * 10**8)
+    assert stats.fit([("1080p", "MPEG-4", 9 * 10**9)], "movie", s) == (None, 0)
+
+
+def test_mes_filtres(env):
+    """Mes filtres : enregistrés dans la base (nom unique : réenregistrer remplace), triés par nom, supprimables."""
+    from app import plex
+    client, *_ = env
+    assert client.get("/api/filters").json() == {"filters": []}
+    r = client.post("/api/filters", json={"name": " 4K  sans keep ", "query": "?res=4K&tag=keep&xtag=1"}).json()
+    assert r["filters"] == [{"id": r["id"], "name": "4K sans keep", "query": "res=4K&tag=keep&xtag=1"}]
+    client.post("/api/filters", json={"name": "4K sans keep", "query": "res=4K"})
+    client.post("/api/filters", json={"name": "à revoir", "query": "status=todo"})
+    f = client.get("/api/filters").json()["filters"]
+    assert [(x["name"], x["query"]) for x in f] == [("4K sans keep", "res=4K"), ("à revoir", "status=todo")]
+    assert client.post("/api/filters", json={"name": "x", "query": "https://ailleurs.example/"}).status_code == 400
+    assert client.post("/api/filters", json={"name": "", "query": "a=1"}).status_code == 422
+    assert [x["name"] for x in client.delete(f"/api/filters/{f[0]['id']}").json()["filters"]] == ["à revoir"]
+    assert client.delete(f"/api/filters/{f[0]['id']}").status_code == 404
+    # Plex : genres et note du public, comme Emby les donne
+    assert plex._genres_rating({"Genre": [{"tag": "Drame"}], "audienceRating": 7.5}) == {"Genres": ["Drame"], "CommunityRating": 7.5}

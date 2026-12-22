@@ -100,6 +100,7 @@ def overview() -> dict:
         out.append({**r, "auto": streaming.PLATFORMS[p][0] if p in streaming.PLATFORMS else None})
     out.sort(key=lambda r: (r["auto"] is None, -r["count"], r["label"]))
     return {"services": {k: k in configured(cfg) for k in SERVICES}, "tags": out, "none": none, "total": total,
+            "include": cfg.get("recoverable_include") or [], "exclude": cfg.get("recoverable_exclude") or [],
             "sync": db.meta_get("tags_sync") or {}, "running": LOCK.locked()}
 
 
@@ -267,3 +268,70 @@ def create(label: str) -> str:
         names[s] = {str(k): v for k, v in arr.tags().items()}
     db.meta_set("arr_tags", names)
     return label
+
+
+def _find(label: str) -> list[tuple[str, Arr, int]]:
+    """Le tag dans chaque service configuré : (service, client, numéro)."""
+    out = []
+    for s in configured():
+        arr = make(s)
+        tid = next((k for k, v in arr.tags().items() if v == label), None)
+        if tid is not None:
+            out.append((s, arr, tid))
+    return out
+
+
+def _relabel_settings(old: str, new: str | None) -> None:
+    """Un tag renommé suit dans les réglages : tag posé pour une plateforme, tags de la place récupérable."""
+    cfg = config.load()
+    patch = {}
+    plat = cfg.get("streaming_tags") or {}
+    if new and old in plat.values():
+        patch["streaming_tags"] = {k: (new if v == old else v) for k, v in plat.items()}
+    for k in ("recoverable_include", "recoverable_exclude"):
+        if old in (cfg.get(k) or []) and new:
+            patch[k] = [new if t == old else t for t in cfg[k]]
+    if patch:
+        config.save(patch)
+
+
+def rename(old: str, new: str) -> str:
+    """Renomme un tag dans Radarr et Sonarr (ses titres le gardent). Refusé si le nouveau nom existe déjà."""
+    old, new = config.tag_label(old), config.tag_label(new)
+    if not old or not new:
+        raise UserError(tr("Nom de tag invalide : minuscules, chiffres et tirets"))
+    if old == new:
+        return new
+    found = _find(old)
+    if not found:
+        raise UserError(tr("Tag inconnu : {label}", label=old))
+    for _s, arr, _tid in found:
+        if new in arr.tags().values():
+            raise UserError(tr("Le tag {label} existe déjà dans {name}", label=new, name=arr.name))
+    names = labels()
+    for s, arr, tid in found:
+        arr.rename_tag(tid, new)
+        names[s] = {str(k): v for k, v in arr.tags().items()}
+    db.meta_set("arr_tags", names)
+    _relabel_settings(old, new)
+    return new
+
+
+def delete(label: str) -> dict:
+    """Supprime un tag : retiré de ses titres, puis supprimé dans chaque service. Un tag de plateforme revient au
+    prochain scan tant que la plateforme est cochée (Réglages › Streaming)."""
+    label = config.tag_label(label)
+    found = _find(label) if label else []
+    if not found:
+        raise UserError(tr("Tag inconnu : {label}", label=label))
+    names, done = labels(), 0
+    rows = db.arr_media()
+    for s, arr, tid in found:
+        mine = [m for m in rows if m["service"] == s and tid in m["tags"]]
+        arr.edit_tags([m["arr_id"] for m in mine], [tid], False)
+        db.arr_set_tags(s, {m["arr_id"]: [t for t in m["tags"] if t != tid] for m in mine})
+        done += len(mine)
+        arr.delete_tag(tid)
+        names[s] = {str(k): v for k, v in arr.tags().items()}
+    db.meta_set("arr_tags", names)
+    return {"label": label, "removed": done}

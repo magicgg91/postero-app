@@ -86,6 +86,11 @@ def _streams(meta: dict) -> list[dict]:
     return out
 
 
+def _genres_rating(m: dict) -> dict:
+    """Genres et note du public (sur 10), comme Emby les donne."""
+    return {"Genres": [g.get("tag") for g in m.get("Genre") or [] if g.get("tag")],
+            "CommunityRating": m.get("audienceRating") or m.get("rating")}
+
 class Plex:
     kind = "plex"
 
@@ -176,7 +181,7 @@ class Plex:
         return {"Id": str(m["ratingKey"]), "Type": "Movie", "Name": m.get("title") or "", "OriginalTitle": m.get("originalTitle") or "",
                 "ProductionYear": m.get("year"), "Path": _file(m), "ProviderIds": _ids(m),
                 "ImageTags": {"Primary": m["thumb"]} if m.get("thumb") else {}, "DateCreated": _date(m.get("addedAt")),
-                "MediaStreams": _streams(m), "_qkey": _qkey(m)}
+                "MediaStreams": _streams(m), "_qkey": _qkey(m), **_genres_rating(m)}
 
     def streams_of(self, item_id: str) -> list[dict]:
         """Flux d'un film lus dans sa fiche (une requête), pour tous ses badges de qualité."""
@@ -191,7 +196,8 @@ class Plex:
                 loc = []
         return {"Id": str(s["ratingKey"]), "Type": "Series", "Name": s.get("title") or "", "OriginalTitle": s.get("originalTitle") or "",
                 "ProductionYear": s.get("year"), "Path": (loc[0].get("path") if loc else "") or "", "ProviderIds": _ids(s),
-                "ImageTags": {"Primary": s["thumb"]} if s.get("thumb") else {}, "DateCreated": _date(s.get("addedAt"))}
+                "ImageTags": {"Primary": s["thumb"]} if s.get("thumb") else {}, "DateCreated": _date(s.get("addedAt")),
+                **_genres_rating(s)}
 
     def _season_folders(self, sec: str) -> dict[str, str]:
         """Dossier de chaque saison : celui de son premier épisode (une seule liste pour la médiathèque)."""

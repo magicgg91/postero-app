@@ -98,6 +98,19 @@ class Arr:
                 return i
         return int(self._req("POST", "/tag", json={"label": label})["id"])
 
+    def rename_tag(self, tag_id: int, label: str) -> None:
+        self._req("PUT", f"/tag/{int(tag_id)}", json={"id": int(tag_id), "label": label})
+
+    def delete_tag(self, tag_id: int) -> None:
+        """Supprime un tag. Le service refuse un tag encore utilisé ailleurs (indexeur, profil, liste…) : dit tel quel."""
+        try:
+            self._req("DELETE", f"/tag/{int(tag_id)}")
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code in (400, 409):
+                raise UserError(tr("{name} refuse de supprimer ce tag : il sert encore ailleurs (indexeur, profil, liste…)",
+                                   name=self.name)) from None
+            raise
+
     def edit_tags(self, ids: list[int], tag_ids: list[int], add: bool) -> None:
         """Ajoute ou retire des tags sur des titres, en une requête (éditeur en lot du service)."""
         if not ids or not tag_ids:

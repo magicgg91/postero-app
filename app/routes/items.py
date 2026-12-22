@@ -4,11 +4,11 @@ from typing import Literal
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from collections import Counter
 
-from .. import config, db, deps, fanart, notify, paths, similar, stats, tags, tpdb
+from .. import config, db, deps, fanart, notify, paths, similar, stats, streaming, tags, tpdb
 from ..badges import state as badges_state  # « badges » est aussi un paramètre de la liste
 from ..repose import state as repose_state  # « repose » aussi
 from ..catalog import (
@@ -67,8 +67,17 @@ def _sizes(by_id: dict, fidx: dict, idx: dict | None) -> dict:
     return {i: stats.size_of(it, fidx, idx) for i, it in by_id.items() if it["type"] in ("Movie", "Series")}
 
 
-def _file_params(res, hdr, vcodec, acodec, version, lang, sub) -> dict:
-    return dict(zip(FILE_KEYS, (res, hdr, vcodec, acodec, version, lang, sub), strict=True))
+def _order_sizes(sort: str, by_id: dict, fidx: dict | None, idx: dict | None) -> dict | None:
+    """Taille (tri size) ou excédent sur la taille attendue (tri excess) de chaque titre ; None pour les autres tris."""
+    if sort == "size":
+        return _sizes(by_id, fidx or {}, idx)
+    if sort == "excess":
+        return {i: t.get("excess") or 0 for i, t in (fidx or {}).items()}
+    return None
+
+
+def _file_params(*values) -> dict:
+    return dict(zip(FILE_KEYS, values, strict=True))
 
 
 def _tag_index(by_id: dict, f: Filters) -> dict | None:
@@ -81,19 +90,21 @@ def list_items(type: str = "", library: list[str] = Query([]), q: str = "", stat
                notmdb: bool = False, repose: bool = False, sort: str = "alpha", limit: int = 60, offset: int = 0,
                tag: list[str] = Query([]), xtag: bool = False, res: list[str] = Query([]), hdr: list[str] = Query([]),
                vcodec: list[str] = Query([]), acodec: list[str] = Query([]), version: list[str] = Query([]),
-               lang: list[str] = Query([]), sub: list[str] = Query([]), ids: bool = False):
+               lang: list[str] = Query([]), sub: list[str] = Query([]), gb: list[str] = Query([]),
+               year: list[str] = Query([]), genre: list[str] = Query([]), note: list[str] = Query([]),
+               plat: list[str] = Query([]), fit: list[str] = Query([]), ids: bool = False):
     """Liste de la Médiathèque. Plusieurs valeurs d'un filtre : paramètre répété (library, status, tag, et les filtres
     Fichier res, hdr, vcodec, acodec, version, lang, sub) ; xstatus et xtag excluent les valeurs cochées.
     ids : tous les titres du filtre, sans page ni compteurs (« Tout le filtre » de la sélection) : [numéro, taille]."""
     by_id = _by_id()
-    fp = _file_params(res, hdr, vcodec, acodec, version, lang, sub)
+    fp = _file_params(res, hdr, vcodec, acodec, version, lang, sub, gb, year, genre, note, plat, fit)
     # Les saisons ne sont pas une catégorie (choix du 9 décembre 2026) : la grille d'une médiathèque de séries
     # ne montre que les séries, les saisons sont comptées à côté (« 310 · 1 599 saisons ») et s'ouvrent depuis
     # la fiche de leur série. type=Season les liste encore (ancien lien, API).
     f = _filters("" if type != "Season" else type, library, q, status, xstatus, tag, xtag, fp, missing=missing,
                  new=new, badges=badges, notmdb=notmdb, repose=repose, sort=sort)
     idx = _tag_index(by_id, f)
-    fidx = stats.file_index(by_id)
+    fidx = stats.filter_index(by_id, idx, config.load())
     file_c: dict[str, Counter] = {k: Counter() for k in FILE_KEYS}
     redo = badges_state(by_id)
     replaced = repose_state(by_id)
@@ -107,7 +118,7 @@ def list_items(type: str = "", library: list[str] = Query([]), q: str = "", stat
     lib_seasons: dict[str, int] = {}
     tag_counts: dict[str, int] = {}
     notag = f.model_copy(update={"tags": [], **{k: [] for k in FILE_KEYS}})
-    sizes = _sizes(by_id, fidx, idx) if f.sort == "size" else None
+    sizes = _order_sizes(f.sort, by_id, fidx, idx)
     for it, s, matches, lib_ok, flags_ok, status_ok in _walk(by_id, notag, redo=redo, replaced=replaced, sizes=sizes):
         tag_ok = _tag_ok(it, f, idx, tags.NONE)
         fails = file_fails(it, f, fidx)
@@ -155,7 +166,42 @@ def list_items(type: str = "", library: list[str] = Query([]), q: str = "", stat
             "file_counts": stats.file_counts(file_c) if fidx else {},
             "last_scan": db.meta_get("last_scan"),
             "tags": sorted({n for tn in tags.labels().values() for n in tn.values()}) if tags.configured() else [],
-            "arr": bool(tags.configured())}
+            "arr": bool(tags.configured()), "platforms": {k: v[0] for k, v in streaming.PLATFORMS.items()}}
+
+
+class SavedFilterIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    query: str = Field(max_length=2000)
+
+
+SAVED_MAX = 50  # filtres enregistrés au plus
+
+
+@router.get("/api/filters")
+def saved_filters():
+    """Mes filtres : filtres de la Médiathèque enregistrés (nom et adresse de la liste, sans la page)."""
+    return {"filters": db.filters_list()}
+
+
+@router.post("/api/filters")
+def saved_filter_put(body: SavedFilterIn):
+    name = " ".join(body.name.split())
+    query = body.query.lstrip("?")
+    if not name:
+        raise UserError(tr("Donnez un nom au filtre"))
+    if "://" in query or query.startswith("/"):
+        raise UserError(tr("Filtre invalide"))
+    have = db.filters_list()
+    if len(have) >= SAVED_MAX and name not in {f["name"] for f in have}:
+        raise UserError(tr("{n} filtres au plus : supprimez-en un d'abord", n=SAVED_MAX))
+    return {"id": db.filter_save(name, query), "filters": db.filters_list()}
+
+
+@router.delete("/api/filters/{fid}")
+def saved_filter_delete(fid: int):
+    if not db.filter_delete(fid):
+        raise HTTPException(404, tr("Filtre inconnu"))
+    return {"filters": db.filters_list()}
 
 
 @router.get("/api/emby/libraries")
@@ -219,21 +265,23 @@ def item_neighbors(item_id: str, type: str = "", library: list[str] = Query([]),
                    badges: bool = False, notmdb: bool = False, repose: bool = False, sort: str = "alpha",
                    tag: list[str] = Query([]), xtag: bool = False, res: list[str] = Query([]),
                    hdr: list[str] = Query([]), vcodec: list[str] = Query([]), acodec: list[str] = Query([]),
-                   version: list[str] = Query([]), lang: list[str] = Query([]), sub: list[str] = Query([])):
+                   version: list[str] = Query([]), lang: list[str] = Query([]), sub: list[str] = Query([]),
+                   gb: list[str] = Query([]), year: list[str] = Query([]), genre: list[str] = Query([]),
+                   note: list[str] = Query([]), plat: list[str] = Query([]), fit: list[str] = Query([])):
     """Titres précédent et suivant dans la liste filtrée (même ordre que la grille, toutes pages confondues).
     Le titre ouvert reste dans la liste même s'il ne passe plus le filtre (statut changé après un enregistrement)."""
     by_id = _by_id()
     if item_id not in by_id:
         raise HTTPException(404, tr("Titre inconnu"))
-    f = _filters(type, library, q, status, xstatus, tag, xtag, _file_params(res, hdr, vcodec, acodec, version, lang, sub),
+    f = _filters(type, library, q, status, xstatus, tag, xtag, _file_params(res, hdr, vcodec, acodec, version, lang, sub, gb, year, genre, note, plat, fit),
                  missing=missing, new=new, badges=badges, notmdb=notmdb, repose=repose, sort=sort)
     idx = tags.index(by_id) if f.tags else None
-    fidx = stats.file_index(by_id) if f.file_on() or sort == "size" else None
-    if sort == "size" and idx is None:
+    if (sort == "size" or f.gb or f.plat) and idx is None:
         idx = _tag_index(by_id, f)
+    fidx = stats.filter_index(by_id, idx, config.load()) if f.file_on() or sort in ("size", "excess") else None
     # Comme la grille : sans les saisons (sauf type=Season), mais la saison ouverte depuis sa série y reste.
     seq = [it for it, _s, _m, lib_ok, flags_ok, status_ok in _walk(by_id, f, keep_id=item_id, tag_idx=idx, none=tags.NONE,
-                                                                    file_idx=fidx, sizes=_sizes(by_id, fidx, idx) if sort == "size" else None)
+                                                                    file_idx=fidx, sizes=_order_sizes(sort, by_id, fidx, idx))
            if lib_ok and flags_ok and status_ok and (it["type"] != "Season" or type == "Season" or it["id"] == item_id)]
     i = next(n for n, it in enumerate(seq) if it["id"] == item_id)
 

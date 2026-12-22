@@ -30,6 +30,18 @@ def server_de(cfg: dict | None = None) -> str:
     return SERVERS[server_kind((cfg or load()).get("server_kind"))][1]
 
 
+# Tailles attendues par défaut (Go) : film, épisode de série ; résolution|codec vidéo.
+SIZE_KINDS = ("movie", "episode")
+SIZE_RES = ("4K", "1080p", "720p", "SD")
+SIZE_CODECS = ("H.264", "H.265", "AV1")
+SIZE_TARGETS = {
+    "movie": {"4K|H.264": 40, "4K|H.265": 25, "4K|AV1": 20, "1080p|H.264": 15, "1080p|H.265": 8, "1080p|AV1": 6,
+              "720p|H.264": 6, "720p|H.265": 3, "720p|AV1": 2.5, "SD|H.264": 2, "SD|H.265": 1.5, "SD|AV1": 1},
+    "episode": {"4K|H.264": 12, "4K|H.265": 8, "4K|AV1": 6, "1080p|H.264": 4, "1080p|H.265": 2.5, "1080p|AV1": 2,
+                "720p|H.264": 1.5, "720p|H.265": 1, "720p|AV1": 0.8, "SD|H.264": 0.7, "SD|H.265": 0.5, "SD|AV1": 0.4},
+}
+
+
 def defaults() -> dict:
     return {
         # Serveur multimédia : emby, jellyfin ou plex. Les réglages gardent les noms emby_url et emby_key pour les trois
@@ -64,6 +76,9 @@ def defaults() -> dict:
         "scan_every": 0,  # scan automatique d'Emby toutes les N heures (0 : jamais)
         "scan_cron": "",  # ou planning cron (« 0 4 * * * ») : il passe avant scan_every (voir cron.py)
         "analysis_enabled": False,  # analyse des fichiers par ffprobe après chaque scan (statistiques)
+        # Taille attendue d'un fichier analysé, en Go, par résolution et codec vidéo : un film, un épisode de série.
+        # Au-delà, le titre est « Trop gros » (filtre de la Médiathèque) ; une case vide : pas de limite.
+        "size_targets": {k: dict(v) for k, v in SIZE_TARGETS.items()},
         # Notifications Apprise : une adresse par ligne (secrète : elle contient souvent un jeton)
         "notify_url": os.environ.get("NOTIFY_URL", ""),
         "notify_new": True,  # nouveaux titres après un scan automatique
@@ -172,7 +187,28 @@ def tag_label(value) -> str:
     return v if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", v) else ""
 
 
+def size_targets(value) -> dict:
+    """Tailles attendues (Go) : seulement les types, résolutions et codecs connus, de 0,1 à 1000 Go."""
+    out: dict[str, dict[str, float]] = {k: {} for k in SIZE_KINDS}
+    for kind, cells in (value if isinstance(value, dict) else {}).items():
+        if kind not in out or not isinstance(cells, dict):
+            continue
+        for cell, gb in cells.items():
+            res, _, codec = str(cell).partition("|")
+            if res not in SIZE_RES or codec not in SIZE_CODECS:
+                continue
+            try:
+                v = round(float(str(gb).replace(",", ".")), 2)
+            except (TypeError, ValueError):
+                continue
+            if 0.1 <= v <= 1000:
+                out[kind][cell] = v
+    return out
+
+
 def _clean(key, value):
+    if key == "size_targets":
+        return size_targets(value)
     if key == "server_kind":
         return server_kind(value)
     if key == "write_mode":

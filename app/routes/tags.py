@@ -28,6 +28,18 @@ class ApplyIn(BaseModel):
     add: bool = True
 
 
+@router.put("/api/tags/{label}")
+def tag_rename(label: str, body: TagIn):
+    """Renomme un tag dans Radarr et Sonarr (page Tags)."""
+    return {"label": tags.rename(label, body.label), **tags.overview()}
+
+
+@router.delete("/api/tags/{label}")
+def tag_delete(label: str):
+    """Supprime un tag : retiré de ses titres, puis supprimé dans Radarr et Sonarr (page Tags)."""
+    return {**tags.delete(label), **tags.overview()}
+
+
 @router.post("/api/tags/apply")
 def tag_apply(body: ApplyIn):
     """Ajoute ou retire un tag sur des titres d'Emby (fiche d'un titre, sélection de la Médiathèque)."""

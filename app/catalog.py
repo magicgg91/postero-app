@@ -109,6 +109,8 @@ def _row(it: dict, library: str) -> dict:
         "has_primary": 1 if (it.get("ImageTags") or {}).get("Primary") else 0,
         "ptag": str((it.get("ImageTags") or {}).get("Primary") or ""),  # change quand l'affiche change
         "added": it.get("DateCreated") or "",
+        "genres": "|".join(g for g in it.get("Genres") or [] if isinstance(g, str)),
+        "rating": round(float(it["CommunityRating"]), 1) if isinstance(it.get("CommunityRating"), int | float) else None,
         "quality": ",".join(_quality(it)),
         "qkey": it.get("_qkey") or "",  # Plex : signature des fichiers du film, pour sa qualité complète
         # Fiche technique lue dans les flux (films) : statistiques sans analyse des fichiers
@@ -296,7 +298,7 @@ def _keep(s: str, want: str) -> bool:
 
 
 NEW_DAYS = 7  # un titre apparu au scan depuis moins de 7 jours est « nouveau »
-SORTS = ("alpha", "added", "year", "year_asc", "size")
+SORTS = ("alpha", "added", "year", "year_asc", "size", "excess")
 
 
 def _no_tmdb(it: dict) -> bool:
@@ -317,8 +319,9 @@ def _year(it: dict, by_id: dict):
 
 def _sorted(items: list[dict], sort: str, by_id: dict, sizes: dict | None = None) -> list[dict]:
     """Ordre de la grille. La base rend l'ordre alphabétique ; les autres tris sont stables (à égalité, alphabétique).
-    size : les plus gros d'abord (sizes : taille par titre ; une saison prend celle de sa série), sans taille à la fin."""
-    if sort == "size":
+    size : les plus gros d'abord (sizes : taille par titre ; une saison prend celle de sa série), sans taille à la fin ;
+    excess : de même avec l'excédent sur la taille attendue (sizes : excédent par titre)."""
+    if sort in ("size", "excess"):
         sz = lambda it: (sizes or {}).get(it["parent_id"] if it["type"] == "Season" else it["id"]) or 0  # noqa: E731
         return sorted(items, key=sz, reverse=True)
     if sort == "added":  # ajout récent d'abord (date d'ajout dans Emby)
@@ -353,6 +356,12 @@ class Filters(BaseModel):
     version: list[str] = []
     lang: list[str] = []
     sub: list[str] = []
+    gb: list[str] = []  # taille par tranche (stats.GB)
+    year: list[str] = []  # décennie (« old » : avant 1970, « none » : sans année)
+    genre: list[str] = []
+    note: list[str] = []  # note du public : 8, 7, 6 (et plus), lt6, none
+    plat: list[str] = []  # plateformes de streaming (« none » : aucune)
+    fit: list[str] = []  # taille attendue : over (trop gros), ok (dans la cible)
     sort: str = "alpha"
 
     def file_on(self) -> bool:
@@ -360,7 +369,7 @@ class Filters(BaseModel):
 
 
 STATUSES = ("todo", "redhead", "done", "ignored")
-FILE_KEYS = ("res", "hdr", "vcodec", "acodec", "version", "lang", "sub")
+FILE_KEYS = ("res", "hdr", "vcodec", "acodec", "version", "lang", "sub", "gb", "year", "genre", "note", "plat", "fit")
 
 
 def file_fails(it: dict, f: Filters, file_idx: dict | None) -> list[str]:

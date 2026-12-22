@@ -35,6 +35,7 @@
     <div class="nav-top"><span class="brand" aria-hidden="true"><span>postero</span><span>.</span></span><button type="button" id="menu-close" class="icon-btn" aria-label="Fermer le menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
     <button type="button" data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"></path></svg><span class="lbl">Accueil</span></button>
     <button type="button" data-list="lib"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"></rect><rect x="14" y="3" width="7" height="9" rx="1"></rect><rect x="3" y="15" width="7" height="6" rx="1"></rect><rect x="14" y="15" width="7" height="6" rx="1"></rect></svg><span class="lbl">Médiathèque</span><span class="n"></span></button>
+    <div id="nav-saved" class="nav-saved" hidden></div>
     <button type="button" data-tab="posters"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"></rect><path d="M5 16l4-4 3 3 3-3 4 4"></path><circle cx="10" cy="7.5" r="1.5"></circle></svg><span class="lbl">Affiches</span></button>
     <button type="button" data-tab="tags" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path><circle cx="7.5" cy="7.5" r="1.5"></circle></svg><span class="lbl">Tags</span><span class="n"></span></button>
     <button type="button" data-tab="stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"></path></svg><span class="lbl">Statistiques</span></button>
@@ -101,6 +102,7 @@
     </div>
     <p id="st-note" class="st-note" hidden></p>
     <div id="st-rings" class="st-rings"></div>
+    <div id="st-tags"></div>
     <section class="st-card st-hist" aria-labelledby="st-hist-h">
       <div class="st-card-head"><h3 id="st-hist-h">Historique</h3>
         <div id="st-range" class="seg st-mini" role="group" aria-label="Période"><button type="button" data-v="365" aria-pressed="true">12 mois</button><button type="button" data-v="30" aria-pressed="false">30 jours</button><button type="button" data-v="0" aria-pressed="false">Tout</button></div></div>
@@ -203,6 +205,7 @@
           <option value="year">Année récente</option>
           <option value="year_asc">Année ancienne</option>
           <option value="size">Taille (plus gros d'abord)</option>
+          <option value="excess">Excédent sur la taille attendue</option>
         </select>
       </label>
       <label class="inline muted">Par page
@@ -461,6 +464,8 @@
           <p class="muted note-tight">Lecture seule : rien n'est écrit dans la médiathèque. Seuls les fichiers nouveaux ou modifiés sont relus.</p>
           <p class="muted note-tight">Dossiers trouvés avec la correspondance de chemins : <button type="button" class="link" data-part="set-files">Fichiers et chemins</button>.</p>
           <div class="row-acts"><button type="button" id="an-run">Analyser maintenant</button><span id="an-info" class="muted" role="status"></span></div>
+          <h4 class="sub-h" id="szt-h">Taille attendue (Go)</h4>
+          <div id="szt" class="szt"></div>
         </section>
         <section class="set-card" id="set-files">
           <h3>Fichiers et chemins</h3>

@@ -48,6 +48,7 @@ def init() -> None:
             CREATE TABLE IF NOT EXISTS media_files(path TEXT PRIMARY KEY, item_id TEXT, size INTEGER, mtime REAL, tech TEXT);
             CREATE INDEX IF NOT EXISTS media_files_item ON media_files(item_id);
             CREATE TABLE IF NOT EXISTS stats_history(day TEXT PRIMARY KEY, ts REAL, data TEXT);
+            CREATE TABLE IF NOT EXISTS saved_filters(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, query TEXT);
             CREATE TABLE IF NOT EXISTS scans(
               id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, duration REAL, total INTEGER,
               added INTEGER, removed INTEGER, error TEXT, auto INTEGER);
@@ -56,7 +57,8 @@ def init() -> None:
         # Colonnes ajoutées après coup : date d'ajout dans Emby, première apparition dans Postero.
         cols = {r[1] for r in c.execute("PRAGMA table_info(items)")}
         for col, kind in (("added", "TEXT"), ("first_seen", "REAL"), ("quality", "TEXT"), ("tvdb", "INTEGER"),
-                          ("qkey", "TEXT"), ("qdone", "TEXT"), ("ptag", "TEXT"), ("tech", "TEXT")):
+                          ("qkey", "TEXT"), ("qdone", "TEXT"), ("ptag", "TEXT"), ("tech", "TEXT"),
+                          ("genres", "TEXT"), ("rating", "REAL")):
             if col not in cols:
                 c.execute(f"ALTER TABLE items ADD COLUMN {col} {kind}")
         c.execute("CREATE INDEX IF NOT EXISTS history_item ON history(item_id)")
@@ -98,7 +100,7 @@ def scans(limit: int = 20) -> list[dict]:
 
 # --- titres ---------------------------------------------------------------
 COLS = ("id", "type", "name", "original", "year", "path", "tmdb", "parent_id", "idx", "library",
-        "series_name", "has_primary", "added", "first_seen", "quality", "tvdb", "qkey", "qdone", "ptag", "tech")
+        "series_name", "has_primary", "added", "first_seen", "quality", "tvdb", "qkey", "qdone", "ptag", "tech", "genres", "rating")
 
 
 def replace_items(rows: list[dict]) -> None:
@@ -112,7 +114,8 @@ def replace_items(rows: list[dict]) -> None:
         out = []
         for r in rows:
             o = old.get(r["id"])
-            r = {"added": "", "quality": "", "tvdb": None, "qkey": "", "qdone": "", "ptag": "", "tech": "", **r,
+            r = {"added": "", "quality": "", "tvdb": None, "qkey": "", "qdone": "", "ptag": "", "tech": "", "genres": "",
+                 "rating": None, **r,
                  "first_seen": (o[1] or 0) if o else (0 if first_scan else now)}
             if o and r["qkey"] and o[4] == r["qkey"]:
                 r["quality"], r["qdone"] = o[2] or "", o[4]
@@ -419,6 +422,32 @@ def stream_get(key: str, max_age: float):
     if r and time.time() - r["ts"] < max_age:
         return json.loads(r["offers"])
     return None
+
+
+# --- Mes filtres (Médiathèque) ---------------------------------------------------------------
+def filters_list() -> list[dict]:
+    with conn() as c:
+        return [dict(r) for r in c.execute("SELECT id, name, query FROM saved_filters ORDER BY name COLLATE NOCASE")]
+
+
+def filter_save(name: str, query: str) -> int:
+    """Enregistre un filtre ; un nom déjà pris remplace la requête de ce filtre."""
+    with conn() as c:
+        c.execute("INSERT INTO saved_filters(name, query) VALUES(?, ?) ON CONFLICT(name) DO UPDATE SET query=excluded.query",
+                  (name, query))
+        return c.execute("SELECT id FROM saved_filters WHERE name=?", (name,)).fetchone()[0]
+
+
+def filter_delete(fid: int) -> bool:
+    with conn() as c:
+        return c.execute("DELETE FROM saved_filters WHERE id=?", (fid,)).rowcount > 0
+
+
+def stream_all(max_age: float) -> dict[str, list[str]]:
+    """Toutes les offres de streaming gardées et encore valables (filtre Plateforme de la Médiathèque)."""
+    with conn() as c:
+        rows = c.execute("SELECT key, offers FROM streaming_cache WHERE ts > ?", (time.time() - max_age,)).fetchall()
+    return {r["key"]: json.loads(r["offers"]) for r in rows}
 
 
 def stream_put(key: str, offers: list[str]) -> None:

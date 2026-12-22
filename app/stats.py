@@ -66,7 +66,10 @@ def titles(cfg: dict | None = None) -> list[dict]:
     return out
 
 
-FILE_KEYS = ("res", "hdr", "vcodec", "acodec", "version", "lang", "sub")  # filtres Fichier de la Médiathèque
+# Filtres de « + filtre » dans la Médiathèque : Fichier (dont gb, la taille par tranche), Titre (year : décennie,
+# genre, note : note du public), Gestion (plat : plateformes de streaming).
+FILE_KEYS = ("res", "hdr", "vcodec", "acodec", "version", "lang", "sub", "gb", "year", "genre", "note", "plat", "fit")
+GB = ((5e9, "lt5"), (20e9, "5-20"), (50e9, "20-50"), (100e9, "50-100"))
 _FILE_CACHE: dict = {}
 
 
@@ -90,6 +93,8 @@ def file_index(by_id: dict) -> dict[str, dict]:
             t["version"] = analysis.dominant(analysis.langs_simple(x.get("langs")) for x in techs)
             t["lang"] = set().union(*(analysis.lang_codes(x.get("langs")) for x in techs))
             t["sub"] = set().union(*(analysis.lang_codes(x.get("subs")) for x in techs)) or {"none"}
+            t["files"] = [(f["tech"].get("res"), f["tech"].get("vcodec"), f["size"] or 0)
+                          for f in files.get(it["id"], []) if f["tech"] and "error" not in f["tech"]]
         else:
             try:
                 raw = json.loads(it.get("tech") or "{}") if it.get("tech") else {}
@@ -107,11 +112,72 @@ def file_index(by_id: dict) -> dict[str, dict]:
     return out
 
 
+def _gb(size) -> str | None:
+    if not size:
+        return None
+    return next((k for limit, k in GB if size < limit), "gt100")
+
+
+def _decade(year) -> str:
+    if not year:
+        return "none"
+    return "old" if year < 1970 else str(year // 10 * 10)
+
+
+def _note(rating) -> str:
+    if rating is None:
+        return "none"
+    return "8" if rating >= 8 else "7" if rating >= 7 else "6" if rating >= 6 else "lt6"
+
+
+def fit(files: list | None, kind: str, targets: dict) -> tuple[str | None, int]:
+    """Taille attendue (Réglages › Analyse des fichiers) : « over » si un fichier dépasse la taille réglée pour sa
+    résolution et son codec, « ok » si tous ceux qui en ont une la respectent ; None : aucun fichier jugé. Et
+    l'excédent total, en octets."""
+    cells = (targets or {}).get(kind) or {}
+    judged, excess = 0, 0
+    for res, codec, size in files or []:
+        gb = cells.get(f"{res}|{codec}")
+        if gb is None or not size:
+            continue
+        judged += 1
+        excess += max(0, size - int(gb * 1e9))
+    if not judged:
+        return None, 0
+    return ("over" if excess else "ok"), excess
+
+
+def filter_index(by_id: dict, tag_idx: dict | None, cfg: dict) -> dict[str, dict]:
+    """Fiche de chaque film et série pour les filtres de « + filtre » : celle de file_index, plus la taille par
+    tranche, la décennie, les genres, la note par tranche et les plateformes (None : offre jamais lue)."""
+    fidx = file_index(by_id)
+    offers = db.stream_all(OFFERS_MAX_AGE)
+    country = cfg.get("streaming_country") or "FR"
+    targets = cfg.get("size_targets") or {}
+    out: dict[str, dict] = {}
+    for it in by_id.values():
+        if it["type"] not in ("Movie", "Series"):
+            continue
+        t = dict(fidx.get(it["id"]) or {})
+        a = (tag_idx or {}).get(it["id"])
+        t["size"] = t.get("size") or (a["size"] if a and a.get("size") else None)
+        t["gb"] = _gb(t["size"])
+        t["year"] = _decade(it.get("year"))
+        t["genre"] = set((it.get("genres") or "").split("|")) - {""} or {"none"}
+        t["note"] = _note(it.get("rating"))
+        tmdb = it.get("tmdb") or (a and a.get("tmdb"))
+        names = offers.get(f"{'movie' if it['type'] == 'Movie' else 'tv'}:{int(tmdb)}:{country}") if tmdb else None
+        t["plat"] = None if names is None else (streaming.platforms_of(names) & set(streaming.PLATFORMS)) or {"none"}
+        t["fit"], t["excess"] = fit(t.get("files"), "movie" if it["type"] == "Movie" else "episode", targets)
+        out[it["id"]] = t
+    return out
+
+
 def page_extra(page: list[dict], fidx: dict, tag_idx: dict | None, cfg: dict) -> None:
     """Colonnes de la vue Tableau pour les titres d'une page : résolution, taille (fichiers analysés, sinon Radarr ou
     Sonarr), tags et plateformes de streaming (offres gardées par la synchronisation des tags)."""
     for it in page:
-        t, a = fidx.get(it["id"]) or {}, (tag_idx or {}).get(it["id"])
+        t, a = fidx.get(it["parent_id"] if it["type"] == "Season" else it["id"]) or {}, (tag_idx or {}).get(it["id"])
         it["res"] = t.get("res")
         it["size"] = t.get("size") or (a["size"] if a and a.get("size") else None)
         it["tags"] = a["tags"] if a else None
@@ -128,7 +194,10 @@ def size_of(it: dict, fidx: dict, tag_idx: dict | None):
     return t.get("size") or (a["size"] if a and a.get("size") else None)
 
 
-FILE_ORDER = {"res": ORDER["res"], "version": ORDER["langs"], "hdr": ["Dolby Vision", "HDR10", "HLG", "HDR", "SDR"]}
+FILE_ORDER = {"res": ORDER["res"], "version": ORDER["langs"], "hdr": ["Dolby Vision", "HDR10", "HLG", "HDR", "SDR"],
+              "gb": ["lt5", "5-20", "20-50", "50-100", "gt100"], "note": ["8", "7", "6", "lt6"],
+              "year": [str(y) for y in range(2100, 1960, -10)] + ["old"], "plat": list(streaming.PLATFORMS),
+              "fit": ["over", "ok"]}
 
 
 def file_counts(counters: dict[str, Counter]) -> dict[str, dict[str, int]]:
@@ -174,7 +243,32 @@ def overview(kind: str = "all", by: str = "size") -> dict:
             "platform_known": platform_known,
             "rings": {k: _ring(rows, k, by) for k in RINGS},
             "analysis": analysis.status(), "analysis_enabled": bool(config.load().get("analysis_enabled")),
-            "history": db.history_points(), "libraries": db.meta_get("libraries") or []}
+            "history": db.history_points(), "libraries": db.meta_get("libraries") or [], "tags": tag_bars(rows, by)}
+
+
+def tag_bars(rows: list[dict], by: str) -> dict | None:
+    """Carte « Tags » des Statistiques : nombre de titres et taille par tag (un titre en porte plusieurs : des
+    barres, pas un anneau), et les titres de Radarr et Sonarr sans tag. None : ni Radarr ni Sonarr."""
+    if not tags.configured():
+        return None
+    cfg = config.load()
+    auto = {v: k for k, v in (cfg.get("streaming_tags") or {}).items()}
+    c: dict[str, dict] = {}
+    none = {"count": 0, "size": 0}
+    for r in rows:
+        if not r.get("service"):
+            continue
+        for t in r["tags"] or [None]:
+            d = none if t is None else c.setdefault(t, {"label": t, "count": 0, "size": 0})
+            d["count"] += 1
+            d["size"] += r["size"] or 0
+    key = "size" if by == "size" else "count"
+    out = sorted(c.values(), key=lambda d: (-d[key], -d["count"], d["label"]))
+    for d in out:
+        p = auto.get(d["label"])
+        d["auto"] = streaming.PLATFORMS[p][0] if p in streaming.PLATFORMS else None
+    return {"tags": out, "none": none, "include": cfg.get("recoverable_include") or [],
+            "exclude": cfg.get("recoverable_exclude") or []}
 
 
 def rules(cfg: dict, include=None, exclude=None) -> dict:
