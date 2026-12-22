@@ -644,7 +644,7 @@ function posterState(it) {
 function tableRow(it) {
   const kind = KIND[it.type] || "", kindCap = kind && kind[0].toUpperCase() + kind.slice(1);
   const [pk, ptxt] = posterState(it);
-  const open = () => (posterMode() ? openDrawer(it.id) : openMedia(it.id));
+  const open = () => (posterMode() ? openDrawer(it.id) : openMedia(it.id, true, true));
   const meta = [kindCap, it.res, it.size ? size(it.size) : ""].filter(Boolean).join(" · ");
   const tagChips = (it.tags || []).map((t) => el("span", { class: "chip tag" + (t === "delete" ? " del" : "") }, t));
   return el("tr", { "data-id": it.id, class: SEL.ids.has(it.id) ? "on" : "" },
@@ -693,7 +693,7 @@ function tile(it) {
   // est dessiné en CSS (data-t) pour ne pas être lu deux fois.
   const sep = () => el("span", { class: "sr-only" }, ", ");
   const t = el("button", { type: "button", class: "tile skel", "data-id": it.id, ...(SEL.on ? { "aria-pressed": String(SEL.ids.has(it.id)) } : {}),
-    onclick: () => (SEL.on ? toggleSel(it.id, t) : posterMode() ? openDrawer(it.id) : openMedia(it.id)) },
+    onclick: () => (SEL.on ? toggleSel(it.id, t) : posterMode() ? openDrawer(it.id) : openMedia(it.id, true, true)) },
     el("img", { loading: "lazy", alt: "", src: `/api/emby-image/${it.id}?w=300`,
       onload: () => t.classList.remove("skel"),
       onerror: (e) => { e.target.remove(); t.classList.remove("skel"); t.classList.add("noimg"); } }),
@@ -4304,7 +4304,7 @@ if (document.body.dataset.tab !== "home") refreshMenuCounts().catch(() => {});  
 // --- fiche d'un média (maquette 3 du 22 décembre 2026) --------------------------------------
 // Tout sur une page : bandeau, affiche, titre, qualité, statut, puis Fichier, Affiche (et saisons) et Historique.
 // « Changer l'affiche » ouvre l'éditeur ; le fermer ramène à la fiche (entrée d'historique « media »).
-const MF = { id: null, opener: null, path: "", open: /** @type {Set<string>} */ (new Set()) };
+const MF = { id: null, opener: null, nav: false, path: "", open: /** @type {Set<string>} */ (new Set()) };
 const mfDur = (sec) => { const mn = Math.round(sec / 60); return mn >= 60 ? L`${Math.floor(mn / 60)} h ${String(mn % 60).padStart(2, "0")}` : L`${mn} min`; };
 const mfRate = (b) => (b / 1e6).toLocaleString(LOCALE, { maximumFractionDigits: 1 }) + L(" Mb/s");
 const mfLangs = (codes) => (codes || []).map(audioLang).join(", ");
@@ -4394,12 +4394,15 @@ $("#mf-copy").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(MF.path); toast(L("Chemin copié"), true); }
   catch { const r = document.createRange(); r.selectNodeContents($("#mf-path")); getSelection()?.removeAllRanges(); getSelection()?.addRange(r); }
 });
-async function openMedia(id, push = true) {
+// nav : ouverte depuis la Médiathèque (grille ou tableau) : titres précédent et suivant de la liste filtrée.
+// Ouverte d'ailleurs (Journal, Accueil, retour arrière), sans navigation ; un passage au voisin la garde.
+async function openMedia(id, push = true, nav = false) {
   const d = await api("/api/items/" + id);
   if (MF.id !== id) MF.open.clear();
   MF.id = id;
   const dlg = /** @type {HTMLDialogElement} */ ($("#media"));
-  if (!dlg.open) MF.opener = document.activeElement;
+  if (!dlg.open) { MF.opener = document.activeElement; MF.nav = nav; }
+  MFN.ready = guard(mfNeighbors)(id);
   const img = `/api/emby-image/${d.id}?w=400`;
   $("#mf-bg").src = img; $("#mf-poster").src = img; $("#mf-poster").alt = L`Affiche actuelle : ${d.display}`;
   $("#mf-title").textContent = d.display;
@@ -4445,6 +4448,7 @@ async function openMedia(id, push = true) {
   if (!dlg.open) dlg.showModal();
   $("#mf-title").focus();
   if (push) history.pushState({ media: id }, "", location.href);
+  else if (history.state?.media && history.state.media !== id) history.replaceState({ ...history.state, media: id }, "", location.href);
   if (d.type === "Series") {
     api(`/api/items/${id}/seasons`).then((ss) => {
       if (MF.id !== id || !ss.length) return;
@@ -4462,6 +4466,44 @@ async function openMedia(id, push = true) {
       : [el("li", { class: "muted" }, L("Aucune affiche posée pour l'instant."))]));
   }).catch(() => {});
 }
+// Voisins dans la liste filtrée de la Médiathèque (même requête que l'éditeur d'affiche) ; une réponse lente d'un
+// titre quitté entre-temps est ignorée.
+const MFN = { prev: null, next: null, req: 0, ready: /** @type {Promise<any> | null} */ (null) };
+async function mfNeighbors(id) {
+  const req = ++MFN.req;
+  MFN.prev = MFN.next = null;
+  $("#mf-nav").hidden = !MF.nav;
+  if (!MF.nav) return;
+  for (const k of ["prev", "next"]) $("#mf-" + k).disabled = true;
+  const d = await api(`/api/items/${id}/neighbors?` + listParams());
+  if (req !== MFN.req) return;
+  Object.assign(MFN, { prev: d.prev, next: d.next });
+  for (const k of ["prev", "next"]) {
+    const n = d[k], b = $("#mf-" + k);
+    b.disabled = !n;
+    b.title = n ? `${k === "prev" ? L("Précédent") : L("Suivant")} : ${n.display}${n.year ? ` (${n.year})` : ""} (${k === "prev" ? "←" : "→"})` : "";
+  }
+  $("#mf-pos").textContent = d.total > 1 ? `${fmt(d.position)} / ${fmt(d.total)}` : "";
+}
+function mfGo(k) {
+  const n = MFN[k];
+  if (!n) return;
+  const back = document.activeElement?.id === "mf-" + k;  // le focus reste sur la flèche, sinon sur le titre
+  guard(async () => {
+    await openMedia(n.id, false);
+    $("#media").scrollTop = 0;
+    await MFN.ready;
+    if (back && !$("#mf-" + k).disabled) $("#mf-" + k).focus();
+  })();
+}
+$("#mf-prev").addEventListener("click", () => mfGo("prev"));
+$("#mf-next").addEventListener("click", () => mfGo("next"));
+$("#media").addEventListener("keydown", (e) => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !MF.nav) return;
+  if (e.target.closest("input, select, textarea, [contenteditable]")) return;
+  if (e.key === "ArrowLeft") { e.preventDefault(); mfGo("prev"); }
+  if (e.key === "ArrowRight") { e.preventDefault(); mfGo("next"); }
+});
 function closeMedia() {
   if (history.state?.media) history.back(); else $("#media").close();
 }

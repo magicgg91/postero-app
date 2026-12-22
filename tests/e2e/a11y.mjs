@@ -138,6 +138,20 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.waitForTimeout(300);
     if ((await focused(page)).id !== "mf-title") problems.push(`${tag} : la fiche du média ouverte n'a pas le focus`);
     await audit(page, `${tag}, fiche du média`);
+    // Titre suivant (flèche → du clavier), puis précédent (bouton) : même liste que la grille
+    await page.waitForSelector("#mf-next:not([disabled])");
+    const before = await page.textContent("#mf-title");
+    await page.keyboard.press("ArrowRight");
+    await page.waitForFunction((t) => document.querySelector("#mf-title").textContent !== t, before);
+    await page.waitForSelector("#mf-prev:not([disabled])");
+    await page.click("#mf-prev");
+    await page.waitForFunction((t) => document.querySelector("#mf-title").textContent === t, before);
+    // Le focus reste sur la flèche ; au premier titre (flèche désactivée), il revient sur le titre de la fiche
+    const ok = await page.waitForFunction(() => {
+      const prev = document.querySelector("#mf-prev"), a = document.activeElement;
+      return a === prev || (prev.disabled && a?.id === "mf-title");
+    }, null, { timeout: 3000 }).then(() => true, () => false);
+    if (!ok) problems.push(`${tag} : après « Titre précédent », le focus n'est ni sur la flèche ni sur le titre`);
     await page.keyboard.press("Escape");
     await page.waitForSelector("#media:not([open])", { state: "attached" });
 

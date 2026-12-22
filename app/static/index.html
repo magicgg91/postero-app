@@ -812,6 +812,12 @@
      ouvre l'éditeur. Ouverte depuis la Médiathèque (Films, Séries, Collections). -->
 <dialog id="media" aria-labelledby="mf-title">
   <div class="mf-banner" aria-hidden="true"><img id="mf-bg" alt=""></div>
+  <!-- Titre précédent et suivant de la Médiathèque (même ordre et mêmes filtres) ; flèches ← et → du clavier. -->
+  <div id="mf-nav" class="mf-nav" hidden>
+    <button type="button" id="mf-prev" class="mf-close" aria-label="Titre précédent" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></button>
+    <span id="mf-pos" class="mf-pos"></span>
+    <button type="button" id="mf-next" class="mf-close" aria-label="Titre suivant" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg></button>
+  </div>
   <button type="button" id="mf-close" class="mf-close" aria-label="Fermer" title="Fermer (Échap)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
   <div class="mf-head">
     <img id="mf-poster" class="mf-poster" alt="">
