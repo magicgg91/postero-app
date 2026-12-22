@@ -28,7 +28,7 @@ VIDEO_EXT = {".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".ts", ".m2ts", ".m
 PROBE_TIMEOUT = 60
 WORKERS = 2
 LOCK = threading.Lock()
-STATE: dict = {"running": False, "done": 0, "total": 0}
+STATE: dict = {"running": False, "phase": "", "done": 0, "total": 0}  # phase : list (titres parcourus), probe (fichiers lus)
 
 # --- valeurs lisibles (règles de MyMediaLibrary) -------------------------------------------------------------------
 VCODECS = {"hevc": "H.265", "h265": "H.265", "x265": "H.265", "h264": "H.264", "x264": "H.264", "avc": "H.264",
@@ -202,7 +202,10 @@ def run(cfg: dict | None = None) -> dict:
     seen: dict[str, tuple] = {}
     todo: list[tuple[str, str, int, float]] = []
     missing, unreachable = 0, set()
+    # D'abord la recherche des fichiers (longue sur un partage réseau) : sa progression se compte en titres.
+    STATE.update({"running": True, "phase": "list", "done": 0, "total": len(items), "started": t0})
     for it in items:
+        STATE["done"] += 1
         local = _local(it, cfg)
         if not local or not os.path.exists(local):
             missing += 1
@@ -223,7 +226,7 @@ def run(cfg: dict | None = None) -> dict:
     db.files_forget([k for k, v in known.items() if k not in seen and (v["item_id"] not in ids or v["item_id"] not in unreachable)])
     # Fichiers inchangés : rattachés au titre actuel (un dossier peut changer de titre dans le serveur)
     db.files_touch([(k, v[0]) for k, v in seen.items() if k not in {t[0] for t in todo}])
-    STATE.update({"running": True, "done": 0, "total": len(todo), "started": t0})
+    STATE.update({"phase": "probe", "done": 0, "total": len(todo)})
     errors: list[str] = []
 
     def one(job):
@@ -271,5 +274,5 @@ def start(force: bool = False) -> bool:
 
 
 def status() -> dict:
-    return {**(db.meta_get("analysis") or {}), "running": LOCK.locked(), "progress": {k: STATE.get(k) for k in ("done", "total")},
+    return {**(db.meta_get("analysis") or {}), "running": LOCK.locked(), "progress": {k: STATE.get(k) for k in ("phase", "done", "total")},
             "available": available(), "files": db.files_count()}

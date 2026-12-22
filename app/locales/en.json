@@ -1361,7 +1361,8 @@
   "SDR (sans HDR)": "SDR (no HDR)",
   "Sous-titres": "Subtitles",
   "HDR": "HDR",
-  "Version": "Version"
+  "Version": "Version",
+  "Recherche des fichiers : {0} / {1} titres parcourus": "Looking for files: {0} / {1} titles checked"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

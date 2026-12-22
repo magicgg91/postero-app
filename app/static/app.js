@@ -4671,6 +4671,7 @@ function renderAnInfo(a) {
   const info = $("#an-info");
   $("#an-run").disabled = !!a.running || a.available === false;
   info.textContent = a.available === false ? L("ffprobe introuvable : il est livré dans l'image Docker de Postero")
+    : a.running && a.progress?.phase === "list" ? L`Recherche des fichiers : ${fmt(a.progress.done || 0)} / ${fmt(a.progress.total || 0)} titres parcourus`
     : a.running ? L`Analyse en cours : ${fmt(a.progress?.done || 0)} / ${fmt(a.progress?.total || 0)} fichiers à relire`
     : a.error ? a.error
     : a.at ? [L`Dernière analyse ${lowerDay(ago(a.at))} : ${nt(a.files, "{n} fichier", "{n} fichiers")}`, L`${fmt(a.probed)} relus`,

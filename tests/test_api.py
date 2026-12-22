@@ -2403,8 +2403,13 @@ def test_statistiques_et_analyse_des_fichiers(env, monkeypatch):
                     "hdr": "Dolby Vision"}
         return {"res": "1080p", "vcodec": "H.264", "acodec": "AAC", "langs": ["eng"], "subs": [], "hdr": None}
     monkeypatch.setattr(analysis, "probe", probe)
+    # Progression : d'abord les titres parcourus (recherche des fichiers), puis les fichiers lus
+    seen_states, listing = [], analysis.video_files
+    monkeypatch.setattr(analysis, "video_files", lambda local: seen_states.append(dict(analysis.STATE)) or listing(local))
     r = analysis.run()
     assert (r["files"], r["probed"], r["missing"]) == (3, 3, 0)
+    assert [(x["phase"], x["done"], x["total"]) for x in seen_states] == [("list", 1, 2), ("list", 2, 2)]
+    assert (analysis.STATE["phase"], analysis.STATE["done"], analysis.STATE["total"]) == ("probe", 3, 3)
     assert analysis.run()["probed"] == 0 and len(probed) == 3  # inchangés : rien n'est relu
     (ep / "S01E02.mkv").write_bytes(b"x" * 600)
     assert analysis.run()["probed"] == 1
