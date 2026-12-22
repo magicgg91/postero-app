@@ -162,7 +162,7 @@ def sync() -> dict:
         except (ValueError, httpx.HTTPError):
             tm = None
     if cfg.get("streaming_tags") and tm is None:
-        errors.append(tr("Tags de plateforme : clé TMDB à renseigner (Sources d'affiches)"))
+        errors.append(tr("Tags de plateforme : clé TMDB à renseigner (Réglages › Connexions)"))
     for service in SERVICES:
         if service not in configured(cfg):
             db.arr_clear(service)

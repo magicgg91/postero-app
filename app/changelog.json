@@ -1,4 +1,9 @@
 {"entries": [
+ {"version": 82, "date": "2026-12-22", "items": [
+  {"kind": "new", "text": "Réglages › Connexions : le serveur multimédia, Radarr, Sonarr, TMDB, Fanart.tv et ThePosterDB au même endroit, chacun avec son état, son bouton « Tester » et ses réglages ; « Tout tester » en haut.", "en": "Settings › Connections: the media server, Radarr, Sonarr, TMDB, Fanart.tv and ThePosterDB in one place, each with its status, its own \"Test\" button and its settings; \"Test all\" at the top."},
+  {"kind": "new", "text": "« Déconnecter » efface l'adresse et la clé d'un service.", "en": "\"Disconnect\" erases a service's address and key."},
+  {"kind": "better", "text": "Le dernier test et la dernière lecture réussie de chaque service restent affichés.", "en": "The last test and last successful read of each service stay on screen."}
+ ]},
  {"version": 81, "date": "2026-12-22", "items": [
   {"kind": "fix", "text": "Radarr et Sonarr : une adresse tapée sans http:// (« radarr:7878 ») n'empêche plus l'enregistrement, et le test essaie les valeurs tapées sans attendre qu'elles soient enregistrées.", "en": "Radarr and Sonarr: an address typed without http:// (\"radarr:7878\") no longer blocks saving, and the test uses the typed values before they are saved."},
   {"kind": "better", "text": "Un bouton « Tester » pour Radarr et un pour Sonarr ; message clair quand l'adresse mène à une autre page (sous-dossier oublié, proxy avec connexion).", "en": "One \"Test\" button for Radarr and one for Sonarr, with a clear message when the address leads to another page (missing sub-folder, proxy with login)."}
