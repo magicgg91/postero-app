@@ -8,7 +8,7 @@ import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel
 
-from . import badges, config, db, deps, notify, repose
+from . import badges, config, db, deps, notify, repose, tags
 from .deps import _cache, log
 from .errors import UserError
 from .i18n import tr
@@ -182,6 +182,7 @@ def _scan(auto: bool = False):
     except Exception:  # le scan est fait : les affiches remplacées seront revues au prochain
         log.exception("Affiches à reposer")
         replaced = []
+    tags.start()  # Radarr et Sonarr : titres, tags et tags de plateforme relus en tâche de fond
     return {"total": len(rows), "counts": counts, "new": new, "badges_new": redo, "repose_new": replaced}
 
 

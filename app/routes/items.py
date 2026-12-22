@@ -6,7 +6,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
-from .. import config, db, deps, fanart, notify, paths, similar, tpdb
+from .. import config, db, deps, fanart, notify, paths, similar, tags, tpdb
 from ..badges import state as badges_state  # « badges » est aussi un paramètre de la liste
 from ..repose import state as repose_state  # « repose » aussi
 from ..catalog import (
@@ -52,8 +52,10 @@ def scan():
 @router.get("/api/items")
 def list_items(type: str = "", library: str = "", q: str = "", status: str = "all", missing: bool = False,
                new: bool = False, badges: bool = False, notmdb: bool = False, repose: bool = False,
-               sort: str = "alpha", limit: int = 60, offset: int = 0):
+               sort: str = "alpha", limit: int = 60, offset: int = 0, tag: str = ""):
     by_id = _by_id()
+    if tag:
+        by_id = _with_tag(by_id, tag)
     # Les saisons ne sont pas une catégorie (choix du 9 décembre 2026) : la grille d'une médiathèque de séries
     # ne montre que les séries, les saisons sont comptées à côté (« 310 · 1 599 saisons ») et s'ouvrent depuis
     # la fiche de leur série. type=Season les liste encore (ancien lien, API).
@@ -92,7 +94,16 @@ def list_items(type: str = "", library: str = "", q: str = "", status: str = "al
     page = out[offset: offset + limit]
     _season_badges(page, by_id)
     return {"total": len(out), "items": page, **_libraries(by_id), "counts": counts, "lib_counts": lib_counts,
-            "lib_seasons": lib_seasons, "new_days": NEW_DAYS, "last_scan": db.meta_get("last_scan")}
+            "lib_seasons": lib_seasons, "new_days": NEW_DAYS, "last_scan": db.meta_get("last_scan"),
+            "tags": sorted({n for tn in tags.labels().values() for n in tn.values()}) if tags.configured() else []}
+
+
+def _with_tag(by_id: dict, tag: str) -> dict:
+    """Films et séries qui portent ce tag dans Radarr ou Sonarr (tags.NONE : aucun tag), avec leurs saisons."""
+    idx = tags.index(by_id)
+    keep = {i for i, a in idx.items() if (not a["tags"] if tag == tags.NONE else tag in a["tags"])}
+    return {i: it for i, it in by_id.items()
+            if i in keep or (it["type"] == "Season" and it.get("parent_id") in keep)}
 
 
 @router.get("/api/emby/libraries")
@@ -142,7 +153,10 @@ def item_detail(item_id: str):
     except LookupError as e:
         target = {"api_only": str(e)}
     redo = badges_state({item_id: it}, cfg).get(item_id)
-    return {**it, "display": _display(it), "status": s, "redhead": matches, "target": target,
+    a = tags.index({item_id: it}).get(item_id)
+    arr = {**a, "name": tags.SERVICES[a["service"]],
+           "url": f"{cfg[a['service'] + '_url']}/{'movie' if a['service'] == 'radarr' else 'series'}/{a['slug']}"} if a else None
+    return {**it, "arr": arr, "display": _display(it), "status": s, "redhead": matches, "target": target,
             "applied_count": len(db.active_history(item_id)), "badges_redo": redo,
             "repose": repose_state({item_id: it}).get(item_id)}
 
@@ -150,12 +164,14 @@ def item_detail(item_id: str):
 @router.get("/api/items/{item_id}/neighbors")
 def item_neighbors(item_id: str, type: str = "", library: str = "", q: str = "", status: str = "all",
                    missing: bool = False, new: bool = False, badges: bool = False, notmdb: bool = False,
-                   repose: bool = False, sort: str = "alpha"):
+                   repose: bool = False, sort: str = "alpha", tag: str = ""):
     """Titres précédent et suivant dans la liste filtrée (même ordre que la grille, toutes pages confondues).
     Le titre ouvert reste dans la liste même s'il ne passe plus le filtre (statut changé après un enregistrement)."""
     by_id = _by_id()
     if item_id not in by_id:
         raise HTTPException(404, tr("Titre inconnu"))
+    if tag:
+        by_id = {**_with_tag(by_id, tag), item_id: by_id[item_id]}
     f = Filters(type=type, library=library, q=q, status=status, missing=missing, new=new, badges=badges,
                 notmdb=notmdb, repose=repose, sort=sort)
     # Comme la grille : sans les saisons (sauf type=Season), mais la saison ouverte depuis sa série y reste.

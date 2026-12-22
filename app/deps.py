@@ -12,6 +12,7 @@ import httpx
 from fastapi import HTTPException, Request
 
 from . import config, db, fanart, i18n
+from .arr import Arr
 from .emby import Emby
 from .plex import Plex
 from .tmdb import Tmdb
@@ -37,6 +38,12 @@ def _detect_other(cfg: dict, emby) -> str | None:
         return Plex(cfg["emby_url"], "-", transport=getattr(emby.c, "_transport", None)).detect()
     except (ValueError, httpx.HTTPError):
         return None
+
+
+def make_arr(kind: str, cfg: dict | None = None) -> Arr:
+    """Client Radarr ou Sonarr (Réglages > Radarr et Sonarr)."""
+    cfg = cfg or config.load()
+    return Arr(kind, cfg[kind + "_url"], cfg[kind + "_key"])
 
 
 def make_tmdb(cfg: dict | None = None) -> Tmdb:

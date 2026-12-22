@@ -42,6 +42,8 @@
     <button type="button" data-tab="lot"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="13" height="16" rx="2"></rect><path d="M4 7v12a2 2 0 0 0 2 2h10"></path><path d="M11 9l2 2 4-4"></path></svg><span class="lbl">Remplir en lot</span></button>
     <button type="button" data-tab="import"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"></path></svg><span class="lbl">Import</span><span class="n"></span></button>
     <button type="button" data-tab="history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg><span class="lbl">Journal</span></button>
+    <h2 class="nav-h" id="nav-analyse" hidden>Analyse</h2>
+    <button type="button" data-tab="tags" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path><circle cx="7.5" cy="7.5" r="1.5"></circle></svg><span class="lbl">Tags</span><span class="n"></span></button>
     <h2 class="nav-h">Système</h2>
     <button type="button" data-tab="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg><span class="lbl">Réglages</span></button>
   </nav>
@@ -70,6 +72,11 @@
   <div class="fgroup">
     <h2 id="f-more-h">Affiner</h2>
     <div id="f-more" class="flist" role="group" aria-labelledby="f-more-h"></div>
+  </div>
+  <!-- Tags Radarr et Sonarr : un seul à la fois, ou « aucun tag » ; caché tant qu'aucun service n'est configuré. -->
+  <div class="fgroup" id="g-tag" hidden>
+    <h2 id="f-tag-h">Tag</h2>
+    <select id="f-tag" aria-labelledby="f-tag-h"></select>
   </div>
   <div class="sheet-more">
     <div class="fgroup" id="g-opts"><h2>Tri et affichage</h2><div id="slot-opts"></div></div>
@@ -104,6 +111,15 @@
     <div id="home-more" class="home-more"></div>
   </section>
 
+  <!-- Tags Radarr et Sonarr (maquette du 22 décembre 2026) : chaque tag, son nombre de titres et leur taille. -->
+  <section id="tab-tags" hidden>
+    <div class="home-head">
+      <div><h2>Tags</h2><p id="tags-sub" class="muted"></p></div>
+      <div class="tags-act"><button type="button" id="tags-sync">Relire</button><button type="button" id="tags-new" class="primary">Nouveau tag</button></div>
+    </div>
+    <div id="tags-body" class="tags-body"></div>
+  </section>
+
   <section id="tab-items">
     <div class="tools">
       <!-- Téléphone (choix 1 du 8 décembre 2026) : le statut en titre, puis loupe, thème et Filtres ; la loupe remplace la ligne par le champ. -->
@@ -120,6 +136,7 @@
         <button type="button" data-v="">Tous</button>
       </div>
       <button id="scan" type="button" class="primary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.9M4 4v4h4M4 13a8 8 0 0 0 14.9 3.9M20 20v-4h-4"></path></svg>Scanner<span class="opt"> <span class="srv">Emby</span></span></button>
+      <button id="sel-open" type="button" class="icon-btn" aria-label="Sélectionner des titres" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"></rect><path d="m8.5 12 2.5 2.5 4.5-5"></path></svg></button>
       <button id="filters-open" type="button" class="icon-btn" aria-label="Filtres" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"></path></svg><span class="count" hidden></span></button>
     </div>
     <div id="quick" class="quick" aria-label="Filtres en cours"></div>
@@ -147,6 +164,7 @@
     </section>
     <div class="list-head">
       <div class="lh-title"><h2 id="list-title">À traiter</h2><span id="scan-ago" class="muted"></span></div>
+      <button type="button" id="sel-start" aria-pressed="false" hidden>Sélectionner</button>
       <div class="list-opts">
       <label class="inline muted"><span class="lbl-sort">Tri</span>
         <select id="f-sort" aria-label="Tri">
@@ -284,6 +302,8 @@
       <h2 class="sm-h">Réglages</h2><div class="sm-grp">
         <button type="button" data-go="set-emby"><span class="sm-ic" style="background:#3b82f6"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg></span><span class="sm-tx"><b>Serveur</b><i id="sum-emby"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-sources"><span class="sm-ic" style="background:#a855f7"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="12" height="16" rx="2"></rect><path d="M8 21h10a2 2 0 0 0 2-2V7"></path></svg></span><span class="sm-tx"><b>Sources d'affiches</b><i id="sum-sources"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <button type="button" data-go="set-arr"><span class="sm-ic" style="background:#f97316"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path><circle cx="7.5" cy="7.5" r="1.5"></circle></svg></span><span class="sm-tx"><b>Radarr et Sonarr</b><i id="sum-arr"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <button type="button" data-go="set-stream"><span class="sm-ic" style="background:#6366f1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"></circle><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"></path></svg></span><span class="sm-tx"><b>Streaming</b><i id="sum-stream"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-files"><span class="sm-ic" style="background:#f59e0b"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg></span><span class="sm-tx"><b>Fichiers et chemins</b><i id="sum-files"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-write"><span class="sm-ic" style="background:#ef4444"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path><path d="M13 7l4 4"></path></svg></span><span class="sm-tx"><b>Écriture</b><i id="sum-write"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-notify"><span class="sm-ic" style="background:#ec4899"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"></path><path d="M10 20a2 2 0 0 0 4 0"></path></svg></span><span class="sm-tx"><b>Notifications</b><i id="sum-notify"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
@@ -302,6 +322,8 @@
       <nav class="set-toc" aria-label="Parties des réglages">
         <button type="button" data-go="set-emby">Serveur</button>
         <button type="button" data-go="set-sources">Sources d'affiches</button>
+        <button type="button" data-go="set-arr">Radarr et Sonarr</button>
+        <button type="button" data-go="set-stream">Streaming</button>
         <button type="button" data-go="set-files">Fichiers et chemins</button>
         <button type="button" data-go="set-write">Écriture</button>
         <button type="button" data-go="set-notify">Notifications</button>
@@ -412,6 +434,25 @@
           <label class="check plex-only"><input type="checkbox" name="plex_lock" class="sw" role="switch"> <span>Verrouiller l'affiche envoyée à Plex (API) : une actualisation de Plex ne la remplace plus. Le verrou est levé au retour à l'affiche d'origine.</span></label>
           <label class="check"><input type="checkbox" name="refresh_after" class="sw" role="switch"> <span>Demander un rafraîchissement des images à <span class="srv">Emby</span> après écriture</span></label>
           <label class="check"><input type="checkbox" name="dry_run" class="sw" role="switch"> Mode simulation (n'écrit rien)</label>
+        </section>
+        <section class="set-card" id="set-arr">
+          <h3>Radarr et Sonarr</h3>
+          <p class="muted set-desc">Tags des films (Radarr) et des séries (Sonarr) : relus après chaque scan, ajoutés ou retirés depuis Postero. Chaque titre retrouve le sien par ses numéros TMDB et TVDB.</p>
+          <label>Adresse de Radarr<input name="radarr_url" type="url" placeholder="http://radarr:7878" autocomplete="off"></label>
+          <label>Clé API de Radarr<input name="radarr_key" type="password" autocomplete="off"></label>
+          <label>Adresse de Sonarr<input name="sonarr_url" type="url" placeholder="http://sonarr:8989" autocomplete="off"></label>
+          <label>Clé API de Sonarr<input name="sonarr_key" type="password" autocomplete="off"></label>
+          <p class="muted note-tight">La clé se trouve dans Settings › General de chaque service. Elle n'est jamais réaffichée.</p>
+        </section>
+        <section class="set-card" id="set-stream">
+          <h3>Streaming</h3>
+          <p class="muted set-desc">Vos abonnements : à chaque scan, les titres disponibles sur une plateforme reçoivent son tag dans Radarr ou Sonarr, et le perdent quand ils n'y sont plus. Le scan fait foi : un tag retiré à la main revient si le titre est toujours disponible.</p>
+          <label>Pays des offres<select name="streaming_country"><option value="FR">France</option><option value="BE">Belgique</option><option value="CH">Suisse</option><option value="CA">Canada</option><option value="LU">Luxembourg</option><option value="GB">Royaume-Uni</option><option value="US">États-Unis</option><option value="DE">Allemagne</option><option value="ES">Espagne</option><option value="IT">Italie</option></select></label>
+          <div class="field" role="group" aria-labelledby="plats-h">
+            <span id="plats-h">Plateformes abonnées et leur tag</span>
+            <ul id="plats" class="plats"></ul>
+          </div>
+          <p class="muted note-tight">Disponibilités d'après TMDB (données JustWatch), relues tous les 3 jours pour chaque titre. Il faut une clé TMDB (Sources d'affiches).</p>
         </section>
         <section class="set-card" id="set-notify">
           <h3>Notifications</h3>
@@ -719,14 +760,25 @@
       <p id="mf-meta" class="mf-meta"></p>
       <div id="mf-tags" class="mf-tags"></div>
     </div>
-    <div class="mf-actions"><button type="button" id="mf-edit" class="primary"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"></rect><path d="M5 16l4-4 3 3 3-3 4 4"></path><circle cx="10" cy="7.5" r="1.5"></circle></svg>Changer l'affiche</button><a id="mf-tmdb" class="btn" target="_blank" rel="noopener noreferrer" hidden>TMDB</a></div>
+    <div class="mf-actions"><button type="button" id="mf-edit" class="primary"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"></rect><path d="M5 16l4-4 3 3 3-3 4 4"></path><circle cx="10" cy="7.5" r="1.5"></circle></svg>Changer l'affiche</button><a id="mf-arr" target="_blank" rel="noopener noreferrer" hidden></a><a id="mf-tmdb" class="btn" target="_blank" rel="noopener noreferrer" hidden>TMDB</a></div>
   </div>
   <div class="mf-blocks">
     <section class="mf-card" aria-labelledby="mf-file-h"><h3 id="mf-file-h">Fichier</h3><dl id="mf-file" class="mf-dl"></dl></section>
     <section class="mf-card" aria-labelledby="mf-poster-h"><h3 id="mf-poster-h">Affiche</h3><div id="mf-state"></div><div id="mf-seasons" hidden></div></section>
+    <section class="mf-card" aria-labelledby="mf-tags-h" id="mf-tagbox" hidden><h3 id="mf-tags-h">Tags</h3><div id="mf-taglist" class="mf-taglist"></div>
+      <form id="mf-tagadd" class="mf-tagadd"><input id="mf-tagin" list="tag-names" aria-label="Tag à ajouter" placeholder="Ajouter un tag" autocomplete="off" maxlength="40"><button type="submit">Ajouter</button></form></section>
     <section class="mf-card" aria-labelledby="mf-hist-h"><h3 id="mf-hist-h">Historique</h3><ul id="mf-hist" class="mf-hist"></ul></section>
   </div>
 </dialog>
+<datalist id="tag-names"></datalist>
+<!-- Sélection de la Médiathèque : tags en lot sur les titres cochés. -->
+<div id="selbar" class="selbar" role="region" aria-label="Sélection" hidden>
+  <b id="sel-n"></b>
+  <input id="sel-tag" list="tag-names" aria-label="Tag" placeholder="Tag" autocomplete="off" maxlength="40">
+  <button type="button" id="sel-add" class="primary">Ajouter</button>
+  <button type="button" id="sel-remove">Retirer</button>
+  <button type="button" id="sel-cancel" class="link">Annuler</button>
+</div>
 <dialog id="group" aria-labelledby="g-title">
   <form method="dialog" class="g-head">
     <h2 id="g-title">Série et saisons</h2>

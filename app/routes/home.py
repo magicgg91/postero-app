@@ -4,7 +4,7 @@ from collections import Counter
 
 from fastapi import APIRouter
 
-from .. import db
+from .. import db, tags
 from ..badges import state as badges_state
 from ..catalog import NEW_DAYS, TYPES, _by_id, _is_new, _next_scan, _status
 from ..repose import state as repose_state
@@ -86,4 +86,14 @@ def home():
         "recent": recent,
         "last_scan": db.meta_get("last_scan"),
         "next_scan": _next_scan(),
+        "tags": _tags(),
     }
+
+
+def _tags() -> dict | None:
+    """Tuiles des tags (Radarr ou Sonarr configuré) : titres sans aucun tag, et marqués delete."""
+    if not tags.configured():
+        return None
+    o = tags.overview()
+    delete = next((t for t in o["tags"] if t["label"] == "delete"), None)
+    return {"none": o["none"], "total": o["total"], "delete": {"count": delete["count"], "size": delete["size"]} if delete else None}
