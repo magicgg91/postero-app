@@ -327,10 +327,15 @@ def _sorted(items: list[dict], sort: str, by_id: dict) -> list[dict]:
 
 
 class Filters(BaseModel):
+    """Filtres de la Médiathèque (refonte du 22 décembre 2026). Les filtres se cumulent (ET) ; dans un même filtre,
+    plusieurs valeurs cochées passent si l'une d'elles passe, ou, avec « Exclure », si aucune ne passe."""
     type: str = ""
-    library: str = ""
+    library: list[str] = []  # médiathèques d'Emby (vide : toutes)
     q: str = ""
-    status: str = "all"
+    status: list[str] = []  # état de l'affiche : todo, redhead, done, ignored (vide : tous)
+    xstatus: bool = False  # exclure ces états
+    tags: list[str] = []  # tags Radarr / Sonarr (tags.NONE : aucun tag)
+    xtag: bool = False  # exclure ces tags
     missing: bool = False  # sans affiche dans Emby
     new: bool = False  # apparus depuis NEW_DAYS jours
     badges: bool = False  # badges de qualité à refaire
@@ -339,18 +344,47 @@ class Filters(BaseModel):
     sort: str = "alpha"
 
 
+STATUSES = ("todo", "redhead", "done", "ignored")
+
+
+def status_list(values: list[str]) -> list[str]:
+    """Paramètre status de l'adresse : une ou plusieurs valeurs (« todo,done » ou status répété) ; « all » : tous."""
+    out = [v for x in values for v in x.split(",") if v in STATUSES]
+    return list(dict.fromkeys(out))
+
+
+def _status_ok(s: str, f: Filters) -> bool:
+    if not f.status:
+        return True
+    hit = any(_keep(s, w) for w in f.status)
+    return not hit if f.xstatus else hit
+
+
+def _tag_ok(it: dict, f: Filters, tag_idx: dict | None, none: str) -> bool:
+    """Tags : seuls les titres connus de Radarr ou Sonarr passent un filtre de tag (une saison suit sa série)."""
+    if not f.tags:
+        return True
+    a = (tag_idx or {}).get(it["parent_id"] if it["type"] == "Season" else it["id"])
+    if a is None:
+        return False
+    hit = any((not a["tags"]) if t == none else t in a["tags"] for t in f.tags)
+    return not hit if f.xtag else hit
+
+
 def _walk(by_id: dict, f: Filters, keep_id: str | None = None, redo: dict | None = None,
-          replaced: dict | None = None):
+          replaced: dict | None = None, tag_idx: dict | None = None, none: str = ""):
     """Parcourt les titres dans l'ordre de la grille et donne, pour chacun qui passe le type et la recherche :
-    (titre, statut, affiches importées, passe la bibliothèque, passe les cases, passe le statut).
+    (titre, statut, affiches importées, passe la bibliothèque, passe les cases et les tags, passe le statut).
     keep_id : ce titre passe toujours (fiche ouverte dont le statut a changé). redo : films aux badges à refaire
-    (badges.state), lus ici si la case est cochée. replaced : titres « À reposer » (repose.state), de même."""
+    (badges.state), lus ici si la case est cochée. replaced : titres « À reposer » (repose.state), de même.
+    tag_idx : tags.index, si un filtre de tag est demandé (none : la valeur « aucun tag »)."""
     applied, decided = db.applied_item_ids(), db.decisions()
     if f.badges and redo is None:
         redo = badges.state(by_id)
     if f.repose and replaced is None:
         replaced = repose.state(by_id)
     qn = f.q.lower().strip()
+    libs = set(f.library)
     for it in _sorted(list(by_id.values()), f.sort if f.sort in SORTS else "alpha", by_id):
         keep = it["id"] == keep_id
         if not keep and f.type and it["type"] != f.type:
@@ -358,11 +392,11 @@ def _walk(by_id: dict, f: Filters, keep_id: str | None = None, redo: dict | None
         if not keep and qn and qn not in _display(it).lower() and qn not in (it["original"] or "").lower():
             continue
         s, matches = _status(it, by_id, applied, decided)
-        lib_ok = keep or not f.library or it["library"] == f.library
+        lib_ok = keep or not libs or it["library"] in libs
         flags_ok = keep or ((not f.missing or not it["has_primary"]) and (not f.new or _is_new(it))
                             and (not f.badges or it["id"] in redo) and (not f.notmdb or _no_tmdb(it))
-                            and (not f.repose or it["id"] in replaced))
-        yield it, s, matches, lib_ok, flags_ok, keep or _keep(s, f.status)
+                            and (not f.repose or it["id"] in replaced) and _tag_ok(it, f, tag_idx, none))
+        yield it, s, matches, lib_ok, flags_ok, keep or _status_ok(s, f)
 
 
 def _season_badges(page: list[dict], by_id: dict):

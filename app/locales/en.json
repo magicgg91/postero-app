@@ -431,7 +431,14 @@
   "Planning cron (minute, heure, jour du mois, mois, jour de la semaine)": "Cron schedule (minute, hour, day of month, month, day of week)",
   "Planning personnalisé (cron)": "Custom schedule (cron)",
   "Taille des titres dispo sur vos abonnements, plus ceux qui portent un tag inclus ; un titre qui porte un tag exclu n'est jamais compté. Détail : page Streaming.": "Size of the titles available on your subscriptions, plus those carrying an included tag; a title carrying an excluded tag is never counted. Details: Streaming page.",
-  "« 0 4 * * * » : tous les jours à 4 h. « 30 2 * * 1 » : le lundi à 2 h 30. « 0 */6 * * * » : toutes les 6 heures. Heure du serveur (variable TZ).": "\"0 4 * * *\": every day at 4 am. \"30 2 * * 1\": Mondays at 2:30 am. \"0 */6 * * *\": every 6 hours. Server time (TZ variable)."
+  "« 0 4 * * * » : tous les jours à 4 h. « 30 2 * * 1 » : le lundi à 2 h 30. « 0 */6 * * * » : toutes les 6 heures. Heure du serveur (variable TZ).": "\"0 4 * * *\": every day at 4 am. \"30 2 * * 1\": Mondays at 2:30 am. \"0 */6 * * *\": every 6 hours. Server time (TZ variable).",
+  "Fond, texte, logo : enregistrés depuis la fiche d'un titre, réutilisés en lot.": "Background, text, logo: saved from a title's page, reused in batches.",
+  "Importer": "Import",
+  "Importer des affiches": "Import posters",
+  "Journal des affiches": "Poster log",
+  "Modèles": "Presets",
+  "Une affiche pour chaque titre (TMDB, Fanart.tv) selon un modèle ; rien n'est écrit avant votre validation.": "A poster for each title (TMDB, Fanart.tv) from a preset; nothing is written until you approve.",
+  "Vos propres fichiers, reconnus par leur nom.": "Your own files, recognised by their name."
  },
  "same": [
   "1500 px",
@@ -1333,7 +1340,21 @@
   "scan planifié ({0})": "scheduled scan ({0})",
   "tag": "tag",
   "{0} · {1} · offres {2}": "{0} · {1} · offers {2}",
-  "· {0}, aperçu avec ces règles": "· {0}, preview with these rules"
+  "· {0}, aperçu avec ces règles": "· {0}, preview with these rules",
+  "Ajoutés depuis {0} jours": "Added in the last {0} days",
+  "Exclure": "Exclude",
+  "Ignorée": "Ignored",
+  "Ignorées": "Ignored",
+  "Inclure": "Include",
+  "Remplacée": "Replaced",
+  "Remplacées": "Replaced",
+  "Tout effacer": "Clear all",
+  "aucune affiche dans {0}": "no poster in {0}",
+  "gardées telles quelles": "kept as they are",
+  "posées par Postero": "set by Postero",
+  "sans ": "not ",
+  "sans affiche": "no poster",
+  "{0} : inclure ou exclure": "{0}: include or exclude"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

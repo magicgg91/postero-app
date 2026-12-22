@@ -3,7 +3,7 @@ import io
 from typing import Literal
 
 import httpx
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel
 
 from .. import config, db, deps, fanart, notify, paths, similar, tags, tpdb
@@ -28,7 +28,9 @@ from ..catalog import (
     _scan,
     _season_badges,
     _status,
+    _tag_ok,
     _walk,
+    status_list,
 )
 from ..errors import UserError
 from ..i18n import tr
@@ -49,34 +51,54 @@ def scan():
         return r
 
 
+def _filters(type: str, library: list[str], q: str, status: list[str], xstatus: bool, tag: list[str], xtag: bool,
+             **flags) -> Filters:
+    return Filters(type=type, library=[x for x in library if x], q=q, status=status_list(status), xstatus=xstatus,
+                   tags=[x for x in tag if x], xtag=xtag, **flags)
+
+
+def _tag_index(by_id: dict, f: Filters) -> dict | None:
+    return tags.index(by_id) if f.tags or tags.configured() else None
+
+
 @router.get("/api/items")
-def list_items(type: str = "", library: str = "", q: str = "", status: str = "all", missing: bool = False,
-               new: bool = False, badges: bool = False, notmdb: bool = False, repose: bool = False,
-               sort: str = "alpha", limit: int = 60, offset: int = 0, tag: str = ""):
+def list_items(type: str = "", library: list[str] = Query([]), q: str = "", status: list[str] = Query([]),
+               xstatus: bool = False, missing: bool = False, new: bool = False, badges: bool = False,
+               notmdb: bool = False, repose: bool = False, sort: str = "alpha", limit: int = 60, offset: int = 0,
+               tag: list[str] = Query([]), xtag: bool = False):
+    """Liste de la Médiathèque. Plusieurs valeurs d'un filtre : paramètre répété (library, status, tag) ;
+    xstatus et xtag excluent les valeurs cochées au lieu de les garder."""
     by_id = _by_id()
-    if tag:
-        by_id = _with_tag(by_id, tag)
     # Les saisons ne sont pas une catégorie (choix du 9 décembre 2026) : la grille d'une médiathèque de séries
     # ne montre que les séries, les saisons sont comptées à côté (« 310 · 1 599 saisons ») et s'ouvrent depuis
     # la fiche de leur série. type=Season les liste encore (ancien lien, API).
-    f = Filters(type="" if type != "Season" else type, library=library, q=q, status=status, missing=missing, new=new,
-                badges=badges, notmdb=notmdb, repose=repose, sort=sort)
+    f = _filters("" if type != "Season" else type, library, q, status, xstatus, tag, xtag, missing=missing, new=new,
+                 badges=badges, notmdb=notmdb, repose=repose, sort=sort)
+    idx = _tag_index(by_id, f)
     redo = badges_state(by_id)
     replaced = repose_state(by_id)
     out = []
-    # Compteurs de la barre latérale, chacun avec les autres filtres : par statut, par médiathèque (sans le type :
-    # toutes les catégories restent dans le panneau), saisons par médiathèque, et pour les cases « sans affiche »
-    # et « nouveaux » (sans compter ces deux cases elles-mêmes).
+    # Compteurs des filtres, chacun avec les autres filtres : par état d'affiche, par médiathèque (sans le type :
+    # toutes les catégories restent dans la liste), saisons par médiathèque, par tag, et pour les cases
+    # « sans affiche », « nouveaux »… (sans compter ces cases elles-mêmes).
     counts = {"todo": 0, "redhead": 0, "done": 0, "ignored": 0, "all": 0, "missing": 0, "new": 0, "badges": 0,
               "notmdb": 0, "repose": 0}
     lib_counts: dict[str, int] = {}
     lib_seasons: dict[str, int] = {}
-    for it, s, matches, lib_ok, flags_ok, status_ok in _walk(by_id, f, redo=redo, replaced=replaced):
+    tag_counts: dict[str, int] = {}
+    notag = f.model_copy(update={"tags": []})
+    for it, s, matches, lib_ok, flags_ok, status_ok in _walk(by_id, notag, redo=redo, replaced=replaced):
+        tag_ok = _tag_ok(it, f, idx, tags.NONE)
         season = it["type"] == "Season" and type != "Season"
-        if flags_ok and status_ok:
+        if flags_ok and tag_ok and status_ok:
             c = lib_seasons if season else lib_counts
             c[it["library"]] = c.get(it["library"], 0) + 1
         if season or not lib_ok or (type and it["type"] != type):
+            continue
+        if flags_ok and status_ok and idx and it["id"] in idx:
+            for t in idx[it["id"]]["tags"] or [tags.NONE]:
+                tag_counts[t] = tag_counts.get(t, 0) + 1
+        if not tag_ok:
             continue
         if status_ok:
             counts["missing"] += not it["has_primary"]
@@ -94,16 +116,9 @@ def list_items(type: str = "", library: str = "", q: str = "", status: str = "al
     page = out[offset: offset + limit]
     _season_badges(page, by_id)
     return {"total": len(out), "items": page, **_libraries(by_id), "counts": counts, "lib_counts": lib_counts,
-            "lib_seasons": lib_seasons, "new_days": NEW_DAYS, "last_scan": db.meta_get("last_scan"),
+            "lib_seasons": lib_seasons, "tag_counts": tag_counts, "new_days": NEW_DAYS,
+            "last_scan": db.meta_get("last_scan"),
             "tags": sorted({n for tn in tags.labels().values() for n in tn.values()}) if tags.configured() else []}
-
-
-def _with_tag(by_id: dict, tag: str) -> dict:
-    """Films et séries qui portent ce tag dans Radarr ou Sonarr (tags.NONE : aucun tag), avec leurs saisons."""
-    idx = tags.index(by_id)
-    keep = {i for i, a in idx.items() if (not a["tags"] if tag == tags.NONE else tag in a["tags"])}
-    return {i: it for i, it in by_id.items()
-            if i in keep or (it["type"] == "Season" and it.get("parent_id") in keep)}
 
 
 @router.get("/api/emby/libraries")
@@ -162,20 +177,20 @@ def item_detail(item_id: str):
 
 
 @router.get("/api/items/{item_id}/neighbors")
-def item_neighbors(item_id: str, type: str = "", library: str = "", q: str = "", status: str = "all",
-                   missing: bool = False, new: bool = False, badges: bool = False, notmdb: bool = False,
-                   repose: bool = False, sort: str = "alpha", tag: str = ""):
+def item_neighbors(item_id: str, type: str = "", library: list[str] = Query([]), q: str = "",
+                   status: list[str] = Query([]), xstatus: bool = False, missing: bool = False, new: bool = False,
+                   badges: bool = False, notmdb: bool = False, repose: bool = False, sort: str = "alpha",
+                   tag: list[str] = Query([]), xtag: bool = False):
     """Titres précédent et suivant dans la liste filtrée (même ordre que la grille, toutes pages confondues).
     Le titre ouvert reste dans la liste même s'il ne passe plus le filtre (statut changé après un enregistrement)."""
     by_id = _by_id()
     if item_id not in by_id:
         raise HTTPException(404, tr("Titre inconnu"))
-    if tag:
-        by_id = {**_with_tag(by_id, tag), item_id: by_id[item_id]}
-    f = Filters(type=type, library=library, q=q, status=status, missing=missing, new=new, badges=badges,
-                notmdb=notmdb, repose=repose, sort=sort)
+    f = _filters(type, library, q, status, xstatus, tag, xtag, missing=missing, new=new, badges=badges,
+                 notmdb=notmdb, repose=repose, sort=sort)
+    idx = tags.index(by_id) if f.tags else None
     # Comme la grille : sans les saisons (sauf type=Season), mais la saison ouverte depuis sa série y reste.
-    seq = [it for it, _s, _m, lib_ok, flags_ok, status_ok in _walk(by_id, f, keep_id=item_id)
+    seq = [it for it, _s, _m, lib_ok, flags_ok, status_ok in _walk(by_id, f, keep_id=item_id, tag_idx=idx, none=tags.NONE)
            if lib_ok and flags_ok and status_ok and (it["type"] != "Season" or type == "Season" or it["id"] == item_id)]
     i = next(n for n, it in enumerate(seq) if it["id"] == item_id)
 

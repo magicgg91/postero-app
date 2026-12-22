@@ -71,9 +71,22 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
       await page.keyboard.press("Escape");
       if ((await focused(page)).id !== "menu-open") problems.push(`${tag} : Échap ne rend pas le focus au bouton du menu`);
     }
-    await menu("[data-list=todo]");
+    await menu("[data-list=lib]");
     await page.waitForSelector("#grid .tile:not(.skel)");
     await audit(page, `${tag}, grille`);
+    // Filtres (refonte du 22 décembre 2026) : la liste Affiche ouverte (ordinateur : sous son bouton ; téléphone : dans la feuille).
+    if (dev === "ordinateur") await page.click(".fx[data-k=status] .fx-btn");
+    else { await page.click("#filters-open"); await page.waitForSelector("body.sheet-open"); await page.click(".fx[data-k=status] .fx-btn"); }
+    await page.waitForSelector("#fx-status:not([hidden])");
+    await page.waitForTimeout(300);
+    await audit(page, `${tag}, filtres`);
+    await page.keyboard.press("Escape");
+    // Page Affiches
+    await menu("[data-tab=posters]");
+    await page.waitForSelector("#posters-states .h-tile");
+    await audit(page, `${tag}, affiches`);
+    await page.goto(BASE + "/?status=todo");
+    await page.waitForSelector("#grid .tile:not(.skel)");
 
     if (dev === "ordinateur") {  // clavier seul : évitement, fiche, retour à la vignette
       await page.goto(BASE + "/?status=todo");
@@ -98,7 +111,7 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
 
     // Fiche d'un média : depuis la Médiathèque (Films), focus sur son titre, Échap la ferme.
     await page.goto(BASE + "/");
-    await menu("[data-list=Movie]");
+    await menu("[data-list=lib]");
     await page.waitForSelector("#grid .tile:not(.skel)");
     await page.locator("#grid .tile:not(.skel)").first().click();
     await page.waitForSelector("#media[open]");
@@ -123,7 +136,8 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await audit(page, `${tag}, Streaming`);
 
     await page.goto(BASE + "/");
-    await menu("[data-tab=lot]");
+    await menu("[data-tab=posters]");  // Remplir en lot : un outil de la page Affiches
+    await page.click("#tab-posters [data-go-tab=lot]");
     await audit(page, `${tag}, Lot`);
     for (const part of ["set-conn", "set-emby", "set-look", "set-models", "account", "backups", "set-about"]) {
       await page.goto(BASE + "/");

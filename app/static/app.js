@@ -122,27 +122,25 @@ function setTab(tab) {
   if (tab === "import") guard(loadImportInfo)();
   if (tab === "lot") guard(loadLot)();
   if (tab === "tags") guard(loadTags)();
+  if (tab === "posters") guard(loadPosters)();
   if (tab === "stats") guard(loadStats)();
   if (tab === "stream") guard(loadStream)();
   if (tab !== "items" && SEL.on) setSel(false);
 }
-// Entrées de la Médiathèque et d'« À remplacer » : des vues de la liste des titres, d'après son adresse.
-const MENU_LISTS = { Movie: { type: "Movie", status: "all" }, Series: { type: "Series", status: "all" },
-  BoxSet: { type: "BoxSet", status: "all" }, todo: { type: "", status: "todo" } };
+// Entrée Médiathèque : la liste des titres, sans filtre.
 $(".side").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-tab], button[data-list]");
   if (!b) return;
   if (b.dataset.tab === "home") goHome();
   else if (b.dataset.tab) setTab(b.dataset.tab);
-  else { const v = MENU_LISTS[b.dataset.list]; goList("", v.status, false, { type: v.type }); }
+  else goList();
 });
-// Entrée allumée : l'onglet ; sur la liste, « À remplacer » pour les titres à traiter, sinon le type choisi.
+// Entrée allumée : l'onglet ; Remplir en lot et Import sont des outils de la page Affiches.
+const TAB_OF = { items: "lib", lot: "posters", import: "posters" };
 function markMenu() {
-  const tab = document.body.dataset.tab;
+  const tab = document.body.dataset.tab, cur = TAB_OF[tab] || tab;
   document.querySelectorAll("#nav button[data-tab], #nav button[data-list]").forEach((x) => {
-    const k = x.dataset.list;
-    const on = k ? tab === "items" && (k === "todo" ? F.status === "todo" && !F.type : F.status !== "todo" && F.type === k)
-      : x.dataset.tab === tab;
+    const on = (x.dataset.list || x.dataset.tab) === cur;
     x.classList.toggle("on", on);
     if (on) x.setAttribute("aria-current", "page"); else x.removeAttribute("aria-current");
   });
@@ -189,11 +187,30 @@ const ROWS = [5, 10, 20, 40];
 const OLD_LIMITS = { 30: 5, 60: 10, 120: 20, 240: 40 }; // ancien réglage en nombre de titres
 const STATUS = { todo: L("à traiter"), redhead: L("importée"), done: L("remplacée"), ignored: L("ignorée") };
 // Statuts de la barre latérale : libellé du filtre et titre de la liste.
-const STATUS_LIST = [["todo", L("À traiter")], ["redhead", L("Importée")], ["done", L("Remplacés")], ["ignored", L("Ignorés")], ["all", L("Tous")]];
 const KIND = { Movie: L("film"), Series: L("série"), Season: L("saison"), BoxSet: L("collection") };
 // Libellés des types et catégories de médiathèques ; les types affichés sont ceux qu'Emby renvoie.
 const KINDS = { Movie: L("Films"), Series: L("Séries"), Season: L("Saisons"), BoxSet: L("Collections") };
-const F = { type: "", lib: "", status: "todo", q: "", page: 1, rows: 10, cols: 6, n: 60, sort: "alpha", missing: false, new: false, badges: false, notmdb: false, repose: false, tag: "" };
+// Filtres de la Médiathèque (refonte du 22 décembre 2026) : état d'affiche, médiathèques et tags en listes
+// (vide : tout), xstatus et xtag pour exclure les valeurs cochées ; les autres filtres sont des cases.
+const F = { type: "", lib: /** @type {string[]} */ ([]), status: /** @type {string[]} */ ([]), xstatus: false, q: "", page: 1, rows: 10, cols: 6, n: 60,
+  sort: "alpha", missing: false, new: false, badges: false, notmdb: false, repose: false, tag: /** @type {string[]} */ ([]), xtag: false };
+const FLAGS = ["missing", "new", "badges", "notmdb", "repose"];
+const ST_KEYS = ["todo", "redhead", "done", "ignored"];
+// Mode « affiches » : un état d'affiche choisi (Inclure) ; un clic sur une vignette ouvre alors l'éditeur d'affiche.
+const posterMode = () => F.status.length > 0 && !F.xstatus;
+// Paramètres de la liste pour le serveur (valeurs multiples : paramètre répété).
+function listParams(extra = {}) {
+  const p = new URLSearchParams();
+  const set = { type: F.type, q: F.q, sort: F.sort, ...extra };
+  for (const [k, v] of Object.entries(set)) if (v !== "" && v != null) p.set(k, String(v));
+  for (const k of FLAGS) if (F[k]) p.set(k, "true");
+  for (const v of F.lib) p.append("library", v);
+  for (const v of F.status) p.append("status", v);
+  for (const v of F.tag) p.append("tag", v);
+  if (F.xstatus && F.status.length) p.set("xstatus", "true");
+  if (F.xtag && F.tag.length) p.set("xtag", "true");
+  return p;
+}
 // Sélection de la Médiathèque (tags en lot, plus bas) : déclarée ici, setTab la lit dès le démarrage.
 const SEL = { on: false, ids: /** @type {Set<string>} */ (new Set()) };
 const SORTS = ["alpha", "added", "year", "year_asc"];
@@ -203,8 +220,9 @@ function readUrl() {
   const u = new URLSearchParams(location.search);
   const stored = Number(localStorage.getItem("postero.rows")) || OLD_LIMITS[localStorage.getItem("postero.n")];
   F.type = u.get("type") || "";
-  F.lib = u.get("lib") || "";
-  F.status = u.get("status") || "todo";
+  F.lib = u.getAll("lib").filter(Boolean);
+  F.status = [...new Set(u.getAll("status").flatMap((x) => x.split(",")).filter((x) => ST_KEYS.includes(x)))];
+  F.xstatus = u.get("xstatus") === "1";
   F.q = u.get("q") || "";
   const sort = u.get("sort") || localStorage.getItem("postero.sort");
   F.sort = SORTS.includes(sort) ? sort : "alpha";
@@ -213,7 +231,8 @@ function readUrl() {
   F.badges = u.get("badges") === "1";
   F.notmdb = u.get("notmdb") === "1";
   F.repose = u.get("repose") === "1";
-  F.tag = u.get("tag") || "";
+  F.tag = u.getAll("tag").filter(Boolean);
+  F.xtag = u.get("xtag") === "1";
   $("#f-sort").value = F.sort;
   F.page = Math.max(1, parseInt(u.get("page"), 10) || 1);
   const rows = Number(u.get("rows")) || stored;
@@ -262,15 +281,17 @@ function syncCols() {
 function writeUrl(push) {
   const u = new URLSearchParams();
   if (F.type) u.set("type", F.type);
-  if (F.lib) u.set("lib", F.lib);
-  u.set("status", F.status);  // toujours écrit : l'adresse sans filtre (« / ») est l'accueil
+  for (const v of F.lib) u.append("lib", v);
+  u.set("status", F.status.length ? F.status.join(",") : "all");  // toujours écrit : l'adresse sans filtre (« / ») est l'accueil
+  if (F.xstatus && F.status.length) u.set("xstatus", "1");
   if (F.q) u.set("q", F.q);
   if (F.missing) u.set("missing", "1");
   if (F.new) u.set("new", "1");
   if (F.badges) u.set("badges", "1");
   if (F.notmdb) u.set("notmdb", "1");
   if (F.repose) u.set("repose", "1");
-  if (F.tag) u.set("tag", F.tag);
+  for (const v of F.tag) u.append("tag", v);
+  if (F.xtag && F.tag.length) u.set("xtag", "1");
   if (F.sort !== "alpha") u.set("sort", F.sort);
   if (F.page > 1) u.set("page", String(F.page));
   if (F.rows !== 10) u.set("rows", String(F.rows));
@@ -359,84 +380,106 @@ function renderPager(box, total, pages) {
 
 const fmt = (n) => n.toLocaleString(LOCALE);
 
-// Menu replié : une bibliothèque se reconnaît à ses initiales (« Animes (Films) » → AF, « Films » → Fi).
-function initials(name) {
-  const w = name.replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
-  if (!w.length) return "?";
-  return w.length > 1 ? (w[0][0] + w[1][0]).toUpperCase() : w[0][0].toUpperCase() + (w[0][1] || "").toLowerCase();
+// Un filtre : un bouton (nom et valeurs choisies) et sa liste à cocher. Ordinateur : la liste s'ouvre sous le
+// bouton ; téléphone : section repliable de la feuille des filtres. opts : [valeur, libellé, nombre, intertitre?].
+const FX = { open: "" };
+const chev = () => svgIcon("m6 9 6 6 6-6");
+function fxGroup({ key, label, opts, on, toggle, excl = null, extra = [], xon = on, xtoggle = toggle, summary = "" }) {
+  const id = "fx-" + key, open = FX.open === key;
+  const btn = el("button", { type: "button", class: "fx-btn" + (summary ? " on" : ""), "aria-expanded": String(open), "aria-controls": id,
+    onclick: () => openFx(FX.open === key ? "" : key) },
+    el("span", { class: "fx-l" }, label), summary ? el("span", { class: "fx-v" }, summary) : "", chev());
+  const row = (isOn, flip) => ([v, lbl, n, head]) => head ? el("h3", { class: "fx-h" }, lbl)
+    : el("button", { type: "button", class: "fx-opt", "aria-pressed": String(isOn(v)), onclick: () => flip(v) },
+      el("span", { class: "box", "aria-hidden": "true" }), el("span", { class: "lbl" }, lbl), n == null ? "" : el("span", { class: "n" }, n));
+  const pop = el("div", { class: "fx-pop", id, role: "group", "aria-label": label, hidden: !open },
+    excl ? el("div", { class: "seg fx-mode", role: "group", "aria-label": L`${label} : inclure ou exclure` },
+      ...[[false, L("Inclure")], [true, L("Exclure")]].map(([x, t]) =>
+        el("button", { type: "button", "aria-pressed": String(excl.value === x), onclick: () => excl.set(x) }, t))) : "",
+    el("div", { class: "fx-list" }, ...opts.map(row(on, toggle))),
+    extra.length ? el("div", { class: "fx-list fx-extra" }, ...extra.map(row(xon, xtoggle))) : "");
+  return el("div", { class: "fx", "data-k": key }, btn, pop);
 }
-function stackIcon() {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.innerHTML = '<path d="M12 3 3 8l9 5 9-5-9-5zM3 13l9 5 9-5"></path>';
-  return svg;
+function openFx(key) {
+  FX.open = key;
+  for (const g of document.querySelectorAll("#fbar .fx")) {
+    const on = g.dataset.k === key;
+    g.querySelector(".fx-btn").setAttribute("aria-expanded", String(on));
+    g.querySelector(".fx-pop").hidden = !on;
+  }
 }
+// Ordinateur : un clic ailleurs ou Échap ferme la liste ouverte.
+document.addEventListener("click", (e) => { if (FX.open && !small.matches && !e.target.closest?.("#fbar .fx")) openFx(""); });
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !FX.open || small.matches) return;
+  const b = $(`#fbar .fx[data-k="${FX.open}"] .fx-btn`);
+  openFx(""); b?.focus();
+});
+const toggleIn = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+const sumOf = (names, x) => names.length ? (x ? L("sans ") : "") + (names.length > 2 ? `${names[0]} +${names.length - 1}` : names.join(", ")) : "";
+const ST_NAMES = { todo: L("À traiter"), redhead: L("Importée"), done: L("Remplacée"), ignored: L("Ignorée") };
+const tagName = (t) => (t === NO_TAG ? L("Aucun tag") : t);
 
-// Barre latérale : statuts et bibliothèques avec leur nombre de titres.
 function renderFilters(d) {
-  $("#f-status").replaceChildren(...STATUS_LIST.map(([v, label]) =>
-    el("button", { type: "button", class: "fbtn st-" + v, "aria-pressed": String(F.status === v), onclick: () => setFilter("status", v) },
-      el("span", { class: "dot", "aria-hidden": "true" }), el("span", { class: "lbl" }, label),
-      el("span", { class: "n" }, fmt(d.counts[v] || 0)))));
   // Types : ceux que contient Emby (au dernier scan), plus celui qui est choisi s'il a disparu.
   const types = [...(d.types || []), ...(F.type && !(d.types || []).includes(F.type) ? [F.type] : [])];
-  $("#f-type").replaceChildren(...[["", L("Tous")], ...types.map((t) => [t, KINDS[t] || t])].map(([v, label]) =>
+  $("#f-type").replaceChildren(...[["", L("Tout")], ...types.map((t) => [t, KINDS[t] || t])].map(([v, label]) =>
     el("button", { type: "button", "data-v": v, "aria-pressed": String(F.type === v) }, label)));
-  // Médiathèques d'Emby, dans son ordre, rangées par catégorie d'après leur contenu (films, séries, collections,
-  // ou mixtes). Sur ordinateur (choix du 9 décembre 2026), chaque intertitre de catégorie est cliquable et remplace
-  // les pastilles de type : « Tout », une catégorie ou une médiathèque, un seul choix à la fois. Les saisons ne
-  // sont pas une catégorie : comptées à côté des séries (« 310 · 1 599 saisons », choix S1).
+  setTagNames(d.tags || []);
+  // Sélection (tags en lot) : seulement avec Radarr ou Sonarr.
+  $("#sel-start").hidden = $("#sel-open").hidden = !(d.tags || []).length;
+  const fx = [];
+  // Affiche : état de l'affiche (À traiter comprend les titres qui ont une affiche importée), puis « sans affiche ».
+  fx.push(fxGroup({ key: "status", label: L("Affiche"),
+    opts: ST_KEYS.map((k) => [k, ST_NAMES[k], fmt(d.counts[k] || 0)]),
+    on: (v) => F.status.includes(v), toggle: (v) => setFilter("status", toggleIn(F.status, v)),
+    excl: { value: F.xstatus, set: (x) => setFilter("xstatus", x) },
+    extra: [["missing", L`Sans affiche dans ${SRV}`, fmt(d.counts.missing || 0)]], xon: () => F.missing, xtoggle: () => setFilter("missing", !F.missing),
+    summary: [sumOf(F.status.map((k) => ST_NAMES[k].toLowerCase()), F.xstatus), F.missing ? L("sans affiche") : ""].filter(Boolean).join(" · ") }));
+  // Médiathèques d'Emby, rangées par catégorie d'après leur contenu ; les saisons comptées à côté des séries.
   const catOf = (n) => {
     const t = new Set((d.lib_types?.[n] || []).map((x) => (x === "Season" ? "Series" : x)));
     return t.size === 1 ? [...t][0] : "";
   };
   const seasons = d.lib_seasons || {};
-  const all = d.libraries;
-  const cats = [...new Set(all.map(catOf))];
-  const sum = (ls, o) => ls.reduce((a, l) => a + (o[l] || 0), 0);
-  const count = (n, s) => [fmt(n), ...(s ? [el("small", {}, ` · ${nt(s, "{n} saison", "{n} saisons")}`)] : [])];
-  const pick = (type, lib) => () => { if (F.type === type && F.lib === lib) return; F.type = type; setFilter("lib", lib); };
-  const btn = (l) =>
-    el("button", { type: "button", class: "fbtn", "aria-pressed": String(F.lib === l), onclick: pick("", l) },
-      el("span", { class: "ini", "aria-hidden": "true" }, initials(l)),
-      el("span", { class: "lbl" }, l), el("span", { class: "n" }, ...count(d.lib_counts[l] || 0, seasons[l])));
-  const head = (c) => {
-    const ls = all.filter((l) => catOf(l) === c);
-    if (!c) return el("h3", { class: "fsub" }, L("Mixtes"));
-    return el("button", { type: "button", class: "fcat", "aria-pressed": String(F.type === c && !F.lib), onclick: pick(c, "") },
-      el("span", { class: "lbl" }, KINDS[c] || c), el("span", { class: "n" }, ...count(sum(ls, d.lib_counts), sum(ls, seasons))));
-  };
-  const total = Object.values(d.lib_counts).reduce((a, b) => a + b, 0);
-  $("#f-lib").replaceChildren(
-    el("button", { type: "button", class: "fbtn", "aria-pressed": String(!F.lib && !F.type), onclick: pick("", "") },
-      el("span", { class: "ini", "aria-hidden": "true" }, stackIcon()), el("span", { class: "lbl" }, L("Tout")), el("span", { class: "n" }, fmt(total))),
-    ...cats.flatMap((c) => [head(c), ...all.filter((l) => catOf(l) === c).map(btn)]));
-  // Téléphone : le type en onglets en haut, la médiathèque sur une ligne de la feuille (celles du type choisi).
-  const shown = all.filter((l) => !F.type || (d.lib_types?.[l] || []).includes(F.type) || l === F.lib);
-  const libs = [["", L("Toutes"), total], ...shown.map((l) => [l, l, d.lib_counts[l] || 0])];
-  const opt = ([v, label, n]) => el("option", { value: v }, `${label} (${fmt(n)}${seasons[v] ? L` · ${fmt(seasons[v])} saisons` : ""})`);
-  const shownCats = [...new Set(shown.map(catOf))];
-  $("#f-lib-sel").replaceChildren(opt(libs[0]), ...(shownCats.length > 1
-    ? shownCats.map((c) => el("optgroup", { label: KINDS[c] || L("Mixtes") }, ...libs.slice(1).filter(([v]) => catOf(v) === c).map(opt))) : libs.slice(1).map(opt)));
-  $("#f-lib-sel").value = F.lib;
-  const cur = libs.find(([v]) => v === F.lib) || libs[0];
-  $(".lib-pick .lbl").textContent = cur[1];
-  $(".lib-pick .n").textContent = fmt(cur[2]);
-  // Cases à cocher : elles s'ajoutent aux autres filtres (cliquer de nouveau les retire).
-  const phone = matchMedia("(max-width:999px)").matches;  // libellés courts : les deux cases sur une ligne
-  const more = [["missing", phone ? L("Sans affiche") : L`Sans affiche dans ${SRV}`, L`Titres sans image principale dans ${SRV}`],
-    ["new", phone ? L`Nouveaux ${d.new_days} j` : L`Nouveaux (${d.new_days} jours)`, L`Titres apparus au scan depuis moins de ${d.new_days} jours`]];
-  // Badges de qualité à refaire : la case n'apparaît que s'il y en a (ou si elle est cochée).
-  if (d.counts.badges || F.badges) more.push(["badges", L("Badges à refaire"), L("Films dont la qualité a changé depuis la pose de leur affiche (4K, HDR, Dolby Vision, Atmos)")]);
-  // Sans correspondance TMDB : la case n'apparaît que s'il y en a (ou si elle est cochée) ; on corrige dans la fiche.
-  // À reposer : affiches de Postero remplacées depuis par le serveur ; la case n'apparaît que s'il y en a.
-  if (d.counts.repose || F.repose) more.push(["repose", L("À reposer"), L`Affiches posées par Postero puis remplacées par ${SRV}`]);
-  if (d.counts.notmdb || F.notmdb) more.push(["notmdb", phone ? L("Sans TMDB") : L("Sans correspondance TMDB"), L`Titres sans numéro TMDB dans ${SRV} ni choisi dans la fiche`]);
-  renderTagFilter(d.tags || []);
-  $("#f-more").replaceChildren(...more.map(([k, label, title]) =>
-    el("button", { type: "button", class: "fbtn check", title, "aria-pressed": String(F[k]), onclick: () => setFilter(k, !F[k]) },
-      el("span", { class: "box", "aria-hidden": "true" }), el("span", { class: "lbl" }, label),
-      el("span", { class: "n" }, fmt(d.counts[k] || 0)))));
+  const shown = d.libraries.filter((l) => !F.type || (d.lib_types?.[l] || []).includes(F.type) || F.lib.includes(l));
+  const cats = [...new Set(shown.map(catOf))];
+  const libOpts = cats.flatMap((c) => [...(cats.length > 1 ? [["", KINDS[c] || L("Mixtes"), null, true]] : []),
+    ...shown.filter((l) => catOf(l) === c).map((l) => [l, l, fmt(d.lib_counts[l] || 0) + (seasons[l] ? L` · ${fmt(seasons[l])} saisons` : "")])]);
+  if (d.libraries.length > 1 || F.lib.length) {
+    fx.push(fxGroup({ key: "lib", label: L("Médiathèque"), opts: libOpts,
+      on: (v) => F.lib.includes(v), toggle: (v) => setFilter("lib", toggleIn(F.lib, v)), summary: sumOf(F.lib, false) }));
+  }
+  // Tags Radarr et Sonarr : seulement avec un service ; « aucun tag » en tête.
+  const names = d.tags || [];
+  if (names.length || F.tag.length) {
+    const all = [NO_TAG, ...names, ...F.tag.filter((t) => t !== NO_TAG && !names.includes(t))];
+    fx.push(fxGroup({ key: "tag", label: L("Tag"), opts: all.map((t) => [t, tagName(t), fmt(d.tag_counts?.[t] || 0)]),
+      on: (v) => F.tag.includes(v), toggle: (v) => setFilter("tag", toggleIn(F.tag, v)),
+      excl: { value: F.xtag, set: (x) => setFilter("xtag", x) }, summary: sumOf(F.tag.map(tagName), F.xtag) }));
+  }
+  // Autres filtres : une case chacun ; « badges », « à reposer » et « sans TMDB » n'apparaissent que s'il y en a.
+  const more = [["new", L`Ajoutés depuis ${d.new_days} jours`], ...(d.counts.badges || F.badges ? [["badges", L("Badges à refaire")]] : []),
+    ...(d.counts.repose || F.repose ? [["repose", L("À reposer")]] : []), ...(d.counts.notmdb || F.notmdb ? [["notmdb", L("Sans correspondance TMDB")]] : [])];
+  const MORE = Object.fromEntries(more);
+  fx.push(fxGroup({ key: "more", label: L("Autres"), opts: more.map(([k, lbl]) => [k, lbl, fmt(d.counts[k] || 0)]),
+    on: (k) => F[k], toggle: (k) => setFilter(k, !F[k]), summary: sumOf(FLAGS.filter((k) => k !== "missing" && F[k]).map((k) => MORE[k] || k), false) }));
+  // Le focus reste sur le bouton touché : la liste est redessinée à chaque réponse.
+  const all = () => [...$("#fbar").querySelectorAll("button")];
+  const foc = document.activeElement?.closest?.("#fbar") ? all().indexOf(/** @type {any} */ (document.activeElement)) : -1;
+  $("#fbar").replaceChildren(...fx,
+    el("button", { type: "button", class: "link fx-reset", hidden: !activeFilters(), onclick: resetFilters }, L("Tout effacer")));
+  if (foc >= 0) all()[foc]?.focus({ preventScroll: true });
+}
+// Nombre de filtres actifs (le type a ses onglets, il n'est pas compté).
+function activeFilters() {
+  return [F.status.length, F.lib.length, F.tag.length, ...FLAGS.map((k) => F[k])].filter(Boolean).length;
+}
+function resetFilters() {
+  Object.assign(F, { status: [], xstatus: false, lib: [], tag: [], xtag: false, missing: false, new: false, badges: false, notmdb: false, repose: false, page: 1 });
+  FX.open = "";
+  writeUrl(true);
+  guard(loadItems)();
 }
 
 // Cases animées le temps du chargement (seulement si la grille est vide : sinon on garde l'ancienne page en place).
@@ -453,7 +496,7 @@ function tile(it) {
   // est dessiné en CSS (data-t) pour ne pas être lu deux fois.
   const sep = () => el("span", { class: "sr-only" }, ", ");
   const t = el("button", { type: "button", class: "tile skel", "data-id": it.id, ...(SEL.on ? { "aria-pressed": String(SEL.ids.has(it.id)) } : {}),
-    onclick: () => (SEL.on ? toggleSel(it.id, t) : F.status === "all" ? openMedia(it.id) : openDrawer(it.id)) },
+    onclick: () => (SEL.on ? toggleSel(it.id, t) : posterMode() ? openDrawer(it.id) : openMedia(it.id)) },
     el("img", { loading: "lazy", alt: "", src: `/api/emby-image/${it.id}?w=300`,
       onload: () => t.classList.remove("skel"),
       onerror: (e) => { e.target.remove(); t.classList.remove("skel"); t.classList.add("noimg"); } }),
@@ -474,27 +517,21 @@ function tile(it) {
 }
 
 async function loadItems() {
-  const p = new URLSearchParams(/** @type {any} */ ({
-    type: F.type, library: F.lib, q: F.q, status: F.status, limit: F.n, offset: (F.page - 1) * F.n,
-    missing: F.missing, new: F.new, badges: F.badges, notmdb: F.notmdb, repose: F.repose, sort: F.sort, tag: F.tag,
-  }));
+  const p = listParams({ limit: F.n, offset: (F.page - 1) * F.n });
   skeletons(F.n);
   const d = await api("/api/items?" + p);
   const pages = Math.max(1, Math.ceil(d.total / F.n));
   if (F.page > pages) { F.page = pages; writeUrl(false); return loadItems(); }
   lastTotal = d.total;
   renderFilters(d);
-  // Vue de la Médiathèque (tous les statuts d'un type) : le type en titre ; sinon le statut.
-  const title = F.tag ? (F.tag === NO_TAG ? L("Sans tag") : L`Tag ${F.tag}`)
-    : F.status === "all" && F.type ? KINDS[F.type] || F.type : (STATUS_LIST.find(([v]) => v === F.status) || [, L("Titres")])[1];
   markMenu();
-  $("#list-title").replaceChildren(title, " ", el("span", { class: "n" }, fmt(d.total)));
+  $("#list-title").replaceChildren(L("Médiathèque"), " ", el("span", { class: "n" }, fmt(d.total)));
   lastScan = d.last_scan || 0;
   showScanAgo();
   syncSearch(document.activeElement === $("#f-q"));
   $("#grid").replaceChildren(...d.items.map(tile));
   if (!d.total) {
-    $("#grid").replaceChildren(el("p", { class: "muted empty" }, F.q || F.type || F.lib || F.missing || F.new || F.badges || F.notmdb || F.repose || F.tag
+    $("#grid").replaceChildren(el("p", { class: "muted empty" }, F.q || F.type || activeFilters()
       ? L("Aucun titre pour ces filtres.")
       : L`Aucun titre ici : lancez un scan ${SRV_DE} ou choisissez un autre statut.`));
   }
@@ -546,7 +583,6 @@ $("#f-q").addEventListener("input", (e) => {
   clearTimeout(qTimer);
   qTimer = setTimeout(() => setFilter("q", e.target.value.trim(), false), 300);
 });
-$("#f-lib-sel").addEventListener("change", (e) => setFilter("lib", e.target.value));
 // Téléphone : la loupe remplace la ligne du haut par le champ ; « Annuler » vide la recherche et remet la ligne.
 // Le champ reste ouvert tant qu'une recherche est en cours, pour qu'on la voie.
 function syncSearch(open) {
@@ -864,7 +900,7 @@ async function loadNeighbors(id) {
   for (const k of ["prev", "next"]) { $("#d-" + k).disabled = true; $("#d-" + k).title = ""; }
   $("#d-pos").textContent = "";
   $("#a-go-next").disabled = true;
-  const p = new URLSearchParams(/** @type {any} */ ({ type: F.type, library: F.lib, q: F.q, status: F.status, missing: F.missing, new: F.new, badges: F.badges, notmdb: F.notmdb, repose: F.repose, sort: F.sort, tag: F.tag }));
+  const p = listParams();
   const d = await api(`/api/items/${id}/neighbors?` + p);
   if (req !== NB.req) return;
   Object.assign(NB, { prev: d.prev, next: d.next });
@@ -2098,11 +2134,14 @@ function histThumb(h, which) {
 // --- couverture par bibliothèque (en tête du Journal) ------------------------------
 const pct = (n, t) => t ? Math.round((100 * n) / t) : 0;
 const nf = (n) => n.toLocaleString(LOCALE);
-// Ouvre la grille sur une bibliothèque et un statut (un clic sur un chiffre de la couverture).
-// more : autres filtres (type, nouveaux, badges, à reposer), depuis le menu et les tuiles de l'accueil.
-function goList(lib, status, missing = false, more = {}) {
+// Ouvre la Médiathèque avec ces filtres seulement (menu, tuiles de l'accueil et des Affiches, couverture du Journal).
+// status : « todo », « done »… ou vide (tous) ; more : autres filtres (type, tag, nouveaux, badges, à reposer).
+function goList(lib = "", status = "", missing = false, more = {}) {
   if (document.body.classList.contains("sheet-open")) closeSheet();
-  Object.assign(F, { lib, status, missing, new: false, badges: false, notmdb: false, repose: false, tag: "", q: "", type: "", page: 1 }, more);
+  if (typeof more.tag === "string") more = { ...more, tag: [more.tag] };
+  Object.assign(F, { lib: lib ? [lib] : [], status: status && status !== "all" ? [status] : [], xstatus: false, missing, new: false, badges: false,
+    notmdb: false, repose: false, tag: [], xtag: false, q: "", type: "", page: 1 }, more);
+  FX.open = "";
   writeUrl(true);  // avant l'onglet : une mise à jour en attente recharge la page sur cette adresse
   setTab("items");
   $("#f-q").value = ""; $("#f-q-clear").hidden = true;
@@ -2833,7 +2872,7 @@ form.addEventListener("submit", guard(async (e) => {
   await api("/api/settings", { method: "PUT", json: patch });
   toast(L("Réglages enregistrés"), true);
   // Médiathèques coupées ou rétablies : la grille et les filtres suivent tout de suite.
-  if (patch.skip_libraries?.includes(F.lib)) setFilter("lib", ""); else guard(loadItems)();
+  if (F.lib.some((l) => patch.skip_libraries?.includes(l))) setFilter("lib", F.lib.filter((l) => !patch.skip_libraries.includes(l))); else guard(loadItems)();
   await loadSettings();
 }));
 // Résultat d'un test (choix A du 8 décembre 2026) : une pastille verte « ✓ … » ou rouge « ✕ … · cause »
@@ -2874,56 +2913,8 @@ $("#notify-test").addEventListener("click", guard(async () => {
   }
 })();
 
-// --- menu de gauche (ordinateur) : rail d'icônes + panneau des filtres -------------------
-// Le panneau (type, statut, bibliothèques, affiner) se masque et s'élargit ; réglages gardés sur
-// l'appareil, posés avant l'affichage (script en tête de index.html).
-const root = document.documentElement;
-const SIDE = { min: 200, max: 360, def: 250 };
-const handle = $(".side-resize");
-const sideW = () => parseInt(getComputedStyle(root).getPropertyValue("--side-w"), 10) || SIDE.def;
-function setSideW(w, save = true) {
-  w = Math.round(Math.min(SIDE.max, Math.max(SIDE.min, w)));
-  root.style.setProperty("--side-w", w + "px");
-  handle.setAttribute("aria-valuenow", String(w));
-  if (save) try { localStorage.setItem("postero.sideW", String(w)); } catch { /* stockage indisponible */ }
-}
-handle.setAttribute("aria-valuenow", String(sideW()));
-handle.addEventListener("pointerdown", (e) => {
-  if (e.button !== 0) return;
-  e.preventDefault();
-  handle.setPointerCapture(e.pointerId);
-  handle.classList.add("drag");
-  document.body.classList.add("resizing");
-  const x0 = e.clientX, w0 = sideW();
-  let raw = w0;
-  const move = (ev) => { raw = w0 + ev.clientX - x0; setSideW(raw, false); };
-  const up = () => {
-    handle.removeEventListener("pointermove", move);
-    handle.removeEventListener("pointerup", up);
-    handle.removeEventListener("pointercancel", up);
-    handle.classList.remove("drag");
-    document.body.classList.remove("resizing");
-    setSideW(raw);
-  };
-  handle.addEventListener("pointermove", move);
-  handle.addEventListener("pointerup", up);
-  handle.addEventListener("pointercancel", up);
-});
-handle.addEventListener("dblclick", () => {
-  root.style.removeProperty("--side-w");
-  handle.setAttribute("aria-valuenow", String(SIDE.def));
-  try { localStorage.removeItem("postero.sideW"); } catch { /* stockage indisponible */ }
-});
-handle.addEventListener("keydown", (e) => {
-  const step = e.shiftKey ? 40 : 10;
-  const to = { ArrowLeft: sideW() - step, ArrowRight: sideW() + step, Home: SIDE.min, End: SIDE.max }[e.key];
-  if (to == null) return;
-  e.preventDefault();
-  setSideW(to);
-});
-
-// Ordinateur : le panneau des filtres reste affiché (l'ancien choix « masqué » est oublié).
-try { localStorage.removeItem("postero.sideMini"); } catch { /* stockage indisponible */ }
+// Ordinateur : plus de panneau des filtres (refonte du 22 décembre 2026) ; ses anciens réglages sont oubliés.
+try { for (const k of ["postero.sideMini", "postero.sideW"]) localStorage.removeItem(k); } catch { /* stockage indisponible */ }
 
 // Bulle au survol (ou au clavier) des boutons sans texte du menu (thème, compte).
 const tip = el("div", { id: "tip", role: "tooltip", hidden: true });
@@ -2948,6 +2939,7 @@ $(".side").addEventListener("focusout", hideTip);
 $(".side-scroll").addEventListener("scroll", hideTip, { passive: true });
 
 // Taille des vignettes de la grille.
+const root = document.documentElement;
 $("#f-tiles").value = root.dataset.tiles || "m";
 $("#f-tiles").addEventListener("change", (e) => {
   root.dataset.tiles = e.target.value;
@@ -3093,14 +3085,16 @@ function placeListControls() {
   if (small.matches) {
     $(".tools").prepend($("#list-title"));  // le statut en titre de la barre du haut
     $(".tools").append($("#f-type"));
+    $(".sheet-more").before($("#fbar"));
     $(".list-opts").prepend(sortLabel);
     $("#slot-opts").append($(".list-opts"));
     $("#slot-scan").append($("#scan"));
     closeViewPop(false);
     limitLabels();
   } else {
-    $("#slot-type").append($("#f-type"));
-    $(".lh-title").prepend($("#list-title"));
+    // En tête : « Médiathèque » et la recherche ; dessous, le type et les filtres sur une ligne.
+    $(".tools").prepend($("#list-title"));
+    $(".fline").append($("#f-type"), $("#fbar"));
     $(".tools").classList.remove("searching");
     limitLabels();
     $("#scan-ago").before($("#scan"));
@@ -3114,20 +3108,14 @@ small.addEventListener("change", () => { placeListControls(); if (!$("#tab-items
 placeListControls();
 
 function renderQuick(total, pages) {
-  // Téléphone (choix B du 8 décembre 2026) : pas de ligne de raccourcis ; si des filtres de la feuille sont actifs
-  // (le statut est déjà le titre, le type a ses onglets), une ligne de texte les rappelle.
-  // La toucher ouvre la feuille ; « Effacer » retire ces filtres-là.
-  const parts = [F.lib, F.missing && L("Sans affiche"), F.new && L("Nouveaux"), F.badges && L("Badges à refaire"), F.repose && L("À reposer"), F.notmdb && L("Sans TMDB")].filter(Boolean);
-  $("#quick").hidden = !parts.length;
-  $("#quick").replaceChildren(...(parts.length ? [
-    el("button", { type: "button", class: "q-open", onclick: () => openSheet() }, "Filtres : ", el("b", {}, parts.join(" · "))),
-    el("button", { type: "button", class: "q-clear", onclick: () => {
-      Object.assign(F, { lib: "", missing: false, new: false, badges: false, notmdb: false, repose: false, page: 1 });
-      writeUrl(true);
-      guard(loadItems)();
-    } }, L("Effacer"))] : []));
-  // Pastille du bouton Filtres : les filtres actifs qu'on ne voit pas (le type a ses onglets sur petit écran).
-  const n = [F.status !== "todo", !!F.lib, F.missing, F.new, F.badges, F.notmdb, F.repose, !small.matches && !!F.type].filter(Boolean).length;
+  // Téléphone (maquette lib2-m) : sous les onglets de type, les filtres actifs en boutons ; un appui ouvre la
+  // feuille sur ce filtre. Le bouton Filtres porte le nombre de filtres actifs.
+  const chips = [...document.querySelectorAll("#fbar .fx")].filter((g) => g.querySelector(".fx-v"))
+    .map((g) => el("button", { type: "button", class: "q-chip", onclick: () => { openFx(g.dataset.k); openSheet(); } },
+      g.querySelector(".fx-v").textContent, chev()));
+  $("#quick").hidden = !chips.length;
+  $("#quick").replaceChildren(...chips);
+  const n = activeFilters();
   for (const c of document.querySelectorAll("#filters-open .count")) { c.hidden = !n; c.textContent = String(n); }
   // Le nombre affiché doit être un mot du nom lu (« (2 » ne l'est pas pour axe) : « Filtres : 2 actifs ».
   $("#filters-open").setAttribute("aria-label", n ? nt(n, "Filtres : {n} actif", "Filtres : {n} actifs") : L("Filtres"));
@@ -3136,7 +3124,7 @@ function renderQuick(total, pages) {
 
 // Feuille : bouton Filtres ou raccourci (qui mène à sa partie) ; fermée par « Voir les titres », le fond, Échap ou en la tirant vers le bas.
 let sheetReturn = null, sheetFrom = "";
-function openSheet(go) {
+function openSheet() {
   sheetReturn = document.activeElement;
   // Sur iPhone, si la liste derrière raccourcit (filtre avec peu de titres) alors que la page était défilée,
   // la feuille et le fond remontent et laissent un vide en bas : la page garde sa hauteur tant que la feuille est ouverte.
@@ -3146,10 +3134,10 @@ function openSheet(go) {
   $("#sheet-bg").hidden = false;
   $("#filters").setAttribute("role", "dialog");
   $("#filters").setAttribute("aria-modal", "true");
-  const target = go && document.getElementById(go);
+  const target = FX.open && $(`#fbar .fx[data-k="${FX.open}"]`);
   const sheet = $("#filters");
   sheet.scrollTop = 0;
-  if (target) requestAnimationFrame(() => { sheet.scrollTop = target.closest(".fgroup").offsetTop - $(".sheet-head").offsetHeight - 6; });
+  if (target) requestAnimationFrame(() => { sheet.scrollTop = target.offsetTop - $(".sheet-head").offsetHeight - 6; });
   $("#sheet-done").focus({ preventScroll: true });
 }
 function closeSheet() {
@@ -3176,12 +3164,7 @@ document.addEventListener("touchmove", (e) => {
   if (e.target.closest?.("#filters") && !e.target.closest(".sheet-head") && sheet.scrollHeight > sheet.clientHeight + 1) return;
   if (e.cancelable) e.preventDefault();
 }, { passive: false });
-$("#f-reset").addEventListener("click", () => {
-  Object.assign(F, { status: "todo", lib: "", type: "", missing: false, new: false, badges: false, notmdb: false, repose: false, tag: "", page: 1 });
-  document.querySelectorAll("#f-type button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === "")));
-  writeUrl(true);
-  guard(loadItems)();
-});
+$("#f-reset").addEventListener("click", resetFilters);
 {
   const head = $(".sheet-head"), sheet = $("#filters");
   let y0 = null, dy = 0;
@@ -3917,17 +3900,33 @@ function homeTile({ label, n, text = "", detail = "", values = null, go, tone = 
     values && values.some((v) => v !== values[0]) ? spark(values) : "");
 }
 function renderMenuCounts(h) {
-  const n = { Movie: h.types.Movie, Series: h.types.Series, BoxSet: h.types.BoxSet, todo: h.status.todo + h.status.redhead };
-  for (const [k, v] of Object.entries(n)) {
-    const b = $(`#nav [data-list="${k}"]`);
-    b.hidden = k !== "todo" && !v;  // pas de collection dans Emby : pas d'entrée
-    b.querySelector(".n").textContent = v ? fmt(v) : "";
-  }
+  const total = (h.types.Movie || 0) + (h.types.Series || 0) + (h.types.BoxSet || 0);
+  $('#nav [data-list="lib"] .n').textContent = total ? fmt(total) : "";
   // Tags : l'entrée n'apparaît qu'avec Radarr ou Sonarr ; le nombre est celui des titres sans aucun tag.
   $('#nav [data-tab="tags"]').hidden = !h.tags;
   $('#nav [data-tab="tags"] .n').textContent = h.tags?.none.count ? fmt(h.tags.none.count) : "";
 }
 async function refreshMenuCounts() { renderMenuCounts(await api("/api/home")); }
+// Page Affiches : l'état des affiches (chaque tuile ouvre la Médiathèque filtrée) et les outils.
+async function loadPosters() {
+  const h = await api("/api/home");
+  renderMenuCounts(h);
+  const st = h.status;
+  $("#posters-sub").textContent = h.last_scan ? L`Dernier scan ${lowerDay(ago(h.last_scan))}` : L("Aucun scan pour l'instant");
+  $("#posters-states").replaceChildren(
+    homeTile({ label: L("À traiter"), n: st.todo + st.redhead, detail: st.redhead ? nt(st.redhead, "dont {n} importée", "dont {n} importées") : "", go: () => goList("", "todo") }),
+    homeTile({ label: L("Remplacées"), n: st.done, detail: L("posées par Postero"), go: () => goList("", "done") }),
+    homeTile({ label: L("Ignorées"), n: st.ignored, detail: L("gardées telles quelles"), go: () => goList("", "ignored") }),
+    homeTile({ label: L("Sans affiche"), n: h.missing, detail: L`aucune affiche dans ${SRV}`, go: () => goList("", "", true) }),
+    ...(h.repose ? [homeTile({ label: L("À reposer"), n: h.repose, go: () => goList("", "", false, { repose: true }) })] : []),
+    ...(h.badges ? [homeTile({ label: L("Badges à refaire"), n: h.badges, go: () => goList("", "", false, { badges: true }) })] : []));
+}
+$("#tab-posters").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-go-tab]");
+  if (b) setTab(b.dataset.goTab);
+});
+$("#posters-log").addEventListener("click", () => setTab("history"));
+$("#posters-models").addEventListener("click", () => { setTab("settings"); openSub("set-models", false); });
 async function loadHome() {
   const h = await api("/api/home");
   renderMenuCounts(h);
@@ -4075,19 +4074,6 @@ function setTagNames(names) {
   TAGS.names = names;
   $("#tag-names").replaceChildren(...names.map((n) => el("option", { value: n })));
 }
-function renderTagFilter(names) {
-  setTagNames(names);
-  const on = names.length > 0 || !!F.tag;
-  $("#g-tag").hidden = !on;
-  $("#sel-start").hidden = $("#sel-open").hidden = !on || F.status !== "all";
-  if (!on) return;
-  const opts = [["", L("Tous les titres")], [NO_TAG, L("Aucun tag")], ...names.map((n) => [n, n])];
-  if (F.tag && !opts.some(([v]) => v === F.tag)) opts.push([F.tag, F.tag]);
-  $("#f-tag").replaceChildren(...opts.map(([v, label]) => el("option", { value: v }, label)));
-  $("#f-tag").value = F.tag;
-}
-$("#f-tag").addEventListener("change", (e) => setFilter("tag", e.target.value));
-
 // Sélection de la Médiathèque : un clic coche une vignette ; la barre du bas ajoute ou retire un tag en lot.
 function toggleSel(id, t) {
   if (SEL.ids.has(id)) SEL.ids.delete(id); else SEL.ids.add(id);
