@@ -1,0 +1,89 @@
+"""Route : chiffres de l'accueil (tuiles, courbes, dernières affiches posées) et compteurs du menu."""
+import time
+from collections import Counter
+
+from fastapi import APIRouter
+
+from .. import db
+from ..badges import state as badges_state
+from ..catalog import NEW_DAYS, TYPES, _by_id, _is_new, _next_scan, _status
+from ..repose import state as repose_state
+
+router = APIRouter()
+MONTHS = 12  # courbes des tuiles : les 12 derniers mois, le mois en cours compris
+RECENT_DAYS = 30  # « +14 ce mois » : sur les 30 derniers jours
+RECENT_POSTED = 6  # dernières affiches posées affichées sous les tuiles
+
+
+def _months(now: float) -> list[str]:
+    """Les MONTHS derniers mois, du plus ancien au mois en cours, au format AAAA-MM."""
+    t = time.gmtime(now)
+    y, m = t.tm_year, t.tm_mon
+    out = []
+    for _ in range(MONTHS):
+        out.append(f"{y:04d}-{m:02d}")
+        y, m = (y - 1, 12) if m == 1 else (y, m - 1)
+    return out[::-1]
+
+
+def _cumulative(dates: list[str], months: list[str]) -> list[int]:
+    """Nombre de titres à la fin de chaque mois, d'après leur date d'ajout (AAAA-MM-JJ…). Un titre sans date
+    compte depuis toujours."""
+    per = Counter(d[:7] for d in dates if d)
+    base = sum(1 for d in dates if not d or d[:7] < months[0])
+    out, n = [], base
+    for mo in months:
+        n += per.get(mo, 0)
+        out.append(n)
+    return out
+
+
+@router.get("/api/home")
+def home():
+    """Accueil : titres par type, affiches par statut (sans les saisons, comme la grille), titres ajoutés et
+    affiches posées sur 12 mois, nombre de titres par médiathèque, dernières affiches posées."""
+    now = time.time()
+    by_id = _by_id()
+    applied, decided = db.applied_item_ids(), db.decisions()
+    redo, replaced = badges_state(by_id), repose_state(by_id)
+    months = _months(now)
+    since = time.strftime("%Y-%m-%d", time.gmtime(now - RECENT_DAYS * 86400))
+    types = dict.fromkeys(TYPES, 0)
+    status = {"todo": 0, "redhead": 0, "done": 0, "ignored": 0}
+    flags = {"missing": 0, "new": 0, "badges": 0, "repose": 0}
+    libs: Counter = Counter()
+    added: dict[str, list[str]] = {"Movie": [], "Series": []}
+    for it in by_id.values():
+        types[it["type"]] = types.get(it["type"], 0) + 1
+        if it["type"] in added:
+            added[it["type"]].append(it.get("added") or "")
+        if it["type"] == "Season":
+            continue
+        s, _ = _status(it, by_id, applied, decided)
+        status[s] += 1
+        libs[it["library"]] += 1
+        flags["missing"] += not it["has_primary"]
+        flags["new"] += _is_new(it)
+        flags["badges"] += it["id"] in redo
+        flags["repose"] += it["id"] in replaced
+    hist = db.all_history()
+    posted = Counter(time.strftime("%Y-%m", time.gmtime(h["ts"])) for h in hist)
+    order = db.meta_get("libraries") or []
+    names = [n for n in order if n in libs] + sorted((n for n in libs if n not in order), key=str.casefold)
+    recent = [{"id": h["id"], "item_id": h["item_id"], "name": h["name"], "ts": h["ts"], "source": h["source"]}
+              for h in reversed(hist) if not h["restored"] and h["item_id"] in by_id][:RECENT_POSTED]
+    return {
+        "types": types,
+        "status": status,
+        **flags,
+        "new_days": NEW_DAYS,
+        "added": {k: {"spark": _cumulative(v, months), "recent": sum(1 for d in v if d and d[:10] >= since)}
+                  for k, v in added.items()},
+        "posted": {"spark": [posted.get(mo, 0) for mo in months],
+                   "recent": sum(1 for h in hist if h["ts"] >= now - RECENT_DAYS * 86400)},
+        "months": months,
+        "libraries": [{"name": n, "count": libs[n]} for n in names],
+        "recent": recent,
+        "last_scan": db.meta_get("last_scan"),
+        "next_scan": _next_scan(),
+    }

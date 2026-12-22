@@ -33,8 +33,11 @@ router = APIRouter()
 
 
 @router.get("/api/history")
-def get_history():
+def get_history(item: str = ""):
+    """Le journal (5 000 entrées au plus) ; item : seulement les entrées de ce titre (fiche du titre)."""
     rows = db.history(5000)
+    if item:
+        rows = [r for r in rows if r["item_id"] == item]
     by_id = _by_id()
     for r in rows:
         it = by_id.get(r["item_id"])

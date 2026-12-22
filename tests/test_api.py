@@ -2087,3 +2087,24 @@ def test_repose_legacy_posters_use_the_written_file(env, monkeypatch):
     target.write_bytes(other)
     r = client.post("/api/repose", json={"ids": ["10"], "dry_run": False})
     assert r.status_code == 400 and "posez-la de nouveau" in r.json()["detail"]
+
+
+def test_home_tiles_and_history_of_one_title(env):
+    client, *_ = env
+    client.post("/api/scan")
+    h = client.get("/api/home").json()
+    assert h["types"] == {"Movie": 1, "Series": 1, "Season": 1, "BoxSet": 0}
+    # statuts comme la grille : sans les saisons
+    assert sum(h["status"].values()) == 2
+    assert [x["name"] for x in h["libraries"]] == ["Films", "Séries"]
+    assert len(h["months"]) == 12 and len(h["added"]["Movie"]["spark"]) == 12 and len(h["posted"]["spark"]) == 12
+    assert h["added"]["Movie"]["spark"][-1] == 1  # titre sans date d'ajout : compté depuis toujours
+
+    db.add_history("10", "Dune", "import:Dune (2021).jpg", "file", {})  # une affiche posée
+    h0, h = h, client.get("/api/home").json()
+    assert h["status"]["done"] == 1 and h["posted"]["recent"] == h0["posted"]["recent"] + 1
+    assert h["posted"]["spark"][-1] == h0["posted"]["spark"][-1] + 1
+    assert h["recent"][0]["item_id"] == "10" and h["recent"][0]["name"] == "Dune"
+    # journal d'un seul titre (fiche du média)
+    assert {r["item_id"] for r in client.get("/api/history?item=10").json()} == {"10"}
+    assert client.get("/api/history?item=20").json() == []

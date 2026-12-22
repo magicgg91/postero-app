@@ -1,5 +1,5 @@
 # Outils de développement et de CI, jamais installés dans l'image :
 #   pip install --require-hashes -r requirements.txt && pip install -r requirements-dev.txt
 pytest==9.2.0
-ruff==0.17.7
+ruff==0.17.8
 pip-audit==2.10.1
