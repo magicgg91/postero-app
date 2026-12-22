@@ -341,10 +341,40 @@ class Filters(BaseModel):
     badges: bool = False  # badges de qualité à refaire
     notmdb: bool = False  # sans correspondance TMDB (ni dans Emby, ni choisie dans la fiche)
     repose: bool = False  # affiche de Postero remplacée depuis par le serveur
+    # Fichier (analyse des fichiers, ou flux lus par le scan pour les films) : stats.FILE_KEYS
+    res: list[str] = []
+    hdr: list[str] = []
+    vcodec: list[str] = []
+    acodec: list[str] = []
+    version: list[str] = []
+    lang: list[str] = []
+    sub: list[str] = []
     sort: str = "alpha"
+
+    def file_on(self) -> bool:
+        return any(getattr(self, k) for k in FILE_KEYS)
 
 
 STATUSES = ("todo", "redhead", "done", "ignored")
+FILE_KEYS = ("res", "hdr", "vcodec", "acodec", "version", "lang", "sub")
+
+
+def file_fails(it: dict, f: Filters, file_idx: dict | None) -> list[str]:
+    """Filtres Fichier que le titre ne passe pas. Un titre sans fiche technique (collection, fichier non lu) ne passe
+    aucun filtre Fichier ; une saison suit sa série."""
+    keys = [k for k in FILE_KEYS if getattr(f, k)]
+    if not keys:
+        return []
+    t = (file_idx or {}).get(it["parent_id"] if it["type"] == "Season" else it["id"])
+    if t is None:
+        return keys
+    out = []
+    for k in keys:
+        v = t.get(k)
+        hit = bool(v) and (bool(v & set(getattr(f, k))) if isinstance(v, set) else v in getattr(f, k))
+        if not hit:
+            out.append(k)
+    return out
 
 
 def status_list(values: list[str]) -> list[str]:
@@ -372,12 +402,13 @@ def _tag_ok(it: dict, f: Filters, tag_idx: dict | None, none: str) -> bool:
 
 
 def _walk(by_id: dict, f: Filters, keep_id: str | None = None, redo: dict | None = None,
-          replaced: dict | None = None, tag_idx: dict | None = None, none: str = ""):
+          replaced: dict | None = None, tag_idx: dict | None = None, none: str = "", file_idx: dict | None = None):
     """Parcourt les titres dans l'ordre de la grille et donne, pour chacun qui passe le type et la recherche :
     (titre, statut, affiches importées, passe la bibliothèque, passe les cases et les tags, passe le statut).
     keep_id : ce titre passe toujours (fiche ouverte dont le statut a changé). redo : films aux badges à refaire
     (badges.state), lus ici si la case est cochée. replaced : titres « À reposer » (repose.state), de même.
-    tag_idx : tags.index, si un filtre de tag est demandé (none : la valeur « aucun tag »)."""
+    tag_idx : tags.index, si un filtre de tag est demandé (none : la valeur « aucun tag »). file_idx : stats.file_index,
+    si un filtre Fichier est demandé."""
     applied, decided = db.applied_item_ids(), db.decisions()
     if f.badges and redo is None:
         redo = badges.state(by_id)
@@ -395,7 +426,8 @@ def _walk(by_id: dict, f: Filters, keep_id: str | None = None, redo: dict | None
         lib_ok = keep or not libs or it["library"] in libs
         flags_ok = keep or ((not f.missing or not it["has_primary"]) and (not f.new or _is_new(it))
                             and (not f.badges or it["id"] in redo) and (not f.notmdb or _no_tmdb(it))
-                            and (not f.repose or it["id"] in replaced) and _tag_ok(it, f, tag_idx, none))
+                            and (not f.repose or it["id"] in replaced) and _tag_ok(it, f, tag_idx, none)
+                            and not file_fails(it, f, file_idx))
         yield it, s, matches, lib_ok, flags_ok, keep or _status_ok(s, f)
 
 

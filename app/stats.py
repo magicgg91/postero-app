@@ -66,6 +66,62 @@ def titles(cfg: dict | None = None) -> list[dict]:
     return out
 
 
+FILE_KEYS = ("res", "hdr", "vcodec", "acodec", "version", "lang", "sub")  # filtres Fichier de la Médiathèque
+_FILE_CACHE: dict = {}
+
+
+def file_index(by_id: dict) -> dict[str, dict]:
+    """Fiche technique de chaque film et série, pour les filtres Fichier de la Médiathèque : résolution, HDR (SDR
+    quand la résolution est connue sans HDR), codecs, version (VF, VO, MULTI) : la valeur la plus fréquente des
+    fichiers, comme les Statistiques ; langues audio et sous-titres : toutes celles des fichiers (« none » : aucun
+    sous-titre ; None : sous-titres inconnus, fichier non analysé). Gardée tant que fichiers et scan n'ont pas changé."""
+    key = (str(config.DATA_DIR), db.files_version(), db.meta_get("last_scan"), len(by_id))
+    if _FILE_CACHE.get("key") == key:
+        return _FILE_CACHE["idx"]
+    files = db.files_by_item()
+    out: dict[str, dict] = {}
+    for it in by_id.values():
+        if it["type"] not in ("Movie", "Series"):
+            continue
+        techs = [f["tech"] for f in files.get(it["id"], []) if f["tech"] and "error" not in f["tech"]]
+        if techs:
+            t = {k: analysis.dominant(x.get(k) for x in techs) for k in ("res", "vcodec", "acodec", "hdr")}
+            t["version"] = analysis.dominant(analysis.langs_simple(x.get("langs")) for x in techs)
+            t["lang"] = set().union(*(analysis.lang_codes(x.get("langs")) for x in techs))
+            t["sub"] = set().union(*(analysis.lang_codes(x.get("subs")) for x in techs)) or {"none"}
+        else:
+            try:
+                raw = json.loads(it.get("tech") or "{}") if it.get("tech") else {}
+            except ValueError:
+                raw = {}
+            if not raw:
+                continue
+            t = {k: raw.get(k) for k in ("res", "vcodec", "acodec", "hdr")}
+            t["version"] = analysis.langs_simple(raw.get("langs"))
+            t["lang"], t["sub"] = analysis.lang_codes(raw.get("langs")), None
+        if t.get("res") and not t.get("hdr"):
+            t["hdr"] = "SDR"
+        out[it["id"]] = t
+    _FILE_CACHE.update(key=key, idx=out)
+    return out
+
+
+FILE_ORDER = {"res": ORDER["res"], "version": ORDER["langs"], "hdr": ["Dolby Vision", "HDR10", "HLG", "HDR", "SDR"]}
+
+
+def file_counts(counters: dict[str, Counter]) -> dict[str, dict[str, int]]:
+    """Valeurs de chaque filtre Fichier avec leur nombre de titres : ordre fixe (résolution, HDR, version), sinon du
+    plus fréquent au moins fréquent ; « none » (aucun sous-titre) en dernier."""
+    out = {}
+    for k in FILE_KEYS:
+        c = counters.get(k) or Counter()
+        order = FILE_ORDER.get(k)
+        keys = sorted(c, key=lambda v: (v == "none", order.index(v) if order and v in order else len(order or []),
+                                        -c[v], str(v)))
+        out[k] = {v: c[v] for v in keys}
+    return out
+
+
 def _ring(rows: list[dict], key: str, by: str) -> list[dict]:
     weight = (lambda r: r["size"] or 0) if by == "size" else (lambda r: 1)
     c: Counter = Counter()

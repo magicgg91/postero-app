@@ -144,6 +144,30 @@ def probe(path: str) -> dict:
     return from_ffprobe(json.loads(r.stdout or "{}"))
 
 
+# Codes de langue ramenés à une forme (ISO 639-1 quand il existe) : « fre », « fra », « vff » → « fr ».
+LANG_CODES = {"fra": "fr", "fre": "fr", "eng": "en", "ger": "de", "deu": "de", "spa": "es", "ita": "it", "jpn": "ja",
+              "kor": "ko", "chi": "zh", "zho": "zh", "por": "pt", "rus": "ru", "dut": "nl", "nld": "nl", "swe": "sv",
+              "dan": "da", "nor": "no", "nob": "nb", "fin": "fi", "pol": "pl", "tur": "tr", "ara": "ar", "hin": "hi",
+              "heb": "he", "cze": "cs", "ces": "cs", "gre": "el", "ell": "el", "hun": "hu", "rum": "ro", "ron": "ro",
+              "tha": "th", "vie": "vi", "ukr": "uk", "ind": "id", "may": "ms", "msa": "ms", "per": "fa", "fas": "fa",
+              "cat": "ca", "bul": "bg", "hrv": "hr", "srp": "sr", "slo": "sk", "slk": "sk", "slv": "sl", "ice": "is",
+              "isl": "is", "tam": "ta", "tel": "te", "est": "et", "lav": "lv", "lit": "lt", "baq": "eu", "eus": "eu",
+              "glg": "gl", "fil": "fil", "tgl": "tl"}
+
+
+def lang_code(code) -> str | None:
+    c = str(code or "").strip().lower()
+    if c in ("", "und", "unknown", "mul", "zxx", "mis"):
+        return None
+    if is_french(c):
+        return "fr"
+    return LANG_CODES.get(c, c)
+
+
+def lang_codes(codes) -> set[str]:
+    return {x for x in (lang_code(c) for c in codes or []) if x}
+
+
 def dominant(values) -> str | None:
     """Valeur la plus fréquente (les épisodes d'une série), les inconnues mises à part."""
     c = Counter(v for v in values if v)

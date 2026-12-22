@@ -193,8 +193,13 @@ const KINDS = { Movie: L("Films"), Series: L("Séries"), Season: L("Saisons"), B
 // Filtres de la Médiathèque (refonte du 22 décembre 2026) : état d'affiche, médiathèques et tags en listes
 // (vide : tout), xstatus et xtag pour exclure les valeurs cochées ; les autres filtres sont des cases.
 const F = { type: "", lib: /** @type {string[]} */ ([]), status: /** @type {string[]} */ ([]), xstatus: false, q: "", page: 1, rows: 10, cols: 6, n: 60,
-  sort: "alpha", missing: false, new: false, badges: false, notmdb: false, repose: false, tag: /** @type {string[]} */ ([]), xtag: false };
+  sort: "alpha", missing: false, new: false, badges: false, notmdb: false, repose: false, tag: /** @type {string[]} */ ([]), xtag: false,
+  res: /** @type {string[]} */ ([]), hdr: /** @type {string[]} */ ([]), vcodec: /** @type {string[]} */ ([]), acodec: /** @type {string[]} */ ([]),
+  version: /** @type {string[]} */ ([]), lang: /** @type {string[]} */ ([]), sub: /** @type {string[]} */ ([]) };
 const FLAGS = ["missing", "new", "badges", "notmdb", "repose"];
+// Filtres Fichier (analyse des fichiers, ou flux lus par le scan pour les films) : un bouton chacun, ajouté par « + filtre ».
+const FILE_KEYS = ["res", "hdr", "vcodec", "acodec", "version", "lang", "sub"];
+const noFile = () => Object.fromEntries(FILE_KEYS.map((k) => [k, []]));
 const ST_KEYS = ["todo", "redhead", "done", "ignored"];
 // Mode « affiches » : un état d'affiche choisi (Inclure) ; un clic sur une vignette ouvre alors l'éditeur d'affiche.
 const posterMode = () => F.status.length > 0 && !F.xstatus;
@@ -207,6 +212,7 @@ function listParams(extra = {}) {
   for (const v of F.lib) p.append("library", v);
   for (const v of F.status) p.append("status", v);
   for (const v of F.tag) p.append("tag", v);
+  for (const k of FILE_KEYS) for (const v of F[k]) p.append(k, v);
   if (F.xstatus && F.status.length) p.set("xstatus", "true");
   if (F.xtag && F.tag.length) p.set("xtag", "true");
   return p;
@@ -233,6 +239,7 @@ function readUrl() {
   F.repose = u.get("repose") === "1";
   F.tag = u.getAll("tag").filter(Boolean);
   F.xtag = u.get("xtag") === "1";
+  for (const k of FILE_KEYS) F[k] = u.getAll(k).filter(Boolean);
   $("#f-sort").value = F.sort;
   F.page = Math.max(1, parseInt(u.get("page"), 10) || 1);
   const rows = Number(u.get("rows")) || stored;
@@ -292,6 +299,7 @@ function writeUrl(push) {
   if (F.repose) u.set("repose", "1");
   for (const v of F.tag) u.append("tag", v);
   if (F.xtag && F.tag.length) u.set("xtag", "1");
+  for (const k of FILE_KEYS) for (const v of F[k]) u.append(k, v);
   if (F.sort !== "alpha") u.set("sort", F.sort);
   if (F.page > 1) u.set("page", String(F.page));
   if (F.rows !== 10) u.set("rows", String(F.rows));
@@ -382,14 +390,15 @@ const fmt = (n) => n.toLocaleString(LOCALE);
 
 // Un filtre : un bouton (nom et valeurs choisies) et sa liste à cocher. Ordinateur : la liste s'ouvre sous le
 // bouton ; téléphone : section repliable de la feuille des filtres. opts : [valeur, libellé, nombre, intertitre?].
-const FX = { open: "" };
+const FX = { open: "", added: new Set(), last: /** @type {any} */ (null) };
 const chev = () => svgIcon("m6 9 6 6 6-6");
-function fxGroup({ key, label, opts, on, toggle, excl = null, extra = [], xon = on, xtoggle = toggle, summary = "" }) {
+function fxGroup({ key, label, opts, on, toggle, excl = null, extra = [], xon = on, xtoggle = toggle, summary = "", menu = false }) {
   const id = "fx-" + key, open = FX.open === key;
-  const btn = el("button", { type: "button", class: "fx-btn" + (summary ? " on" : ""), "aria-expanded": String(open), "aria-controls": id,
+  const btn = el("button", { type: "button", class: "fx-btn" + (summary ? " on" : "") + (menu ? " fx-add" : ""), "aria-expanded": String(open), "aria-controls": id,
     onclick: () => openFx(FX.open === key ? "" : key) },
     el("span", { class: "fx-l" }, label), summary ? el("span", { class: "fx-v" }, summary) : "", chev());
   const row = (isOn, flip) => ([v, lbl, n, head]) => head ? el("h3", { class: "fx-h" }, lbl)
+    : menu ? el("button", { type: "button", class: "fx-opt fx-pick", onclick: () => flip(v) }, el("span", { class: "lbl" }, lbl))
     : el("button", { type: "button", class: "fx-opt", "aria-pressed": String(isOn(v)), onclick: () => flip(v) },
       el("span", { class: "box", "aria-hidden": "true" }), el("span", { class: "lbl" }, lbl), n == null ? "" : el("span", { class: "n" }, n));
   const pop = el("div", { class: "fx-pop", id, role: "group", "aria-label": label, hidden: !open },
@@ -419,6 +428,18 @@ const toggleIn = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : 
 const sumOf = (names, x) => names.length ? (x ? L("sans ") : "") + (names.length > 2 ? `${names[0]} +${names.length - 1}` : names.join(", ")) : "";
 const ST_NAMES = { todo: L("À traiter"), redhead: L("Importée"), done: L("Remplacée"), ignored: L("Ignorée") };
 const tagName = (t) => (t === NO_TAG ? L("Aucun tag") : t);
+const FILE_NAMES = { res: L("Résolution"), hdr: L("HDR"), vcodec: L("Codec vidéo"), acodec: L("Codec audio"), version: L("Version"),
+  lang: L("Langue audio"), sub: L("Sous-titres") };
+let langNames = null;
+// Langue d'après son code (fr, en, ja…), dans la langue de l'interface : « Français », « Anglais ».
+function audioLang(code) {
+  if (code === "none") return L("Aucun");
+  try { langNames ??= new Intl.DisplayNames([LOCALE], { type: "language" }); } catch { return code; }
+  let n = code;
+  try { n = langNames.of(code) || code; } catch { /* code inconnu : tel quel */ }
+  return n.charAt(0).toLocaleUpperCase(LOCALE) + n.slice(1);
+}
+const fileValue = (k, v) => (k === "lang" || k === "sub" ? audioLang(v) : k === "hdr" && v === "SDR" ? L("SDR (sans HDR)") : v);
 
 function renderFilters(d) {
   // Types : ceux que contient Emby (au dernier scan), plus celui qui est choisi s'il a disparu.
@@ -458,12 +479,34 @@ function renderFilters(d) {
       on: (v) => F.tag.includes(v), toggle: (v) => setFilter("tag", toggleIn(F.tag, v)),
       excl: { value: F.xtag, set: (x) => setFilter("xtag", x) }, summary: sumOf(F.tag.map(tagName), F.xtag) }));
   }
+  // Fichier : un bouton par critère choisi (« + filtre ») ou en cours ; valeurs lues dans les fiches techniques.
+  FX.last = d;
+  const fc = d.file_counts || {};
+  const avail = FILE_KEYS.filter((k) => Object.keys(fc[k] || {}).length || F[k].length);
+  for (const k of FILE_KEYS) {
+    if (!avail.includes(k) || !(F[k].length || FX.added.has(k))) continue;
+    const vals = [...Object.keys(fc[k] || {}), ...F[k].filter((v) => !(v in (fc[k] || {})))];
+    fx.push(fxGroup({ key: k, label: FILE_NAMES[k], opts: vals.map((v) => [v, fileValue(k, v), fmt(fc[k]?.[v] || 0)]),
+      on: (v) => F[k].includes(v), toggle: (v) => { FX.added.add(k); setFilter(k, toggleIn(F[k], v)); }, summary: sumOf(F[k].map((v) => fileValue(k, v)), false) }));
+  }
   // Autres filtres : une case chacun ; « badges », « à reposer » et « sans TMDB » n'apparaissent que s'il y en a.
   const more = [["new", L`Ajoutés depuis ${d.new_days} jours`], ...(d.counts.badges || F.badges ? [["badges", L("Badges à refaire")]] : []),
     ...(d.counts.repose || F.repose ? [["repose", L("À reposer")]] : []), ...(d.counts.notmdb || F.notmdb ? [["notmdb", L("Sans correspondance TMDB")]] : [])];
   const MORE = Object.fromEntries(more);
   fx.push(fxGroup({ key: "more", label: L("Autres"), opts: more.map(([k, lbl]) => [k, lbl, fmt(d.counts[k] || 0)]),
     on: (k) => F[k], toggle: (k) => setFilter(k, !F[k]), summary: sumOf(FLAGS.filter((k) => k !== "missing" && F[k]).map((k) => MORE[k] || k), false) }));
+  // « + filtre » : les critères Fichier qui ne sont pas encore à l'écran (maquette filt, validée le 22 décembre 2026).
+  const addable = avail.filter((k) => !F[k].length && !FX.added.has(k));
+  if (addable.length) {
+    fx.push(fxGroup({ key: "add", label: L("+ filtre"), menu: true, opts: [["", L("Fichier"), null, true], ...addable.map((k) => [k, FILE_NAMES[k]])],
+      on: () => false, toggle: (k) => {
+        FX.added.add(k);
+        FX.open = k;
+        renderFilters(FX.last);
+        renderQuick(lastTotal, 0);
+        $(`#fbar .fx[data-k="${k}"] .fx-opt`)?.focus();
+      } }));
+  }
   // Le focus reste sur le bouton touché : la liste est redessinée à chaque réponse.
   const all = () => [...$("#fbar").querySelectorAll("button")];
   const foc = document.activeElement?.closest?.("#fbar") ? all().indexOf(/** @type {any} */ (document.activeElement)) : -1;
@@ -473,11 +516,11 @@ function renderFilters(d) {
 }
 // Nombre de filtres actifs (le type a ses onglets, il n'est pas compté).
 function activeFilters() {
-  return [F.status.length, F.lib.length, F.tag.length, ...FLAGS.map((k) => F[k])].filter(Boolean).length;
+  return [F.status.length, F.lib.length, F.tag.length, ...FLAGS.map((k) => F[k]), ...FILE_KEYS.map((k) => F[k].length)].filter(Boolean).length;
 }
 function resetFilters() {
-  Object.assign(F, { status: [], xstatus: false, lib: [], tag: [], xtag: false, missing: false, new: false, badges: false, notmdb: false, repose: false, page: 1 });
-  FX.open = "";
+  Object.assign(F, { status: [], xstatus: false, lib: [], tag: [], xtag: false, missing: false, new: false, badges: false, notmdb: false, repose: false, page: 1, ...noFile() });
+  FX.open = ""; FX.added.clear();
   writeUrl(true);
   guard(loadItems)();
 }
@@ -2140,8 +2183,8 @@ function goList(lib = "", status = "", missing = false, more = {}) {
   if (document.body.classList.contains("sheet-open")) closeSheet();
   if (typeof more.tag === "string") more = { ...more, tag: [more.tag] };
   Object.assign(F, { lib: lib ? [lib] : [], status: status && status !== "all" ? [status] : [], xstatus: false, missing, new: false, badges: false,
-    notmdb: false, repose: false, tag: [], xtag: false, q: "", type: "", page: 1 }, more);
-  FX.open = "";
+    notmdb: false, repose: false, tag: [], xtag: false, q: "", type: "", page: 1, ...noFile() }, more);
+  FX.open = ""; FX.added.clear();
   writeUrl(true);  // avant l'onglet : une mise à jour en attente recharge la page sur cette adresse
   setTab("items");
   $("#f-q").value = ""; $("#f-q-clear").hidden = true;

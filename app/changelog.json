@@ -1,4 +1,8 @@
 {"entries": [
+ {"version": 87, "date": "2026-12-22", "items": [
+  {"kind": "new", "text": "Médiathèque : filtres Fichier ajoutés par « + filtre » : Résolution, HDR, Codec vidéo, Codec audio, Version (VF, VO, MULTI), Langue audio, Sous-titres. Plusieurs valeurs par filtre, chacune avec son nombre de titres.", "en": "Library: File filters added with \"+ filter\": Resolution, HDR, Video codec, Audio codec, Version (VF, VO, MULTI), Audio language, Subtitles. Several values per filter, each with its number of titles."},
+  {"kind": "better", "text": "Valeurs lues par l'analyse des fichiers (sinon par le scan, pour les films) ; une série prend celles de ses épisodes.", "en": "Values come from the file analysis (otherwise from the scan, for movies); a show takes those of its episodes."}
+ ]},
  {"version": 86, "date": "2026-12-22", "items": [
   {"kind": "new", "text": "Nouveau menu : Accueil, Médiathèque, Affiches, Tags, Statistiques, Streaming, Journal, puis Réglages.", "en": "New menu: Home, Library, Posters, Tags, Statistics, Streaming, Log, then Settings."},
   {"kind": "new", "text": "Médiathèque : une seule page pour tous les titres ; Films, Séries et Collections deviennent des onglets de type.", "en": "Library: one page for all titles; Movies, Shows and Collections become type tabs."},
