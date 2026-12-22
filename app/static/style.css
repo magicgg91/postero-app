@@ -807,7 +807,7 @@ label.inline { display:flex; gap:6px; align-items:center; }
   /* Feuille : un filtre par section repliable (maquette filt-m) ; les valeurs en boutons rectangulaires. */
   #fbar { display:grid; gap:10px; margin-top:8px; }
   #fbar .fx { border:1px solid var(--line); border-radius:14px; background:var(--bg); }
-  #fbar .fx-btn { display:flex; width:100%; min-height:52px; padding:0 14px; border:0; background:none; font-size:16px; }
+  #fbar .fx-btn { display:flex; width:100%; min-height:52px; padding:0 14px; border:0; background:none; font-size:16px; text-align:left; }
   #fbar .fx-btn .fx-l { flex:none; } #fbar .fx-btn .fx-v { flex:1; text-align:right; font-weight:500; }
   #fbar .fx-btn:not(:has(.fx-v)) .fx-l { flex:1; }
   #fbar .fx-btn svg { width:18px; height:18px; } #fbar .fx-btn[aria-expanded="true"] svg { transform:rotate(180deg); }
