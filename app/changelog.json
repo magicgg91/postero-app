@@ -1,10 +1,8 @@
 {"entries": [
- {"version": 88, "date": "2026-12-22", "items": [
-  {"kind": "fix", "text": "Analyse des fichiers : pendant la recherche des fichiers, Réglages montre les titres parcourus (« 1 200 / 4 501 titres parcourus ») au lieu de « 0 / 0 fichiers à relire ».", "en": "File analysis: while looking for files, Settings shows the titles checked (\"1,200 / 4,501 titles checked\") instead of \"0 / 0 files to read\"."}
- ]},
- {"version": 87, "date": "2026-12-22", "items": [
+  {"version": 87, "date": "2026-12-22", "items": [
   {"kind": "new", "text": "Médiathèque : filtres Fichier ajoutés par « + filtre » : Résolution, HDR, Codec vidéo, Codec audio, Version (VF, VO, MULTI), Langue audio, Sous-titres. Plusieurs valeurs par filtre, chacune avec son nombre de titres.", "en": "Library: File filters added with \"+ filter\": Resolution, HDR, Video codec, Audio codec, Version (VF, VO, MULTI), Audio language, Subtitles. Several values per filter, each with its number of titles."},
-  {"kind": "better", "text": "Valeurs lues par l'analyse des fichiers (sinon par le scan, pour les films) ; une série prend celles de ses épisodes.", "en": "Values come from the file analysis (otherwise from the scan, for movies); a show takes those of its episodes."}
+  {"kind": "better", "text": "Valeurs lues par l'analyse des fichiers (sinon par le scan, pour les films) ; une série prend celles de ses épisodes.", "en": "Values come from the file analysis (otherwise from the scan, for movies); a show takes those of its episodes."},
+  {"kind": "fix", "text": "Analyse des fichiers : pendant la recherche des fichiers, Réglages montre les titres parcourus (« 1 200 / 4 501 titres parcourus ») au lieu de « 0 / 0 fichiers à relire ».", "en": "File analysis: while looking for files, Settings shows the titles checked (\"1,200 / 4,501 titles checked\") instead of \"0 / 0 files to read\"."}
  ]},
  {"version": 86, "date": "2026-12-22", "items": [
   {"kind": "new", "text": "Nouveau menu : Accueil, Médiathèque, Affiches, Tags, Statistiques, Streaming, Journal, puis Réglages.", "en": "New menu: Home, Library, Posters, Tags, Statistics, Streaming, Log, then Settings."},
