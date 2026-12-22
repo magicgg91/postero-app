@@ -5,7 +5,7 @@ from pathlib import Path
 import httpx
 from fastapi import APIRouter, Body
 
-from .. import changelog, config, db, deps, i18n, tags, tpdb
+from .. import changelog, config, db, deps, i18n, journal, tags, tpdb
 from ..arr import NAMES, PORTS, SERVICES
 from ..catalog import _public, _read_libraries, _why
 from ..deps import _detect_other
@@ -55,6 +55,7 @@ def get_settings():
 def put_settings(patch: dict):
     before = config.load()
     cfg = config.save(patch)
+    journal.settings_changed(before, cfg)
     if "import_dir" in patch:
         INDEX.build(cfg["import_dir"])
     # Radarr, Sonarr ou les plateformes changés : titres et tags relus tout de suite, sans attendre le scan
@@ -215,7 +216,9 @@ def forget(svc: str):
     """« Déconnecter » : adresse et clé effacées (le serveur multimédia, lui, ne se déconnecte pas)."""
     if svc not in FORGET:
         raise UserError(tr("Ce service ne se déconnecte pas"))
+    before = config.load()
     config.forget(FORGET[svc])
+    journal.settings_changed(before, config.load())
     last = db.meta_get("conn_tests") or {}
     last.pop(svc, None)
     db.meta_set("conn_tests", last)

@@ -149,6 +149,7 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await menu("[data-tab=stats]");
     await page.waitForSelector("#st-rings .st-card");
     await page.waitForSelector("#st-tags .tb-row");
+    await page.waitForSelector("#cov tbody tr");
     await audit(page, `${tag}, Statistiques`);
 
     await page.goto(BASE + "/");
@@ -158,6 +159,13 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.click('#tags-body button[aria-label$=" keep"].tg-btn');
     await page.waitForSelector("#tags-body .tg-ren input");
     await audit(page, `${tag}, Tags, renommer`);
+
+    await page.goto(BASE + "/");
+    await menu("[data-tab=history]");  // Journal global : la pose de tag en lot, dépliée
+    await page.waitForSelector("#jg-list button.jg-t");
+    await page.click("#jg-list button.jg-t");
+    await page.waitForSelector("#jg-list .jg-more");
+    await audit(page, `${tag}, Journal`);
 
     await page.goto(BASE + "/");
     await menu("[data-tab=stream]");

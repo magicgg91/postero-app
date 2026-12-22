@@ -20,4 +20,6 @@ curl -sf -X POST http://127.0.0.1:8100/api/scan "${H[@]}" -o /dev/null
 curl -sf -X PUT http://127.0.0.1:8100/api/settings "${H[@]}" -d '{"radarr_url":"http://127.0.0.1:8196","radarr_key":"essai"}' -o /dev/null
 curl -sf -X POST http://127.0.0.1:8100/api/tags/sync "${H[@]}" -o /dev/null
 for _ in $(seq 1 30); do curl -sf http://127.0.0.1:8100/api/tags "${H[@]}" | grep -q '"running":false' && break; sleep 0.5; done
+# Journal : une pose de tag en lot, dépliable
+curl -sf -X POST http://127.0.0.1:8100/api/tags/apply "${H[@]}" -d '{"items":["100","101","102","103"],"label":"a-voir","add":true}' -o /dev/null
 node tests/e2e/a11y.mjs

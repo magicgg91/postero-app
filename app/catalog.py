@@ -251,6 +251,7 @@ class AutoScan:
             SCAN_LOCK.release()
 
     def _loop(self) -> None:
+        db.ACTOR.set("scan")  # journal : ce que lance le scan automatique est noté « scan auto »
         while not self.stop.wait(60):
             try:
                 self.run_once()

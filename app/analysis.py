@@ -7,6 +7,7 @@ Deux sources, la meilleure gagne pour chaque titre :
   film ou d'une série, trouvé par la correspondance de chemins (la même que pour poser les affiches). Seuls les fichiers
   nouveaux ou modifiés (taille ou date) sont relus ; rien n'est jamais écrit dans la médiathèque.
 """
+import contextvars
 import json
 import logging
 import os
@@ -269,7 +270,8 @@ def start(force: bool = False) -> bool:
             finally:
                 STATE["running"] = False
 
-    threading.Thread(target=work, name="analysis", daemon=True).start()
+    ctx = contextvars.copy_context()  # le journal garde qui a lancé l'analyse
+    threading.Thread(target=ctx.run, args=(work,), name="analysis", daemon=True).start()
     return True
 
 

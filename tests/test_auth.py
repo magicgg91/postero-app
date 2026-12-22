@@ -131,6 +131,14 @@ def test_password_basic_header_and_throttling(admin):
     client = admin
     assert client.get("/api/items", headers=_basic("guillaume", PW)).status_code == 200  # scripts
     assert client.get("/api/me", headers=_basic("guillaume", PW)).json()["via"] == "basic"
+    # Journal : ce qu'un script change est noté « api », jamais la valeur d'une clé
+    client.put("/api/settings", json={"seerr_url": "http://seerr.lan:5055", "seerr_key": "secret-xyz", "refresh_after": False},
+               headers=_basic("guillaume", PW))
+    j = client.get("/api/journal", headers=_basic("guillaume", PW)).json()
+    conn = next(e for e in j if e["action"] == "connection")
+    assert conn["actor"] == "api" and conn["detail"] == {"service": "seerr", "state": "added", "url": "seerr.lan:5055"}
+    assert "secret-xyz" not in str(j)
+    client.put("/api/settings", json={"seerr_url": "", "seerr_key": ""}, headers=_basic("guillaume", PW))
     assert client.get("/api/items", headers=_basic("x", PW)).status_code == 401  # le nom compte
     for _ in range(auth.MAX_FAILS - 1):
         _login_pw(client, "faux")

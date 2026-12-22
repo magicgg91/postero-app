@@ -1,4 +1,5 @@
 """Stockage SQLite : cache des titres Emby, journal des opérations, modèles de style, décisions."""
+import contextvars
 import json
 import sqlite3
 import time
@@ -52,6 +53,10 @@ def init() -> None:
             CREATE TABLE IF NOT EXISTS scans(
               id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, duration REAL, total INTEGER,
               added INTEGER, removed INTEGER, error TEXT, auto INTEGER);
+            CREATE TABLE IF NOT EXISTS events(
+              id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, kind TEXT, action TEXT, actor TEXT, detail TEXT,
+              undo TEXT, undone REAL);
+            CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
             """
         )
         # Colonnes ajoutées après coup : date d'ajout dans Emby, première apparition dans Postero.
@@ -62,6 +67,9 @@ def init() -> None:
             if col not in cols:
                 c.execute(f"ALTER TABLE items ADD COLUMN {col} {kind}")
         c.execute("CREATE INDEX IF NOT EXISTS history_item ON history(item_id)")
+        for table in ("history", "scans"):  # journal global : qui a agi
+            if "actor" not in {r[1] for r in c.execute(f"PRAGMA table_info({table})")}:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN actor TEXT")
     with conn() as c:
         # Journal WAL : les lectures (l'interface) n'attendent pas les écritures (scan, lots). Réglage gardé
         # dans le fichier de la base ; posé hors transaction.
@@ -79,14 +87,54 @@ def meta_set(key: str, value) -> None:
         c.execute("INSERT OR REPLACE INTO meta VALUES(?,?)", (key, json.dumps(value)))
 
 
+# --- journal global : qui agit, événements ---------------------------------------
+# « user » : une personne connectée ; « api » : un script (en-tête Basic) ; « scan » : le scan automatique et ce
+# qu'il lance. Posé par l'authentification et par le scan automatique, suivi dans les tâches de fond.
+ACTOR: contextvars.ContextVar[str] = contextvars.ContextVar("actor", default="user")
+EVENTS_DAYS = 365
+
+
+def add_event(kind: str, action: str, detail: dict, undo: dict | None = None) -> int:
+    now = time.time()
+    with conn() as c:
+        cur = c.execute("INSERT INTO events(ts,kind,action,actor,detail,undo) VALUES(?,?,?,?,?,?)",
+                        (now, kind, action, ACTOR.get(), json.dumps(detail, ensure_ascii=False),
+                         json.dumps(undo, ensure_ascii=False) if undo else None))
+        c.execute("DELETE FROM events WHERE ts < ?", (now - EVENTS_DAYS * 86400,))
+        return cur.lastrowid
+
+
+def _event(r) -> dict:
+    r = dict(r)
+    r["detail"] = json.loads(r["detail"] or "{}")
+    r["undo"] = json.loads(r["undo"]) if r["undo"] else None
+    return r
+
+
+def events(since: float) -> list[dict]:
+    with conn() as c:
+        return [_event(r) for r in c.execute("SELECT * FROM events WHERE ts >= ? ORDER BY id DESC", (since,))]
+
+
+def get_event(eid: int) -> dict | None:
+    with conn() as c:
+        r = c.execute("SELECT * FROM events WHERE id=?", (eid,)).fetchone()
+    return _event(r) if r else None
+
+
+def event_undone(eid: int) -> None:
+    with conn() as c:
+        c.execute("UPDATE events SET undone=? WHERE id=?", (time.time(), eid))
+
+
 # --- scans d'Emby -----------------------------------------------------------
 SCANS_KEPT = 100
 
 
 def add_scan(ts: float, duration: float, total, added, removed, error: str | None, auto: bool) -> None:
     with conn() as c:
-        c.execute("INSERT INTO scans(ts,duration,total,added,removed,error,auto) VALUES(?,?,?,?,?,?,?)",
-                  (ts, duration, total, added, removed, error, int(auto)))
+        c.execute("INSERT INTO scans(ts,duration,total,added,removed,error,auto,actor) VALUES(?,?,?,?,?,?,?,?)",
+                  (ts, duration, total, added, removed, error, int(auto), "scan" if auto else ACTOR.get()))
         c.execute("DELETE FROM scans WHERE id NOT IN (SELECT id FROM scans ORDER BY id DESC LIMIT ?)", (SCANS_KEPT,))
 
 
@@ -213,8 +261,8 @@ def decisions() -> dict[str, str]:
 def add_history(item_id: str, name: str, source: str, mode: str, detail: dict) -> int:
     with conn() as c:
         cur = c.execute(
-            "INSERT INTO history(ts,item_id,name,source,mode,detail) VALUES(?,?,?,?,?,?)",
-            (time.time(), item_id, name, source, mode, json.dumps(detail, ensure_ascii=False)),
+            "INSERT INTO history(ts,item_id,name,source,mode,detail,actor) VALUES(?,?,?,?,?,?,?)",
+            (time.time(), item_id, name, source, mode, json.dumps(detail, ensure_ascii=False), ACTOR.get()),
         )
         return cur.lastrowid
 
