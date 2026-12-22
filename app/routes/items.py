@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from collections import Counter
 
-from .. import config, db, deps, fanart, notify, paths, similar, stats, streaming, tags, tpdb
+from .. import config, conns, db, deps, fanart, notify, paths, similar, stats, streaming, tags, tpdb
 from ..badges import state as badges_state  # « badges » est aussi un paramètre de la liste
 from ..repose import state as repose_state  # « repose » aussi
 from ..catalog import (
@@ -254,8 +254,16 @@ def item_detail(item_id: str):
         target = {"api_only": str(e)}
     redo = badges_state({item_id: it}, cfg).get(item_id)
     a = tags.index({item_id: it}).get(item_id)
-    arr = {**a, "name": tags.SERVICES[a["service"]],
-           "url": f"{cfg[a['service'] + '_url']}/{'movie' if a['service'] == 'radarr' else 'series'}/{a['slug']}"} if a else None
+    arr = None
+    if a:  # un lien par instance qui a le titre (« Radarr », « Radarr 4K »)
+        rows = {(m["service"], m["arr_id"]): m for m in db.arr_media()}
+        pages = []
+        for svc, aid, _t in a["all"]:
+            inst, m = conns.get(svc, cfg), rows.get((svc, aid))
+            if inst and m and inst["url"]:
+                pages.append({"name": inst["name"],
+                              "url": f"{inst['url']}/{'movie' if inst['kind'] == 'radarr' else 'series'}/{m['slug']}"})
+        arr = {**a, "name": pages[0]["name"] if pages else "", "url": pages[0]["url"] if pages else "", "pages": pages}
     return {**it, "arr": arr, "display": _display(it), "status": s, "redhead": matches, "target": target,
             "applied_count": len(db.active_history(item_id)), "badges_redo": redo,
             "repose": repose_state({item_id: it}).get(item_id), "links": _links(it, cfg),

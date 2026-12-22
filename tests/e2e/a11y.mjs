@@ -215,6 +215,18 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
       await visible(page, `[data-go=${part}]`).click();
       await audit(page, `${tag}, Réglages ${part}`);
     }
+    // Connexions : « Ajouter un service » (liste, recherche), puis le bloc d'un nouveau Sonarr
+    await page.goto(BASE + "/");
+    await menu("[data-tab=settings]");
+    await page.waitForTimeout(200);
+    await visible(page, "[data-go=set-conn]").click();
+    await page.locator("#set-head-add:visible, #cx-add:visible").first().click();
+    await page.waitForSelector("#cx-pick[open] [data-pick=sonarr]");
+    await audit(page, `${tag}, Ajouter un service`);
+    await page.click("#cx-pick [data-pick=sonarr]");
+    await page.waitForSelector('.cx-row.on[data-k="new:sonarr"]');
+    if ((await focused(page)).id !== "cxa-url") problems.push(`${tag} : nouveau Sonarr, le focus n'est pas sur l'adresse`);
+    await audit(page, `${tag}, nouveau Sonarr`);
     await ctx.close();
   }
 }

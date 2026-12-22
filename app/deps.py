@@ -14,6 +14,7 @@ from fastapi import HTTPException, Request
 
 from . import config, db, fanart, i18n
 from .arr import Arr, Seerr
+from .errors import UserError
 from .emby import Emby
 from .plex import Plex
 from .tmdb import Tmdb
@@ -42,9 +43,21 @@ def _detect_other(cfg: dict, emby) -> str | None:
 
 
 def make_arr(kind: str, cfg: dict | None = None) -> Arr:
-    """Client Radarr ou Sonarr (Réglages > Radarr et Sonarr)."""
+    """Client d'une instance de Radarr ou de Sonarr (Réglages › Connexions) : « radarr », « sonarr » (la première,
+    dans les réglages) ou une instance ajoutée (« sonarr-2 », dans la base)."""
     cfg = cfg or config.load()
-    return Arr(kind, cfg[kind + "_url"], cfg[kind + "_key"])
+    if kind in ("radarr", "sonarr"):
+        return Arr(kind, cfg[kind + "_url"], cfg[kind + "_key"], name=cfg.get(kind + "_name") or "")
+    from . import conns  # import tardif : conns importe db
+    i = conns.get(kind, cfg)
+    if not i:
+        raise UserError(i18n.tr("Connexion introuvable"))
+    return new_arr(i["kind"], i["url"], i["key"], i["name"])
+
+
+def new_arr(kind: str, url: str, key: str, name: str = "") -> Arr:
+    """Client d'une instance ajoutée, ou d'une instance à tester avant de l'ajouter (remplacé dans les tests)."""
+    return Arr(kind, url, key, name=name)
 
 
 def make_seerr(cfg: dict | None = None) -> Seerr:

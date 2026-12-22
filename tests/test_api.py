@@ -2402,7 +2402,7 @@ def test_connexions_un_service_a_la_fois(env, monkeypatch):
     # « Tout tester » est passé en dernier : TMDB sans clé enregistrée y a échoué
     assert c["tmdb"]["last"]["ok"] is False and c["tmdb"]["set"] is False and c["fanart"]["last"]["detail"] == "clé valide"
     assert c["emby"]["last"]["detail"] == "S 1" and "at" in c["emby"]["last"]
-    assert c["radarr"] == {"set": False, "url": "", "read": None, "count": 0, "last": None}
+    assert c["arr"] == []  # ni Radarr ni Sonarr : aucune ligne
     assert "last" not in c["tpdb"] and c["tpdb"]["paused"] is None
     monkeypatch.setitem(tpdb.PAUSE, "until", time.time() + 600)
     assert client.get("/api/connections").json()["tpdb"]["paused"] > time.time()
@@ -2416,7 +2416,7 @@ def test_connexions_un_service_a_la_fois(env, monkeypatch):
     db.arr_replace("radarr", [{"id": 1, "tmdb": 603, "tvdb": None, "title": "M", "year": 1999, "tags": [], "size": 1, "path": "", "slug": "m"}])
     s = client.post("/api/connections/radarr/forget").json()
     assert s["radarr_url"] == "" and s["radarr_key_set"] is False and db.arr_media() == []
-    assert client.get("/api/connections").json()["radarr"]["last"] is None
+    assert client.get("/api/connections").json()["arr"] == []
     monkeypatch.setenv("TMDB_API_KEY", "cle-env")
     config.save({"tmdb_key": "k2"})
     client.post("/api/connections/tmdb/forget")
@@ -2788,3 +2788,69 @@ def test_titres_des_statistiques_gardes(env):
     config.save({"size_targets": {"movie": {"1080p|H.264": 9}}})  # un réglage qui compte : relus
     assert stats.titles() is not b
     assert client.get("/api/stats?filters=" + '{"res":["4K"]}').status_code == 200
+
+
+def test_plusieurs_sonarr(env, monkeypatch):
+    """« Ajouter un service » : un 2ᵉ Sonarr (« Sonarr 4K »), rangé dans la base, clé jamais renvoyée. Une série présente
+    dans les deux reçoit le tag dans chacun ; la fiche a un lien par instance ; supprimer l'instance retire ses titres."""
+    from app import arr, conns, tags
+    client, _tmp, _imp, calls = env
+    calls["items"]["L2"][0]["ProviderIds"] = {"Tvdb": "371980"}
+    client.post("/api/scan")
+    st, handler, _tm = _fake_arr()
+    st2, handler2, _tm2 = _fake_arr()
+    st2["sonarr"]["items"][0]["id"] = 7
+    st2["sonarr"]["items"][0]["statistics"]["sizeOnDisk"] = 5000
+
+    def client_for(kind, url, key, name=""):
+        h = handler2 if "4k" in url else handler
+        return arr.Arr(kind, url, key, name=name, transport=httpx.MockTransport(h(kind)))
+    monkeypatch.setattr(deps, "make_arr", lambda kind, cfg=None: client_for(
+        conns.kind_of(kind), conns.get(kind, cfg)["url"], "k-" + conns.kind_of(kind), conns.get(kind, cfg)["name"]))
+    monkeypatch.setattr(deps, "new_arr", client_for)
+    config.save({"sonarr_url": "http://sonarr:8989", "sonarr_key": "k-sonarr", "streaming_tags": {}})
+    config.forget(["radarr_url", "radarr_key"])  # Sonarr seulement
+    try:
+        # Test avant l'ajout, avec les valeurs tapées ; puis ajout et doublon de nom refusé
+        r = client.post("/api/connections/test", json={"kind": "sonarr", "url": "sonarr-4k:8989", "key": "k-sonarr"}).json()
+        assert r == {"ok": True, "detail": "Sonarr 7.0"}
+        c = client.post("/api/connections", json={"kind": "sonarr", "name": "Sonarr 4K", "url": "sonarr-4k:8989", "key": "k-sonarr"}).json()
+        assert c["id"] == "sonarr-2"
+        rows = {i["id"]: i for i in c["arr"]}
+        assert rows["sonarr-2"]["name"] == "Sonarr 4K" and rows["sonarr-2"]["url"] == "http://sonarr-4k:8989"
+        assert "key" not in rows["sonarr-2"] and "k-sonarr" not in json.dumps(c)
+        assert client.post("/api/connections", json={"kind": "sonarr", "name": "sonarr 4k", "url": "x:1", "key": "k"}).status_code == 400
+        assert client.post("/api/connections", json={"kind": "lidarr", "url": "x:1", "key": "k"}).status_code == 400
+        tags.sync()
+        assert {(m["service"], m["arr_id"]) for m in db.arr_media()} == {("sonarr", 5), ("sonarr-2", 7)}
+        # La série est dans les deux : un seul titre, tailles additionnées, un lien par instance
+        d = client.get("/api/items/20").json()
+        assert d["status"] == "todo"  # le statut du titre n'est pas remplacé par l'instance
+        assert d["arr"]["size"] == 7000 and [p["name"] for p in d["arr"]["pages"]] == ["Sonarr", "Sonarr 4K"]
+        assert d["arr"]["pages"][1]["url"] == "http://sonarr-4k:8989/series/severance"
+        assert tags.overview()["total"]["count"] == 1
+        # Tag posé : dans chaque instance ; aperçu par instance
+        pv = client.post("/api/tags/preview", json={"items": ["20"], "label": "keep"}).json()
+        assert pv["change"] == {"sonarr": 1, "sonarr-2": 1} and pv["names"]["sonarr-2"] == "Sonarr 4K"
+        assert client.post("/api/tags/apply", json={"items": ["20"], "label": "keep"}).json()["done"] == 1
+        assert st["sonarr"]["items"][0]["tags"] and st2["sonarr"]["items"][0]["tags"]
+        assert client.get("/api/items/20").json()["arr"]["tags"] == ["keep"]
+        ev = next(e for e in db.events(0) if e["action"] == "apply")
+        assert ev["detail"]["items"] == [["Severance", "Sonarr, Sonarr 4K", "done"]]
+        # Renommer et changer l'adresse ; une clé vide garde l'enregistrée
+        c = client.put("/api/connections/sonarr-2", json={"name": "Sonarr UHD", "url": "http://sonarr-4k:8990", "key": ""}).json()
+        assert next(i for i in c["arr"] if i["id"] == "sonarr-2")["name"] == "Sonarr UHD"
+        assert conns.get("sonarr-2")["key"] == "k-sonarr"
+        # Supprimer : ses titres et ses tags partent, la première instance reste
+        client.post("/api/connections/sonarr-2/forget")
+        assert conns.get("sonarr-2") is None and {m["service"] for m in db.arr_media()} == {"sonarr"}
+        assert [i["id"] for i in client.get("/api/connections").json()["arr"] if i["kind"] == "sonarr"] == ["sonarr"]
+        acts = sorted(((e["ts"], e["id"]), e["detail"].get("name"), e["detail"]["state"]) for e in db.events(0) if e["action"] == "connection")
+        assert [a[1:] for a in acts[-3:]] == [("Sonarr 4K", "added"), ("Sonarr UHD", "changed"), ("Sonarr UHD", "removed")]
+    finally:
+        for i in conns.listed():
+            if not i["primary"]:
+                db.conn_delete(i["id"])
+        config.forget(["sonarr_url", "sonarr_key", "sonarr_name"])
+        db.arr_clear("sonarr")
+        db.meta_set("arr_tags", None)

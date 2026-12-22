@@ -354,15 +354,16 @@
       <div class="set-body">
       <!-- Ordinateur : titre de la partie ouverte, avec Tester (parties qui ont une connexion) et Enregistrer. -->
       <div class="set-head"><button type="button" id="set-head-back" class="link" hidden>‹ À propos</button><h3 id="set-head-title"></h3><span id="set-head-hint" class="muted" hidden></span>
-        <span class="test-res" role="status"></span><button type="button" id="set-head-test" hidden></button><button type="button" id="set-head-save" class="primary" hidden>Enregistrer</button></div>
+        <span class="test-res" role="status"></span><button type="button" id="set-head-test" hidden></button><button type="button" id="set-head-save" class="primary" hidden>Enregistrer</button><button type="button" id="set-head-add" class="primary" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Ajouter un service</button></div>
       <form id="settings" autocomplete="off">
         <!-- Connexions (maquette validée le 22 décembre 2026) : tous les services au même endroit, une ligne par service
              (état, test, modification) ; « Modifier » ouvre le service dans le panneau à droite (une page sur téléphone). -->
         <section class="set-card" id="set-conn">
           <h3>Connexions</h3>
-          <div class="cx-top"><p class="muted set-desc">Les services que Postero lit ou pilote. Les clés ne sont jamais réaffichées.</p><button type="button" id="cx-all">Tout tester</button></div>
+          <div class="cx-top"><button type="button" id="cx-all">Tout tester</button></div>
           <div class="cx">
             <div class="cx-list" id="cx-list"></div>
+            <button type="button" id="cx-add" class="primary cx-add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Ajouter un service</button>
             <div class="cx-ed" id="cx-ed" role="region" aria-labelledby="cx-ed-title">
               <div class="cx-ed-head"><h4 id="cx-ed-title"></h4><span id="cx-ed-state" role="status"></span></div>
               <p id="cx-ed-use" class="muted note-tight"></p>
@@ -377,15 +378,11 @@
           <label><span><span class="key-lbl">Clé API</span> <span class="srv-de">d'Emby</span></span><input name="emby_key" type="password" placeholder="">
             <small class="seg-hint plex-only">Le jeton X-Plex-Token d'un compte administrateur : <a href="https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/" target="_blank" rel="noopener">où le trouver</a>.</small></label>
               </div>
-              <div class="cx-f" data-svc="radarr">
-          <label>Adresse de Radarr<input name="radarr_url" type="text" inputmode="url" placeholder="http://radarr:7878" autocomplete="off"></label>
-          <label>Clé API de Radarr<input name="radarr_key" type="password" autocomplete="off"></label>
-          <p class="muted note-tight">Dans Radarr : Settings › General › API Key.</p>
-              </div>
-              <div class="cx-f" data-svc="sonarr">
-          <label>Adresse de Sonarr<input name="sonarr_url" type="text" inputmode="url" placeholder="http://sonarr:8989" autocomplete="off"></label>
-          <label>Clé API de Sonarr<input name="sonarr_key" type="password" autocomplete="off"></label>
-          <p class="muted note-tight">Dans Sonarr : Settings › General › API Key.</p>
+              <!-- Une instance de Radarr ou de Sonarr : hors du formulaire des Réglages (pas de name), enregistrée à part. -->
+              <div class="cx-f" data-svc="arr">
+          <label>Nom<input id="cxa-name" type="text" maxlength="40" autocomplete="off"></label>
+          <label>Adresse<input id="cxa-url" type="text" inputmode="url" autocomplete="off"></label>
+          <label>Clé API<input id="cxa-key" type="password" autocomplete="off" placeholder="Settings › General › API Key"></label>
               </div>
               <div class="cx-f" data-svc="seerr">
           <label>Adresse de Seerr<input name="seerr_url" type="text" inputmode="url" placeholder="http://seerr:5055" autocomplete="off"></label>
@@ -421,7 +418,7 @@
           <label>Cookie de session (facultatif, à copier depuis votre navigateur connecté)<input name="tpdb_cookie" type="password" autocomplete="off"></label>
           <p class="muted note-tight">Pas de test : ThePosterDB n'est interrogé qu'à l'ouverture d'un titre, et se met en pause une heure s'il refuse (403, 429).</p>
               </div>
-              <div class="cx-acts"><button type="button" id="cx-test">Tester</button><button type="submit" class="primary">Enregistrer</button><button type="button" id="cx-forget">Déconnecter</button></div>
+              <div class="cx-acts"><button type="button" id="cx-test">Tester</button><button type="submit" id="cx-save" class="primary">Enregistrer</button><button type="button" id="cx-arr-save" class="primary">Enregistrer</button><button type="button" id="cx-cancel" class="link">Annuler</button><button type="button" id="cx-forget">Supprimer</button></div>
               <p id="cx-last" class="muted note-tight"></p>
             </div>
           </div>
@@ -890,6 +887,13 @@
     <p id="nd-warn" class="pp-warn" hidden>Un modèle porte déjà ce nom.</p>
     <div class="pp-bt"><button type="button" id="nd-cancel">Annuler</button><button type="submit" id="nd-ok" class="primary">OK</button></div>
   </form>
+</dialog>
+<!-- Réglages › Connexions : « Ajouter un service » (maquette cx2 validée le 22 décembre 2026). -->
+<dialog id="cx-pick" class="cx-pick" aria-labelledby="cx-pick-title">
+  <div class="cx-pick-head"><h3 id="cx-pick-title">Ajouter un service</h3>
+    <button type="button" class="icon-btn" id="cx-pick-close" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+  <label class="search cx-pick-q"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><input id="cx-pick-q" type="search" placeholder="Chercher un service" aria-label="Chercher un service" autocomplete="off"></label>
+  <div id="cx-pick-list" class="cx-pick-list"></div>
 </dialog>
 <script src="/static/app.js"></script>
 </body>

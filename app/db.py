@@ -50,6 +50,7 @@ def init() -> None:
             CREATE TABLE IF NOT EXISTS arr_media(
               service TEXT, arr_id INTEGER, tmdb INTEGER, tvdb INTEGER, title TEXT, year INTEGER, tags TEXT,
               size INTEGER, path TEXT, slug TEXT, PRIMARY KEY(service, arr_id));
+            CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY, kind TEXT, name TEXT, url TEXT, key TEXT, pos REAL);
             CREATE TABLE IF NOT EXISTS streaming_cache(key TEXT PRIMARY KEY, ts REAL, offers TEXT);
             CREATE TABLE IF NOT EXISTS media_files(path TEXT PRIMARY KEY, item_id TEXT, size INTEGER, mtime REAL, tech TEXT);
             CREATE INDEX IF NOT EXISTS media_files_item ON media_files(item_id);
@@ -461,6 +462,23 @@ def arr_media() -> list[dict]:
     for r in rows:
         r["tags"] = json.loads(r["tags"] or "[]")
     return rows
+
+
+# --- Connexions ajoutées (Réglages › Connexions, « Ajouter un service ») : 2ᵉ Radarr, 2ᵉ Sonarr… (conns.py) -------
+def conns() -> list[dict]:
+    with conn() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM connections ORDER BY pos, id")]
+
+
+def conn_put(row: dict) -> None:
+    with conn() as c:
+        c.execute("INSERT OR REPLACE INTO connections VALUES(?,?,?,?,?,?)",
+                  (row["id"], row["kind"], row["name"], row["url"], row["key"], row.get("pos") or time.time()))
+
+
+def conn_delete(cid: str) -> None:
+    with conn() as c:
+        c.execute("DELETE FROM connections WHERE id=?", (cid,))
 
 
 def arr_set_tags(service: str, changes: dict[int, list[int]]) -> None:

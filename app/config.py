@@ -90,6 +90,9 @@ def defaults() -> dict:
         "radarr_key": os.environ.get("RADARR_API_KEY", ""),
         "sonarr_url": os.environ.get("SONARR_URL", ""),
         "sonarr_key": os.environ.get("SONARR_API_KEY", ""),
+        # Nom de la première instance (« Radarr » si vide) ; les suivantes sont dans la base (conns.py)
+        "radarr_name": "",
+        "sonarr_name": "",
         # Streaming (Réglages > Streaming) : pays des offres, et tag Radarr / Sonarr posé à chaque scan sur les titres
         # dispo sur chaque plateforme abonnée ({"netflix": "netflix"} ; plateforme absente : pas d'abonnement).
         "streaming_country": "FR",
