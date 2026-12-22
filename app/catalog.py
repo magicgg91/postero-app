@@ -147,6 +147,12 @@ def _read_libraries(emby) -> list[dict]:
                            name=config.server_name()))
     db.meta_set("libraries", [lib.get("Name", "") for lib in libs])
     db.meta_set("library_kinds", {lib.get("Name", ""): (lib.get("CollectionType") or "").lower() for lib in libs})
+    try:
+        sid = emby.server_id()
+    except Exception:  # noqa: BLE001 : seulement pour un lien de la fiche, jamais un échec du scan
+        sid = None
+    if sid:
+        db.meta_set("server_id", sid)
     return libs
 
 

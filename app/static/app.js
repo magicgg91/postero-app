@@ -4304,37 +4304,141 @@ if (document.body.dataset.tab !== "home") refreshMenuCounts().catch(() => {});  
 // --- fiche d'un média (maquette 3 du 22 décembre 2026) --------------------------------------
 // Tout sur une page : bandeau, affiche, titre, qualité, statut, puis Fichier, Affiche (et saisons) et Historique.
 // « Changer l'affiche » ouvre l'éditeur ; le fermer ramène à la fiche (entrée d'historique « media »).
-const MF = { id: null, opener: null };
+const MF = { id: null, opener: null, path: "", open: /** @type {Set<string>} */ (new Set()) };
+const mfDur = (sec) => { const mn = Math.round(sec / 60); return mn >= 60 ? L`${Math.floor(mn / 60)} h ${String(mn % 60).padStart(2, "0")}` : L`${mn} min`; };
+const mfRate = (b) => (b / 1e6).toLocaleString(LOCALE, { maximumFractionDigits: 1 }) + L(" Mb/s");
+const mfLangs = (codes) => (codes || []).map(audioLang).join(", ");
+const mfSeason = (n) => n == null ? L("Autres fichiers") : n === 0 ? L("Spéciaux") : L`Saison ${n}`;
+// Autres valeurs d'une série : « 4K · 10 ép. » (puces), « 4K : saison 3 » quand elles tiennent dans une saison (tuiles).
+function mfOther(d, key) {
+  const o = d.media?.summary?.[key + "_other"] || [];
+  return o.map(([v, n]) => {
+    const ss = (d.media.seasons || []).filter((x) => x[key] === v);
+    const hdr = key === "res" && ss.length === 1 && ss[0].hdr && ss[0].hdr !== "SDR" ? " " + ss[0].hdr : "";
+    const lab = v + hdr;
+    return d.type === "Series" && ss.length === 1 && ss[0].count === n && ss[0].season != null ? L`${lab} : saison ${ss[0].season}` : `${lab} · ${nt(n, "{n} ép.", "{n} ép.")}`;
+  });
+}
+function mfChips(d) {
+  const sm = d.media?.summary;
+  if (!sm) return quality(d).map((k) => el("span", { class: "chip" }, ({ DV: "Dolby Vision", ATMOS: "Atmos" })[k] || k));
+  const ch = (t, c = "") => el("span", { class: "chip " + c }, t);
+  const ep = (k) => (sm[k + "_other"] || []).map(([v, n]) => ch(`${v} · ${nt(n, "{n} ép.", "{n} ép.")}`));
+  return [sm.res ? ch(sm.res, "acc") : "", ...ep("res"), sm.hdr && sm.hdr !== "SDR" ? ch(sm.hdr) : "",
+    ...(sm.hdr_other || []).filter(([v]) => v !== "SDR").map(([v, n]) => ch(`${v} · ${nt(n, "{n} ép.", "{n} ép.")}`)),
+    sm.vcodec ? ch(sm.vcodec) : "", sm.acodec ? ch(sm.acodec) : "", sm.version ? ch(sm.version) : "",
+    sm.over ? ch(d.type === "Series" ? nt(sm.over, "{n} trop gros", "{n} trop gros") : L("Trop gros"), "warn")
+      : sm.judged ? ch(L("Dans la cible"), "ok") : ""];
+}
+function mfTiles(d) {
+  const sm = d.media?.summary, box = $("#mf-tiles"), series = d.type === "Series";
+  box.hidden = !sm;
+  if (!sm) return box.replaceChildren();
+  const tile = (k, v, sub, cls = "") => el("div", { class: "mf-tile" }, el("small", {}, k), el("b", { class: cls }, v || "—"), sub ? el("span", {}, sub) : "");
+  const rate = sm.bitrate?.length ? (sm.bitrate[0] === sm.bitrate[1] || !series ? mfRate(sm.bitrate[1]) : L`${mfRate(sm.bitrate[0])} à ${mfRate(sm.bitrate[1])}`) : "";
+  const fitSub = sm.over ? L`+${size(sm.excess)}` : !series && d.media.files[0]?.target ? L`cible ${size(d.media.files[0].target)}` : "";
+  box.replaceChildren(
+    tile(L("Résolution"), sm.res, [series && sm.hdr === "SDR" ? "" : sm.hdr, ...mfOther(d, "res")].filter(Boolean).join(" · ")),
+    tile(L("Vidéo"), sm.vcodec, [rate, ...mfOther(d, "vcodec")].filter(Boolean).join(" · ")),
+    tile(L("Audio"), sm.acodec, mfOther(d, "acodec").join(" · ")),
+    tile(L("Langues"), sm.version ? stLabel(sm.version) : "", mfLangs(sm.langs)),
+    tile(L("Sous-titres"), sm.subs.length ? sm.subs.map((c) => c.toUpperCase()).join(", ") : sm.from_server ? "" : L("Aucun"), mfLangs(sm.subs)),
+    series ? tile(L("Épisodes"), fmt(d.media.files.length), sm.duration ? mfDur(sm.duration) : "")
+      : tile(L("Durée"), sm.duration ? mfDur(sm.duration) : ""),
+    tile(L("Taille"), sm.size ? size(sm.size) : "", d.media.files.length > 1 ? nt(d.media.files.length, "{n} fichier", "{n} fichiers") : ""),
+    tile(L("Taille attendue"), sm.over ? (series ? nt(sm.over, "{n} trop gros", "{n} trop gros") : L("Trop gros")) : sm.judged ? L("Dans la cible") : L("Non réglée"),
+      fitSub, sm.over ? "warn" : sm.judged ? "ok" : "muted"));
+}
+// Saisons et épisodes (série) ou fichiers (film en plusieurs fichiers) : une ligne par saison, dépliable en épisodes.
+function mfFiles(d) {
+  const m = d.media, sec = $("#mf-files"), series = d.type === "Series";
+  const show = !!m && (series ? m.files.length > 0 : m.files.length > 1);
+  sec.hidden = !show;
+  if (!show) return $("#mf-files-body").replaceChildren();
+  $("#mf-files-h").textContent = series ? L("Saisons et épisodes") : L("Fichiers");
+  const fitCell = (f) => f.fit === "over" ? el("span", { class: "warn" }, L`+${size(f.excess)}`) : f.fit === "ok" ? el("span", { class: "ok" }, L("OK")) : "";
+  const fileRow = (f) => {
+    const name = f.path.slice(f.path.lastIndexOf("/") + 1);
+    const tech = f.analysed ? [f.res, f.vcodec, f.acodec, f.duration ? mfDur(f.duration) : ""] : [f.error ? L("Illisible") : L("Pas encore analysé")];
+    return el("li", { class: "mf-ep" }, el("b", { class: "mf-ep-n" }, f.episode != null ? "E" + String(f.episode).padStart(2, "0") : "—"),
+      el("span", { class: "mf-ep-f", title: f.path }, name),
+      ...tech.map((t) => el("span", { class: "mf-ep-t" }, t || "")),
+      el("span", { class: "mf-ep-s" }, f.size ? size(f.size) : ""), el("span", { class: "mf-ep-fit" }, fitCell(f)),
+      el("span", { class: "mf-ep-m" }, (f.analysed ? [f.res, f.acodec, f.duration ? mfDur(f.duration) : ""] : tech).filter(Boolean).join(" · "),
+        f.fit === "over" ? [" · ", fitCell(f)] : ""));
+  };
+  if (!series) {
+    $("#mf-unfold").hidden = true;
+    return $("#mf-files-body").replaceChildren(el("ul", { class: "mf-eps" }, ...m.files.map(fileRow)));
+  }
+  const keys = m.seasons.map((x) => String(x.season));
+  const all = keys.every((k) => MF.open.has(k));
+  $("#mf-unfold").hidden = m.seasons.length < 2;
+  $("#mf-unfold").textContent = all ? L("Tout replier") : L("Tout déplier");
+  $("#mf-unfold").onclick = () => { for (const k of keys) { if (all) MF.open.delete(k); else MF.open.add(k); } mfFiles(d); };
+  $("#mf-files-body").replaceChildren(...m.seasons.map((x) => {
+    const k = String(x.season), open = MF.open.has(k), id = "mf-s-" + (x.season ?? "x");
+    const fit = x.over ? el("span", { class: "warn" }, nt(x.over, "{n} trop gros", "{n} trop gros")) : x.judged ? el("span", { class: "ok" }, L("Dans la cible")) : "";
+    const cells = [x.res, x.vcodec, x.acodec, x.version ? stLabel(x.version) : ""];
+    return el("div", { class: "mf-season" },
+      el("button", { type: "button", class: "mf-srow", "aria-expanded": String(open), "aria-controls": id,
+        onclick: () => { if (open) MF.open.delete(k); else MF.open.add(k); mfFiles(d); } },
+        el("span", { class: "mf-chev", "aria-hidden": "true" }, open ? "▾" : "▸"),
+        el("span", { class: "mf-sname" }, el("b", {}, mfSeason(x.season)), el("span", { class: "muted" }, " · " + nt(x.files, "{n} ép.", "{n} ép."))),
+        ...cells.map((c) => el("span", { class: "mf-ep-t" }, c || "")), el("span", { class: "mf-ep-s" }, size(x.size)), el("span", { class: "mf-sfit" }, fit),
+        el("span", { class: "mf-ep-m" }, cells.filter(Boolean).join(" · "), fit ? [" · ", fit.cloneNode(true)] : "")),
+      open ? el("ul", { class: "mf-eps", id }, ...m.files.filter((f) => f.season === x.season).map(fileRow)) : "");
+  }));
+}
+$("#mf-copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(MF.path); toast(L("Chemin copié"), true); }
+  catch { const r = document.createRange(); r.selectNodeContents($("#mf-path")); getSelection()?.removeAllRanges(); getSelection()?.addRange(r); }
+});
 async function openMedia(id, push = true) {
   const d = await api("/api/items/" + id);
+  if (MF.id !== id) MF.open.clear();
   MF.id = id;
   const dlg = /** @type {HTMLDialogElement} */ ($("#media"));
   if (!dlg.open) MF.opener = document.activeElement;
   const img = `/api/emby-image/${d.id}?w=400`;
   $("#mf-bg").src = img; $("#mf-poster").src = img; $("#mf-poster").alt = L`Affiche actuelle : ${d.display}`;
   $("#mf-title").textContent = d.display;
-  $("#mf-meta").textContent = [d.year, KIND[d.type] && KIND[d.type][0].toUpperCase() + KIND[d.type].slice(1), d.library].filter(Boolean).join(" · ");
-  const q = quality(d).map((k) => ({ DV: "Dolby Vision", ATMOS: "Atmos" })[k] || k);
+  const m = d.media, sum = m?.summary, series = d.type === "Series";
+  const added = d.added ? new Date(d.added).toLocaleDateString(LOCALE, { dateStyle: "long" }) : "";
+  const nSeasons = (m?.seasons || []).filter((x) => x.season != null).length;
+  $("#mf-meta").textContent = [d.year, KIND[d.type] && KIND[d.type][0].toUpperCase() + KIND[d.type].slice(1), d.library,
+    series && nSeasons ? nt(nSeasons, "{n} saison", "{n} saisons") : "", series && m?.files.length ? nt(m.files.length, "{n} épisode", "{n} épisodes") : "",
+    !series && sum?.duration ? mfDur(sum.duration) : "", added ? L`ajouté le ${added}` : ""].filter(Boolean).join(" · ");
   $("#mf-tags").replaceChildren(
     el("span", { class: "chip st st-" + d.status }, el("span", { class: "dot", "aria-hidden": "true" }), STATUS[d.status][0].toUpperCase() + STATUS[d.status].slice(1)),
-    ...q.map((k) => el("span", { class: "chip" }, k)),
     d.new ? el("span", { class: "chip" }, L("Nouveau")) : "",
     !d.has_primary ? el("span", { class: "chip" }, L("Sans affiche")) : "");
+  $("#mf-chips").replaceChildren(...mfChips(d));
   const tm = { Movie: "movie", Series: "tv", BoxSet: "collection" }[d.type];
   $("#mf-tmdb").hidden = !(d.tmdb && tm);
   if (d.tmdb && tm) $("#mf-tmdb").href = `https://www.themoviedb.org/${tm}/${d.tmdb}`;
-  const row = (k, v) => v ? [el("dt", {}, k), el("dd", {}, v)] : [];
-  const added = d.added ? new Date(d.added).toLocaleDateString(LOCALE, { dateStyle: "long" }) : "";
-  $("#mf-file").replaceChildren(...row(L("Médiathèque"), d.library), ...row(L("Ajouté le"), added),
-    ...row(L("Qualité"), q.join(", ")), ...row(L("Dossier"), d.path), ...row(L("Affiche écrite dans"),
-      d.target?.api_only ? L`Envoyée à ${SRV}` : d.target?.dir ? `${d.target.dir}/${d.target.file}` : d.target?.error || ""));
-  const notes = [
+  const ln = d.links || {};
+  $("#mf-srv").hidden = !ln.server;
+  if (ln.server) { $("#mf-srv").href = ln.server.url; $("#mf-srv").textContent = ln.server.name; }
+  $("#mf-seerr").hidden = !ln.seerr;
+  if (ln.seerr) $("#mf-seerr").href = ln.seerr;
+  // Fichier (film : le fichier ; série : son dossier) en pleine largeur
+  const one = !series && m?.files.length === 1 ? m.files[0].path : "", path = one || d.path || "";
+  $("#mf-pathbar").hidden = !path;
+  $("#mf-path-k").textContent = one || (!series && d.type === "Movie" && /\.\w{2,4}$/.test(path)) ? L("Fichier") : L("Dossier");
+  const cut = path.lastIndexOf("/") + 1;
+  $("#mf-path").replaceChildren(el("span", { class: "mf-dir" }, path.slice(0, cut)), el("b", {}, path.slice(cut)));
+  MF.path = path;
+  mfTiles(d);
+  $("#mf-state").replaceChildren(el("ul", { class: "mf-notes" }, ...[
     d.applied_count ? nt(d.applied_count, "{n} affiche posée par Postero", "{n} affiches posées par Postero") : L("Aucune affiche posée par Postero"),
     d.status === "redhead" ? nt(d.redhead.length, "{n} affiche importée correspond", "{n} affiches importées correspondent") : "",
     d.repose ? L("À reposer : le serveur a remplacé l'affiche") : "",
     d.badges_redo ? L("Badges à refaire : la qualité a changé") : "",
-  ].filter(Boolean);
-  $("#mf-state").replaceChildren(el("ul", { class: "mf-notes" }, ...notes.map((t) => el("li", {}, t))));
+  ].filter(Boolean).map((t) => el("li", {}, t))),
+    el("p", { class: "mf-where" }, el("span", { class: "muted" }, L("Écrite dans")), " ",
+      d.target?.api_only ? L`Envoyée à ${SRV}` : d.target?.dir ? el("code", {}, `${d.target.dir}/${d.target.file}`) : d.target?.error || "—"));
+  mfFiles(d);
   $("#mf-seasons").hidden = true;
   renderMediaTags(d);
   $("#mf-hist").replaceChildren(el("li", { class: "muted" }, L("Chargement…")));

@@ -1,5 +1,6 @@
 """Routes : scan, liste et fiche des titres, propositions des sources (TMDB, ThePosterDB, Fanart.tv)."""
 import io
+import urllib.parse
 from typing import Literal
 
 import httpx
@@ -256,7 +257,24 @@ def item_detail(item_id: str):
            "url": f"{cfg[a['service'] + '_url']}/{'movie' if a['service'] == 'radarr' else 'series'}/{a['slug']}"} if a else None
     return {**it, "arr": arr, "display": _display(it), "status": s, "redhead": matches, "target": target,
             "applied_count": len(db.active_history(item_id)), "badges_redo": redo,
-            "repose": repose_state({item_id: it}).get(item_id)}
+            "repose": repose_state({item_id: it}).get(item_id), "links": _links(it, cfg),
+            "media": stats.media_files(it, cfg)}
+
+
+def _links(it: dict, cfg: dict) -> dict:
+    """Liens de la fiche vers le titre dans le serveur multimédia (son identifiant est lu au scan) et dans Seerr."""
+    out = {}
+    base, sid, kind = (cfg.get("emby_url") or "").rstrip("/"), db.meta_get("server_id"), config.server_kind(cfg.get("server_kind"))
+    if base and sid:
+        iid = urllib.parse.quote(str(it["id"]), safe="")
+        out["server"] = {"name": config.server_name(cfg), "url": (
+            f"{base}/web/index.html#!/server/{sid}/details?key=%2Flibrary%2Fmetadata%2F{iid}" if kind == "plex"
+            else f"{base}/web/#/details?id={iid}&serverId={sid}" if kind == "jellyfin"
+            else f"{base}/web/index.html#!/item?id={iid}&serverId={sid}")}
+    seerr, tmdb = (cfg.get("seerr_url") or "").rstrip("/"), it.get("tmdb")
+    if seerr and cfg.get("seerr_key") and str(tmdb or "").isdigit() and it["type"] in ("Movie", "Series"):
+        out["seerr"] = f"{seerr}/{'movie' if it['type'] == 'Movie' else 'tv'}/{int(tmdb)}"
+    return out
 
 
 @router.get("/api/items/{item_id}/neighbors")

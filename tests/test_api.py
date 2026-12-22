@@ -2519,6 +2519,28 @@ def test_statistiques_et_analyse_des_fichiers(env, monkeypatch):
     assert d["items"][0]["tags"] is None and d["items"][0]["platforms"] is None  # ni Radarr, ni Sonarr, ni offre lue
     assert [i["id"] for i in client.get("/api/items?sort=alpha").json()["items"]] == ["10", "20"]
     assert client.get("/api/items/10/neighbors?sort=size").json()["prev"]["id"] == "20"
+    # Fiche du média : chaque fichier, par saison et épisode ; le résumé de la série et de chaque saison
+    m = client.get("/api/items/20").json()["media"]
+    assert [(f["season"], f["episode"], f["size"], f["res"]) for f in m["files"]] == [(1, 1, 300, "1080p"), (1, 2, 600, "1080p")]
+    assert (m["summary"]["count"], m["summary"]["size"], m["summary"]["version"], m["summary"]["hdr"]) == (2, 900, "VO", "SDR")
+    assert [(s["season"], s["files"], s["size"], s["acodec"]) for s in m["seasons"]] == [(1, 2, 900, "AAC")]
+    f = client.get("/api/items/10").json()["media"]
+    assert f["seasons"] == [] and f["files"][0]["langs"] == ["en", "fr"] and f["summary"]["res_other"] == []
+    assert stats.season_episode("/tv/Show/Saison 3/Show - 3x01.mkv") == (3, None)
+    assert stats.season_episode("/tv/Show/Specials/Show.S00E04.mkv") == (0, 4)
+    assert client.get("/api/items/21").json()["media"] is None  # une saison : la fiche de sa série
+    # Liens de la fiche : le serveur multimédia (identifiant lu au scan), Seerr (avec sa clé)
+    db.meta_set("server_id", None)
+    config.save({**config.load(), "server_kind": "emby"})
+    assert client.get("/api/items/10").json()["links"] == {}
+    db.meta_set("server_id", "srv1")
+    config.save({**config.load(), "seerr_url": "http://seerr.lan:5055/", "seerr_key": "s"})
+    ln = client.get("/api/items/10").json()["links"]
+    assert ln["server"]["url"].endswith("/web/index.html#!/item?id=10&serverId=srv1") and ln["server"]["name"] == "Emby"
+    assert ln["seerr"] == "http://seerr.lan:5055/movie/438631"
+    config.save({**config.load(), "server_kind": "plex"})
+    assert "/details?key=%2Flibrary%2Fmetadata%2F10" in client.get("/api/items/10").json()["links"]["server"]["url"]
+    config.save({**config.load(), "server_kind": "emby", "seerr_url": "", "seerr_key": ""})
     # Un dossier absent (partage non monté) : ses fichiers déjà lus sont gardés
     monkeypatch.setattr(analysis, "_local", lambda it, cfg: str(tmp / "absent") if it["type"] == "Series" else it["path"])
     assert analysis.run()["missing"] == 1 and stats.overview("Series")["files"] == 2
