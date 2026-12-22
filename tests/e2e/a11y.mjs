@@ -1,4 +1,5 @@
-// Parcours de bout en bout avec axe-core : création du compte (premier démarrage), connexion, grille, fiche, Lot et
+// Parcours de bout en bout avec axe-core : création du compte (premier démarrage), connexion, accueil, menu, grille,
+// éditeur, fiche d'un média, Lot et
 // chaque partie des Réglages, sur ordinateur et sur iPhone 16, en thème clair et sombre, en français et en anglais
 // (langue du navigateur).
 // « node a11y.mjs setup » : seulement la page du premier démarrage, puis création du compte (E2E_USER, E2E_PW). Échoue sur toute violation WCAG 2.2 AA (et bonne pratique grave), sur une
@@ -56,10 +57,27 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.fill("#login-pw [name=user]", USER);
     await page.fill("#login-pw [name=password]", PW);
     await page.click("#login-pw button[type=submit]");
+    await page.waitForSelector("#tab-home .h-tile");  // « / » : l'accueil
+    await audit(page, `${tag}, accueil`);
+    const menu = async (sel) => {  // téléphone : le menu s'ouvre par ☰
+      if (dev !== "ordinateur") { await page.click("#menu-open"); await page.waitForSelector("body.menu-open"); }
+      await visible(page, sel).click();
+    };
+    if (dev !== "ordinateur") {
+      await page.click("#menu-open");
+      await page.waitForSelector("body.menu-open");
+      await page.waitForTimeout(300);
+      await audit(page, `${tag}, menu`);
+      await page.keyboard.press("Escape");
+      if ((await focused(page)).id !== "menu-open") problems.push(`${tag} : Échap ne rend pas le focus au bouton du menu`);
+    }
+    await menu("[data-list=todo]");
     await page.waitForSelector("#grid .tile:not(.skel)");
     await audit(page, `${tag}, grille`);
 
     if (dev === "ordinateur") {  // clavier seul : évitement, fiche, retour à la vignette
+      await page.goto(BASE + "/?status=todo");
+      await page.waitForSelector("#grid .tile:not(.skel)");
       await page.keyboard.press("Tab");
       if ((await focused(page)).cls !== "skip") problems.push(`${tag} : le premier Tab ne va pas au lien d'évitement`);
       await page.keyboard.press("Enter");
@@ -78,16 +96,28 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
       await audit(page, `${tag}, fiche`);
     }
 
+    // Fiche d'un média : depuis la Médiathèque (Films), focus sur son titre, Échap la ferme.
+    await page.goto(BASE + "/");
+    await menu("[data-list=Movie]");
+    await page.waitForSelector("#grid .tile:not(.skel)");
+    await page.locator("#grid .tile:not(.skel)").first().click();
+    await page.waitForSelector("#media[open]");
+    await page.waitForTimeout(300);
+    if ((await focused(page)).id !== "mf-title") problems.push(`${tag} : la fiche du média ouverte n'a pas le focus`);
+    await audit(page, `${tag}, fiche du média`);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("#media:not([open])", { state: "attached" });
+
     await page.goto(BASE + "/?status=all&badges=1");  // panneau des badges de qualité à refaire
     await page.waitForSelector("#badges-panel:not([hidden])");
     await audit(page, `${tag}, badges à refaire`);
 
     await page.goto(BASE + "/");
-    await visible(page, "[data-tab=lot]").click();
+    await menu("[data-tab=lot]");
     await audit(page, `${tag}, Lot`);
     for (const part of ["set-emby", "set-sources", "set-look", "set-models", "account", "backups", "set-about"]) {
       await page.goto(BASE + "/");
-      await visible(page, "[data-tab=settings]").click();
+      await menu("[data-tab=settings]");
       await page.waitForTimeout(200);
       await visible(page, `[data-go=${part}]`).click();
       await audit(page, `${tag}, Réglages ${part}`);

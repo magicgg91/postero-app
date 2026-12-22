@@ -1,7 +1,9 @@
 # Postero
 
-Outil auto-hébergé (Docker) pour changer les affiches de vos films, séries, saisons et collections Emby, Jellyfin ou Plex.
+Outil auto-hébergé (Docker) pour gérer votre médiathèque Emby, Jellyfin ou Plex, à commencer par les affiches de vos films, séries, saisons et collections.
 
+- Un accueil fait le point : nombre de films et de séries, affiches à remplacer ou à reposer, évolution sur 12 mois.
+- Chaque média a sa fiche : affiche, qualité, fichier, saisons et historique.
 - Choisissez une affiche venant de TMDB, de Fanart.tv ou de ThePosterDB, ou utilisez vos propres images.
 - Ajoutez si besoin des retouches : texte, logo, cadre, dégradé, numéro de saison ou badges de qualité.
 - Remplissez toute une médiathèque d'un coup : Postero propose une affiche par titre, vous cochez celles à poser.
