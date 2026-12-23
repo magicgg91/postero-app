@@ -198,7 +198,7 @@ hqIn.addEventListener("blur", () => setTimeout(() => hqSync(), 150));  // champ 
 // Téléphone et tablette : barre du bas (maquette du 23 décembre 2026, choix de Guillaume) : 5 pages choisies, puis
 // « Plus », une feuille avec les autres pages et « Modifier la barre ». Le menu, caché, reste la source : entrées
 // montrées, page en cours et nombres ; un clic sur la barre est un clic sur son entrée du menu.
-const TB = { pages: /** @type {string[] | null} */ (null), edit: false, raf: 0, went: false };
+const TB = { pages: /** @type {string[] | null} */ (null), edit: false, raf: 0, went: false, sig: "" };
 const TB_MAX = 5;
 const TB_DEFAULT = ["home", "lib", "posters", "activity", "search", "stats", "reco", "collections", "history", "health", "settings"];
 const TB_BADGE = new Set(["activity", "health"]);  // pastilles : ce qui demande de l'attention, pas le nombre de titres
@@ -224,11 +224,16 @@ function tbItem(b, cls) {
 function renderTabbar() {
   const bar = tbBar(), keys = new Set(bar.map(tbKey));
   const more = tbShown().filter((b) => !keys.has(tbKey(b)));
+  // Redessinée seulement si elle change : les nombres du menu se rafraîchissent souvent, un appui ne doit pas se perdre.
+  const sig = JSON.stringify([...bar, ...more].map((b) => [tbKey(b), keys.has(tbKey(b)), tbLabel(b), b.querySelector(".n")?.textContent || "",
+    b.getAttribute("aria-current")]));
+  if (sig === TB.sig) return;
+  TB.sig = sig;
+  if ($("#tb-more").open) renderTbMore();
   const dots = svgPath("M5 12h.01M12 12h.01M19 12h.01");
   $("#tabbar").replaceChildren(...bar.map((b) => tbItem(b, "tb-b")),
     el("button", { type: "button", id: "tb-more-open", class: "tb-b" + (more.some((b) => b.getAttribute("aria-current")) ? " on" : ""),
       "aria-haspopup": "dialog", onclick: openTbMore }, dots, el("span", { class: "tb-l" }, L("Plus"))));
-  if ($("#tb-more").open) renderTbMore();
 }
 new MutationObserver(() => { cancelAnimationFrame(TB.raf); TB.raf = requestAnimationFrame(renderTabbar); })
   .observe($("#nav"), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "aria-current"] });
