@@ -388,7 +388,9 @@ class Arr:
                         "score": r.get("customFormatScore"),
                         "protocol": r.get("protocol") or "", "rejected": bool(r.get("rejected")),
                         "rank": float(w) if isinstance(w, (int, float)) else float(i),
-                        "reasons": [str(x) for x in r.get("rejections") or []][:4]})
+                        "reasons": [str(x) for x in r.get("rejections") or []][:4],
+                        "full_season": bool(r.get("fullSeason")),
+                        "episodes": [int(x) for x in r.get("episodeNumbers") or [] if isinstance(x, int)][:60]})
         return out
 
     def grab(self, guid: str, indexer_id: int) -> None:

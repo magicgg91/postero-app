@@ -2071,7 +2071,6 @@
   "Saisons à demander": "Seasons to request",
   "TMDB {0}": "TMDB {0}",
   "Titre d'un film ou d'une série": "Title of a movie or series",
-  "Tous les indexeurs": "All indexers",
   "Télécharger {0}": "Download {0}",
   "Voir la fiche": "Open the page",
   "demandée": "requested",
@@ -2178,7 +2177,9 @@
   "{0} Mb/s": "{0} Mb/s",
   "Choisir une sortie pour {0}": "Choose a release for {0}",
   "Recherche manuelle : choisir une sortie": "Manual search: choose a release",
-  "Choisir…": "Choose…"
+  "Choisir…": "Choose…",
+  "Saison entière": "Full season",
+  "Tous les indexeurs": "All indexers"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

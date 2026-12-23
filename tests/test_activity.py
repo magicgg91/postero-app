@@ -193,6 +193,9 @@ def test_ajout_sorties_suivi_diagnostic(stack):
     assert [x["guid"] for x in rel["items"]] == ["s-2", "s-1"] and rel["accepted"] == 2 and rel["by"] == "Sonarr"
     assert rel["items"][1]["languages"] == ["French", "English"] and rel["items"][0]["score"] == 120 and "rank" not in rel["items"][0]
     assert s.state["release_q"][-1] == ("sonarr", {"seriesId": "10", "seasonNumber": "2"})
+    assert rel["seasons"] == [1, 2] and rel["season"] == 2 and rel["items"][0]["full_season"] is True
+    rel = client.get("/api/activity/releases?instance=sonarr&arr_id=10").json()  # sans saison : la plus récente
+    assert rel["season"] == 2 and s.state["release_q"][-1] == ("sonarr", {"seriesId": "10", "seasonNumber": "2"})
     client.get("/api/activity/releases?instance=sonarr&arr_id=10&season=2&episode=5")
     assert s.state["release_q"][-1] == ("sonarr", {"episodeId": "101"})
     assert client.get("/api/activity/releases?instance=sonarr&arr_id=10&season=2&episode=9").status_code == 400

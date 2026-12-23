@@ -7251,48 +7251,89 @@ function acFiche(d) {
 const ARR_LANG = { French: "fr", English: "en", German: "de", Spanish: "es", Italian: "it", Portuguese: "pt", Dutch: "nl", Japanese: "ja",
   Korean: "ko", Chinese: "zh", Russian: "ru", Polish: "pl", Swedish: "sv", Danish: "da", Norwegian: "no", Finnish: "fi", Turkish: "tr",
   Czech: "cs", Hungarian: "hu" };
-const REL_SORT = [["profile", "Selon le profil"], ["size", "Taille"], ["seeders", "Sources"], ["age", "Plus récentes"]];
+const REL_SORT = [["profile", "Selon le profil"], ["size", "Taille"], ["seeders", "Sources"], ["age", "Plus récentes"], ["score", "Score"], ["quality", "Qualité"], ["indexer", "Indexeur"]];
+// Fenêtre « Sorties » (recherche manuelle). Retour du 23 décembre 2026 : plus large, boutons Saison 1, Saison 2…,
+// filtres (acceptées, saison entière ou épisodes, qualité, langue, indexeur) et colonnes triables.
 /** @param {{season?: number|null, episode?: number|null}} [scope] */
 async function acReleases(iid, aid, d, scope = {}) {
   const series = d.type === "Series";
-  let season = scope.season ?? null;
-  const episode = scope.episode ?? null;
-  if (series && season == null) {
-    const ss = (await api(`/api/items/${d.id}/seasons`)).map((x) => x.season).filter((x) => x != null && x > 0);
-    season = ss.length ? Math.max(...ss) : 1;
-  }
-  const what = !series ? d.display : episode != null ? `${d.display} · ${mfSeason(season)} · ${L`épisode ${episode}`}` : `${d.display} · ${mfSeason(season)}`;
-  const st = { show: "all", q: "", sort: "profile" };
-  acOpen(L`Sorties : ${what}`, L("Recherche auprès des indexeurs… (jusqu'à une minute)"), null, [el("button", { type: "button", onclick: acClose }, L("Fermer"))]);
+  const st = { show: "all", pack: "", q: "", lang: "", ix: "", sort: "profile", desc: true, season: scope.season ?? null, episode: scope.episode ?? null };
+  acOpen(L`Sorties : ${d.display}`, L("Recherche auprès des indexeurs… (jusqu'à une minute)"), null, [el("button", { type: "button", onclick: acClose }, L("Fermer"))]);
   acDlg.classList.add("ac-wide");
-  const q = series ? `&season=${season}${episode != null ? "&episode=" + episode : ""}` : "";
-  const r = await api(`/api/activity/releases?instance=${encodeURIComponent(iid)}&arr_id=${aid}${q}`);
-  if (!acDlg.open) return;
-  const rej = r.items.length - r.accepted;
+  let r = null, seq = 0, known = [];
+  const load = async () => {
+    const n = ++seq;
+    r = null;
+    draw();
+    const q = series ? (st.season != null ? `&season=${st.season}` : "") + (st.episode != null ? "&episode=" + st.episode : "") : "";
+    const res = await api(`/api/activity/releases?instance=${encodeURIComponent(iid)}&arr_id=${aid}${q}`);
+    if (!acDlg.open || n !== seq) return;
+    r = res;
+    if (series) { st.season = res.season; known = res.seasons || []; }
+    draw();
+  };
   const grab = (x) => el("button", { type: "button", class: "small" + (x.rejected ? "" : " primary"), onclick: guard(async () => {
     if (x.rejected && !await acConfirm(L`Télécharger ${x.title} ?`, L`${r.by} l'a refusée : ${x.reasons.join(" · ")}`, L("Télécharger"))) return;
     await api("/api/activity/grab", { json: { instance: iid, guid: x.guid, indexer_id: x.indexer_id, title: x.title } });
     acClose(); toast(L`Envoyé au téléchargement : ${x.title}`, true);
   }) }, L("Télécharger"));
   const age = (x) => x.age == null ? "" : x.age < 1 ? L("aujourd'hui") : x.age < 365 ? L`${x.age} j` : nt(Math.floor(x.age / 365), "{n} an", "{n} ans");
-  const langs = (x) => x.languages.length ? x.languages.map((l) => (ARR_LANG[l] && LANG_NAMES[ARR_LANG[l]]) || l).join(", ") : "";
+  const lname = (l) => (ARR_LANG[l] && LANG_NAMES[ARR_LANG[l]]) || l;
+  const langs = (x) => x.languages.map(lname).join(", ");
   const score = (x) => x.score ? (x.score > 0 ? "+" : "") + fmtN(x.score) : "";
   const why = (x) => x.rejected && x.reasons.length ? el("div", { class: "rel-why" }, x.reasons.join(" · ")) : "";
+  const isPack = (x) => x.full_season || (x.episodes || []).length > 1;
+  const KEY = { size: (x) => x.size, seeders: (x) => x.seeders || 0, age: (x) => -(x.age ?? 1e9), score: (x) => x.score || 0,
+    quality: (x) => x.quality || "", indexer: (x) => x.indexer || "" };
+  // un clic sur un filtre le choisit, un second l'enlève
+  const chip = (label, on, set, n) => el("button", { type: "button", class: "ac-fb", "aria-pressed": String(on), onclick: () => { set(); draw(); } }, label,
+    n != null ? el("span", { class: "ac-n" }, fmtN(n)) : "");
+  const pickSel = (label, all, val, opts, set) => opts.length > 1 ? el("select", { "aria-label": label, onchange: (e) => { set(e.target.value); draw(); } },
+    el("option", { value: "" }, all), ...opts.map(([v, t]) => el("option", { value: v, selected: val === v }, t))) : "";
   const draw = () => {
-    let items = r.items.filter((x) => (st.show === "all" || (st.show === "ok") !== x.rejected) && (!st.q || x.quality === st.q));
-    const by = { size: (x) => -x.size, seeders: (x) => -(x.seeders || 0), age: (x) => x.age ?? 1e9 }[st.sort];
-    if (by) items = [...items].sort((a, b) => by(a) - by(b));
-    const quals = [...new Set(r.items.map((x) => x.quality).filter(Boolean))];
-    const seg = el("div", { class: "seg", role: "group", "aria-label": L("Sorties à montrer") }, ...[["ok", L("Acceptées"), r.accepted], ["rej", L("Refusées"), rej], ["all", L("Toutes"), r.items.length]]
-      .map(([k, t, n]) => el("button", { type: "button", "aria-pressed": String(st.show === k), onclick: () => { st.show = k; draw(); } }, t, el("span", { class: "ac-n" }, fmtN(n)))));
-    const qsel = el("select", { "aria-label": L("Qualité"), onchange: (e) => { st.q = e.target.value; draw(); } },
-      el("option", { value: "" }, L("Toutes les qualités")), ...quals.map((x) => el("option", { value: x, selected: st.q === x }, x)));
-    const ssel = el("select", { "aria-label": L("Trier"), onchange: (e) => { st.sort = e.target.value; draw(); } },
-      ...REL_SORT.map(([k, t]) => el("option", { value: k, selected: st.sort === k }, L(t))));
-    const list = !items.length ? el("p", { class: "muted" }, r.items.length ? L("Aucune sortie pour ce filtre.") : L("Aucune sortie trouvée."))
+    const where = !series ? "" : st.episode != null ? `${mfSeason(st.season)} · ${L`épisode ${st.episode}`}` : st.season != null ? mfSeason(st.season) : "";
+    $("#ac-dlg-title").textContent = L`Sorties : ${where ? `${d.display} · ${where}` : d.display}`;
+    const seasons = known.length > 1 ? el("div", { class: "rel-seasons", role: "group", "aria-label": L("Saisons") }, ...known.map((n) =>
+      el("button", { type: "button", class: "ac-fb", "aria-pressed": String(st.season === n && st.episode == null), onclick: () => {
+        st.season = n; st.episode = null; st.pack = ""; guard(load)(); } }, mfSeason(n)))) : "";
+    if (!r) {
+      $("#ac-dlg-sub").textContent = L("Recherche auprès des indexeurs… (jusqu'à une minute)");
+      $("#ac-dlg-body").replaceChildren(seasons, el("p", { class: "muted rel-empty" }, L("Recherche auprès des indexeurs… (jusqu'à une minute)")));
+      return;
+    }
+    const base = r.items.filter((x) => (!st.q || x.quality === st.q) && (!st.lang || x.languages.includes(st.lang)) && (!st.ix || x.indexer === st.ix)
+      && (!st.pack || (st.pack === "pack") === isPack(x)));
+    const rej = base.filter((x) => x.rejected).length;
+    let items = base.filter((x) => st.show === "all" || (st.show === "ok") !== x.rejected);
+    const k = KEY[st.sort];
+    if (k) items = [...items].sort((a, b) => { const va = k(a), vb = k(b); const c = typeof va === "string" ? va.localeCompare(vb) : va - vb; return st.desc ? -c : c; });
+    const uniq = (f) => [...new Set(r.items.flatMap(f).filter(Boolean))].sort();
+    const packs = series && st.episode == null ? r.items.filter(isPack).length : 0;
+    const filters = el("div", { class: "rel-bar" },
+      el("div", { class: "rel-chips", role: "group", "aria-label": L("Sorties à montrer") },
+        chip(L("Acceptées"), st.show === "ok", () => { st.show = st.show === "ok" ? "all" : "ok"; }, base.length - rej),
+        chip(L("Refusées"), st.show === "rej", () => { st.show = st.show === "rej" ? "all" : "rej"; }, rej),
+        packs && packs < r.items.length ? chip(L("Saison entière"), st.pack === "pack", () => { st.pack = st.pack === "pack" ? "" : "pack"; }, packs) : "",
+        packs && packs < r.items.length ? chip(L("Épisodes"), st.pack === "ep", () => { st.pack = st.pack === "ep" ? "" : "ep"; }, r.items.length - packs) : ""),
+      el("span", { class: "sp" }),
+      pickSel(L("Qualité"), L("Qualité"), st.q, uniq((x) => [x.quality]).map((v) => [v, v]), (v) => { st.q = v; }),
+      pickSel(L("Langue"), L("Langue"), st.lang, uniq((x) => x.languages).map((v) => [v, lname(v)]), (v) => { st.lang = v; }),
+      pickSel(L("Indexeur"), L("Indexeur"), st.ix, uniq((x) => [x.indexer]).map((v) => [v, v]), (v) => { st.ix = v; }),
+      el("select", { class: "rel-sort", "aria-label": L("Trier"), onchange: (e) => { st.sort = e.target.value; st.desc = !["quality", "indexer"].includes(st.sort); draw(); } },
+        ...REL_SORT.map(([v, t]) => el("option", { value: v, selected: st.sort === v }, L(t)))));
+    // en-têtes triables : un clic trie, un second inverse ; « Sortie » revient à l'ordre du profil
+    const th = (label, key, cls = "") => {
+      const on = st.sort === key, dir = on && key !== "profile" ? (st.desc ? "descending" : "ascending") : "none";
+      return el("th", { scope: "col", class: cls, "aria-sort": on ? (key === "profile" ? "other" : dir) : "none" },
+        el("button", { type: "button", class: "rel-sh" + (on ? " on" : ""), onclick: () => {
+          if (on && key !== "profile") st.desc = !st.desc; else { st.sort = key; st.desc = !["quality", "indexer"].includes(key); }
+          draw(); } }, label, on && key !== "profile" ? el("span", { "aria-hidden": "true" }, st.desc ? " ↓" : " ↑") : ""));
+    };
+    const list = !items.length ? el("p", { class: "muted rel-empty" }, r.items.length ? L("Aucune sortie pour ce filtre.") : L("Aucune sortie trouvée."))
       : el("div", { class: "rel-wrap" }, el("table", { class: "rel-t" },
-        el("thead", {}, el("tr", {}, ...[[L("Sortie")], [L("Qualité")], [L("Langues")], [L("Taille"), "r"], [L("Sources"), "r"], [L("Âge"), "r"], [L("Indexeur")], [L("Score"), "r"], [el("span", { class: "sr-only" }, L("Télécharger")), "r"]]
-          .map(([t, c]) => el("th", { scope: "col", class: c || "" }, t)))),
+        el("thead", {}, el("tr", {}, th(L("Sortie"), "profile"), th(L("Qualité"), "quality"), el("th", { scope: "col" }, L("Langues")),
+          th(L("Taille"), "size", "r"), th(L("Sources"), "seeders", "r"), th(L("Âge"), "age", "r"), th(L("Indexeur"), "indexer"), th(L("Score"), "score", "r"),
+          el("th", { scope: "col", class: "r" }, el("span", { class: "sr-only" }, L("Télécharger"))))),
         el("tbody", {}, ...items.map((x) => el("tr", { class: x.rejected ? "rej" : "" },
           el("td", { class: "rel-n" }, el("div", { class: "rel-tt" }, x.title), why(x),
             el("div", { class: "rel-m muted" }, [x.quality, size(x.size), langs(x)].filter(Boolean).join(" · ")),
@@ -7302,9 +7343,9 @@ async function acReleases(iid, aid, d, scope = {}) {
           el("td", { class: "r" }, age(x)), el("td", {}, x.indexer), el("td", { class: "r rel-sc" }, score(x)), el("td", { class: "r" }, grab(x)))))));
     $("#ac-dlg-sub").textContent = nt(r.total, "{n} sortie trouvée", "{n} sorties trouvées") + " · " + L`classées par ${r.by} selon le profil`;
     $("#ac-dlg-sub").hidden = false;
-    $("#ac-dlg-body").replaceChildren(el("div", { class: "rel-bar" }, seg, el("span", { class: "sp" }), quals.length > 1 ? qsel : "", ssel), list);
+    $("#ac-dlg-body").replaceChildren(seasons, filters, list);
   };
-  draw();
+  await load();
 }
 acDlg.addEventListener("close", () => acDlg.classList.remove("ac-wide"));
 async function acDiagnose(iid, aid, title) {

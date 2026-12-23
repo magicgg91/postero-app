@@ -2209,12 +2209,22 @@ button.ac-name:hover { text-decoration:underline; }
 .mf-find .ico { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:2; }
 .mf-eps.dl .mf-ep { grid-template-columns:40px minmax(0, 1fr) 54px 64px 120px 58px 64px 72px 96px; }
 .mf-eps.dl .mf-find { justify-self:end; }
-.ac-dlg.ac-wide { width:min(1180px, calc(100vw - 24px)); }
+.ac-dlg.ac-wide { width:min(1440px, calc(100vw - 24px)); }
 .ac-wide .ac-dlg-body { max-height:70vh; }
 .rel-bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
 .rel-bar .sp { flex:1; }
 .rel-bar select { height:38px; border-radius:10px; width:auto; }
 .rel-bar .seg button { white-space:nowrap; }
+.rel-chips, .rel-seasons { display:flex; gap:6px; flex-wrap:wrap; }
+.rel-seasons { margin-bottom:10px; flex:none; }
+.rel-bar, .rel-chips { flex:none; }
+.rel-bar .ac-n { margin-left:6px; font-weight:500; opacity:.75; }
+.rel-bar { margin-bottom:6px; }
+.rel-sh { all:unset; cursor:pointer; color:inherit; font:inherit; white-space:nowrap; border-radius:4px; }
+.rel-sh:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.rel-sh:hover, .rel-sh.on { color:var(--text); }
+.rel-t th.r .rel-sh { display:inline-block; }
+.rel-bar .rel-sort { display:none; }
 .rel-t { width:100%; border-collapse:collapse; font-size:13.5px; }
 .rel-t th { font-weight:600; color:var(--muted); text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
 .rel-t td { padding:9px 8px; border-bottom:1px solid var(--line); vertical-align:middle; }
@@ -2237,6 +2247,13 @@ button.ac-name:hover { text-decoration:underline; }
   .rel-m { display:block; }
   .rel-bar .sp { display:none; }
   .rel-bar select { flex:1 1 auto; min-width:0; padding-right:28px; }
+  .rel-bar .rel-sort { display:block; }
+  /* téléphone : saisons et filtres sur une ligne qui défile, listes deux par deux */
+  .rel-seasons, .rel-chips { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; margin-inline:-2px; padding:2px; }
+  .rel-seasons > *, .rel-chips > * { flex:none; }
+  .rel-bar { display:grid; grid-template-columns:1fr 1fr; }
+  .rel-bar .rel-chips { grid-column:1 / -1; }
+  .rel-bar select { width:100%; height:38px; font-size:15px; }
 }
 
 /* Rechercher (maquette 2 du 23 décembre 2026) : Titres et Trackers */

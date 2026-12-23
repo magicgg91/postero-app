@@ -97,7 +97,7 @@ def initial() -> dict:
                           "size": 14 << 30, "seeders": 40, "age": 3, "protocol": "torrent", "rejected": False, "rejections": [],
                           "languages": [{"id": 2, "name": "French"}, {"id": 1, "name": "English"}], "customFormatScore": 60,
                           "releaseWeight": 2, **_q("WEBDL-1080p")},
-                         {"guid": "s-2", "indexerId": 1, "indexer": "Tracker A", "title": "Severance.S02.FRENCH.1080p.WEB",
+                         {"guid": "s-2", "indexerId": 1, "indexer": "Tracker A", "title": "Severance.S02.FRENCH.1080p.WEB", "fullSeason": True,
                           "size": 18 << 30, "seeders": 300, "age": 5, "protocol": "torrent", "rejected": False, "rejections": [],
                           "languages": [{"id": 2, "name": "French"}], "customFormatScore": 120, "releaseWeight": 1,
                           **_q("WEBDL-1080p")}],
