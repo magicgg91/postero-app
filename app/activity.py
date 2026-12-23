@@ -6,6 +6,7 @@ Une couche par service (arr.py, transmission.py) ; ce module les réunit pour l'
 (mcp.py), qui appellent les mêmes fonctions. Un service qui ne répond pas n'empêche pas les autres : il est nommé
 dans « degraded ». Chaque écriture est notée au journal (sans clé ni mot de passe)."""
 import datetime as dt
+import re
 import threading
 import time
 
@@ -99,6 +100,17 @@ def _state(q: dict | None, t: dict | None) -> str:
     return "downloading" if q and q["progress"] < 1 else "blocked" if q else "done"
 
 
+def _pretty(name: str) -> str:
+    """Nom lisible d'un torrent : « Alien.Romulus.2024.2160p.UHD » → « Alien Romulus (2024) »."""
+    m = re.match(r"(.+?)[ ._(\[]+((?:19|20)\d\d)(?:[ ._)\]]|$)", name)
+    if m and m.group(1).strip(" ._-"):
+        return f"{m.group(1).replace('.', ' ').replace('_', ' ').strip(' -')} ({m.group(2)})"
+    m = re.match(r"(.+?)[ ._]+(S\d\d(?:E\d\d)?)", name, re.I)
+    if m:
+        return f"{m.group(1).replace('.', ' ').replace('_', ' ').strip(' -')} {m.group(2).upper()}"
+    return name
+
+
 def queue(cfg: dict | None = None) -> dict:
     """La file : téléchargements suivis par Radarr et Sonarr, réunis avec ceux du client (Transmission) par leur
     empreinte ; les torrents que personne ne suit (déjà importés, en partage) suivent."""
@@ -140,7 +152,7 @@ def queue(cfg: dict | None = None) -> dict:
     for h, t in torrents.items():
         if h in seen:
             continue
-        out.append({"id": f"t:{h}", "instance": "", "by": "Transmission", "title": t["name"], "release": t["name"],
+        out.append({"id": f"t:{h}", "instance": "", "by": "Transmission", "title": _pretty(t["name"]), "release": t["name"],
                     "quality": "", "size": t["size"], "progress": t["progress"], "rate": t["rate"],
                     "eta": t["eta"] if t["eta"] >= 0 else None, "timeleft": "", "ratio": t["ratio"], "hash": h,
                     "state": _state(None, t), "messages": [t["error"]] if t["error"] else [], "arr_id": None,

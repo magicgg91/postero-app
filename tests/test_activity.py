@@ -46,9 +46,9 @@ def test_file_reunit_arr_et_transmission(stack):
     dune = by["Dune : Deuxième partie"]
     assert (dune["state"], dune["progress"], dune["rate"], dune["eta"], dune["quality"]) == ("downloading", 0.72, 42 << 20, 480, "WEBDL-2160p")
     assert by["Severance S02E05"]["state"] == "downloading"
-    alien = by["Alien.Romulus.2024.2160p.UHD.BluRay"]  # importé, encore en partage : seul Transmission le suit
+    alien = by["Alien Romulus (2024)"]  # importé, encore en partage : seul Transmission le suit
     assert (alien["state"], alien["ratio"], alien["tracked"], alien["by"]) == ("seeding", 0.4, False, "Transmission")
-    assert by["Heat.1995.2160p.UHD.BluRay.DV"]["state"] == "done"
+    assert by["Heat (1995)"]["state"] == "done"
     # Pause d'un téléchargement, puis de tout ; reprise
     assert client.post("/api/activity/queue/pause", json={"id": dune["id"]}).json()["ok"]
     assert s.state["rpc"][-1] == ("torrent-stop", {"ids": ["aaaa1111"]})
@@ -70,9 +70,9 @@ def test_nettoyer_aperçu_puis_retrait(stack):
     client, s = stack
     s.state["transmission"]["torrents"][1]["error"], s.state["transmission"]["torrents"][1]["errorString"] = 3, "disque plein"
     plan = client.get("/api/activity/queue/clean").json()["items"]
-    assert {(p["title"], p["state"]) for p in plan} == {("Severance S02E05", "failed"), ("Heat.1995.2160p.UHD.BluRay.DV", "done")}
+    assert {(p["title"], p["state"]) for p in plan} == {("Severance S02E05", "failed"), ("Heat (1995)", "done")}
     r = client.post("/api/activity/queue/clean").json()
-    assert sorted(r["removed"]) == ["Heat.1995.2160p.UHD.BluRay.DV", "Severance S02E05"] and r["errors"] == []
+    assert sorted(r["removed"]) == ["Heat (1995)", "Severance S02E05"] and r["errors"] == []
     assert ("sonarr", 601, {"removeFromClient": "true", "blocklist": "true", "skipRedownload": "false"}) in s.state["queue_removed"]
 
 
