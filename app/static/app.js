@@ -4567,11 +4567,11 @@ function homeRing(key, title, vocab) {
   const o = HOME.stats, list = o?.rings?.[key] || [];
   if (!o) return homeTile({ label: L(title), n: 0, text: "…", go: () => setTab("stats") });
   if (!list.length || list.every((s) => s.key === "?" || s.key === "none")) return null;
-  const keep = ST.f, by = ST.by;
-  ST.f = {}; ST.by = "count";
+  const keep = ST.f;
+  ST.f = {};
   const slices = stSlices(list, key === "library" ? o.libraries : vocab, ST_ORDINAL.has(key));
   const svg = /** @type {Element} */ (donut(slices, L(title), key).cloneNode(true));  // sans les clics des Statistiques
-  ST.f = keep; ST.by = by;
+  ST.f = keep;
   svg.setAttribute("aria-hidden", "true"); svg.removeAttribute("role");
   return el("button", { type: "button", class: "h-tile h-ring", onclick: () => setTab("stats") }, el("span", { class: "h-lbl" }, L(title)),
     el("span", { class: "h-ring-b" }, svg, el("ul", { class: "h-ring-l" }, ...slices.slice(0, 4).map((s) => el("li", {},
@@ -5945,7 +5945,10 @@ $("#cx-forget").addEventListener("click", () => { if (cxSvc) guard(cxForget)(cxS
 // ajoute la valeur au filtre (un second clic la retire) ; les autres graphiques sont recalculés sur les titres
 // filtrés, le graphique filtré garde toutes ses valeurs, la choisie en avant. L'historique reste sur tout.
 // more : cartes en barres (Genres, Tags) dépliées par « Voir plus ».
-const ST = { kind: "all", by: localStorage.getItem("st-by") === "size" ? "size" : "count", range: 365, data: /** @type {any} */ (null), timer: 0, f: /** @type {Record<string, string[]>} */ ({}),
+// Mesure choisie graphique par graphique (retour du 23/12) : en nombre de titres par défaut, gardée sur l'appareil.
+const ST_BY = (() => { try { return JSON.parse(localStorage.getItem("postero.st-by") || "{}") || {}; } catch { return {}; } })();
+const stBy = (key) => ST_BY[key] === "size" && ST.data?.sized ? "size" : "count";
+const ST = { kind: "all", range: 365, data: /** @type {any} */ (null), timer: 0, f: /** @type {Record<string, string[]>} */ ({}),
   more: /** @type {Set<string>} */ (new Set()) };
 const ST_BARS_MAX = 6;  // lignes d'une carte en barres avant « Voir plus » (demande de Guillaume du 23 décembre 2026)
 const ST_LEVELS = ["5", "4", "3", "2", "1"];  // niveaux du score : couleurs du vert au rouge (--lv), pas la palette des séries
@@ -5982,9 +5985,23 @@ function stLabel(k, key = "") {
   return ({ other: L("Autres"), none: L("Aucune"), VO: L("VO seule") })[k] ?? k;
 }
 // Taille : 0 pour des titres de taille inconnue (ni fichiers analysés, ni Radarr ou Sonarr), pas « 1 ko »
-const stVal = (v) => ST.by === "size" ? (v ? size(v) : "—") : nt(v, "{n} titre", "{n} titres");
+const stVal = (v, by) => by === "size" ? (v ? size(v) : "—") : nt(v, "{n} titre", "{n} titres");
 // L'autre mesure d'une tranche, à côté de la mesure choisie (retour du 23/12 : le nombre de titres partout)
-const stOther = (s) => s.n == null ? "" : ST.by === "size" ? nt(s.n, "{n} titre", "{n} titres") : s.size ? size(s.size) : "";
+const stOther = (s, by) => s.n == null ? "" : by === "size" ? nt(s.n, "{n} titre", "{n} titres") : s.size ? size(s.size) : "";
+// Bascule Titres | Taille dans l'en-tête d'un graphique
+function stBySw(key, title) {
+  if (!ST.data?.sized) return "";  // aucune taille connue : en nombre de titres seulement
+  const by = stBy(key);
+  return el("div", { class: "seg st-mini st-bysw", role: "group", "aria-label": L`Mesure : ${title}` }, ...[["count", "Titres"], ["size", "Taille"]].map(([v, t]) =>
+    el("button", { type: "button", "aria-pressed": String(by === v),
+      onclick: () => { if (v === "count") delete ST_BY[key]; else ST_BY[key] = v; localStorage.setItem("postero.st-by", JSON.stringify(ST_BY)); renderStats(); } }, L(t))));
+}
+// Tranches d'un anneau dans la mesure du graphique : le serveur donne pour chacune le nombre de titres et la taille.
+function stMeasure(list, by) {
+  const vals = list.map((s) => ({ ...s, value: by === "size" ? s.size || 0 : s.n ?? s.value })).filter((s) => s.value > 0);
+  const total = vals.reduce((a, s) => a + s.value, 0) || 1;
+  return vals.map((s) => ({ ...s, pct: s.value / total }));
+}
 const pctTxt = (p) => p > 0 && p < 0.005 ? "< 1 %" : (p * 100).toLocaleString(LOCALE, { maximumFractionDigits: 0 }) + " %";
 const stOn = (key, v) => (ST.f[key] || []).includes(v);
 function stToggle(key, v) {
@@ -6008,7 +6025,7 @@ function stSlices(list, vocab, ordinal = false) {
   const rank = (s) => s.color === "var(--s-none)" ? 2 : s.key === "other" ? 1 : 0;
   return out.sort((a, b) => rank(a) - rank(b) || (ordinal ? vocab.indexOf(a.key) - vocab.indexOf(b.key) : b.value - a.value));
 }
-function donut(slices, title, key) {
+function donut(slices, title, key, by = "count") {
   const NS = "http://www.w3.org/2000/svg", R = 40, C = 2 * Math.PI * R, GAP = slices.length > 1 ? 1.2 : 0;
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "0 0 100 100");
@@ -6025,7 +6042,7 @@ function donut(slices, title, key) {
     if (filtered && !stOn(key, s.key)) c.classList.add("off");
     if (!s.group) { c.classList.add("pick"); c.addEventListener("click", () => stToggle(key, s.key)); }
     const t = document.createElementNS(NS, "title");
-    t.textContent = `${stLabel(s.key, key)} : ${[stVal(s.value), stOther(s)].filter(Boolean).join(" · ")} (${pctTxt(s.pct)})` + (s.group ? "" : "\n" + stHint());
+    t.textContent = `${stLabel(s.key, key)} : ${[stVal(s.value, by), stOther(s, by)].filter(Boolean).join(" · ")} (${pctTxt(s.pct)})` + (s.group ? "" : "\n" + stHint());
     c.append(t);
     svg.append(c);
     at += len;
@@ -6036,12 +6053,12 @@ function donut(slices, title, key) {
 const stHeadChips = (key) => el("div", { class: "st-hchips" }, ...(ST.f[key] || []).map((v) => el("button", { type: "button", class: "st-chip",
   "aria-label": L`Retirer le filtre ${stLabel(v, key)}`, onclick: () => stToggle(key, v) }, stLabel(v, key), el("span", { "aria-hidden": "true" }, " ×"))));
 function stCard(key, title, vocab, o) {
-  const list = o.rings[key] || [];
+  const by = stBy(key), list = stMeasure(o.rings[key] || [], by);
   // Carte facultative cachée tant qu'elle ne dit rien : vide, ou rien que des valeurs inconnues (sans note…).
   if (ST_OPTIONAL.has(key) && !ST.f[key] && list.every((s) => s.key === "?" || s.key === "none")) return "";
   const h = el("h3", { id: "st-h-" + key }, L(title));
   const card = el("section", { class: "st-card" + (ST.f[key] ? " st-on" : ""), "aria-labelledby": "st-h-" + key },
-    el("div", { class: "st-card-head" }, h, stHeadChips(key)));
+    el("div", { class: "st-card-head" }, h, stHeadChips(key), (o.rings[key] || []).length ? stBySw(key, L(title)) : ""));
   if (!list.length) {
     card.append(el("p", { class: "muted st-empty" }, key === "platform"
       ? L("Offres lues avec les tags de plateforme : Radarr ou Sonarr et TMDB (Réglages › Connexions et Streaming).")
@@ -6051,11 +6068,11 @@ function stCard(key, title, vocab, o) {
   const slices = stSlices(list, key === "library" ? o.libraries : vocab, ST_ORDINAL.has(key));
   if (key === "decade") {  // maquette 7 : la décennie en barres verticales, de la plus ancienne à la plus récente
     card.append(stVBars(slices.slice().reverse().map((s) => ({ label: stLabel(s.key, key), value: s.value,
-      text: [stVal(s.value), stOther(s)].filter(Boolean).join(" · ") + ` (${pctTxt(s.pct)})`, short: ST.by === "size" ? size(s.value) : fmt(s.value),
+      text: [stVal(s.value, by), stOther(s, by)].filter(Boolean).join(" · ") + ` (${pctTxt(s.pct)})`, short: by === "size" ? size(s.value) : fmt(s.value),
       color: s.color, on: stOn(key, s.key), pick: s.group ? null : () => stToggle(key, s.key) })), L(title)));
     return card;
   }
-  card.append(el("div", { class: "st-body" }, donut(slices, L(title), key),
+  card.append(el("div", { class: "st-body" }, donut(slices, L(title), key, by),
     el("table", { class: "st-leg" }, el("caption", { class: "sr-only" }, L(title)),
       el("tbody", {}, ...slices.map((s) => {
         const lab = [el("i", { style: `background:${s.color}`, "aria-hidden": "true" }), stLabel(s.key, key)];
@@ -6063,14 +6080,16 @@ function stCard(key, title, vocab, o) {
           el("th", { scope: "row" }, s.group ? el("span", { class: "st-lab" }, ...lab)
             : el("button", { type: "button", class: "st-lab st-pick", "aria-pressed": String(stOn(key, s.key)), title: stHint(),
               onclick: () => stToggle(key, s.key) }, ...lab)),
-          el("td", { class: "st-v", title: stOther(s) }, stVal(s.value)), el("td", {}, pctTxt(s.pct)));
+          el("td", { class: "st-v", title: stOther(s, by) }, stVal(s.value, by)), el("td", {}, pctTxt(s.pct)));
       })))));
   return card;
 }
 // Barres : un titre a plusieurs tags ou genres, donc des barres et pas un anneau. Un clic ajoute au filtre.
 function stBars(key, title, rows, chip) {
   if (!rows.length) return "";
-  const metric = ST.by === "size" && ST.data.sized ? "size" : "count";
+  const metric = stBy(key);
+  const last = (t) => t.label === NO_TAG || t.label === "none";
+  rows = rows.slice().sort((a, b) => Number(last(a)) - Number(last(b)) || b[metric] - a[metric] || b.count - a.count);
   const max = Math.max(1, ...rows.map((t) => t[metric]));
   const row = (t) => {
     const none = t.label === NO_TAG || (key === "genre" && t.label === "none");
@@ -6089,7 +6108,7 @@ function stBars(key, title, rows, chip) {
     onclick: () => { if (open) ST.more.delete(key); else ST.more.add(key); renderStats(); } },
   open ? L("Voir moins") : L`Voir plus (${extra})`) : "";
   return el("section", { class: `st-card st-${key}` + (ST.f[key] ? " st-on" : ""), "aria-labelledby": "st-h-" + key },
-    el("div", { class: "st-card-head" }, el("h3", { id: "st-h-" + key }, L(title)), stHeadChips(key)), list, more);
+    el("div", { class: "st-card-head" }, el("h3", { id: "st-h-" + key }, L(title)), stHeadChips(key), stBySw(key, L(title))), list, more);
 }
 function stTags(o) {
   const b = o.tags;
@@ -6125,7 +6144,8 @@ function stFilterBar(o) {
       el("span", { class: "st-go-s" }, L("Voir les titres")), " ›") : "");
 }
 function stHistory(o) {
-  const body = $("#st-hist-body"), metric = ST.by === "size" ? "size" : "n";
+  const body = $("#st-hist-body"), by = stBy("hist"), metric = by === "size" ? "size" : "n";
+  $("#st-hist-by").replaceChildren(stBySw("hist", L("Historique")));
   const since = ST.range ? Date.now() / 1000 - ST.range * 86400 : 0;
   // Seconde courbe « Récupérable » (même unité, même axe) : relevée depuis l'étape 3b, absente des relevés plus anciens.
   const pts = (o.history || []).filter((p) => p.ts >= since).map((p) => {
@@ -6182,7 +6202,7 @@ function stHistory(o) {
   const axis = el("div", { class: "st-axis", "aria-hidden": "true" }, el("span", {}, fmtDay(t0)), el("span", {}, fmtDay(t1)));
   const first = pts[0].v, last = pts[pts.length - 1].v;
   const table = el("details", { class: "st-table" }, el("summary", {}, L("Valeurs")),
-    el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, L("Jour")), el("th", { scope: "col", class: "num" }, ST.by === "size" ? L("Taille") : L("Titres")),
+    el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, L("Jour")), el("th", { scope: "col", class: "num" }, by === "size" ? L("Taille") : L("Titres")),
       ...(hasRec ? [el("th", { scope: "col", class: "num" }, L("Récupérable"))] : []))),
       el("tbody", {}, ...pts.slice().reverse().map((p) => el("tr", {}, el("td", {}, fmtDay(p.ts)), el("td", { class: "num" }, val(p.v)),
         ...(hasRec ? [el("td", { class: "num" }, p.r == null ? "—" : val(p.r))] : []))))));
@@ -6261,9 +6281,8 @@ function stMore(o) {
 function renderStats() {
   const o = ST.data;
   if (!o) return;
-  for (const [id, v] of [["#st-kind", ST.kind], ["#st-by", o.by], ["#st-range", String(ST.range)]])
+  for (const [id, v] of [["#st-kind", ST.kind], ["#st-range", String(ST.range)]])
     $(id).querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
-  $("#st-by").querySelector('[data-v="size"]').disabled = !o.sized;
   const filtered = Object.keys(ST.f).length > 0;
   $("#st-sub").textContent = filtered
     ? [L`${nt(o.titles, "{n} titre", "{n} titres")} sur ${fmtN(o.all_titles)}`, o.sized ? L`${size(o.size)} sur ${size(o.all_size)}` : ""].filter(Boolean).join(" · ")
@@ -6286,7 +6305,7 @@ function renderStats() {
   if (a.running) ST.timer = setTimeout(() => { if (document.body.dataset.tab === "stats") guard(loadStats)(); }, 4000);
 }
 async function loadStats() {
-  const [d, h] = await Promise.all([api(`/api/stats?kind=${ST.kind}&by=${ST.by}&filters=${encodeURIComponent(JSON.stringify(ST.f))}`),
+  const [d, h] = await Promise.all([api(`/api/stats?kind=${ST.kind}&by=count&filters=${encodeURIComponent(JSON.stringify(ST.f))}`),
     api("/api/home").catch(() => null)]);
   if (h) HOME.h = h;
   ST.data = d;
@@ -6331,13 +6350,12 @@ function cronField() {
 }
 form.elements.scan_every.addEventListener("change", cronField);
 
-for (const [id, key] of [["#st-kind", "kind"], ["#st-by", "by"], ["#st-range", "range"]]) {
+for (const [id, key] of [["#st-kind", "kind"], ["#st-range", "range"]]) {
   $(id).addEventListener("click", (e) => {
     const b = e.target.closest("button[data-v]");
     if (!b || b.disabled) return;
     if (key === "range") { ST.range = Number(b.dataset.v); renderStats(); return; }
     ST[key] = b.dataset.v;
-    if (key === "by") localStorage.setItem("st-by", ST.by);
     guard(loadStats)();
   });
 }

@@ -2248,7 +2248,9 @@
   "**{0}** : recommandations ignorées": "**{0}**: recommendations ignored",
   "**{0}** : recommandation reprise": "**{0}**: recommendation restored",
   "**{0}** : recommandations reprises": "**{0}**: recommendations restored",
-  "toutes": "all"
+  "toutes": "all",
+  "Mesure : {0}": "Measure: {0}",
+  "Historique": "History"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

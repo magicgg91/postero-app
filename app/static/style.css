@@ -1679,6 +1679,11 @@ body.selecting .tile[aria-pressed="true"]::after { content:"✓"; position:absol
 .st-go:hover { border-color:var(--accent); }
 .st-go-s { display:none; }
 .st-hchips { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+.st-hchips:empty { display:none; }
+/* Bascule Titres | Taille de chaque graphique (retour du 23/12), à droite de l'en-tête */
+.st-card-head { flex-wrap:wrap; } .st-card-head h3 { margin-right:auto; }
+.seg.st-bysw { flex:none; } .seg.st-bysw button { padding:3px 8px; font-size:12px; }
+.st-hctl { display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end; }
 .st-card.st-on { border-color:color-mix(in srgb, var(--accent) 55%, var(--line)); }
 .st-donut circle.pick { cursor:pointer; }
 .st-donut circle.off { opacity:.3; }
