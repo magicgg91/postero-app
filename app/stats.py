@@ -516,7 +516,8 @@ def title_score(it: dict, cfg: dict) -> dict | None:
         return None
     recs = [{"type": r["type"], "text": score.text(r), "seasons": r.get("seasons")} for r in sc["recs"]]
     return {k: sc[k] for k in ("score", "level", "parts", "detail", "size_status")} | {
-        "seasons": [{k: s[k] for k in ("season", "score", "level")} for s in sc["seasons"]], "recs": recs}
+        "seasons": [{k: s.get(k) for k in ("season", "score", "level", "parts", "res", "vcodec", "ch", "version", "count")}
+                    for s in sc["seasons"]], "recs": recs}
 
 
 def media_files(it: dict, cfg: dict) -> dict | None:

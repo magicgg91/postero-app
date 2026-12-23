@@ -3129,6 +3129,8 @@ def test_score_filtres_fiche_accueil_statistiques(env):
     assert ids("score=5") == ["10"] and ids("reco=languages") == ["20"] and ids("reco=none") == ["10"]
     d = client.get("/api/items/20").json()["score"]
     assert d["score"] == 23 and d["level"] == 2 and any("française" in r["text"] for r in d["recs"])
+    s1 = d["seasons"][0]  # chaque saison : son score, ses parties et sa fiche courte (fiche, « Saisons et épisodes »)
+    assert (s1["season"], s1["count"], s1["res"], s1["ch"]) == (1, 1, "SD", "2.0") and set(s1["parts"]) == set(d["parts"])
     h = client.get("/api/home").json()["score"]
     assert h["avg"] == round((100 + 23) / 2) and h["movies"] == 100 and h["series"] == 23
     assert [x["id"] for x in h["lowest"]] == ["20", "10"] and h["to_improve"] == 1 and h["reco"]["quality"] == 1

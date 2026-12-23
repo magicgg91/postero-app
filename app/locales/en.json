@@ -2007,7 +2007,12 @@
   "éléments": "items",
   "épisode": "episode",
   "épisodes": "episodes",
-  "ID {0}": "ID {0}"
+  "ID {0}": "ID {0}",
+  "Par saison": "By season",
+  "Saison {0} : {1} sur 100": "Season {0}: {1} out of 100",
+  "Vue": "View",
+  "la plus faible": "lowest",
+  "moyenne {0}": "average {0}"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

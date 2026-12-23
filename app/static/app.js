@@ -4747,11 +4747,40 @@ function mfScore(d) {
   $("#mf-score-b").replaceChildren(
     el("p", { class: "qs-big lv" + sc.level }, el("b", {}, String(sc.score)), el("span", {}, L(" / 100"))),
     el("ul", { class: "qp" }, ...SCORE_PARTS.map(part)),
-    sc.seasons.length > 1 ? el("p", { class: "qs-seasons" }, ...sc.seasons.filter((s) => s.season != null).map((s) =>
-      el("span", {}, L`S${s.season}`, " ", scorePill(s.score)))) : "",
+    mfSeasonScores(d),
     sc.recs.length ? el("ul", { class: "qs-recs", "aria-label": L("Recommandations") }, ...sc.recs.map((r) =>
       el("li", {}, el("span", { class: "chip" }, RECO_NAMES[r.type] || r.type), el("span", {}, r.text))))
       : el("p", { class: "muted" }, L("Aucune recommandation.")));
+}
+// Score par saison (maquette D du 23 décembre 2026) : barres ou colonnes au choix (gardé sur l'appareil), la saison la
+// plus faible signalée ; le détail de chaque saison (parties du score) est dans « Saisons et épisodes ».
+const SC_VIEWS = [["bars", "Barres", "M4 6h12M4 12h16M4 18h9"], ["cols", "Colonnes", "M6 20v-8M12 20V5M18 20v-9"]];
+const scTech = (s) => [s.res, s.vcodec, s.ch, s.version ? stLabel(s.version) : ""].filter(Boolean).join(" · ");
+function mfSeasonScores(d) {
+  const sc = d.score, ss = sc.seasons.filter((s) => s.season != null);
+  if (ss.length < 2) return "";
+  const view = localStorage.getItem("postero.scview") === "cols" ? "cols" : "bars";
+  const min = Math.min(...ss.map((s) => s.score)), max = Math.max(...ss.map((s) => s.score));
+  const low = min < max ? ss.find((s) => s.score === min) : null;
+  const sw = el("span", { class: "qs-vsw", role: "group", "aria-label": L("Vue") }, ...SC_VIEWS.map(([k, t, ic]) =>
+    el("button", { type: "button", "aria-pressed": String(view === k), "aria-label": L(t), title: L(t),
+      onclick: () => { localStorage.setItem("postero.scview", k); mfScore(d); } }, svgIcon(ic))));
+  const body = view === "bars"
+    ? el("ul", { class: "qs-sbars" }, ...ss.map((s) => el("li", { class: "lv" + scoreLevel(s.score) + (s === low ? " low" : "") },
+      el("b", {}, L`S${s.season}`),
+      el("span", { class: "qs-track", "aria-hidden": "true" }, el("i", { style: `width:${s.score}%` })),
+      el("span", { class: "qs-sn", title: L`Score de qualité : ${s.score} sur 100` }, String(s.score)),
+      el("small", {}, scTech(s), s === low ? el("span", { class: "qs-low" }, L("la plus faible")) : ""))))
+    : el("div", { class: "qs-cols-w" },
+      el("div", { class: "qs-cols", role: "list" },
+        el("span", { class: "qs-avg", style: `bottom:${sc.score}%`, "aria-hidden": "true" }, el("span", {}, L`moyenne ${sc.score}`)),
+        ...ss.map((s) => el("span", { class: "qs-col lv" + scoreLevel(s.score), role: "listitem", title: scTech(s),
+          "aria-label": L`Saison ${s.season} : ${s.score} sur 100` },
+          el("b", {}, String(s.score)), el("i", { style: `height:${s.score}%` })))),
+      el("div", { class: "qs-cl", "aria-hidden": "true" }, ...ss.map((s) => el("span", {}, L`S${s.season}`))));
+  return el("div", { class: "qs-seasons" },
+    el("div", { class: "qs-sh" }, el("b", {}, L("Par saison")), el("span", {}, view === "bars" ? el("small", {}, L`moyenne ${sc.score}`) : "", sw)),
+    body);
 }
 // Saisons et épisodes (série) ou fichiers (film en plusieurs fichiers) : une ligne par saison, dépliable en épisodes.
 function mfFiles(d) {
@@ -4784,12 +4813,21 @@ function mfFiles(d) {
     const k = String(x.season), open = MF.open.has(k), id = "mf-s-" + (x.season ?? "x");
     const fit = x.over ? el("span", { class: "warn" }, nt(x.over, "{n} trop gros", "{n} trop gros")) : x.judged ? el("span", { class: "ok" }, L("Dans la cible")) : "";
     const cells = [x.res, x.vcodec, x.acodec, x.version ? stLabel(x.version) : ""];
+    // Score de la saison et ses parties (celles qui perdent beaucoup de points en orange)
+    const ssc = (d.score?.seasons || []).find((s) => s.season === x.season && s.season != null && s.parts);
+    const part = (/** @type {[string, string, any]} */ [pk, name]) => {
+      const [v, mx] = ssc.parts[pk];
+      return el("span", { class: "mf-spart" + (mx && v < mx * 0.6 ? " lost" : "") }, el("span", {}, L(name), " ", pts(v), "/", String(mx)),
+        el("span", { class: "qp-bar", "aria-hidden": "true" }, el("i", { style: `width:${mx ? Math.round(v / mx * 100) : 0}%` })));
+    };
+    const scored = ssc ? [el("span", { class: "mf-sscore" }, scorePill(ssc.score)), el("span", { class: "mf-sparts lv" + scoreLevel(ssc.score) }, ...SCORE_PARTS.map(part)),
+      el("span", { class: "mf-stech" }, cells.filter(Boolean).join(" · "))] : cells.map((c) => el("span", { class: "mf-ep-t" }, c || ""));
     return el("div", { class: "mf-season" },
-      el("button", { type: "button", class: "mf-srow", "aria-expanded": String(open), "aria-controls": id,
+      el("button", { type: "button", class: "mf-srow" + (ssc ? " sc" : ""), "aria-expanded": String(open), "aria-controls": id,
         onclick: () => { if (open) MF.open.delete(k); else MF.open.add(k); mfFiles(d); } },
         el("span", { class: "mf-chev", "aria-hidden": "true" }, open ? "▾" : "▸"),
         el("span", { class: "mf-sname" }, el("b", {}, mfSeason(x.season)), el("span", { class: "muted" }, " · " + nt(x.files, "{n} ép.", "{n} ép."))),
-        ...cells.map((c) => el("span", { class: "mf-ep-t" }, c || "")), el("span", { class: "mf-ep-s" }, size(x.size)), el("span", { class: "mf-sfit" }, fit),
+        ...scored, el("span", { class: "mf-ep-s" }, size(x.size)), el("span", { class: "mf-sfit" }, fit),
         el("span", { class: "mf-ep-m" }, cells.filter(Boolean).join(" · "), fit ? [" · ", fit.cloneNode(true)] : "")),
       open ? el("ul", { class: "mf-eps", id }, ...m.files.filter((f) => f.season === x.season).map(fileRow)) : "");
   }));
