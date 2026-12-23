@@ -2836,6 +2836,16 @@ def test_doublon_du_serveur_meme_dossier(env):
     assert [x["id"] for x in m["links"]["ids"]] == ["99"]  # id dans le serveur, pour retrouver le doublon
 
 
+def test_doublon_du_serveur_ecarte_au_scan(env):
+    """Emby renvoie une série vide à côté de la vraie, sur le même dossier : le scan garde celle qui a des saisons."""
+    client, tmp_path, _, calls = env
+    calls["items"]["L2"].insert(0, {"Id": "30", "Type": "Series", "Name": "Severance", "ProductionYear": 2022,
+                                    "Path": str(tmp_path / "series" / "Severance") + "/"})
+    client.post("/api/scan")
+    ids = [i["id"] for i in client.get("/api/items?status=all&type=Series").json()["items"]]
+    assert ids == ["20"]
+
+
 def test_mes_filtres(env):
     """Mes filtres : enregistrés dans la base (nom unique : réenregistrer remplace), triés par nom, supprimables."""
     from app import plex
