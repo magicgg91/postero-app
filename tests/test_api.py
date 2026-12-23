@@ -21,6 +21,11 @@ from app.routes import lot as r_lot  # noqa: E402
 from app.emby import Emby  # noqa: E402
 
 
+
+def _core(ring: list[dict]) -> list[dict]:
+    """Tranches d'un anneau sans le nombre de titres ni la taille (vérifiés à part)."""
+    return [{k: x[k] for k in ("key", "value", "pct")} for x in ring]
+
 def _jpeg():
     b = io.BytesIO()
     Image.new("RGB", (200, 300), (10, 120, 200)).save(b, "JPEG")
@@ -2549,16 +2554,16 @@ def test_statistiques_et_analyse_des_fichiers(env, monkeypatch):
     client.post("/api/scan")
     o = client.get("/api/stats?by=count").json()
     assert o["titles"] == 2 and o["by"] == "count"
-    assert o["rings"]["res"] == [{"key": "4K", "value": 1, "pct": 0.5}, {"key": "?", "value": 1, "pct": 0.5}]
+    assert _core(o["rings"]["res"]) == [{"key": "4K", "value": 1, "pct": 0.5}, {"key": "?", "value": 1, "pct": 0.5}]
     assert o["rings"]["langs"][0]["key"] == "MULTI" and o["rings"]["library"][0]["value"] == 1
     assert client.get("/api/stats?by=size").json()["by"] == "count"  # aucune taille connue : en nombre
-    assert client.get("/api/stats?kind=Series&by=count").json()["rings"]["res"] == [{"key": "?", "value": 1, "pct": 1.0}]
+    assert _core(client.get("/api/stats?kind=Series&by=count").json()["rings"]["res"]) == [{"key": "?", "value": 1, "pct": 1.0}]
     assert o["history"] and o["history"][-1]["all"]["n"] == 2  # relevé fait au scan
     # Filtres croisés : les autres graphiques sur les titres filtrés, le graphique filtré garde toutes ses valeurs
     f = client.get('/api/stats?by=count&filters={"res":["4K"]}').json()
     assert (f["titles"], f["all_titles"], f["filters"]) == (1, 2, {"res": ["4K"]})
     assert [r["key"] for r in f["rings"]["res"]] == ["4K", "?"]
-    assert f["rings"]["vcodec"] == [{"key": "H.265", "value": 1, "pct": 1.0}] and f["rings"]["hdr"][0]["key"] == "SDR"
+    assert _core(f["rings"]["vcodec"]) == [{"key": "H.265", "value": 1, "pct": 1.0}] and f["rings"]["hdr"][0]["key"] == "SDR"
     f = client.get('/api/stats?by=count&filters={"res":["4K","?"],"vcodec":["H.265"],"bad":["x"]}').json()
     assert f["titles"] == 1 and "bad" not in f["filters"] and [r["key"] for r in f["rings"]["vcodec"]] == ["H.265", "?"]
     assert client.get("/api/stats?filters=pas-du-json").json()["titles"] == 2
@@ -2590,7 +2595,8 @@ def test_statistiques_et_analyse_des_fichiers(env, monkeypatch):
     assert analysis.run()["probed"] == 1
     o = client.get("/api/stats?kind=Series").json()
     assert (o["by"], o["size"], o["files"]) == ("size", 900, 2)
-    assert o["rings"]["res"] == [{"key": "1080p", "value": 900, "pct": 1.0}] and o["rings"]["langs"][0]["key"] == "VO"
+    # par taille, chaque tranche garde aussi son nombre de titres (retour du 23/12 : voir les deux mesures)
+    assert o["rings"]["res"] == [{"key": "1080p", "value": 900, "pct": 1.0, "n": 1, "size": 900}] and o["rings"]["langs"][0]["key"] == "VO"
     # Filtres Fichier de la Médiathèque, d'après les fichiers analysés ;
     # chaque valeur comptée avec les autres filtres ; langues ramenées à un code (« fre » → fr, « eng » → en)
     fc = client.get("/api/items?status=all").json()["file_counts"]

@@ -343,17 +343,22 @@ def file_counts(counters: dict[str, Counter]) -> dict[str, dict[str, int]]:
 def _ring(rows: list[dict], key: str, by: str) -> list[dict]:
     weight = (lambda r: r["size"] or 0) if by == "size" else (lambda r: 1)
     c: Counter = Counter()
+    n: Counter = Counter()  # nombre de titres et taille de chaque tranche, quelle que soit la mesure (retour du 23/12)
+    sz: Counter = Counter()
     for r in rows:
         if (key in ("platform", "fit") and r[key] is None) or (key == "level" and r[key] == "none"):
             continue  # offre jamais lue, taille non jugée, sans score : hors de l'anneau (et non « Aucune »)
-        c[r.get(key) or UNKNOWN] += weight(r)
+        k = r.get(key) or UNKNOWN
+        c[k] += weight(r)
+        n[k] += 1
+        sz[k] += r["size"] or 0
     total = sum(c.values())
     if not total:
         return []
     order = ORDER.get(key)
     keys = sorted(c, key=lambda k: (k == UNKNOWN, k in ("other", "none"),
                                     order.index(k) if order and k in order else len(order or []), -c[k], str(k)))
-    return [{"key": k, "value": c[k], "pct": c[k] / total} for k in keys]
+    return [{"key": k, "value": c[k], "pct": c[k] / total, "n": n[k], "size": sz[k]} for k in keys if c[k] or n[k]]
 
 
 def _values(r: dict, key: str) -> set:

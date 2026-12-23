@@ -1266,7 +1266,7 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
 .h-bar .st-redhead { background:var(--accent); } .h-bar .st-done { background:var(--ok); } .h-bar .st-ignored { background:var(--ignored); }
 .h-legend, .h-libs, .h-recent, .mf-notes, .mf-hist, .mf-seasons { list-style:none; margin:0; padding:0; }
 .h-legend { display:grid; gap:4px; }
-.h-legend button, .h-libs button { display:inline-flex; align-items:center; gap:8px; padding:4px 0; border:0; background:none; color:var(--text); text-decoration:none; font-size:14px; }
+.h-legend button, .h-libs button { display:inline-flex; align-items:center; gap:8px; padding:4px 0; border:0; background:none; color:var(--text); text-decoration:none; font-size:14px; text-align:left; }
 .h-legend button:hover, .h-libs button:hover { color:var(--accent); }
 .h-libs li { display:flex; justify-content:space-between; align-items:center; gap:10px; border-bottom:1px solid var(--line); }
 .h-libs li:last-child { border-bottom:0; } .h-libs .muted { font-variant-numeric:tabular-nums; font-size:13px; }
@@ -2257,9 +2257,14 @@ button.ac-name:hover { text-decoration:underline; }
 }
 
 /* Rechercher (maquette 2 du 23 décembre 2026) : Titres et Trackers */
-.rq-tabs { display:inline-flex; width:max-content; margin:4px 0 14px; }
-.rq-q { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
-.rq-q .search { flex:1 1 220px; }
+/* Rechercher : onglets, champ, type, indexeurs et tri sur une seule ligne (retour du 23/12), sans texte d'explication */
+.rq-tabs { display:inline-flex; width:max-content; flex:none; }
+.rq-q { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:4px 0 10px; }
+.rq-q .search { flex:1 1 260px; min-width:220px; max-width:none; }
+.rq-q > .seg, .rq-q > select, .rq-go { flex:none; }
+.rq-go { height:44px; border-radius:12px; padding:0 18px; }
+@media (min-width:1000px) { .rq-q { flex-wrap:nowrap; } .rq-q select { max-width:220px; } }
+@media (min-width:760px) { #rq-sort { display:none; } }  /* PC : tri par les en-têtes de colonnes */
 .rq-q select { height:44px; border-radius:12px; width:auto; }
 .rq-q .seg button { white-space:nowrap; }
 .rq-msg { margin:0 0 12px; min-height:1.3em; }
@@ -2287,7 +2292,10 @@ p > .rq-st { position:static; display:inline-block; }
 @media (max-width:759px) {
   .rq-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:16px 12px; }
   .rq-dlg { grid-template-columns:96px minmax(0, 1fr); gap:12px; }
-  .rq-q .search { flex-basis:100%; max-width:none; }
+  /* téléphone : onglets et type sur une ligne, champ et « Chercher » sur la suivante, puis les deux listes */
+  .rq-q .search { order:2; flex:1 1 200px; min-width:0; max-width:none; }
+  .rq-q .rq-tabs { order:0; } .rq-q #rq-kind { order:1; } .rq-go { order:3; padding:0 14px; }
+  .rq-q > select { order:4; flex:1 1 40%; min-width:0; }
   .rq-q select { flex:1 1 auto; min-width:0; }
 }
 

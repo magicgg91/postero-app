@@ -4489,7 +4489,7 @@ function homeScoreReco(sc) {
 function homeScoreList(title, rows, id) {
   return el("section", { class: "h-card", "aria-labelledby": "h-sc-" + id }, el("h3", { id: "h-sc-" + id }, title),
     el("ul", { class: "h-libs" }, ...rows.map((r) => el("li", {},
-      el("button", { type: "button", class: "link", onclick: () => openMedia(r.id) }, r.name, r.year ? el("span", { class: "muted" }, ` ${r.year}`) : ""),
+      el("button", { type: "button", class: "link", onclick: () => openMedia(r.id) }, el("span", {}, r.name, r.year ? el("span", { class: "muted" }, ` ${r.year}`) : "")),
       scorePill(r.score)))));
 }
 function homeStatus(h) {
@@ -4518,7 +4518,7 @@ function homeRing(key, title, vocab) {
   if (!o) return homeTile({ label: L(title), n: 0, text: "…", go: () => setTab("stats") });
   if (!list.length || list.every((s) => s.key === "?" || s.key === "none")) return null;
   const keep = ST.f, by = ST.by;
-  ST.f = {}; ST.by = "size";
+  ST.f = {}; ST.by = "count";
   const slices = stSlices(list, key === "library" ? o.libraries : vocab, ST_ORDINAL.has(key));
   const svg = /** @type {Element} */ (donut(slices, L(title), key).cloneNode(true));  // sans les clics des Statistiques
   ST.f = keep; ST.by = by;
@@ -4540,7 +4540,7 @@ async function homeData() {
   const ids = homeLayout().groups.flatMap((g) => g.tiles.map((t) => t.id));
   const jobs = [];
   if (ids.some((id) => id.startsWith("ring:")) || (HOME.edit && HOME.addOpen)) {
-    jobs.push(api("/api/stats?kind=all&by=size&filters=%7B%7D").then((o) => { HOME.stats = o; }));
+    jobs.push(api("/api/stats?kind=all&by=count&filters=%7B%7D").then((o) => { HOME.stats = o; }));
   }
   for (const f of SAVED.list) {
     if (!ids.includes("filter:" + f.id) && !(HOME.edit && HOME.addOpen)) continue;
@@ -4596,6 +4596,35 @@ function renderHome() {
     el("button", { type: "button", onclick: () => { HOME.draft.groups.push({ name: L("Nouveau groupe"), tiles: [] }); renderHome(); } }, L("Ajouter un groupe")),
     el("button", { type: "button", onclick: () => { HOME.draft = homeDefault(); HOME.reset = true; renderHome(); } }, L("Revenir au défaut"))) : "");
   if (HOME.addOpen) homeAddPanel(true, false);
+}
+// Statistiques : les chiffres de l'Accueil en tête (retour du 23 décembre 2026 : « les infos de l'accueil sont des
+// stats »), dans une disposition fixe, sans les tuiles de mes filtres ni les anneaux déjà présents plus bas.
+/** @returns {[string, string[]][]} */
+const ST_HOME = () => [[L("Médiathèque"), ["movies", "series", "boxsets", "new"]], [L("Stockage"), ["size", "rec"]],
+  [L("Affiches"), ["posted", "cover", "todo", "missing"]], [L("Tags"), ["notag", "delete", "arr"]],
+  [L("Qualité"), ["score:avg", "score:types", "score:reco", "score:low", "score:high", "status"]]];
+function renderStatsHome() {
+  const box = $("#st-home");
+  if (!HOME.h) { box.replaceChildren(); return; }
+  const T = homeTiles();
+  box.replaceChildren(...ST_HOME().flatMap(([name, ids]) => {
+    const tiles = ids.flatMap((id) => {
+      const d = T[id];
+      if (!d || d.zero) return [];
+      const node = d.render();
+      if (!node) return [];
+      node.classList.add("h-n1");
+      return [node];
+    });
+    if (!tiles.length) return [];
+    const sec = (h, list, cls) => el("section", { class: "h-group" + cls, "aria-label": name }, h, el("div", { class: "h-tiles" }, ...list));
+    const cards = tiles.filter((t) => t.classList.contains("h-card")), nums = tiles.filter((t) => !cards.includes(t));
+    return [nums.length ? sec(el("h3", {}, name), nums, " h-nums") : "", cards.length ? sec(nums.length ? "" : el("h3", {}, name), cards, " h-cards") : ""]
+      .filter(Boolean);
+  }));
+  // les cartes de l'Accueil portent des identifiants : préfixés ici, pour qu'ils restent uniques dans la page
+  for (const x of box.querySelectorAll("[id]")) x.id = "st-" + x.id;
+  for (const x of box.querySelectorAll("[aria-labelledby]")) x.setAttribute("aria-labelledby", "st-" + x.getAttribute("aria-labelledby"));
 }
 // Tuile en modification : poignée (glisser, ou flèches du clavier), taille N / L, retrait. Sur téléphone, une ligne.
 function homeEdTile(d, t, gi, ti, node, rows) {
@@ -5853,7 +5882,7 @@ $("#cx-forget").addEventListener("click", () => { if (cxSvc) guard(cxForget)(cxS
 // ajoute la valeur au filtre (un second clic la retire) ; les autres graphiques sont recalculés sur les titres
 // filtrés, le graphique filtré garde toutes ses valeurs, la choisie en avant. L'historique reste sur tout.
 // more : cartes en barres (Genres, Tags) dépliées par « Voir plus ».
-const ST = { kind: "all", by: "size", range: 365, data: /** @type {any} */ (null), timer: 0, f: /** @type {Record<string, string[]>} */ ({}),
+const ST = { kind: "all", by: localStorage.getItem("st-by") === "size" ? "size" : "count", range: 365, data: /** @type {any} */ (null), timer: 0, f: /** @type {Record<string, string[]>} */ ({}),
   more: /** @type {Set<string>} */ (new Set()) };
 const ST_BARS_MAX = 6;  // lignes d'une carte en barres avant « Voir plus » (demande de Guillaume du 23 décembre 2026)
 const ST_LEVELS = ["5", "4", "3", "2", "1"];  // niveaux du score : couleurs du vert au rouge (--lv), pas la palette des séries
@@ -5891,6 +5920,8 @@ function stLabel(k, key = "") {
 }
 // Taille : 0 pour des titres de taille inconnue (ni fichiers analysés, ni Radarr ou Sonarr), pas « 1 ko »
 const stVal = (v) => ST.by === "size" ? (v ? size(v) : "—") : nt(v, "{n} titre", "{n} titres");
+// L'autre mesure d'une tranche, à côté de la mesure choisie (retour du 23/12 : le nombre de titres partout)
+const stOther = (s) => s.n == null ? "" : ST.by === "size" ? nt(s.n, "{n} titre", "{n} titres") : s.size ? size(s.size) : "";
 const pctTxt = (p) => p > 0 && p < 0.005 ? "< 1 %" : (p * 100).toLocaleString(LOCALE, { maximumFractionDigits: 0 }) + " %";
 const stOn = (key, v) => (ST.f[key] || []).includes(v);
 function stToggle(key, v) {
@@ -5902,13 +5933,13 @@ const stHint = () => L("Clic : ajouter au filtre");
 
 /** Tranches d'un anneau avec leur couleur : valeurs connues, puis Autres (regroupées), puis Inconnu / Aucune. */
 function stSlices(list, vocab, ordinal = false) {
-  const out = [], rest = { key: "other", value: 0, pct: 0, color: "var(--s-other)", group: true };
+  const out = [], rest = { key: "other", value: 0, pct: 0, n: 0, size: 0, color: "var(--s-other)", group: true };
   for (const s of list) {
     const i = vocab.indexOf(s.key);
     if (s.key === "?" || s.key === "none") out.push({ ...s, color: "var(--s-none)" });
     else if (vocab === ST_LEVELS) out.push({ ...s, color: `var(--lv${s.key})` });
     else if (i >= 0 && i < 7) out.push({ ...s, color: `var(--s${i + 1})` });
-    else { rest.value += s.value; rest.pct += s.pct; }
+    else { rest.value += s.value; rest.pct += s.pct; rest.n += s.n || 0; rest.size += s.size || 0; }
   }
   if (rest.value) out.push(rest);
   const rank = (s) => s.color === "var(--s-none)" ? 2 : s.key === "other" ? 1 : 0;
@@ -5931,7 +5962,7 @@ function donut(slices, title, key) {
     if (filtered && !stOn(key, s.key)) c.classList.add("off");
     if (!s.group) { c.classList.add("pick"); c.addEventListener("click", () => stToggle(key, s.key)); }
     const t = document.createElementNS(NS, "title");
-    t.textContent = `${stLabel(s.key, key)} : ${stVal(s.value)} (${pctTxt(s.pct)})` + (s.group ? "" : "\n" + stHint());
+    t.textContent = `${stLabel(s.key, key)} : ${[stVal(s.value), stOther(s)].filter(Boolean).join(" · ")} (${pctTxt(s.pct)})` + (s.group ? "" : "\n" + stHint());
     c.append(t);
     svg.append(c);
     at += len;
@@ -5956,7 +5987,8 @@ function stCard(key, title, vocab, o) {
   }
   const slices = stSlices(list, key === "library" ? o.libraries : vocab, ST_ORDINAL.has(key));
   if (key === "decade") {  // maquette 7 : la décennie en barres verticales, de la plus ancienne à la plus récente
-    card.append(stVBars(slices.slice().reverse().map((s) => ({ label: stLabel(s.key, key), value: s.value, text: `${stVal(s.value)} (${pctTxt(s.pct)})`,
+    card.append(stVBars(slices.slice().reverse().map((s) => ({ label: stLabel(s.key, key), value: s.value,
+      text: [stVal(s.value), stOther(s)].filter(Boolean).join(" · ") + ` (${pctTxt(s.pct)})`, short: ST.by === "size" ? size(s.value) : fmt(s.value),
       color: s.color, on: stOn(key, s.key), pick: s.group ? null : () => stToggle(key, s.key) })), L(title)));
     return card;
   }
@@ -5968,7 +6000,7 @@ function stCard(key, title, vocab, o) {
           el("th", { scope: "row" }, s.group ? el("span", { class: "st-lab" }, ...lab)
             : el("button", { type: "button", class: "st-lab st-pick", "aria-pressed": String(stOn(key, s.key)), title: stHint(),
               onclick: () => stToggle(key, s.key) }, ...lab)),
-          el("td", { class: "st-v" }, stVal(s.value)), el("td", {}, pctTxt(s.pct)));
+          el("td", { class: "st-v", title: stOther(s) }, stVal(s.value)), el("td", {}, pctTxt(s.pct)));
       })))));
   return card;
 }
@@ -5979,7 +6011,7 @@ function stBars(key, title, rows, chip) {
   const max = Math.max(1, ...rows.map((t) => t[metric]));
   const row = (t) => {
     const none = t.label === NO_TAG || (key === "genre" && t.label === "none");
-    const txt = `${size(t.size)} · ${fmt(t.count)}`;
+    const txt = metric === "size" ? `${size(t.size)} · ${fmt(t.count)}` : [fmt(t.count), t.size ? size(t.size) : ""].filter(Boolean).join(" · ");
     return el("li", {}, el("button", { type: "button", class: "tb-row" + (stOn(key, t.label) ? " on" : ""), disabled: !t.count,
       "aria-pressed": String(stOn(key, t.label)), title: stHint(), onclick: () => stToggle(key, t.label) },
       none ? el("span", { class: "tb-none" }, stLabel(t.label, key)) : chip(t),
@@ -6191,7 +6223,11 @@ function renderStats() {
   if (a.running) ST.timer = setTimeout(() => { if (document.body.dataset.tab === "stats") guard(loadStats)(); }, 4000);
 }
 async function loadStats() {
-  ST.data = await api(`/api/stats?kind=${ST.kind}&by=${ST.by}&filters=${encodeURIComponent(JSON.stringify(ST.f))}`);
+  const [d, h] = await Promise.all([api(`/api/stats?kind=${ST.kind}&by=${ST.by}&filters=${encodeURIComponent(JSON.stringify(ST.f))}`),
+    api("/api/home").catch(() => null)]);
+  if (h) HOME.h = h;
+  ST.data = d;
+  renderStatsHome();
   renderStats();
 }
 // Tags en puces (Réglages › Suppression : tags protégés).
@@ -6238,6 +6274,7 @@ for (const [id, key] of [["#st-kind", "kind"], ["#st-by", "by"], ["#st-range", "
     if (!b || b.disabled) return;
     if (key === "range") { ST.range = Number(b.dataset.v); renderStats(); return; }
     ST[key] = b.dataset.v;
+    if (key === "by") localStorage.setItem("st-by", ST.by);
     guard(loadStats)();
   });
 }
@@ -6904,7 +6941,7 @@ function acAddPick(iid, m, opts) {
 // --- Rechercher (maquette 2 validée le 23 décembre 2026) ------------------------------------------------------------
 // Titres : TMDB (par Seerr sans clé TMDB) ; « Demander » passe par Seerr, puis Radarr ou Sonarr selon leurs profils.
 // Trackers : recherche libre de Prowlarr ; « Télécharger » envoie la sortie au client par défaut de Prowlarr.
-const RQ = { tab: "titles", kind: "all", sort: "seeders", seq: 0, timer: 0, idx: false,
+const RQ = { tab: "titles", kind: "all", sort: "seeders", desc: true, seq: 0, timer: 0, idx: false,
   q: { titles: "", trackers: "" }, res: { titles: null, trackers: null } };
 const rqWhat = (r) => [r.kind === "movie" ? L("Film") : L("Série"), r.year].filter(Boolean).join(" · ");
 const RQ_STATE = { in: ["Dans la médiathèque", "in"], requested: ["Demandé", "req"], partial: ["En partie là", "part"] };
@@ -7081,8 +7118,6 @@ function rqShow() {
   $("#rq-tabs").hidden = !(on.titles && on.trackers);
   rqPress($("#rq-tabs"), RQ.tab);
   rqPress($("#rq-kind"), RQ.kind);
-  $("#rq-sub").textContent = trk ? L("Chercher directement sur vos trackers, comme dans Prowlarr")
-    : L("Ajouter un film ou une série : la demande passe par Seerr, puis Radarr ou Sonarr");
   inp.value = RQ.q[RQ.tab];
   inp.placeholder = trk ? L("Nom d'une sortie") : L("Titre d'un film ou d'une série");
   inp.setAttribute("aria-label", inp.placeholder);
@@ -7168,19 +7203,31 @@ async function rqDetail(r) {
       f.item ? el("button", { type: "button", class: can ? "" : "primary", onclick: () => { acClose(); openMedia(f.item); } }, L("Voir la fiche")) : "",
       can ? go : ""].filter(Boolean));
 }
-const RQ_SORT = { seeders: (a, b) => (b.seeders || 0) - (a.seeders || 0), size: (a, b) => b.size - a.size,
-  age: (a, b) => (a.age ?? 1e9) - (b.age ?? 1e9) };
+// Tri par un clic sur l'en-tête de n'importe quelle colonne, un second inverse (retour du 23/12) ; sur téléphone,
+// où les en-têtes sont masqués, la liste « Trier ». Valeur de chaque colonne ; desc : sens du premier clic.
+/** @type {[string, string, (x: any) => string|number, boolean][]} */
+const RQ_COLS = [["title", "Sortie", (x) => x.title || "", false], ["category", "Catégorie", (x) => x.category || "", false],
+  ["size", "Taille", (x) => x.size || 0, true], ["seeders", "Sources", (x) => x.seeders || 0, true],
+  ["age", "Âge", (x) => -(x.age ?? 1e9), true], ["indexer", "Indexeur", (x) => x.indexer || "", false]];
 function rqTrackers(d) {
-  $("#rq-msg").textContent = d.items.length ? [nt(d.total, "{n} sortie trouvée", "{n} sorties trouvées"), nt(d.indexers, "sur {n} indexeur", "sur {n} indexeurs"),
-    d.client ? L`« Télécharger » envoie à ${d.client}` : ""].filter(Boolean).join(" · ") : L("Aucune sortie trouvée.");
+  $("#rq-msg").textContent = d.items.length ? [nt(d.total, "{n} sortie trouvée", "{n} sorties trouvées"), nt(d.indexers, "sur {n} indexeur", "sur {n} indexeurs")].join(" · ") : L("Aucune sortie trouvée.");
   if (!d.items.length) { $("#rq-body").replaceChildren(); return; }
-  const rows = [...d.items].sort(RQ_SORT[RQ.sort] || RQ_SORT.seeders);
+  const col = RQ_COLS.find((c) => c[0] === RQ.sort) || RQ_COLS[3], key = col[2];
+  const rows = [...d.items].sort((a, b) => { const va = key(a), vb = key(b);
+    const c = typeof va === "string" ? va.localeCompare(String(vb), LOCALE) : va - Number(vb); return RQ.desc ? -c : c; });
+  const th = ([k, label, , desc], i) => {
+    const on = RQ.sort === k;
+    return el("th", { scope: "col", class: [2, 3, 4].includes(i) ? "r" : "", "aria-sort": on ? (RQ.desc ? "descending" : "ascending") : "none" },
+      el("button", { type: "button", class: "rel-sh" + (on ? " on" : ""), onclick: () => {
+        if (on) RQ.desc = !RQ.desc; else { RQ.sort = k; RQ.desc = desc; }
+        /** @type {HTMLSelectElement} */ ($("#rq-sort")).value = RQ.sort; rqDraw(); } },
+      L(label), on ? el("span", { "aria-hidden": "true" }, RQ.desc ? " ↓" : " ↑") : ""));
+  };
   const src = (x) => [String(x.seeders ?? "—"), el("span", { class: "muted" }, ` / ${x.leechers ?? "—"}`)];
   $("#rq-body").replaceChildren(el("div", { class: "card rel-wrap rq-wrap" }, el("table", { class: "rel-t rq-t" },
-    el("thead", {}, el("tr", {}, ...[L("Sortie"), L("Catégorie"), L("Taille"), L("Sources"), L("Âge"), L("Indexeur"), ""].map((h, i) =>
-      el("th", { scope: "col", class: [2, 3, 4].includes(i) ? "r" : "" }, h)))),
+    el("thead", {}, el("tr", {}, ...RQ_COLS.map(th), el("th", { scope: "col" }, el("span", { class: "sr-only" }, L("Télécharger"))))),
     el("tbody", {}, ...rows.map((x) => {
-      const b = el("button", { type: "button", class: "small primary", "aria-label": L`Télécharger ${x.title}` }, L("Télécharger"));
+      const b = el("button", { type: "button", class: "small primary", "aria-label": L`Télécharger ${x.title}`, title: d.client ? L`Envoie à ${d.client}` : null }, L("Télécharger"));
       b.addEventListener("click", guard(async () => {
         b.disabled = true;
         try { await api("/api/discover/trackers/grab", { json: { guid: x.guid, indexer_id: x.indexer_id, title: x.title } }); }
@@ -7216,7 +7263,9 @@ $("#rq-in").addEventListener("input", (e) => {
   if (!v) { RQ.q[RQ.tab] = ""; RQ.res[RQ.tab] = null; rqDraw(); return; }
   if (RQ.tab === "titles") RQ.timer = setTimeout(rqRun, 450);  // titres : au fil de la frappe ; trackers : Entrée seulement
 });
-$("#rq-sort").addEventListener("change", (e) => { RQ.sort = /** @type {HTMLSelectElement} */ (e.target).value; rqDraw(); });
+$("#rq-sort").addEventListener("change", (e) => {
+  RQ.sort = /** @type {HTMLSelectElement} */ (e.target).value; RQ.desc = (RQ_COLS.find((c) => c[0] === RQ.sort) || RQ_COLS[3])[3]; rqDraw();
+});
 $("#rq-idx").addEventListener("change", () => { if (RQ.q.trackers) rqRun(); });
 
 // --- Fiche d'un titre : chercher, sorties, suivi, diagnostic (dans le bandeau, avec les liens) ----------------------

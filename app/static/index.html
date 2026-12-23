@@ -110,11 +110,11 @@
   <!-- Rechercher : Titres (TMDB, « Demander » par Seerr, puis Radarr ou Sonarr) et Trackers (Prowlarr, client par défaut). -->
   <section id="tab-collections" hidden><div id="cl-body"></div></section>
   <section id="tab-search" hidden>
-    <div class="home-head"><div><h2>Rechercher</h2><p id="rq-sub" class="muted"></p></div></div>
-    <div id="rq-tabs" class="seg rq-tabs" role="group" aria-label="Rechercher">
-      <button type="button" data-v="titles" aria-pressed="true">Titres</button><button type="button" data-v="trackers" aria-pressed="false">Trackers</button>
-    </div>
+    <div class="home-head"><div><h2>Rechercher</h2></div></div>
     <form id="rq-form" class="rq-q" role="search">
+      <div id="rq-tabs" class="seg rq-tabs" role="group" aria-label="Rechercher">
+        <button type="button" data-v="titles" aria-pressed="true">Titres</button><button type="button" data-v="trackers" aria-pressed="false">Trackers</button>
+      </div>
       <label class="search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
         <input id="rq-in" type="search" enterkeyhint="search" autocomplete="off" placeholder="Titre d'un film ou d'une série" aria-label="Titre d'un film ou d'une série">
@@ -123,7 +123,8 @@
         <button type="button" data-v="all" aria-pressed="true">Tout</button><button type="button" data-v="movie" aria-pressed="false">Films</button><button type="button" data-v="tv" aria-pressed="false">Séries</button>
       </div>
       <select id="rq-idx" aria-label="Indexeurs" hidden><option value="">Tous les indexeurs</option></select>
-      <select id="rq-sort" aria-label="Trier" hidden><option value="seeders">Sources</option><option value="size">Taille</option><option value="age">Plus récentes</option></select>
+      <select id="rq-sort" aria-label="Trier" hidden><option value="seeders">Sources</option><option value="size">Taille</option><option value="age">Plus récentes</option><option value="title">Sortie</option><option value="category">Catégorie</option><option value="indexer">Indexeur</option></select>
+      <button type="submit" class="primary rq-go">Chercher</button>
     </form>
     <p id="rq-msg" class="muted rq-msg" role="status"></p>
     <div id="rq-body"></div>
@@ -158,9 +159,10 @@
       <div><h2>Statistiques</h2><p id="st-sub" class="muted" role="status"></p></div>
       <div class="st-ctl">
         <div id="st-kind" class="seg" role="group" aria-label="Titres"><button type="button" data-v="all" aria-pressed="true">Tout</button><button type="button" data-v="Movie" aria-pressed="false">Films</button><button type="button" data-v="Series" aria-pressed="false">Séries</button></div>
-        <div id="st-by" class="seg" role="group" aria-label="Mesure"><button type="button" data-v="size" aria-pressed="true">Taille</button><button type="button" data-v="count" aria-pressed="false">Nombre</button></div>
+        <div id="st-by" class="seg" role="group" aria-label="Mesure"><button type="button" data-v="count" aria-pressed="true">Titres</button><button type="button" data-v="size" aria-pressed="false">Taille</button></div>
       </div>
     </div>
+    <div id="st-home" class="home-groups st-home"></div>
     <div id="st-fbar" class="st-fbar" hidden></div>
     <p id="st-note" class="st-note" hidden></p>
     <div id="st-rings" class="st-rings"></div>

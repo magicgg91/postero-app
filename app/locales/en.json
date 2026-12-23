@@ -512,7 +512,10 @@
   "Trackers": "Trackers",
   "Trier": "Sort",
   "Badges (deux au plus)": "Badges (two at most)",
-  "Genres": "Genres"
+  "Genres": "Genres",
+  "Catégorie": "Category",
+  "Indexeur": "Indexer",
+  "Sortie": "Release"
  },
  "same": [
   "1500 px",
@@ -2057,9 +2060,7 @@
   "Âge": "Age",
   "épisode {0}": "episode {0}",
   "**{0}** demandé": "**{0}** requested",
-  "Ajouter un film ou une série : la demande passe par Seerr, puis Radarr ou Sonarr": "Add a movie or series: the request goes through Seerr, then Radarr or Sonarr",
   "Catégorie": "Category",
-  "Chercher directement sur vos trackers, comme dans Prowlarr": "Search your trackers directly, as in Prowlarr",
   "Demander": "Request",
   "Demander la saison {0}": "Request season {0}",
   "Demander {0}": "Request {0}",
@@ -2085,7 +2086,6 @@
   "{0} ép.": "{0} ep.",
   "{n} titre trouvé": "{n} title found",
   "{n} titres trouvés": "{n} titles found",
-  "« Télécharger » envoie à {0}": "“Download” sends to {0}",
   "Dans la médiathèque": "In the library",
   "Demandé": "Requested",
   "En partie là": "Partly here",
@@ -2179,7 +2179,8 @@
   "Recherche manuelle : choisir une sortie": "Manual search: choose a release",
   "Choisir…": "Choose…",
   "Saison entière": "Full season",
-  "Tous les indexeurs": "All indexers"
+  "Tous les indexeurs": "All indexers",
+  "Envoie à {0}": "Sends to {0}"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
