@@ -609,12 +609,28 @@ def add(instance: str, ref: int, root: str, profile: int, monitored: bool = True
 
 
 def releases(instance: str, arr_id: int | None = None, episode_id: int | None = None, season: int | None = None,
-             cfg: dict | None = None) -> dict:
-    """Recherche interactive : sorties proposées par les indexeurs, les refusées à la fin."""
+             cfg: dict | None = None, episode: int | None = None) -> dict:
+    """Recherche interactive : sorties proposées par les indexeurs, dans l'ordre de préférence de Radarr / Sonarr
+    (profil de qualité, formats personnalisés), les refusées à la fin. Série : une saison entière, ou un épisode
+    donné par son numéro dans la saison (episode) ou par son identifiant Sonarr (episode_id)."""
     a = _arr(instance, cfg)
+    seasons: list[int] = []
+    if a.kind == "sonarr" and arr_id:
+        # boutons Saison 1, Saison 2… de la fenêtre ; sans saison demandée : la plus récente
+        seasons = [x["season"] for x in a.seasons(int(arr_id)) if x["season"] > 0]
+        if season is None and not episode_id:
+            season = seasons[-1] if seasons else 1
+    if a.kind == "sonarr" and episode is not None and not episode_id:
+        ep = next((e for e in a.episodes(int(arr_id or 0)) if e["season"] == int(season or 0) and e["episode"] == int(episode)), None)
+        if not ep:
+            raise UserError(tr("Épisode introuvable dans {name}", name=a.name))
+        episode_id = ep["id"]
     rows = a.releases(arr_id, episode_id, season)
-    rows.sort(key=lambda r: (r["rejected"], -(r["seeders"] or 0)))
-    return {"items": rows[:100], "total": len(rows)}
+    rows.sort(key=lambda r: (r["rejected"], r.get("rank", 0)))
+    for r in rows:
+        r.pop("rank", None)
+    return {"items": rows[:400], "total": len(rows), "accepted": sum(1 for r in rows if not r["rejected"]), "by": a.name,
+            "seasons": seasons, "season": season}
 
 
 def grab(instance: str, guid: str, indexer_id: int, title: str = "", cfg: dict | None = None) -> dict:

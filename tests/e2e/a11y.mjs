@@ -82,6 +82,13 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await audit(page, `${tag}, filtres`);
     await page.keyboard.press("Escape");
     if (dev !== "ordinateur") { await page.keyboard.press("Escape"); await page.waitForSelector("body:not(.sheet-open)"); }
+    // Affichage (ordinateur) : nombre par page, taille des vignettes, badges (deux au plus) ; sur téléphone, dans la feuille.
+    if (dev === "ordinateur") {
+      await page.click("#view-btn");
+      await page.waitForSelector("#view-pop .badge-pick");
+      await audit(page, `${tag}, affichage`);
+      await page.keyboard.press("Escape");
+    }
     // Vue Tableau (maquette lib2) puis sélection : deux titres cochés, barre du bas.
     await page.click("#f-view [data-v=table]");
     await page.waitForSelector("#ltable tbody tr");
@@ -164,6 +171,13 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     const over = await page.evaluate(() => { const m = document.querySelector("#media"); return m.scrollWidth > m.clientWidth + 1; });
     if (over) problems.push(`${tag} : la fiche de la série déborde en largeur`);
     await audit(page, `${tag}, fiche d'une série`);
+    // Coin des tags : « + » ouvre le champ, un clic ailleurs dans la fiche le ferme
+    if (await page.locator("#mf-tagplus").isVisible()) {
+      await page.click("#mf-tagplus");
+      await page.waitForSelector("#mf-tagadd:not([hidden])");
+      await page.click("#mf-title");
+      if (await page.locator("#mf-tagadd").isVisible()) problems.push(`${tag} : le champ d'ajout de tag ne se ferme pas au clic en dehors`);
+    }
     await page.keyboard.press("Escape");
     await page.waitForSelector("#media:not([open])", { state: "attached" });
 
@@ -253,20 +267,83 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.click('#ac-tabs [data-v="missing"]');
     await page.waitForSelector("#ac-body .ac-mtab, #ac-body .ac-empty");
     await audit(page, `${tag}, Activité, Manquants`);
+    // Recherche manuelle d'une ligne des Manquants : la fenêtre « Sorties » (sans rien télécharger)
+    const pick = page.locator('#ac-body .ac-m-x button[aria-label^="Choisir une sortie"], #ac-body .ac-m-x button[aria-label^="Choose a release"]');
+    if (!(await pick.count())) problems.push(`${tag} : pas de bouton de recherche manuelle dans les Manquants`);
+    else {
+      await pick.first().click();
+      await page.waitForSelector("#ac-dlg[open] .rel-t, #ac-dlg[open] .muted");
+      await page.waitForTimeout(400);
+      await audit(page, `${tag}, Manquants, recherche manuelle`);
+      await page.click("#ac-dlg-close");
+    }
     await page.click('#ac-tabs [data-v="requests"]');
     await page.waitForSelector("#ac-body .ac-row");
     await audit(page, `${tag}, Activité, Demandes`);
+    // Filtres des demandes : demandé par, puis Tout effacer
+    const nReq = await page.locator("#ac-body .ac-row").count();
+    await page.locator("#ac-filt .ac-fb", { hasText: "Léo" }).click();
+    if (await page.locator("#ac-body .ac-row").count() !== 1) throw new Error("filtre « demandé par » sans effet");
+    await audit(page, `${tag}, Activité, Demandes filtrées`);
+    await page.locator("#ac-filt .fx-reset").click();
+    if (await page.locator("#ac-body .ac-row").count() !== nReq) throw new Error("« Tout effacer » ne remet pas toutes les demandes");
+    // Rechercher : Titres (par Seerr), fiche de découverte, Trackers (Prowlarr)
+    await page.goto(BASE + "/");
+    await menu("[data-tab=search]");
+    await page.fill("#rq-in", "squid");
+    await page.press("#rq-in", "Enter");
+    await page.waitForSelector("#rq-body .rq-c");
+    await audit(page, `${tag}, Rechercher, Titres`);
+    await page.locator("#rq-body .rq-open").first().click();
+    await page.waitForSelector("#ac-dlg[open] .rq-dlg");
+    await audit(page, `${tag}, Rechercher, détail`);
+    await page.click("#ac-dlg-close");
+    await page.click('#rq-tabs [data-v="trackers"]');
+    await page.fill("#rq-in", "squid game");
+    await page.press("#rq-in", "Enter");
+    await page.waitForSelector("#rq-body .rq-t tbody tr");
+    await audit(page, `${tag}, Rechercher, Trackers`);
+    // Collections (maquette 8) : la liste, une collection et ses titres, la fenêtre « Ajouter un titre » (sans écrire)
+    await page.goto(BASE + "/");
+    await menu("[data-tab=collections]");
+    await page.waitForSelector("#cl-body .cl-open");
+    await audit(page, `${tag}, Collections`);
+    await page.locator("#cl-body .cl-open").first().click();
+    await page.waitForSelector("#cl-body .cl-x");
+    await audit(page, `${tag}, Collection`);
+    await page.click("#cl-body .cl-acts .primary");
+    await page.waitForSelector("#ac-dlg[open] .cl-add label");
+    await page.waitForTimeout(400);  // fin de l'ouverture de la fenêtre (fond assombri)
+    await audit(page, `${tag}, Collection, ajouter`);
+    await page.click("#ac-dlg-close");
     await page.goto(BASE + "/");
     await menu("[data-tab=health]");
     await page.waitForSelector("#hl-body .st-card");
     await audit(page, `${tag}, Santé`);
-    for (const part of ["set-conn", "set-emby", "set-look", "set-models", "set-mcp", "account", "backups", "set-about"]) {
+    for (const part of ["set-conn", "set-emby", "set-models", "set-mcp", "account", "backups", "set-about"]) {
       await page.goto(BASE + "/");
       await menu("[data-tab=settings]");
       await page.waitForTimeout(200);
       await visible(page, `[data-go=${part}]`).click();
       await audit(page, `${tag}, Réglages ${part}`);
     }
+    // Genres (maquette 3) : doublons probables, la confirmation d'une fusion (sans écrire), « Fusionner dans… »
+    await page.goto(BASE + "/");
+    await menu("[data-tab=settings]");
+    await page.waitForTimeout(200);
+    await visible(page, "[data-go=set-genres]").click();
+    await page.waitForSelector("#gn-body .gn-c .primary");
+    await audit(page, `${tag}, Réglages, Genres`);
+    await page.locator("#gn-body .gn-c .primary").first().click();
+    await page.waitForSelector("#ac-dlg[open] .gn-ul");
+    await page.waitForTimeout(400);  // fin de l'ouverture de la fenêtre (fond assombri)
+    await audit(page, `${tag}, Genres, fusion`);
+    await page.click("#ac-dlg-close");
+    await page.locator("#gn-body .gn-list button").first().click();
+    await page.waitForSelector("#ac-dlg[open] .gn-pick select");
+    await page.waitForTimeout(400);  // fin de l'ouverture de la fenêtre (fond assombri)
+    await audit(page, `${tag}, Genres, fusionner dans`);
+    await page.click("#ac-dlg-close");
     // Connexions : « Ajouter un service » (liste, recherche), puis le bloc d'un nouveau Sonarr
     await page.goto(BASE + "/");
     await menu("[data-tab=settings]");

@@ -36,7 +36,11 @@
     <button type="button" data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"></path></svg><span class="lbl">Accueil</span></button>
     <button type="button" data-list="lib"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"></rect><rect x="14" y="3" width="7" height="9" rx="1"></rect><rect x="3" y="15" width="7" height="6" rx="1"></rect><rect x="14" y="15" width="7" height="6" rx="1"></rect></svg><span class="lbl">Médiathèque</span><span class="n"></span></button>
     <div id="nav-saved" class="nav-saved" hidden></div>
+    <!-- Collections (maquette 8 du 23 décembre 2026) : sous-menu de Médiathèque, montré dès qu'il y a une collection. -->
+    <button type="button" data-tab="collections" class="nav-sub" hidden><span class="lbl">Collections</span></button>
     <button type="button" data-tab="posters"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"></rect><path d="M5 16l4-4 3 3 3-3 4 4"></path><circle cx="10" cy="7.5" r="1.5"></circle></svg><span class="lbl">Affiches</span></button>
+    <!-- Rechercher (maquette 2 du 23 décembre 2026) : montrée dès que Seerr ou Prowlarr est branché. -->
+    <button type="button" data-tab="search" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><span class="lbl">Rechercher</span></button>
     <!-- Activité et Santé (reprise d'arr-mcp, décisions du 22 décembre 2026) : montrées dès qu'un service les sert. -->
     <button type="button" data-tab="activity" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"></path></svg><span class="lbl">Activité</span><span class="n"></span></button>
     <button type="button" data-tab="stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"></path></svg><span class="lbl">Statistiques</span></button>
@@ -60,6 +64,7 @@
   <div id="fbar" class="fbar"></div>
   <div class="sheet-more">
     <div class="fgroup" id="g-opts"><h2>Tri et affichage</h2><div id="slot-opts"></div></div>
+    <div class="fgroup" id="g-badges"><h2>Badges (deux au plus)</h2><div id="slot-badges"></div></div>
     <div class="fgroup g-scan"><h2 class="srv">Emby</h2><div id="slot-scan"><div class="sr-tx"><b class="srv">Emby</b><small id="scan-when"></small></div></div></div>
   </div>
   <div class="sheet-foot"><button type="button" id="sheet-done" class="primary">Voir les titres</button></div>
@@ -102,6 +107,28 @@
   </section>
 
   <!-- Activité (maquettes queue et cal du 22 décembre 2026) : file de téléchargement, calendrier, manquants, demandes. -->
+  <!-- Rechercher : Titres (TMDB, « Demander » par Seerr, puis Radarr ou Sonarr) et Trackers (Prowlarr, client par défaut). -->
+  <section id="tab-collections" hidden><div id="cl-body"></div></section>
+  <section id="tab-search" hidden>
+    <div class="home-head"><div><h2>Rechercher</h2><p id="rq-sub" class="muted"></p></div></div>
+    <div id="rq-tabs" class="seg rq-tabs" role="group" aria-label="Rechercher">
+      <button type="button" data-v="titles" aria-pressed="true">Titres</button><button type="button" data-v="trackers" aria-pressed="false">Trackers</button>
+    </div>
+    <form id="rq-form" class="rq-q" role="search">
+      <label class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <input id="rq-in" type="search" enterkeyhint="search" autocomplete="off" placeholder="Titre d'un film ou d'une série" aria-label="Titre d'un film ou d'une série">
+      </label>
+      <div id="rq-kind" class="seg" role="group" aria-label="Type">
+        <button type="button" data-v="all" aria-pressed="true">Tout</button><button type="button" data-v="movie" aria-pressed="false">Films</button><button type="button" data-v="tv" aria-pressed="false">Séries</button>
+      </div>
+      <select id="rq-idx" aria-label="Indexeurs" hidden><option value="">Tous les indexeurs</option></select>
+      <select id="rq-sort" aria-label="Trier" hidden><option value="seeders">Sources</option><option value="size">Taille</option><option value="age">Plus récentes</option></select>
+    </form>
+    <p id="rq-msg" class="muted rq-msg" role="status"></p>
+    <div id="rq-body"></div>
+  </section>
+
   <section id="tab-activity" hidden>
     <div class="home-head ac-head">
       <div><h2 id="ac-title">Activité</h2><p id="ac-sub" class="muted" role="status"></p></div>
@@ -138,6 +165,8 @@
     <p id="st-note" class="st-note" hidden></p>
     <div id="st-rings" class="st-rings"></div>
     <div id="st-bars" class="st-bars"></div>
+    <!-- Maquette 7 (23 décembre 2026) : séries complètes, profil atteint, ajouts par mois, plus gros titres, débit, sous-titres -->
+    <div id="st-more" class="st-more"></div>
     <section class="st-card st-hist" aria-labelledby="st-hist-h">
       <div class="st-card-head"><h3 id="st-hist-h">Historique</h3>
         <div id="st-range" class="seg st-mini" role="group" aria-label="Période"><button type="button" data-v="365" aria-pressed="true">12 mois</button><button type="button" data-v="30" aria-pressed="false">30 jours</button><button type="button" data-v="0" aria-pressed="false">Tout</button></div></div>
@@ -351,12 +380,12 @@
         <button type="button" data-go="set-score"><span class="sm-ic" style="background:#16a34a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path></svg></span><span class="sm-tx"><b>Score de qualité</b><i id="sum-score"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-stream"><span class="sm-ic" style="background:#6366f1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"></circle><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"></path></svg></span><span class="sm-tx"><b>Streaming</b><i id="sum-stream"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-tags"><span class="sm-ic" style="background:#d97706"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path><circle cx="7.5" cy="7.5" r="1.5"></circle></svg></span><span class="sm-tx"><b>Tags</b></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <button type="button" data-go="set-genres"><span class="sm-ic" style="background:#7c3aed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h6"></path><path d="m16 15 3 3-3 3"></path></svg></span><span class="sm-tx"><b>Genres</b></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-delete"><span class="sm-ic" style="background:#dc2626"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg></span><span class="sm-tx"><b>Suppression</b><i id="sum-delete"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-files"><span class="sm-ic" style="background:#f59e0b"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg></span><span class="sm-tx"><b>Fichiers et chemins</b><i id="sum-files"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-write"><span class="sm-ic" style="background:#ef4444"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path><path d="M13 7l4 4"></path></svg></span><span class="sm-tx"><b>Écriture</b><i id="sum-write"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-notify"><span class="sm-ic" style="background:#ec4899"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"></path><path d="M10 20a2 2 0 0 0 4 0"></path></svg></span><span class="sm-tx"><b>Notifications</b><i id="sum-notify"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-mcp"><span class="sm-ic" style="background:#d4703c"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"></path></svg></span><span class="sm-tx"><b>Accès Claude (MCP)</b><i id="sum-mcp"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
-        <button type="button" data-go="set-look"><span class="sm-ic" style="background:#64748b"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"></path></svg></span><span class="sm-tx"><b>Apparence</b><i id="sum-look"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-models"><span class="sm-ic" style="background:#0d9488"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"></rect><path d="M8 15h8M8 18h5"></path><path d="M5 11l4-3 4 3 6-4"></path></svg></span><span class="sm-tx"><b>Modèles de style</b><i id="sum-models"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="account"><span class="sm-ic" style="background:#14b8a6"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg></span><span class="sm-tx"><b>Compte</b><i id="sum-account"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="backups"><span class="sm-ic" style="background:#84cc16"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"></path><path d="M3 7l9 4 9-4M12 11v10"></path></svg></span><span class="sm-tx"><b>Sauvegardes</b><i id="sum-backups"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
@@ -374,12 +403,12 @@
         <button type="button" data-go="set-score">Score de qualité</button>
         <button type="button" data-go="set-stream">Streaming</button>
         <button type="button" data-go="set-tags">Tags</button>
+        <button type="button" data-go="set-genres">Genres</button>
         <button type="button" data-go="set-delete">Suppression</button>
         <button type="button" data-go="set-files">Fichiers et chemins</button>
         <button type="button" data-go="set-write">Écriture</button>
         <button type="button" data-go="set-notify">Notifications</button>
         <button type="button" data-go="set-mcp">Accès Claude (MCP)</button>
-        <button type="button" data-go="set-look">Apparence</button>
         <button type="button" data-go="set-models">Modèles de style</button>
         <button type="button" data-go="account">Compte</button>
         <button type="button" data-go="backups">Sauvegardes</button>
@@ -387,7 +416,7 @@
       </nav>
       <div class="set-body">
       <!-- Ordinateur : titre de la partie ouverte, avec Tester (parties qui ont une connexion) et Enregistrer. -->
-      <div class="set-head"><button type="button" id="set-head-back" class="link" hidden>‹ À propos</button><h3 id="set-head-title"></h3><span id="set-head-hint" class="muted" hidden></span>
+      <div class="set-head"><button type="button" id="set-head-back" class="link" hidden>‹ À propos</button><h3 id="set-head-title"></h3>
         <span class="test-res" role="status"></span><button type="button" id="set-head-test" hidden></button><button type="button" id="set-head-save" class="primary" hidden>Enregistrer</button><button type="button" id="set-head-add" class="primary" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Ajouter un service</button></div>
       <form id="settings" autocomplete="off">
         <!-- Connexions (maquette validée le 22 décembre 2026) : tous les services au même endroit, une ligne par service
@@ -511,11 +540,11 @@
         </section>
         <section class="set-card" id="set-files">
           <h3>Fichiers et chemins</h3>
-          <p class="muted set-desc">Où l'outil trouve les dossiers des médias et les affiches importées.</p>
-          <label>Dossier d'import (vu par l'outil)<input name="import_dir"></label>
-          <label><span>Correspondance de chemins (une règle par ligne : <code>chemin <span class="srv">Emby</span>=chemin de l'outil</code>)</span>
+          <p class="muted set-desc">Où Postero trouve les dossiers des médias et les affiches importées.</p>
+          <label>Dossier d'import (vu par Postero)<input name="import_dir"></label>
+          <label><span>Correspondance de chemins (une règle par ligne : <code>chemin du serveur multimédia=chemin de Postero</code>)</span>
         <textarea name="path_map" rows="3" placeholder="/mnt/nas/films=/media/films"></textarea></label>
-          <label><span>Dossiers exclus (une règle par ligne : un nom de dossier, cherché à n'importe quel niveau, ou un chemin <span class="srv">Emby</span> complet ; majuscules ignorées)</span>
+          <label><span>Dossiers exclus (une règle par ligne : un nom de dossier, cherché à n'importe quel niveau, ou un chemin complet du serveur multimédia ; majuscules ignorées)</span>
         <textarea name="exclude_dirs" rows="3" placeholder="Specials&#10;/mnt/nas/films/Enfants"></textarea></label>
           <p id="exclude-env" class="muted" hidden></p>
         </section>
@@ -523,9 +552,9 @@
           <h3>Écriture des affiches</h3>
           <p class="muted set-desc">Comment une affiche choisie est enregistrée.</p>
           <label>Mode d'écriture
-        <select name="write_mode" data-seg="Fichier|API {S}|Les deux" data-seg-note>
+        <select name="write_mode" data-seg="Fichier|API du serveur|Les deux" data-seg-note>
           <option value="file">Fichier dans le dossier du média</option>
-          <option value="api" data-srv="Envoi direct à {S} (API)">Envoi direct à Emby (API)</option>
+          <option value="api">Envoi direct au serveur multimédia (API)</option>
           <option value="both">Les deux</option>
         </select></label>
           <label>Nom du fichier des films
@@ -536,7 +565,7 @@
         </select></label>
           <p class="muted note-tight plex-only">Mode fichier avec Plex : cochez « Utiliser les ressources locales » dans les réglages avancés de chaque médiathèque.</p>
           <label class="check plex-only"><input type="checkbox" name="plex_lock" class="sw" role="switch"> <span>Verrouiller l'affiche envoyée à Plex (API) : une actualisation de Plex ne la remplace plus. Le verrou est levé au retour à l'affiche d'origine.</span></label>
-          <label class="check"><input type="checkbox" name="refresh_after" class="sw" role="switch"> <span>Demander un rafraîchissement des images à <span class="srv">Emby</span> après écriture</span></label>
+          <label class="check"><input type="checkbox" name="refresh_after" class="sw" role="switch"> <span>Demander au serveur multimédia de rafraîchir les images après écriture</span></label>
           <label class="check"><input type="checkbox" name="dry_run" class="sw" role="switch"> Mode simulation (n'écrit rien)</label>
         </section>
         <section class="set-card" id="set-stream">
@@ -582,6 +611,13 @@
       <!-- Tags de Radarr et Sonarr (22 décembre 2026 : la page Tags quitte le menu). Poser ou retirer un tag : Médiathèque
            (sélection) ou fiche d'un titre, un nom nouveau crée le tag ; ici, renommer et supprimer pour tous les titres.
            Relus à chaque scan ; « Relire » force. -->
+      <!-- Genres (maquette 3 du 23 décembre 2026) : doublons probables, fusion d'un genre dans un autre par l'API du serveur,
+           genres verrouillés, sauvegarde au Journal (Annuler). -->
+      <section class="set-card" id="set-genres">
+        <h3>Genres</h3>
+        <p id="gn-sub" class="muted set-desc"></p>
+        <div id="gn-body" class="gn-body"></div>
+      </section>
       <section class="set-card" id="set-tags">
         <h3>Tags</h3>
         <div class="tags-head"><p id="tags-sub" class="muted"></p><button type="button" id="tags-sync">Relire</button></div>
@@ -592,21 +628,6 @@
         <h3>Accès Claude (MCP)</h3>
         <p class="muted set-desc">Claude lit la file, le calendrier, les demandes, la santé et la médiathèque. Chaque action lui est d'abord décrite, puis confirmée, et va au journal.</p>
         <div id="mcp-body" class="mcp-body"></div>
-      </section>
-      <section class="set-card" id="set-look">
-        <h3>Apparence</h3>
-        <p class="muted set-desc">Sur cet appareil seulement. Le bouton en bas du menu bascule aussi entre clair et sombre.</p>
-        <label class="field">Thème
-          <select id="theme" data-seg="Système|Sombre|Clair">
-        <option value="system">Comme le système</option>
-        <option value="dark">Sombre</option>
-        <option value="light">Clair</option>
-      </select></label>
-        <label class="field">Retouches dans la fiche d'un titre
-          <select id="insp-layout" data-seg="Blocs|Onglets" data-seg-note>
-            <option value="cards">Blocs repliables, un seul ouvert à la fois</option>
-            <option value="tabs">Onglets</option>
-          </select></label>
       </section>
       <!-- Modèles de style : chacun sur l'affiche d'exemple ; Modifier ouvre la fiche en mode modèle (maquette B du 11 décembre 2026). -->
       <section class="set-card" id="set-models">
@@ -625,6 +646,20 @@
             <option value="en">English</option>
           </select></label>
         <p class="muted set-desc acc-note">Pour tous les appareils. « Celle du navigateur » : le français si le navigateur le préfère, l'anglais sinon.</p>
+        <!-- Apparence (choix du 23 décembre 2026) : réglage personnel, avec la langue ; par appareil. -->
+        <h4 id="acc-look">Apparence</h4>
+        <p class="muted set-desc acc-note">Sur cet appareil seulement. Le bouton en bas du menu bascule aussi entre clair et sombre.</p>
+        <label class="field">Thème
+          <select id="theme" data-seg="Système|Sombre|Clair">
+        <option value="system">Comme le système</option>
+        <option value="dark">Sombre</option>
+        <option value="light">Clair</option>
+      </select></label>
+        <label class="field">Retouches dans la fiche d'un titre
+          <select id="insp-layout" data-seg="Blocs|Onglets" data-seg-note>
+            <option value="cards">Blocs repliables, un seul ouvert à la fois</option>
+            <option value="tabs">Onglets</option>
+          </select></label>
         <div id="acc-local" class="acc-row" hidden>
           <div class="acc-tx"><b>Compte administrateur</b><small id="acc-local-tx"></small></div>
           <button type="button" id="acc-rename-open">Renommer</button>

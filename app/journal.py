@@ -80,5 +80,11 @@ def undo(eid: int) -> dict:
         tags.rename(u["from"], u["to"], record=False)
     elif u["op"] == "recreate":  # tag supprimé : recréé dans chaque service, puis reposé sur ses titres
         tags.set_on(u["label"], u["ids"], True)
+    elif u["op"] == "collection":  # collection remise comme avant : titres ajoutés retirés, titres retirés remis
+        from . import collections  # import tardif : collections importe journal
+        collections.change(u["id"], u["add"], u["remove"], record=False)
+    elif u["op"] == "genres":  # fusion de genres : chaque titre reprend ses genres et ses verrous d'avant
+        from . import genres
+        genres.restore(u["items"])
     db.event_undone(eid)
     return {"ok": True}

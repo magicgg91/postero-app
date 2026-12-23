@@ -124,6 +124,8 @@ function setTab(tab) {
   if (tab === "home") guard(loadHome)();
   if (tab === "history") guard(loadJournal)();
   if (tab === "activity") setAcSub(AC.sub);
+  if (tab === "search") rqShow();
+  if (tab === "collections") guard(clShow)(null);
   if (tab === "health") guard(loadHealth)();
   if (tab === "settings") { openSub(wide.matches ? pcPart : null, false); guard(loadSettings)(); guard(loadAbout)(); }
   if (tab === "import") guard(loadImportInfo)();
@@ -215,7 +217,7 @@ const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", 
 // Accueil personnalisable (plus bas) : déclaré ici, setTab le lit dès le chargement.
 // Activité (reprise d'arr-mcp) : déclarée tôt, loadConn et setTab la lisent (voir la fin du fichier).
 const AC = { sub: "file", svc: /** @type {any} */ (null), cal: { view: "week", at: new Date(), day: "", hide: false }, timer: 0, q: /** @type {any} */ (null),
-  kind: "all", qst: "", qview: (() => { try { return localStorage.getItem("postero.acview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
+  kind: "all", qst: "", rby: "", rst: "", req: /** @type {any[]} */ ([]), qview: (() => { try { return localStorage.getItem("postero.acview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
   qextra: /** @type {any[]} */ ([]), calData: /** @type {any} */ (null), missData: /** @type {any} */ (null),
   miss: { when: "aired", sort: "recent", page: 1, open: new Set(), sel: new Map() } };
 const HOME = { h: /** @type {any} */ (null), edit: false, draft: /** @type {any} */ (null), reset: false,
@@ -567,6 +569,7 @@ function audioLang(code) {
 }
 function fileValue(k, v) {
   if (v === "?") return L("Inconnu");
+  if (k === "sub" && v === "nofr") return L("Sans français");
   if (k === "lang" || k === "sub") return audioLang(v);
   if (k === "hdr" && v === "SDR") return L("SDR (sans HDR)");
   if (k === "gb") return GB_NAMES[v] || v;
@@ -757,6 +760,38 @@ function renderTable(items) {
     el("tbody", {}, ...items.map(tableRow))));
 }
 
+// Badges des vignettes : deux au plus, en haut à gauche (maquette 5 validée le 23 décembre 2026). Par défaut
+// la résolution et le HDR ; les autres au choix dans Affichage (sur téléphone, dans la feuille des filtres).
+// Le score garde sa pastille en haut à droite.
+const BADGES = [
+  { k: "res", name: () => L("Résolution"), f: (it) => it.res && it.res !== "?" ? [it.res, it.res === "4K" ? "uhd" : ""] : null },
+  { k: "hdr", name: () => L("HDR, Dolby Vision"), f: (it) => it.hdr === "Dolby Vision" ? ["DV", "dv"] : it.hdr === "HDR10+" ? ["HDR10+", "hdr"]
+    : it.hdr && it.hdr !== "SDR" ? ["HDR", "hdr"] : null },
+  { k: "lang", name: () => L("Langues (VF, VO, MULTI)"), f: (it) => it.version ? [it.version, ""] : null },
+  { k: "over", name: () => L("Trop gros"), f: (it) => it.over ? [L("Trop gros"), "warn"] : null },
+  { k: "codec", name: () => L("Codec"), f: (it) => it.vcodec ? [it.vcodec, ""] : null },
+  { k: "audio", name: () => L("Audio (Atmos, DTS)"), f: (it) => it.atmos ? ["Atmos", ""] : /^(DTS|TrueHD)/.test(it.acodec || "") ? [it.acodec, ""] : null },
+];
+let BADGE_ON = ["res", "hdr"];
+try { const b = JSON.parse(localStorage.getItem("postero.badges") || "null"); if (Array.isArray(b)) BADGE_ON = b.filter((k) => BADGES.some((x) => x.k === k)).slice(0, 2); } catch { /* stockage indisponible */ }
+function tileBadges(it) {
+  const out = BADGES.filter((b) => BADGE_ON.includes(b.k)).map((b) => b.f(it)).filter(Boolean);
+  return out.map(([t, c]) => el("span", { class: "tb" + (c ? " " + c : "") }, t));
+}
+// Choix des badges : un bouton par badge ; un troisième remplace le plus ancien des deux.
+function badgePick() {
+  return el("div", { class: "badge-pick", role: "group", "aria-label": L("Badges") },
+    ...BADGES.map(({ k, name }) => el("button", { type: "button", "aria-pressed": String(BADGE_ON.includes(k)),
+      onclick: (e) => {
+        BADGE_ON = BADGE_ON.includes(k) ? BADGE_ON.filter((x) => x !== k) : [...BADGE_ON, k].slice(-2);
+        try { localStorage.setItem("postero.badges", JSON.stringify(BADGE_ON)); } catch { /* stockage indisponible */ }
+        const box = e.currentTarget.parentElement, i = [...box.children].indexOf(e.currentTarget), nb = badgePick();
+        box.replaceWith(nb);
+        /** @type {HTMLElement} */ (nb.children[i]).focus();  // le choix redessiné garde le focus
+        if (!$("#tab-items").hidden) guard(loadItems)();
+      } }, name())));
+}
+
 function tile(it) {
   const kind = KIND[it.type] || "";
   const label = STATUS[it.status] + (it.status === "redhead" && it.redhead > 1 ? ` (${it.redhead})` : "");
@@ -776,12 +811,15 @@ function tile(it) {
     el("span", { class: "over" },
       el("span", { class: "t" }, it.display), sep(),
       el("span", { class: "m" }, [kind && kind[0].toUpperCase() + kind.slice(1), it.year].filter(Boolean).join(" · "))),
-    it.new ? [sep(), el("span", { class: "new-badge" }, L("Nouveau"))] : "",
-    // Série : ses saisons qui restent à traiter (elles ne sont plus dans la grille, choix du 9 décembre 2026).
-    // « 2 à traiter », « ✓ à jour » ; le mot « saisons » s'ajoute en grandes vignettes sur ordinateur.
-    it.seasons ? [sep(), el("span", { class: "sbadge" + (it.seasons_todo ? "" : " ok") },
-      ...(it.seasons_todo ? [`${it.seasons_todo}`, el("span", { class: "w" }, nt(it.seasons_todo, " saison", " saisons")), L(" à traiter")]
-        : [el("span", { "aria-hidden": "true" }, "✓"), el("span", { class: "w" }, nt(it.seasons, " saison", " saisons")), L(" à jour")]))] : "",
+    // Coin haut gauche, en colonne : badges choisis, « Nouveau », puis les saisons d'une série.
+    el("span", { class: "tl" },
+      ...tileBadges(it).flatMap((b) => [sep(), b]),
+      it.new ? [sep(), el("span", { class: "new-badge" }, L("Nouveau"))] : "",
+      // Série : ses saisons qui restent à traiter (elles ne sont plus dans la grille, choix du 9 décembre 2026).
+      // « 2 à traiter », « ✓ à jour » ; le mot « saisons » s'ajoute en grandes vignettes sur ordinateur.
+      it.seasons ? [sep(), el("span", { class: "sbadge" + (it.seasons_todo ? "" : " ok") },
+        ...(it.seasons_todo ? [`${it.seasons_todo}`, el("span", { class: "w" }, nt(it.seasons_todo, " saison", " saisons")), L(" à traiter")]
+          : [el("span", { "aria-hidden": "true" }, "✓"), el("span", { class: "w" }, nt(it.seasons, " saison", " saisons")), L(" à jour")]))] : ""),
     el("span", { class: "sr-only" }, `, ${label}`));
   return t;
 }
@@ -1137,7 +1175,7 @@ async function openDrawer(id, push = true) {
   showReposeNotice(d);
   const t = d.target;
   $("#d-target").textContent = t.api_only || (t.error ? L("Écriture impossible : ") + t.error
-    : L`Fichier visé : ${t.dir}/${t.file}${t.dir_exists ? "" : L(" (dossier introuvable pour l'outil)")}`);
+    : L`Fichier visé : ${t.dir}/${t.file}${t.dir_exists ? "" : L(" (dossier introuvable pour Postero)")}`);
   $("#d-target").title = t.reason || "";
   $("#p-hint").hidden = true; showResult("");
   $("#c-lang").value = "";
@@ -2288,7 +2326,7 @@ function showResult(kind, ...lines) {
 function planLines(plan) {
   const out = [];
   if (plan.file) {
-    out.push(L`Fichier : ${plan.file}` + (plan.dir_exists ? "" : L(" — dossier introuvable pour l'outil")));
+    out.push(L`Fichier : ${plan.file}` + (plan.dir_exists ? "" : L(" — dossier introuvable pour Postero")));
     if (plan.conflicts?.length) out.push(L`${plan.conflicts.length} fichier(s) existant(s) remplacé(s), sauvegardé(s) avant.`);
   }
   if (plan.api) out.push(L`${SRV} : l'image sera envoyée par l'API.`);
@@ -2562,11 +2600,21 @@ function jgText(e) {
       request: () => ({ title: { approve: L("Demande acceptée"), decline: L("Demande refusée") }[d.answer] || L("Demande supprimée"), sub: "Seerr" }),
       unblock: () => ({ title: L("Retirée de la liste noire"), sub: jgSvc(d.instance) }),
       add: () => ({ title: L`**${d.title}** ajouté`, sub: [jgSvc(d.instance), d.search ? L("recherche lancée") : ""].filter(Boolean).join(" · ") }),
+      ask: () => ({ title: L`**${d.title || "TMDB " + d.tmdb}** demandé`, sub: ["Seerr", d.seasons === "all" ? L("toutes les saisons")
+        : Array.isArray(d.seasons) ? seasonsText(d.seasons) : ""].filter(Boolean).join(" · ") }),
       grab: () => ({ title: L("Sortie envoyée au téléchargement"), sub: [jgSvc(d.instance), d.release].filter(Boolean).join(" · ") }),
       monitor: () => ({ title: d.on ? L("Suivi activé") : L("Suivi désactivé"), sub: jgSvc(d.instance) }),
       import: () => ({ title: L`**${d.title}** importé à la main`, sub: [d.by, nt(d.files || 0, "{n} fichier", "{n} fichiers")].filter(Boolean).join(" · ") }),
     }[e.action];
     if (T) return T();
+  }
+  if (e.kind === "genres") {
+    const f = d.failed || [];
+    return { title: L`Genre **${d.src}** fusionné dans **${d.dst}**`, sub: [nt(d.count || 0, "{n} titre", "{n} titres"), f.length ? nt(f.length, "{n} erreur", "{n} erreurs") : ""].filter(Boolean).join(" · ") };
+  }
+  if (e.kind === "collections") {
+    const add = d.added || [], rm = d.removed || [];
+    return { title: L`Collection **${d.title}** modifiée`, sub: [add.length ? L`+ ${listOf(add, 3)}` : "", rm.length ? L`− ${listOf(rm, 3)}` : ""].filter(Boolean).join(" · ") };
   }
   if (e.action === "restore_all") return { title: L("Affiches d'origine remises"), sub: [d.library || L("Toutes les médiathèques"), nt(d.count || 0, "{n} titre", "{n} titres")].join(" · ") };
   if (e.action === "delete_media") {
@@ -3365,7 +3413,8 @@ function renderViewPop() {
     el("b", {}, L("Par page")),
     seg($("#f-limit"), L("Titres par page"), (o) => fmt(Number(o.value) * F.cols), (o) => L`${o.value} lignes de ${F.cols} vignettes`),
     el("b", {}, L("Vignettes")),
-    seg($("#f-tiles"), L("Taille des vignettes"), (o) => o.textContent, () => ""));
+    seg($("#f-tiles"), L("Taille des vignettes"), (o) => o.textContent, () => ""),
+    el("b", {}, L("Badges (deux au plus)")), badgePick());
   if (had >= 0) pop.querySelectorAll("button")[had]?.focus();  // le choix redessiné garde le focus
 }
 function openViewPop() {
@@ -3394,7 +3443,7 @@ const FORM_SECS = ["set-conn", "set-emby", "set-score", "set-stream", "set-delet
 const wide = matchMedia("(min-width:1000px)");
 const SET_TEST = { "set-conn": [L("Tout tester"), "#cx-all"], "set-notify": [L("Envoyer un test"), "#notify-test"] };
 let pcPart = "set-conn";
-try { pcPart = localStorage.getItem("postero.setPart") || pcPart; } catch { /* stockage indisponible */ }
+try { pcPart = localStorage.getItem("postero.setPart") || pcPart; if (pcPart === "set-look") pcPart = "account"; } catch { /* stockage indisponible */ }
 function openSub(id, push = true) {
   const t = $("#tab-settings");
   document.querySelectorAll(".set-card.cur").forEach((c) => c.classList.remove("cur"));
@@ -3414,8 +3463,6 @@ function openSub(id, push = true) {
   $("#set-head-add").hidden = id !== "set-conn";
   $("#set-head-test").hidden = !SET_TEST[id];
   if (SET_TEST[id]) $("#set-head-test").textContent = SET_TEST[id][0];
-  $("#set-head-hint").hidden = id !== "set-look";
-  $("#set-head-hint").textContent = id === "set-look" ? L("Appliquée tout de suite, sur cet appareil") : "";
   showTest([]);
   showTest([], "#notify-out");
   const part = id === "set-news" ? "set-about" : id;
@@ -3450,11 +3497,6 @@ addEventListener("popstate", () => {
 // Résumé de chaque partie, sous son nom dans la liste.
 const sum = (k, text) => { $("#sum-" + k).textContent = text; };
 const selText = (sel) => sel.selectedOptions[0]?.textContent.trim() || "";
-function lookSummary() {
-  sum("look", `${selText($("#theme"))} · ${$("#insp-layout").value === "tabs" ? L("retouches en onglets") : L("retouches en blocs")}`);
-}
-$("#theme").addEventListener("change", lookSummary);
-$("#insp-layout").addEventListener("change", lookSummary);
 function settingsSummaries(s) {
   const every = { 0: L("scan à la main"), 1: L("scan toutes les heures"), 6: L("scan toutes les 6 h"), 12: L("scan toutes les 12 h"), 24: L("scan chaque jour"), 168: L("scan chaque semaine") };
   sum("emby", [(SERVERS[s.server_kind] || SERVERS.emby)[0], s.scan_cron ? L`scan planifié (${s.scan_cron})` : every[s.scan_every] || ""].filter(Boolean).join(" · "));
@@ -3466,7 +3508,6 @@ function settingsSummaries(s) {
   sum("files", `${plural(n, "correspondance")} · ${nt(x, "{n} dossier exclu", "{n} dossiers exclus")}`);
   sum("write", { file: L("Fichier"), api: L`Envoi à ${SRV}`, both: L`Fichier et envoi à ${SRV}` }[s.write_mode] + (s.dry_run ? L(" · simulation") : ""));
   sum("notify", s.notify_url_set ? [s.notify_new && L("nouveaux titres"), s.notify_badges && L("badges à refaire"), s.notify_repose && L("affiches à reposer"), s.notify_errors && L("erreurs")].filter(Boolean).join(L(" et ")) || L("adresse enregistrée") : L("aucune adresse"));
-  lookSummary();
 }
 // Nombre de fichiers en attente dans le dossier d'import, à côté d'« Import » dans le menu.
 async function toolSummaries() {
@@ -3510,6 +3551,7 @@ function placeListControls() {
     closeSheet();
   }
 }
+$("#slot-badges").append(badgePick());
 small.addEventListener("change", () => { placeListControls(); if (!$("#tab-items").hidden) guard(loadItems)(); });  // pages : en ligne ou en bas
 placeListControls();
 
@@ -3808,6 +3850,7 @@ function onSubOpen(id) {
   if (id === "set-about") renderAbout();
   if (id === "set-models") guard(renderModels)();
   if (id === "set-tags") guard(loadTags)();
+  if (id === "set-genres") guard(loadGenres)();
   if (id === "set-mcp") guard(loadMcp)();
   if (id === "set-news" && NEWS) {
     renderNews();
@@ -4324,8 +4367,9 @@ function homeTile({ label, n, text = "", detail = "", values = null, go, tone = 
     values && values.some((v) => v !== values[0]) ? spark(values) : "");
 }
 function renderMenuCounts(h) {
-  const total = (h.types.Movie || 0) + (h.types.Series || 0) + (h.types.BoxSet || 0);
+  const total = (h.types.Movie || 0) + (h.types.Series || 0);
   $('#nav [data-list="lib"] .n').textContent = total ? fmt(total) : "";
+  $('#nav [data-tab="collections"]').hidden = !h.types.BoxSet;
   // Tags : l'entrée n'apparaît qu'avec Radarr ou Sonarr ; le nombre est celui des titres sans aucun tag.
 }
 async function refreshMenuCounts() { renderMenuCounts(await api("/api/home")); }
@@ -4360,8 +4404,8 @@ const homeDefault = () => ({ groups: /** @type {[string, string[]][]} */ ([
   [L("À faire"), ["todo", "repose", "badges", "missing"]],
   [L("Affiches"), ["posted", "cover", "ignored"]],
   [L("Tags"), ["notag", "delete", "arr"]],
-  [L("Qualité"), ["score:avg", "score:types", "score:reco", "score:low", "score:high"]],
-  ["", ["status", "libs", "recent"]],
+  [L("Qualité"), ["score:avg"]],
+  [L("Détails"), ["score:types", "score:reco", "score:low", "score:high", "status", "libs", "recent"]],
 ]).map(([name, ids]) => ({ name, tiles: ids.map((id) => ({ id, size: id === "recent" ? "l" : "n" })) })) });
 const homeLayout = () => HOME.edit ? HOME.draft : (HOME.h?.layout || homeDefault());
 // Catalogue : kind (num : chiffres, chart : graphiques, filter : mes filtres, list : listes), libellé, rendu
@@ -4377,7 +4421,7 @@ function homeTiles() {
     series: { kind: "num", label: L("Séries"), render: () => homeTile({ label: L("Séries"), n: h.types.Series, detail: nt(h.types.Season, "{n} saison", "{n} saisons"),
       values: h.added.Series.spark, go: () => goList("", "all", false, { type: "Series" }) }) },
     boxsets: { kind: "num", label: L("Collections"), zero: !h.types.BoxSet, render: () => homeTile({ label: L("Collections"), n: h.types.BoxSet,
-      go: () => goList("", "all", false, { type: "BoxSet" }) }) },
+      go: () => setTab("collections") }) },
     new: { kind: "num", label: L("Nouveaux"), zero: !h.new, render: () => homeTile({ label: L("Nouveaux"), n: h.new,
       detail: nt(h.new_days, "ajoutés depuis {n} jour", "ajoutés depuis {n} jours"), go: () => goList("", "all", false, { new: true }) }) },
     size: { kind: "num", label: L("Taille totale"), render: () => homeTile({ label: L("Taille totale"), n: 0, text: size(h.size.size),
@@ -4537,9 +4581,16 @@ function renderHome() {
     });
     if (!edit && !tiles.length) return "";
     const head = edit ? homeGroupHead(g, gi) : g.name ? el("h3", {}, g.name) : "";
-    return el("section", { class: "h-group", "data-g": String(gi), "aria-label": g.name || L("Sans titre") }, head,
-      el("div", { class: "h-tiles" + (rows ? " h-rows" : "") }, ...tiles));
-  });
+    const sec = (h, list, cls = "") => el("section", { class: "h-group" + cls, "data-g": String(gi), "aria-label": g.name || L("Sans titre") }, h,
+      el("div", { class: "h-tiles" + (rows ? " h-rows" : "") }, ...list));
+    // Accueil B (maquette 6 validée le 23 décembre 2026) : un groupe qui mêle chiffres et cartes montre ses chiffres
+    // avec les autres groupes de chiffres, puis ses cartes dans la grille des cartes.
+    if (edit) return sec(head, tiles);
+    const cards = tiles.filter((t) => t.classList.contains("h-card")), nums = tiles.filter((t) => !cards.includes(t));
+    if (!cards.length) return sec(head, tiles, " h-nums");
+    if (!nums.length) return sec(head, tiles, " h-cards");
+    return [sec(head, nums, " h-nums"), sec("", cards, " h-cards")];
+  }).flat();
   $("#home-groups").replaceChildren(...groups, edit ? el("div", { class: "h-ed-foot" },
     el("button", { type: "button", class: "h-add-tile", onclick: () => homeAddPanel(true) }, "+ " + L("Ajouter une tuile")),
     el("button", { type: "button", onclick: () => { HOME.draft.groups.push({ name: L("Nouveau groupe"), tiles: [] }); renderHome(); } }, L("Ajouter un groupe")),
@@ -4796,15 +4847,22 @@ function mfFiles(d) {
   if (!show) return $("#mf-files-body").replaceChildren();
   $("#mf-files-h").textContent = series ? L("Saisons et épisodes") : L("Fichiers");
   const fitCell = (f) => f.fit === "over" ? el("span", { class: "warn" }, L`+${size(f.excess)}`) : f.fit === "ok" ? el("span", { class: "ok" }, L("OK")) : "";
+  // Sorties par saison ou par épisode (maquette 1 du 23 décembre 2026), quand Radarr / Sonarr a le titre
+  const dl = series ? acTarget(d) : null;
+  const find = (label, text, scope) => el("button", { type: "button", class: "small mf-find", title: label, "aria-label": label,
+    onclick: guard(() => acReleases(dl[0], dl[1], d, scope)) }, strokeIcon("m20 20-4.5-4.5", [11, 11, 6.5]), el("span", { class: "mf-find-l" }, text));
+  // Codec audio et canaux ensemble (« E-AC3 5.1 ») : les canaux comptent dans la note Audio (23 décembre 2026).
+  const aud = (x) => [x.acodec, x.ch].filter(Boolean).join(" ");
   const fileRow = (f) => {
     const name = f.path.slice(f.path.lastIndexOf("/") + 1);
-    const tech = f.analysed ? [f.res, f.vcodec, f.acodec, f.duration ? mfDur(f.duration) : ""] : [f.error ? L("Illisible") : L("Pas encore analysé")];
+    const tech = f.analysed ? [f.res, f.vcodec, aud(f), f.duration ? mfDur(f.duration) : ""] : [f.error ? L("Illisible") : L("Pas encore analysé")];
     return el("li", { class: "mf-ep" }, el("b", { class: "mf-ep-n" }, f.episode != null ? "E" + String(f.episode).padStart(2, "0") : "—"),
       el("span", { class: "mf-ep-f", title: f.path }, name),
       ...tech.map((t) => el("span", { class: "mf-ep-t" }, t || "")),
       el("span", { class: "mf-ep-s" }, f.size ? size(f.size) : ""), el("span", { class: "mf-ep-fit" }, fitCell(f)),
-      el("span", { class: "mf-ep-m" }, (f.analysed ? [f.res, f.acodec, f.duration ? mfDur(f.duration) : ""] : tech).filter(Boolean).join(" · "),
-        f.fit === "over" ? [" · ", fitCell(f)] : ""));
+      el("span", { class: "mf-ep-m" }, (f.analysed ? [f.res, aud(f), f.duration ? mfDur(f.duration) : ""] : tech).filter(Boolean).join(" · "),
+        f.fit === "over" ? [" · ", fitCell(f)] : ""),
+      dl ? (f.season != null && f.episode != null ? find(L`Chercher une sortie pour l'épisode ${f.episode}`, L("Chercher"), { season: f.season, episode: f.episode }) : el("span", {})) : "");
   };
   if (!series) {
     $("#mf-unfold").hidden = true;
@@ -4818,7 +4876,7 @@ function mfFiles(d) {
   $("#mf-files-body").replaceChildren(...m.seasons.map((x) => {
     const k = String(x.season), open = MF.open.has(k), id = "mf-s-" + (x.season ?? "x");
     const fit = x.over ? el("span", { class: "warn" }, nt(x.over, "{n} trop gros", "{n} trop gros")) : x.judged ? el("span", { class: "ok" }, L("Dans la cible")) : "";
-    const cells = [x.res, x.vcodec, x.acodec, x.version ? stLabel(x.version) : ""];
+    const cells = [x.res, x.vcodec, aud(x), x.version ? stLabel(x.version) : ""];
     // Score de la saison et ses parties (celles qui perdent beaucoup de points en orange)
     const ssc = (d.score?.seasons || []).find((s) => s.season === x.season && s.season != null && s.parts);
     const part = (/** @type {[string, string, any]} */ [pk, name]) => {
@@ -4828,14 +4886,15 @@ function mfFiles(d) {
     };
     const scored = ssc ? [el("span", { class: "mf-sscore" }, scorePill(ssc.score)), el("span", { class: "mf-sparts lv" + scoreLevel(ssc.score) }, ...SCORE_PARTS.map(part)),
       el("span", { class: "mf-stech" }, cells.filter(Boolean).join(" · "))] : cells.map((c) => el("span", { class: "mf-ep-t" }, c || ""));
-    return el("div", { class: "mf-season" },
-      el("button", { type: "button", class: "mf-srow" + (ssc ? " sc" : ""), "aria-expanded": String(open), "aria-controls": id,
+    const head = el("button", { type: "button", class: "mf-srow" + (ssc ? " sc" : ""), "aria-expanded": String(open), "aria-controls": id,
         onclick: () => { if (open) MF.open.delete(k); else MF.open.add(k); mfFiles(d); } },
         el("span", { class: "mf-chev", "aria-hidden": "true" }, open ? "▾" : "▸"),
         el("span", { class: "mf-sname" }, el("b", {}, mfSeason(x.season)), el("span", { class: "muted" }, " · " + nt(x.files, "{n} ép.", "{n} ép."))),
         ...scored, el("span", { class: "mf-ep-s" }, size(x.size)), el("span", { class: "mf-sfit" }, fit),
-        el("span", { class: "mf-ep-m" }, cells.filter(Boolean).join(" · "), fit ? [" · ", fit.cloneNode(true)] : "")),
-      open ? el("ul", { class: "mf-eps", id }, ...m.files.filter((f) => f.season === x.season).map(fileRow)) : "");
+        el("span", { class: "mf-ep-m" }, cells.filter(Boolean).join(" · "), fit ? [" · ", fit.cloneNode(true)] : ""));
+    return el("div", { class: "mf-season" },
+      dl && x.season != null ? el("div", { class: "mf-shead" }, head, find(L`Chercher une sortie pour la ${mfSeason(x.season).toLowerCase()}`, mfSeason(x.season), { season: x.season })) : head,
+      open ? el("ul", { class: "mf-eps" + (dl ? " dl" : ""), id }, ...m.files.filter((f) => f.season === x.season).map(fileRow)) : "");
   }));
 }
 $("#mf-copy").addEventListener("click", async () => {
@@ -5240,6 +5299,15 @@ function tagForm(open) {
   if (open) $("#mf-tagin").focus();
 }
 $("#mf-tagplus").addEventListener("click", () => tagForm($("#mf-tagadd").hidden));
+// Le champ reste ouvert pour enchaîner les tags ; un clic hors du coin des tags ou Échap le ferme (23 décembre 2026).
+document.addEventListener("pointerdown", (e) => {
+  if (!$("#mf-tagadd").hidden && !$("#mf-tagbox").contains(/** @type {Node} */ (e.target))) tagForm(false);
+});
+$("#mf-tagin").addEventListener("keydown", (e) => {
+  if (/** @type {KeyboardEvent} */ (e).key !== "Escape") return;
+  e.preventDefault(); e.stopPropagation();
+  tagForm(false); $("#mf-tagplus").focus();
+});
 async function mediaTag(id, label, add) {
   await api("/api/tags/apply", { method: "POST", json: { items: [id], label, add } });
   const d = await api("/api/items/" + id);
@@ -5887,6 +5955,11 @@ function stCard(key, title, vocab, o) {
     return card;
   }
   const slices = stSlices(list, key === "library" ? o.libraries : vocab, ST_ORDINAL.has(key));
+  if (key === "decade") {  // maquette 7 : la décennie en barres verticales, de la plus ancienne à la plus récente
+    card.append(stVBars(slices.slice().reverse().map((s) => ({ label: stLabel(s.key, key), value: s.value, text: `${stVal(s.value)} (${pctTxt(s.pct)})`,
+      color: s.color, on: stOn(key, s.key), pick: s.group ? null : () => stToggle(key, s.key) })), L(title)));
+    return card;
+  }
   card.append(el("div", { class: "st-body" }, donut(slices, L(title), key),
     el("table", { class: "st-leg" }, el("caption", { class: "sr-only" }, L(title)),
       el("tbody", {}, ...slices.map((s) => {
@@ -6021,6 +6094,75 @@ function stHistory(o) {
   const legend = hasRec ? el("p", { class: "st-legend" }, el("span", { class: "st-key" }), L("Médiathèque"), el("span", { class: "st-key rec" }), L("Récupérable")) : "";
   body.replaceChildren(el("p", { class: "muted st-trend" }, L`${val(first)} le ${fmtDay(t0)} → ${val(last)} le ${fmtDay(t1)}`), legend, plot, axis, table);
 }
+// --- Statistiques, maquette 7 (validée le 23 décembre 2026) ----------------------------------------------------------
+// Barres verticales (décennie, ajouts par mois) : valeur sur la plus haute, chaque barre lisible (title, texte caché).
+function stVBars(bars, title) {
+  const max = Math.max(1, ...bars.map((b) => b.value)), top = bars.findIndex((b) => b.value === max);
+  const filtered = bars.some((b) => b.on);
+  return el("div", { class: "st-vb", role: "group", "aria-label": title }, ...bars.map((b, i) => {
+    const body = [el("span", { class: "st-vb-v", "aria-hidden": "true" }, i === top && b.value ? b.short ?? b.text.split(" (")[0] : ""),
+      el("span", { class: "st-vb-bar" + (filtered && !b.on ? " off" : ""), style: `height:${(b.value / max * 100).toFixed(1)}%;background:${b.color}` }),
+      el("span", { class: "st-vb-l", "aria-hidden": b.full ? "true" : null }, b.label), el("span", { class: "sr-only" }, `${b.full ?? ""} : ${b.text}`)];
+    return b.pick ? el("button", { type: "button", class: "st-vb-c", "aria-pressed": String(!!b.on), title: `${b.label} : ${b.text}\n${stHint()}`, onclick: b.pick }, ...body)
+      : el("div", { class: "st-vb-c", title: `${b.label} : ${b.text}` }, ...body);
+  }));
+}
+// Barre empilée et sa légende (séries complètes, profil atteint, sous-titres)
+function stStack(parts, title) {
+  const total = parts.reduce((a, p) => a + p.n, 0) || 1;
+  return [el("div", { class: "st-stk", role: "img", "aria-label": title + " : " + parts.map((p) => `${p.label} ${fmt(p.n)}`).join(", ") },
+    ...parts.filter((p) => p.n).map((p) => el("i", { style: `flex:${p.n / total};background:${p.color}` }))),
+  el("ul", { class: "st-lg" }, ...parts.map((p) => el("li", {}, el("i", { style: `background:${p.color}`, "aria-hidden": "true" }), p.label, " ", el("b", {}, fmt(p.n)))))];
+}
+// Barres horizontales (plus gros titres, débit par résolution)
+function stHBars(rows) {
+  const max = Math.max(1, ...rows.map((r) => r.value));
+  return el("ul", { class: "st-hb" }, ...rows.map((r) => el("li", {},
+    r.open ? el("button", { type: "button", class: "link st-hb-l", onclick: r.open }, r.label) : el("span", { class: "st-hb-l" }, r.label),
+    el("span", { class: "st-hb-t", "aria-hidden": "true" }, el("span", { style: `width:${(r.value / max * 100).toFixed(1)}%;background:${r.color}` })),
+    el("b", {}, r.text))));
+}
+function stMoreCard(cls, title, sub, ...body) {
+  const id = "st-h-" + cls;
+  return el("section", { class: "st-card st-m " + cls, "aria-labelledby": id }, el("div", { class: "st-card-head" }, el("h3", { id }, title)),
+    sub ? el("p", { class: "muted st-msub" }, sub) : "", ...body);
+}
+function stMore(o) {
+  const m = o.more || {}, out = [];
+  if (m.series) {
+    const s = m.series;
+    out.push(stMoreCard("st-series", L("Séries"), L("Selon Sonarr : épisodes sortis présents"),
+      ...stStack([{ label: L("Complètes"), n: s.full || 0, color: "var(--s6)" }, { label: L("Incomplètes"), n: s.some || 0, color: "var(--s4)" },
+        { label: L("Partielles"), n: s.gone || 0, color: "var(--s2)" }], L("Séries")),
+      el("p", { class: "muted st-msub" }, L("Incomplètes : des épisodes manquent. Partielles : des saisons entières manquent."))));
+  }
+  if (m.profile) {
+    const pr = m.profile, part = (label, x) => x ? [el("p", { class: "st-mlab" }, label),
+      ...stStack([{ label: L("Atteint"), n: x.met || 0, color: "var(--s6)" }, { label: L("En dessous"), n: x.below || 0, color: "var(--s2)" }], label)] : [];
+    out.push(stMoreCard("st-profile", L("Profil de qualité atteint"), L("Radarr et Sonarr : qualité voulue par le profil"),
+      ...part(L("Films"), pr.films), ...part(L("Séries (épisodes, toute l'instance)"), pr.episodes)));
+  }
+  if (m.added) {
+    const lab = (ym) => new Date(`${ym}-15T12:00:00`).toLocaleDateString(LOCALE, { month: innerWidth < 600 ? "narrow" : "short" });
+    out.push(stMoreCard("st-added st-w2", L("Ajouts par mois"), L("Titres ajoutés à la médiathèque, 12 derniers mois"),
+      stVBars(m.added.map((a) => ({ label: lab(a.month), full: new Date(`${a.month}-15T12:00:00`).toLocaleDateString(LOCALE, { month: "long", year: "numeric" }), value: a.n, text: nt(a.n, "{n} titre", "{n} titres"), short: fmt(a.n), color: "var(--s1)" })), L("Ajouts par mois"))));
+  }
+  if (m.biggest?.length) {
+    out.push(stMoreCard("st-big", L("Plus gros titres"), L("Taille sur le disque"),
+      stHBars(m.biggest.map((b) => ({ label: b.name, value: b.size, text: size(b.size), color: "var(--s1)", open: () => openMedia(b.id) })))));
+  }
+  if (m.bitrate?.length) {
+    out.push(stMoreCard("st-rate", L("Débit moyen par résolution"), L("Films analysés"),
+      stHBars(m.bitrate.map((b) => ({ label: b.res, value: b.kbps, text: L`${(b.kbps / 1000).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} Mb/s`, color: "var(--s3)" })))));
+  }
+  if (m.frsub) {
+    out.push(stMoreCard("st-frsub", L("Sous-titres français"), L("Titres en VO, sous-titres des fichiers analysés"),
+      ...stStack([{ label: L("Avec"), n: m.frsub.with, color: "var(--s6)" }, { label: L("Sans"), n: m.frsub.without, color: "var(--s2)" }], L("Sous-titres français")),
+      m.frsub.without ? el("button", { type: "button", class: "link st-mgo", onclick: () => goList("", "all", false, { version: ["VO"], sub: ["nofr"] }) },
+        nt(m.frsub.without, "Voir le titre sans sous-titres français", "Voir les {n} titres sans sous-titres français")) : ""));
+  }
+  $("#st-more").replaceChildren(...out);
+}
 function renderStats() {
   const o = ST.data;
   if (!o) return;
@@ -6043,6 +6185,7 @@ function renderStats() {
   note.hidden = !parts.length;
   $("#st-rings").replaceChildren(...ST_RINGS.map(([k, t, v]) => stCard(k, t, v, o)));
   $("#st-bars").replaceChildren(stTags(o), stGenres(o));
+  stMore(o);
   stHistory(o);
   clearTimeout(ST.timer);
   if (a.running) ST.timer = setTimeout(() => { if (document.body.dataset.tab === "stats") guard(loadStats)(); }, 4000);
@@ -6137,6 +6280,7 @@ async function loadAcServices() {
   const s = acSvcs(), act = !!(s.arr.length || s.clients.length);
   /** @type {HTMLElement} */ ($('#nav [data-tab="activity"]')).hidden = !act;
   /** @type {HTMLElement} */ ($('#nav [data-tab="health"]')).hidden = !(act || s.prowlarr || s.seerr);
+  /** @type {HTMLElement} */ ($('#nav [data-tab="search"]')).hidden = !(s.seerr || s.prowlarr);
   /** @type {HTMLElement} */ ($('#ac-tabs [data-v="requests"]')).hidden = !s.seerr;
   /** @type {HTMLElement} */ ($('#ac-tabs [data-v="cal"]')).hidden = !s.arr.length;
   /** @type {HTMLElement} */ ($('#ac-tabs [data-v="missing"]')).hidden = !s.arr.length;
@@ -6610,6 +6754,13 @@ function acDrawMissing() {
   const srch = (what, title, small = false) => el("button", { type: "button", class: "small ac-srch" + (small ? " sm" : ""), "aria-label": L`Chercher ${title}`,
     onclick: guard(async (e) => { await acMSearch([what], L`Recherche lancée : ${title}`); /** @type {HTMLButtonElement} */ (e.currentTarget).disabled = true; }) },
   svgIcon("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4"), el("span", {}, L("Chercher")));
+  // Recherche manuelle (demande du 23 décembre 2026) : la fenêtre « Sorties » pour ce film, cette saison ou cet épisode
+  const pick = (g, title, scope, small = false) => el("button", { type: "button", class: "small ac-srch" + (small ? " sm" : ""), "aria-label": L`Choisir une sortie pour ${title}`,
+    title: L("Recherche manuelle : choisir une sortie"),
+    onclick: () => guard(acReleases)(g.instance, g.arr_id, { type: g.media === "movie" ? "Movie" : "Series", display: g.title, id: g.item }, scope) },
+  svgIcon("M4 6h16M4 12h16M4 18h10"), el("span", {}, L("Choisir…")));
+  const scopeOf = (g) => g.media === "movie" ? {} : g.count === 1 ? { season: g.episodes[0].season, episode: g.episodes[0].episode }
+    : { season: g.seasons.length === 1 ? g.seasons[0] : Math.max(...g.seasons) };
   const rows = [];
   for (const g of d.items) {
     const key = acMKey(g), many = g.media === "series" && g.count > 1, open = m.open.has(key);
@@ -6629,7 +6780,7 @@ function acDrawMissing() {
       el("span", { role: "cell", class: "ac-m-d" }, fmtD(g.date)),
       el("span", { role: "cell", class: "ac-m-r muted" }, rel(g.date)),
       el("span", { role: "cell", class: "ac-m-by muted" }, g.by),
-      el("span", { role: "cell", class: "ac-m-x" }, srch(acMWhat(g), g.title))));
+      el("span", { role: "cell", class: "ac-m-x" }, srch(acMWhat(g), g.title), g.arr_id ? pick(g, g.title, scopeOf(g)) : "")));
     if (open) {
       for (const e of g.episodes) {
         const t = `${g.title} ${acEp(e.season, e.episode)}`, w = { instance: g.instance, arr_id: null, episode_ids: [e.id] };
@@ -6641,7 +6792,7 @@ function acDrawMissing() {
           el("span", { role: "cell", class: "ac-m-b" }), el("span", { role: "cell", class: "ac-m-w" }),
           el("span", { role: "cell", class: "ac-m-d" }, fmtD(e.date)), el("span", { role: "cell", class: "ac-m-r muted" }, rel(e.date)),
           el("span", { role: "cell", class: "ac-m-by" }),
-          el("span", { role: "cell", class: "ac-m-x" }, srch(w, t, true))));
+          el("span", { role: "cell", class: "ac-m-x" }, srch(w, t, true), g.arr_id ? pick(g, t, { season: e.season, episode: e.episode }, true) : "")));
       }
     }
   }
@@ -6667,25 +6818,51 @@ async function loadRequests() {
   const d = await api("/api/activity/requests");
   if (AC.sub !== "requests") return;
   acDegraded(d.degraded);
+  AC.req = d.items;
   const pend = d.items.filter((r) => r.status === "pending").length;
   $("#ac-title").textContent = L("Demandes");
   $("#ac-sub").textContent = nt(pend, "{n} en attente", "{n} en attente");
+  acDrawRequests();
+}
+// Filtres (demande du 23 décembre 2026) : type, demandé par, statut ; un clic choisit, un second l'enlève.
+const reqMedia = (r) => (r.kind === "tv" ? "series" : "movie");
+function acDrawRequests() {
+  const all = AC.req || [];
   const act = (r, action, label, cls = "small") => el("button", { type: "button", class: cls, onclick: guard(async () => {
     if (action === "delete" && !await acConfirm(L`Supprimer la demande de ${r.title} ?`, L("La demande est retirée de Seerr ; rien n'est supprimé de la médiathèque."), L("Supprimer"))) return;
     await api(`/api/activity/requests/${r.id}`, { json: { action } });
     toast({ approve: L`${r.title} : demande acceptée`, decline: L`${r.title} : demande refusée`, delete: L`${r.title} : demande supprimée` }[action], true);
     await loadRequests();
   }) }, label);
-  $("#ac-body").replaceChildren(d.items.length ? el("ul", { class: "ac-rows" }, ...d.items.map((r) => {
-    const [st, tone] = REQ_STATUS[r.status] || [r.status, "muted"];
-    return el("li", { class: "ac-row" }, acPoster(r), el("span", { class: "ac-rt" },
-      r.item ? el("button", { type: "button", class: "link ac-name", onclick: () => guard(openMedia)(r.item) }, r.title) : el("b", { class: "ac-name" }, r.title),
-      el("small", { class: "muted" }, [r.year, r.kind === "tv" ? (r.seasons.length ? nt(r.seasons.length, "{n} saison", "{n} saisons") : L("série")) : L("film"), r.is4k ? "4K" : "",
-        r.by ? L`par ${r.by}` : "", acAgo(r.date)].filter(Boolean).join(" · "))),
-      el("span", { class: "ac-c-st " + tone }, L(st)),
-      el("span", { class: "ac-rb" }, ...(r.status === "pending" ? [act(r, "approve", L("Accepter"), "small primary"), act(r, "decline", L("Refuser"))] : []),
-        el("button", { type: "button", class: "icon-btn", "aria-label": L`Supprimer la demande de ${r.title}`, title: L("Supprimer"), onclick: () => act(r, "delete", "").click() }, svgIcon("M6 6l12 12M18 6L6 18"))));
-  })) : el("p", { class: "ac-empty muted" }, L("Aucune demande.")));
+  const ofKind = all.filter((r) => AC.kind === "all" || reqMedia(r) === AC.kind);
+  const byOk = (r) => !AC.rby || (r.by || "") === AC.rby, stOk = (r) => !AC.rst || r.status === AC.rst;
+  const kinds = { all: all.length, movie: all.filter((r) => reqMedia(r) === "movie").length, series: all.filter((r) => reqMedia(r) === "series").length };
+  const people = [...new Set(all.map((r) => r.by).filter(Boolean))].sort((a, b) => a.localeCompare(b, LOCALE));
+  const n = (x) => el("span", { class: "ac-n" }, fmtN(x));
+  const byBtns = people.length > 1 || AC.rby ? people.map((p) => acToggle(el("span", {}, p, " ", n(ofKind.filter((r) => r.by === p && stOk(r)).length)), AC.rby === p,
+    () => { AC.rby = AC.rby === p ? "" : p; acDrawRequests(); })) : [];
+  const stBtns = Object.keys(REQ_STATUS).map((k) => {
+    const c = ofKind.filter((r) => r.status === k && byOk(r)).length;
+    return c || AC.rst === k ? acToggle(el("span", {}, L(REQ_STATUS[k][0]).replace(/^./, (x) => x.toUpperCase()), " ", n(c)), AC.rst === k,
+      () => { AC.rst = AC.rst === k ? "" : k; acDrawRequests(); }, REQ_STATUS[k][1] === "err" ? "bad" : "") : "";
+  });
+  const on = AC.kind !== "all" || AC.rby || AC.rst;
+  acBar([acKindSeg(kinds, acDrawRequests), byBtns.length ? el("span", { class: "ac-sep", "aria-hidden": "true" }) : "", ...byBtns,
+    el("span", { class: "ac-sep", "aria-hidden": "true" }), ...stBtns,
+    on ? el("button", { type: "button", class: "fx-reset", onclick: () => { AC.kind = "all"; AC.rby = ""; AC.rst = ""; acDrawRequests(); } }, L("Tout effacer")) : ""]);
+  const items = ofKind.filter((r) => byOk(r) && stOk(r));
+  $("#ac-body").replaceChildren(!all.length ? el("p", { class: "ac-empty muted" }, L("Aucune demande."))
+    : !items.length ? el("p", { class: "ac-empty muted" }, L("Aucune demande pour ce filtre."))
+      : el("ul", { class: "ac-rows" }, ...items.map((r) => {
+        const [st, tone] = REQ_STATUS[r.status] || [r.status, "muted"];
+        return el("li", { class: "ac-row" }, acPoster(r), el("span", { class: "ac-rt" },
+          r.item ? el("button", { type: "button", class: "link ac-name", onclick: () => guard(openMedia)(r.item) }, r.title) : el("b", { class: "ac-name" }, r.title),
+          el("small", { class: "muted" }, [r.year, r.kind === "tv" ? (r.seasons.length ? nt(r.seasons.length, "{n} saison", "{n} saisons") : L("série")) : L("film"), r.is4k ? "4K" : "",
+            r.by ? L`par ${r.by}` : "", acAgo(r.date)].filter(Boolean).join(" · "))),
+          el("span", { class: "ac-c-st " + tone }, L(st)),
+          el("span", { class: "ac-rb" }, ...(r.status === "pending" ? [act(r, "approve", L("Accepter"), "small primary"), act(r, "decline", L("Refuser"))] : []),
+            el("button", { type: "button", class: "icon-btn", "aria-label": L`Supprimer la demande de ${r.title}`, title: L("Supprimer"), onclick: () => act(r, "delete", "").click() }, svgIcon("M6 6l12 12M18 6L6 18"))));
+      })));
 }
 
 // --- Ajouter un titre -------------------------------------------------------------------------------------------
@@ -6724,12 +6901,335 @@ function acAddPick(iid, m, opts) {
   }) }, L("Ajouter"))]);
 }
 
+// --- Rechercher (maquette 2 validée le 23 décembre 2026) ------------------------------------------------------------
+// Titres : TMDB (par Seerr sans clé TMDB) ; « Demander » passe par Seerr, puis Radarr ou Sonarr selon leurs profils.
+// Trackers : recherche libre de Prowlarr ; « Télécharger » envoie la sortie au client par défaut de Prowlarr.
+const RQ = { tab: "titles", kind: "all", sort: "seeders", seq: 0, timer: 0, idx: false,
+  q: { titles: "", trackers: "" }, res: { titles: null, trackers: null } };
+const rqWhat = (r) => [r.kind === "movie" ? L("Film") : L("Série"), r.year].filter(Boolean).join(" · ");
+const RQ_STATE = { in: ["Dans la médiathèque", "in"], requested: ["Demandé", "req"], partial: ["En partie là", "part"] };
+const rqAge = (a) => a == null ? "—" : a < 1 ? L("aujourd'hui") : a < 365 ? L`${a} j` : nt(Math.floor(a / 365), "{n} an", "{n} ans");
+function rqPress(box, v) {
+  box.querySelectorAll("button[data-v]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
+}
+// --- Collections (maquette 8 validée le 23 décembre 2026) ---------------------------------------------------------
+// Sous-menu de Médiathèque : la liste des collections, puis une collection avec ses titres par année (comme Emby ou
+// Seerr), « × » pour en retirer un, « Ajouter un titre ». Chaque changement passe par l'API du serveur, la liste d'avant
+// est gardée au Journal, d'où « Annuler ». Avec TMDB, les films de la saga qui manquent, à demander par Seerr.
+const CL = { cur: null };
+async function clShow(id) {
+  CL.cur = id;
+  const body = $("#cl-body");
+  body.setAttribute("aria-busy", "true");
+  try { if (id) await clOne(id); else await clList(); } finally { body.removeAttribute("aria-busy"); }
+}
+function clPoster(src, letter, extra = null) {
+  return el("span", { class: "cl-p" }, el("span", { class: "cl-l", "aria-hidden": "true" }, (letter || "?").charAt(0).toUpperCase()),
+    src ? el("img", { src, alt: "", loading: "lazy", onerror: (e) => e.currentTarget.remove() }) : "", extra || "");
+}
+const kindYear = (it) => [KIND[it.type] ? KIND[it.type][0].toUpperCase() + KIND[it.type].slice(1) : "", it.year].filter(Boolean).join(" · ");
+const clKinds = (k) => k.length === 2 ? L("Films et séries") : k[0] === "Series" ? L("Séries") : k[0] === "Movie" ? L("Films") : "";
+async function clList() {
+  const d = await api("/api/collections");
+  $("#cl-body").replaceChildren(
+    el("div", { class: "home-head cl-h" }, el("div", {}, el("h2", {}, L("Collections"), " ", el("span", { class: "n" }, fmt(d.total))),
+      el("p", { class: "muted" }, L`Films et séries rassemblés, comme dans ${SRV}`))),
+    d.items.length ? el("div", { class: "cl-grid" }, ...d.items.map((c) => el("div", { class: "cl-t" },
+      el("button", { type: "button", class: "cl-open", onclick: () => guard(clShow)(c.id) },
+        clPoster(`/api/emby-image/${c.id}?w=300`, c.title, c.count != null ? el("span", { class: "cl-n" }, fmt(c.count)) : ""), el("b", {}, c.title)),
+      el("small", {}, c.count == null ? L`${SRV} ne répond pas` : clKinds(c.kinds) || L("Vide")))))
+      : el("p", { class: "muted" }, L("Aucune collection.")));
+}
+async function clOne(id) {
+  const d = await api(`/api/collections/${encodeURIComponent(id)}`);
+  const soon = d.missing.filter((m) => !m.released).length, lack = d.missing.length - soon;
+  const sub = [nt(d.items.length, "{n} titre dans la médiathèque", "{n} titres dans la médiathèque"),
+    lack ? nt(lack, "{n} manquant", "{n} manquants") : "", soon ? L`${soon} à venir` : ""].filter(Boolean).join(" · ");
+  const remove = (it) => guard(async () => {
+    await api(`/api/collections/${encodeURIComponent(id)}/items`, { json: { remove: [it.id] } });
+    toast(L`${it.title} retiré de ${d.title} · Annuler dans le Journal`, true);
+    await clOne(id);
+    /** @type {HTMLElement | null} */ ($("#cl-body .cl-acts button"))?.focus();
+  });
+  const ask = (m, b) => guard(async () => {
+    b.disabled = true;
+    await api("/api/discover/request", { json: { kind: "movie", tmdb: m.tmdb, seasons: null, title: m.title } }).finally(() => (b.disabled = false));
+    b.replaceWith(L("demandé"));
+    toast(L`${m.title} demandé : Seerr le transmet à Radarr`, true);
+  });
+  $("#cl-body").replaceChildren(
+    el("div", { class: "cl-hero" }, el("span", { class: "cl-bg", style: `background-image:url(/api/emby-image/${encodeURIComponent(id)}?w=400)` }),
+      el("div", { class: "cl-in" }, clPoster(`/api/emby-image/${encodeURIComponent(id)}?w=300`, d.title),
+        el("div", {},
+          el("button", { type: "button", class: "cl-back", onclick: () => guard(clShow)(null) }, "‹ " + L("Collections")),
+          el("h2", {}, d.title), el("p", {}, sub),
+          el("div", { class: "cl-acts" },
+            d.editable ? el("button", { type: "button", class: "primary", onclick: () => guard(clAdd)(d) }, L("Ajouter un titre")) : "",
+            el("button", { type: "button", onclick: () => openMedia(id) }, L("Changer l'affiche")))))),
+    el("div", { class: "cl-grid" },
+      ...d.items.map((it) => el("div", { class: "cl-t" },
+        el("button", { type: "button", class: "cl-open", onclick: () => openMedia(it.id) }, clPoster(`/api/emby-image/${it.id}?w=300`, it.title), el("b", {}, it.title)),
+        el("small", {}, kindYear(it)),
+        d.editable ? el("button", { type: "button", class: "cl-x", "aria-label": L`Retirer ${it.title} de la collection`, title: L`Retirer ${it.title} de la collection`,
+          onclick: remove(it) }, "×") : "")),
+      ...d.missing.map((m) => {
+        const b = el("button", { type: "button", class: "link", "aria-label": L`Demander ${m.title}` }, L("Demander"));
+        b.addEventListener("click", ask(m, b));
+        return el("div", { class: "cl-t miss" },
+          clPoster(m.poster, m.title, el("span", { class: "cl-st" }, m.released ? L("Manquant") : L("Pas encore sorti"))), el("b", {}, m.title),
+          el("small", {}, m.year ? String(m.year) : "", d.seerr ? [m.year ? " · " : "", b] : ""));
+      })),
+    !d.items.length && !d.missing.length ? el("p", { class: "muted" }, L("Aucun titre dans cette collection.")) : "");
+}
+async function clAdd(d) {
+  const inp = el("input", { type: "search", autocomplete: "off", placeholder: L("Titre d'un film ou d'une série"), "aria-label": L("Titre d'un film ou d'une série") });
+  const list = el("div", { class: "cl-add" }), picked = new Set(), go = el("button", { type: "button", class: "primary" });
+  const label = () => { go.textContent = picked.size ? nt(picked.size, "Ajouter {n} titre", "Ajouter {n} titres") : L("Ajouter"); go.disabled = !picked.size; };
+  let seq = 0, timer;
+  const load = async () => {
+    const n = ++seq, r = await api(`/api/collections/${encodeURIComponent(d.id)}/candidates?q=${encodeURIComponent(inp.value.trim())}`);
+    if (n !== seq) return;
+    list.replaceChildren(...r.items.map((it) => el("label", {},
+      el("input", { type: "checkbox", checked: picked.has(it.id), onchange: (e) => { if (e.currentTarget.checked) picked.add(it.id); else picked.delete(it.id); label(); } }),
+      el("img", { src: `/api/emby-image/${it.id}?w=80`, alt: "", loading: "lazy", onerror: (e) => e.currentTarget.remove() }),
+      el("span", {}, el("b", {}, it.title), el("small", { class: "muted" }, kindYear(it))))),
+    r.items.length ? "" : el("p", { class: "muted" }, L("Aucun titre.")));
+  };
+  inp.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(guard(load), 250); });
+  go.addEventListener("click", guard(async () => {
+    go.disabled = true;
+    const n = picked.size;
+    try { await api(`/api/collections/${encodeURIComponent(d.id)}/items`, { json: { add: [...picked] } }); } finally { label(); }
+    acClose();
+    toast(nt(n, "{n} titre ajouté · Annuler dans le Journal", "{n} titres ajoutés · Annuler dans le Journal"), true);
+    await clOne(d.id);
+  }));
+  label();
+  acOpen(L`Ajouter à « ${d.title} »`, L`Titres de la médiathèque · le changement est écrit dans ${SRV}, gardé au Journal, annulable`,
+    [el("label", { class: "search cl-q" }, strokeIcon("m20 20-3.5-3.5", [11, 11, 7]), inp), list],
+    [el("button", { type: "button", onclick: acClose }, L("Annuler")), go]);
+  await load();
+  inp.focus();
+}
+
+// --- Réglages › Genres (maquette 3 validée le 23 décembre 2026) -----------------------------------------------------
+// Doublons probables (anglais et français, ou écrits autrement) : « Fusionner », « Ignorer », « Tout fusionner ».
+// Tous les genres : « Fusionner dans… ». Chaque fusion est confirmée, écrite par l'API du serveur, annulable au Journal.
+async function loadGenres() {
+  const d = await api("/api/genres"), body = $("#gn-body");
+  $("#gn-sub").textContent = L`Genres de vos titres dans ${SRV}` + " · " + nt(d.genres.length, "{n} genre", "{n} genres") + " · " + nt(d.titles, "{n} titre", "{n} titres");
+  const num = (n) => el("span", { class: "gn-n" }, fmt(n));
+  const pair = (p) => [el("span", { class: "gn-g" }, p.src), num(p.src_n), el("span", { class: "gn-ar", "aria-label": L("dans") }, "→"), el("span", { class: "gn-g" }, p.dst), num(p.dst_n)];
+  body.replaceChildren(
+    d.pairs.length ? el("section", { class: "gn-c", "aria-labelledby": "gn-h1" }, el("h4", { id: "gn-h1" }, L("Doublons probables")),
+      el("p", { class: "muted" }, L`Même genre en anglais et en français, ou écrit autrement. La fusion remplace le premier par le second sur tous les titres et le verrouille dans ${SRV} : une actualisation des métadonnées ne le remet pas.`),
+      ...d.pairs.map((p) => el("div", { class: "gn-row" }, ...pair(p), el("span", { class: "gn-sp" }),
+        el("button", { type: "button", class: "small primary", "aria-label": L`Fusionner ${p.src} dans ${p.dst}`, onclick: () => gnConfirm([p]) }, L("Fusionner")),
+        el("button", { type: "button", class: "small", "aria-label": L`Ignorer ${p.src} et ${p.dst}`, onclick: guard(async () => {
+          await api("/api/genres/ignore", { json: { src: p.src, dst: p.dst } }); await loadGenres(); }) }, L("Ignorer")))),
+      d.pairs.length > 1 ? el("div", { class: "gn-row gn-all" }, el("span", { class: "gn-sp" }),
+        el("button", { type: "button", class: "small primary", onclick: () => gnConfirm(d.pairs) }, L`Tout fusionner (${d.pairs.length})`)) : "") : "",
+    el("section", { class: "gn-c", "aria-labelledby": "gn-h2" }, el("h4", { id: "gn-h2" }, L("Tous les genres")),
+      d.genres.length ? el("div", { class: "gn-list" }, ...d.genres.map((g) => el("div", { class: "gn-row" },
+        el("span", { class: "gn-g" }, g.name), g.dup ? el("span", { class: "gn-dup" }, L("doublon")) : "", el("span", { class: "gn-sp" }), num(g.count),
+        el("button", { type: "button", class: "small", "aria-label": `${L("Fusionner dans…")} ${g.name}`, onclick: () => gnPick(g, d.genres) }, L("Fusionner dans…")))))
+        : el("p", { class: "muted" }, L("Aucun genre : lancez un scan."))));
+}
+// « Fusionner dans… » : le genre cible au choix, puis la même confirmation.
+function gnPick(g, all) {
+  const sel = el("select", { "aria-label": L("Genre cible") }, ...all.filter((x) => x.name !== g.name).map((x) => el("option", { value: x.name }, `${x.name} (${fmt(x.count)})`)));
+  const go = el("button", { type: "button", class: "primary" }, L("Suivant"));
+  go.addEventListener("click", () => {
+    const dst = all.find((x) => x.name === sel.value);
+    if (dst) gnConfirm([{ src: g.name, src_n: g.count, dst: dst.name, dst_n: dst.count }]);
+  });
+  acOpen(L`Fusionner « ${g.name} » dans…`, nt(g.count, "{n} titre", "{n} titres"), [el("label", { class: "gn-pick" }, L("Genre cible"), sel)],
+    [el("button", { type: "button", onclick: acClose }, L("Annuler")), go]);
+  sel.focus();
+}
+function gnConfirm(pairs) {
+  const one = pairs.length === 1, n = pairs.reduce((a, p) => a + p.src_n, 0);
+  const go = el("button", { type: "button", class: "primary" }, L("Fusionner"));
+  go.addEventListener("click", guard(async () => {
+    go.disabled = true;
+    let done = 0, failed = 0;
+    try {
+      for (const p of pairs) {
+        go.textContent = pairs.length > 1 ? L`Fusion de ${p.src}…` : L("Fusion…");
+        const r = await api("/api/genres/merge", { json: { src: p.src, dst: p.dst } });
+        done += r.changed; failed += r.failed.length;
+      }
+    } finally { go.disabled = false; }
+    acClose();
+    toast(nt(done, "{n} titre modifié · Annuler dans le Journal", "{n} titres modifiés · Annuler dans le Journal") + (failed ? " · " + nt(failed, "{n} erreur", "{n} erreurs") : ""), !failed);
+    await loadGenres();
+  }));
+  acOpen(one ? L`Fusionner « ${pairs[0].src} » dans « ${pairs[0].dst} » ?` : nt(pairs.length, "Fusionner {n} genre ?", "Fusionner {n} genres ?"),
+    nt(n, "{n} titre modifié dans {srv}", "{n} titres modifiés dans {srv}").replace("{srv}", SRV),
+    [one ? "" : el("ul", { class: "gn-ul" }, ...pairs.map((p) => el("li", {}, `${p.src} → ${p.dst}`))),
+      el("ul", { class: "gn-ul" },
+        el("li", {}, one ? L`« ${pairs[0].src} » est retiré et « ${pairs[0].dst} » ajouté là où il manque.` : L("Chaque premier genre est retiré et le second ajouté là où il manque.")),
+        el("li", {}, L("Les genres de chaque titre sont sauvegardés avant l'écriture : « Annuler » dans le Journal les remet tels quels.")),
+        el("li", {}, L`Les genres sont verrouillés dans ${SRV} : une actualisation des métadonnées ne les change plus.`))],
+    [el("button", { type: "button", onclick: acClose }, L("Annuler")), go]);
+}
+
+function rqShow() {
+  const s = acSvcs(), on = { titles: s.seerr, trackers: s.prowlarr };
+  if (!on[RQ.tab]) RQ.tab = on.titles ? "titles" : "trackers";
+  const trk = RQ.tab === "trackers", inp = /** @type {HTMLInputElement} */ ($("#rq-in"));
+  $("#rq-tabs").hidden = !(on.titles && on.trackers);
+  rqPress($("#rq-tabs"), RQ.tab);
+  rqPress($("#rq-kind"), RQ.kind);
+  $("#rq-sub").textContent = trk ? L("Chercher directement sur vos trackers, comme dans Prowlarr")
+    : L("Ajouter un film ou une série : la demande passe par Seerr, puis Radarr ou Sonarr");
+  inp.value = RQ.q[RQ.tab];
+  inp.placeholder = trk ? L("Nom d'une sortie") : L("Titre d'un film ou d'une série");
+  inp.setAttribute("aria-label", inp.placeholder);
+  $("#rq-idx").hidden = $("#rq-sort").hidden = !trk;
+  if (trk && !RQ.idx) { RQ.idx = true; rqIndexers().catch(() => (RQ.idx = false)); }
+  rqDraw();
+}
+async function rqIndexers() {
+  const d = await api("/api/activity/indexers");
+  $("#rq-idx").replaceChildren(el("option", { value: "" }, L("Tous les indexeurs")),
+    ...d.items.filter((i) => i.enabled).map((i) => el("option", { value: String(i.id) }, i.name)));
+}
+async function rqRun() {
+  clearTimeout(RQ.timer);
+  const tab = RQ.tab, q = RQ.q[tab] = /** @type {HTMLInputElement} */ ($("#rq-in")).value.trim(), seq = ++RQ.seq;
+  if (q.length < 2) { RQ.res[tab] = null; rqDraw(); return; }
+  $("#rq-msg").textContent = tab === "trackers" ? L("Recherche sur les trackers…") : L("Recherche…");
+  $("#rq-body").setAttribute("aria-busy", "true");
+  const p = new URLSearchParams({ q, kind: RQ.kind }), idx = /** @type {HTMLSelectElement} */ ($("#rq-idx")).value;
+  if (tab === "trackers" && idx) p.set("indexer", idx);
+  let d;
+  try { d = await api(`/api/discover/${tab}?${p}`); } catch (e) { d = { error: e.message }; }
+  if (seq !== RQ.seq) return;
+  $("#rq-body").removeAttribute("aria-busy");
+  RQ.res[tab] = d;
+  if (RQ.tab === tab) rqDraw();
+}
+function rqDraw() {
+  const d = RQ.res[RQ.tab];
+  if (!d || d.error) { $("#rq-msg").textContent = d ? d.error : ""; $("#rq-body").replaceChildren(); return; }
+  if (RQ.tab === "titles") rqTitles(d); else rqTrackers(d);
+}
+function rqPoster(r) {
+  const st = RQ_STATE[r.state];
+  return el("span", { class: "rq-p" }, el("span", { class: "rq-l", "aria-hidden": "true" }, (r.title || "?").charAt(0).toUpperCase()),
+    r.poster ? el("img", { src: r.poster, alt: "", loading: "lazy", onerror: (e) => e.currentTarget.remove() }) : "",
+    st ? el("span", { class: "rq-st " + st[1] }, L(st[0])) : "");
+}
+function rqTitles(d) {
+  $("#rq-msg").textContent = d.items.length ? `${nt(d.items.length, "{n} titre trouvé", "{n} titres trouvés")} · ${d.source}` : L("Aucun résultat.");
+  $("#rq-body").replaceChildren(el("div", { class: "rq-grid" }, ...d.items.map((r) => {
+    const open = guard(() => rqDetail(r));
+    const act = r.state === "in" && r.item ? el("button", { type: "button", class: "small", onclick: () => openMedia(r.item) }, L("Voir la fiche"))
+      : r.state === "in" || r.state === "requested" ? el("button", { type: "button", class: "small", disabled: true }, L(RQ_STATE[r.state][0]))
+        : el("button", { type: "button", class: "small primary", onclick: open, "aria-label": L`Demander ${r.title}` }, L("Demander"));
+    return el("div", { class: "rq-c" },
+      el("button", { type: "button", class: "rq-open", onclick: open }, rqPoster(r), el("b", {}, r.title)),
+      el("small", {}, rqWhat(r)), act);
+  })));
+}
+async function rqDetail(r) {
+  const f = await api(`/api/discover/title/${r.kind}/${r.tmdb}`), tv = f.kind === "tv";
+  const boxes = (f.seasons || []).map((x) => el("label", { class: "rq-se-i" + (x.state ? " off" : "") },
+    el("input", { type: "checkbox", value: String(x.n), checked: !x.state || x.state === "in", disabled: !!x.state }), " ", L`Saison ${x.n}`,
+    el("span", { class: "muted" }, " · " + (x.state === "in" ? L("là") : x.state === "requested" ? L("demandée") : x.state === "partial" ? L("en partie là") : L`${x.episodes} ép.`))));
+  const picked = () => boxes.map((b) => /** @type {HTMLInputElement} */ (b.querySelector("input"))).filter((c) => c.checked && !c.disabled).map((c) => Number(c.value));
+  const can = tv ? boxes.some((b) => !b.classList.contains("off")) : !f.state;
+  const go = el("button", { type: "button", class: "primary" });
+  const label = () => {
+    const n = picked();
+    go.textContent = !tv ? L("Demander") : n.length === 1 ? L`Demander la saison ${n[0]}` : n.length ? L`Demander ${n.length} saisons` : L("Demander");
+    go.disabled = tv && !n.length;
+  };
+  go.addEventListener("click", guard(async () => {
+    go.disabled = true;
+    try { await api("/api/discover/request", { json: { kind: f.kind, tmdb: f.tmdb, seasons: tv ? picked() : null, title: f.title } }); }
+    finally { go.disabled = false; }
+    acClose(); toast(L`${f.title} demandé : Seerr le transmet à ${f.server.name || (tv ? "Sonarr" : "Radarr")}`, true);
+    r.state = "requested"; rqDraw();
+  }));
+  boxes.forEach((b) => b.addEventListener("change", label));
+  label();
+  const meta = [f.genres.join(" · "), f.rating ? L`TMDB ${f.rating.toLocaleString(LOCALE)}` : "", f.runtime ? L`${f.runtime} min` : ""].filter(Boolean).join(" · ");
+  const srv = f.server && f.server.name ? [f.server.name, f.server.profile ? L`profil « ${f.server.profile} »` : "", f.server.folder ? L`dossier ${f.server.folder}` : ""].filter(Boolean).join(" · ") : "";
+  const st = RQ_STATE[f.state];
+  acOpen(f.title, [rqWhat(f), f.network, tv ? nt(f.seasons.length, "{n} saison", "{n} saisons") : ""].filter(Boolean).join(" · "),
+    el("div", { class: "rq-dlg" }, rqPoster(f), el("div", {},
+      f.overview ? el("p", { class: "rq-ov" }, f.overview) : "", meta ? el("p", { class: "muted" }, meta) : "",
+      boxes.length ? el("div", { class: "rq-se", role: "group", "aria-label": L("Saisons à demander") }, ...boxes) : "",
+      st && !tv ? el("p", {}, el("span", { class: "rq-st " + st[1] }, L(st[0]))) : "",
+      can && srv ? el("p", { class: "muted" }, srv) : "")),
+    [el("button", { type: "button", onclick: acClose }, can ? L("Annuler") : L("Fermer")),
+      f.item ? el("button", { type: "button", class: can ? "" : "primary", onclick: () => { acClose(); openMedia(f.item); } }, L("Voir la fiche")) : "",
+      can ? go : ""].filter(Boolean));
+}
+const RQ_SORT = { seeders: (a, b) => (b.seeders || 0) - (a.seeders || 0), size: (a, b) => b.size - a.size,
+  age: (a, b) => (a.age ?? 1e9) - (b.age ?? 1e9) };
+function rqTrackers(d) {
+  $("#rq-msg").textContent = d.items.length ? [nt(d.total, "{n} sortie trouvée", "{n} sorties trouvées"), nt(d.indexers, "sur {n} indexeur", "sur {n} indexeurs"),
+    d.client ? L`« Télécharger » envoie à ${d.client}` : ""].filter(Boolean).join(" · ") : L("Aucune sortie trouvée.");
+  if (!d.items.length) { $("#rq-body").replaceChildren(); return; }
+  const rows = [...d.items].sort(RQ_SORT[RQ.sort] || RQ_SORT.seeders);
+  const src = (x) => [String(x.seeders ?? "—"), el("span", { class: "muted" }, ` / ${x.leechers ?? "—"}`)];
+  $("#rq-body").replaceChildren(el("div", { class: "card rel-wrap rq-wrap" }, el("table", { class: "rel-t rq-t" },
+    el("thead", {}, el("tr", {}, ...[L("Sortie"), L("Catégorie"), L("Taille"), L("Sources"), L("Âge"), L("Indexeur"), ""].map((h, i) =>
+      el("th", { scope: "col", class: [2, 3, 4].includes(i) ? "r" : "" }, h)))),
+    el("tbody", {}, ...rows.map((x) => {
+      const b = el("button", { type: "button", class: "small primary", "aria-label": L`Télécharger ${x.title}` }, L("Télécharger"));
+      b.addEventListener("click", guard(async () => {
+        b.disabled = true;
+        try { await api("/api/discover/trackers/grab", { json: { guid: x.guid, indexer_id: x.indexer_id, title: x.title } }); }
+        catch (e) { b.disabled = false; throw e; }
+        b.textContent = L("Envoyé"); b.classList.remove("primary");
+        toast(L`Envoyé à ${d.client || "Prowlarr"} : ${x.title}`, true);
+      }));
+      return el("tr", {},
+        el("td", { class: "rel-n" }, el("div", { class: "rel-tt" }, x.title),
+          el("div", { class: "rel-m muted" }, [x.category, size(x.size), `▲ ${x.seeders ?? "—"}`].filter(Boolean).join(" · ")),
+          el("div", { class: "rel-m muted" }, [rqAge(x.age), x.indexer].filter(Boolean).join(" · "))),
+        el("td", {}, x.category ? el("span", { class: "rq-k" }, x.category) : ""), el("td", { class: "r" }, size(x.size)),
+        el("td", { class: "r" }, ...src(x)), el("td", { class: "r" }, rqAge(x.age)), el("td", {}, x.indexer), el("td", { class: "r" }, b));
+    })))));
+}
+$("#rq-tabs").addEventListener("click", (e) => {
+  const b = /** @type {HTMLElement} */ (e.target).closest("button[data-v]");
+  if (!b) return;
+  RQ.q[RQ.tab] = /** @type {HTMLInputElement} */ ($("#rq-in")).value.trim();
+  RQ.tab = b.dataset.v; rqShow();
+});
+$("#rq-kind").addEventListener("click", (e) => {
+  const b = /** @type {HTMLElement} */ (e.target).closest("button[data-v]");
+  if (!b) return;
+  RQ.kind = b.dataset.v; rqPress($("#rq-kind"), RQ.kind);
+  RQ.res.titles = RQ.res.trackers = null;
+  rqRun();
+});
+$("#rq-form").addEventListener("submit", (e) => { e.preventDefault(); rqRun(); });
+$("#rq-in").addEventListener("input", (e) => {
+  clearTimeout(RQ.timer);
+  const v = /** @type {HTMLInputElement} */ (e.target).value.trim();
+  if (!v) { RQ.q[RQ.tab] = ""; RQ.res[RQ.tab] = null; rqDraw(); return; }
+  if (RQ.tab === "titles") RQ.timer = setTimeout(rqRun, 450);  // titres : au fil de la frappe ; trackers : Entrée seulement
+});
+$("#rq-sort").addEventListener("change", (e) => { RQ.sort = /** @type {HTMLSelectElement} */ (e.target).value; rqDraw(); });
+$("#rq-idx").addEventListener("change", () => { if (RQ.q.trackers) rqRun(); });
+
 // --- Fiche d'un titre : chercher, sorties, suivi, diagnostic (dans le bandeau, avec les liens) ----------------------
+/** Instance Radarr / Sonarr branchée qui a ce titre : [instance, arr_id], ou null. */
+function acTarget(d) {
+  const a = d.arr && d.arr.all && d.arr.all[0];
+  return a && AC.svc?.arr.some((x) => x.id === a[0]) ? a : null;
+}
 function acFiche(d) {
   const box = $("#mf-dl");
-  const a = d.arr && d.arr.all && d.arr.all[0];
-  box.hidden = !a || !AC.svc?.arr.some((x) => x.id === a[0]);
-  if (box.hidden) return;
+  const a = acTarget(d);
+  box.hidden = !a;
+  if (!a) return;
   const [iid, aid] = a, series = d.type === "Series";
   box.replaceChildren(
     el("button", { type: "button", onclick: guard(async () => {
@@ -6744,28 +7244,110 @@ function acFiche(d) {
       toast(r.monitored ? L`${d.display} n'est plus suivi` : L`${d.display} est suivi`, true);
     }) }, L("Suivi oui / non")));
 }
-async function acReleases(iid, aid, d) {
+// Sorties d'un film, d'une saison ou d'un épisode (maquette 1 validée le 23 décembre 2026) : la liste de Radarr / Sonarr,
+// dans l'ordre de leur profil, les refusées à la fin avec leurs raisons ; filtre Acceptées / Refusées / Toutes,
+// qualités, tri ; « Télécharger » envoie la sortie au client par le service. Tableau sur ordinateur, cartes sur téléphone.
+// Langues des sorties : Radarr et Sonarr donnent leur nom anglais (« French ») ; on montre le nom de l'interface.
+const ARR_LANG = { French: "fr", English: "en", German: "de", Spanish: "es", Italian: "it", Portuguese: "pt", Dutch: "nl", Japanese: "ja",
+  Korean: "ko", Chinese: "zh", Russian: "ru", Polish: "pl", Swedish: "sv", Danish: "da", Norwegian: "no", Finnish: "fi", Turkish: "tr",
+  Czech: "cs", Hungarian: "hu" };
+const REL_SORT = [["profile", "Selon le profil"], ["size", "Taille"], ["seeders", "Sources"], ["age", "Plus récentes"], ["score", "Score"], ["quality", "Qualité"], ["indexer", "Indexeur"]];
+// Fenêtre « Sorties » (recherche manuelle). Retour du 23 décembre 2026 : plus large, boutons Saison 1, Saison 2…,
+// filtres (acceptées, saison entière ou épisodes, qualité, langue, indexeur) et colonnes triables.
+/** @param {{season?: number|null, episode?: number|null}} [scope] */
+async function acReleases(iid, aid, d, scope = {}) {
   const series = d.type === "Series";
-  let season = null;
-  if (series) {
-    const ss = (await api(`/api/items/${d.id}/seasons`)).map((x) => x.season).filter((x) => x != null && x > 0);
-    season = ss.length ? Math.max(...ss) : 1;
-  }
-  const load = guard(async () => {
-    acOpen(L`Sorties pour ${d.display}`, L("Recherche auprès des indexeurs… (jusqu'à une minute)"), null, []);
-    const r = await api(`/api/activity/releases?instance=${encodeURIComponent(iid)}&arr_id=${aid}${season != null ? "&season=" + season : ""}`);
-    const pick = series ? el("label", { class: "ac-in" }, L("Saison"), el("input", { type: "number", min: "0", max: "99", value: String(season), onchange: (e) => { season = Number(e.target.value); load(); } })) : "";
-    acOpen(L`Sorties pour ${d.display}`, nt(r.total, "{n} sortie trouvée", "{n} sorties trouvées"), [pick, r.items.length ? el("ul", { class: "ac-rel" }, ...r.items.map((x) => el("li", { class: x.rejected ? "rej" : "" },
-      el("span", { class: "ac-rt" }, el("b", { class: "ac-rel-t" }, x.title), el("small", { class: "muted" }, [x.quality, size(x.size), x.seeders != null ? L`${x.seeders} sources` : "", x.indexer,
-        x.age != null ? nt(x.age, "{n} jour", "{n} jours") : ""].filter(Boolean).join(" · ")),
-        x.rejected ? el("small", { class: "warn" }, x.reasons.join(" · ")) : ""),
-      el("button", { type: "button", class: "small" + (x.rejected ? "" : " primary"), onclick: guard(async () => {
-        await api("/api/activity/grab", { json: { instance: iid, guid: x.guid, indexer_id: x.indexer_id, title: x.title } });
-        acClose(); toast(L`Envoyé au téléchargement : ${x.title}`, true);
-      }) }, L("Récupérer"))))) : el("p", { class: "muted" }, L("Aucune sortie trouvée."))], [el("button", { type: "button", onclick: acClose }, L("Fermer"))]);
-  });
+  const st = { show: "all", pack: "", q: "", lang: "", ix: "", sort: "profile", desc: true, season: scope.season ?? null, episode: scope.episode ?? null };
+  acOpen(L`Sorties : ${d.display}`, L("Recherche auprès des indexeurs… (jusqu'à une minute)"), null, [el("button", { type: "button", onclick: acClose }, L("Fermer"))]);
+  acDlg.classList.add("ac-wide");
+  let r = null, seq = 0, known = [];
+  const load = async () => {
+    const n = ++seq;
+    r = null;
+    draw();
+    const q = series ? (st.season != null ? `&season=${st.season}` : "") + (st.episode != null ? "&episode=" + st.episode : "") : "";
+    const res = await api(`/api/activity/releases?instance=${encodeURIComponent(iid)}&arr_id=${aid}${q}`);
+    if (!acDlg.open || n !== seq) return;
+    r = res;
+    if (series) { st.season = res.season; known = res.seasons || []; }
+    draw();
+  };
+  const grab = (x) => el("button", { type: "button", class: "small" + (x.rejected ? "" : " primary"), onclick: guard(async () => {
+    if (x.rejected && !await acConfirm(L`Télécharger ${x.title} ?`, L`${r.by} l'a refusée : ${x.reasons.join(" · ")}`, L("Télécharger"))) return;
+    await api("/api/activity/grab", { json: { instance: iid, guid: x.guid, indexer_id: x.indexer_id, title: x.title } });
+    acClose(); toast(L`Envoyé au téléchargement : ${x.title}`, true);
+  }) }, L("Télécharger"));
+  const age = (x) => x.age == null ? "" : x.age < 1 ? L("aujourd'hui") : x.age < 365 ? L`${x.age} j` : nt(Math.floor(x.age / 365), "{n} an", "{n} ans");
+  const lname = (l) => (ARR_LANG[l] && LANG_NAMES[ARR_LANG[l]]) || l;
+  const langs = (x) => x.languages.map(lname).join(", ");
+  const score = (x) => x.score ? (x.score > 0 ? "+" : "") + fmtN(x.score) : "";
+  const why = (x) => x.rejected && x.reasons.length ? el("div", { class: "rel-why" }, x.reasons.join(" · ")) : "";
+  const isPack = (x) => x.full_season || (x.episodes || []).length > 1;
+  const KEY = { size: (x) => x.size, seeders: (x) => x.seeders || 0, age: (x) => -(x.age ?? 1e9), score: (x) => x.score || 0,
+    quality: (x) => x.quality || "", indexer: (x) => x.indexer || "" };
+  // un clic sur un filtre le choisit, un second l'enlève
+  const chip = (label, on, set, n) => el("button", { type: "button", class: "ac-fb", "aria-pressed": String(on), onclick: () => { set(); draw(); } }, label,
+    n != null ? el("span", { class: "ac-n" }, fmtN(n)) : "");
+  const pickSel = (label, all, val, opts, set) => opts.length > 1 ? el("select", { "aria-label": label, onchange: (e) => { set(e.target.value); draw(); } },
+    el("option", { value: "" }, all), ...opts.map(([v, t]) => el("option", { value: v, selected: val === v }, t))) : "";
+  const draw = () => {
+    const where = !series ? "" : st.episode != null ? `${mfSeason(st.season)} · ${L`épisode ${st.episode}`}` : st.season != null ? mfSeason(st.season) : "";
+    $("#ac-dlg-title").textContent = L`Sorties : ${where ? `${d.display} · ${where}` : d.display}`;
+    const seasons = known.length > 1 ? el("div", { class: "rel-seasons", role: "group", "aria-label": L("Saisons") }, ...known.map((n) =>
+      el("button", { type: "button", class: "ac-fb", "aria-pressed": String(st.season === n && st.episode == null), onclick: () => {
+        st.season = n; st.episode = null; st.pack = ""; guard(load)(); } }, mfSeason(n)))) : "";
+    if (!r) {
+      $("#ac-dlg-sub").textContent = L("Recherche auprès des indexeurs… (jusqu'à une minute)");
+      $("#ac-dlg-body").replaceChildren(seasons, el("p", { class: "muted rel-empty" }, L("Recherche auprès des indexeurs… (jusqu'à une minute)")));
+      return;
+    }
+    const base = r.items.filter((x) => (!st.q || x.quality === st.q) && (!st.lang || x.languages.includes(st.lang)) && (!st.ix || x.indexer === st.ix)
+      && (!st.pack || (st.pack === "pack") === isPack(x)));
+    const rej = base.filter((x) => x.rejected).length;
+    let items = base.filter((x) => st.show === "all" || (st.show === "ok") !== x.rejected);
+    const k = KEY[st.sort];
+    if (k) items = [...items].sort((a, b) => { const va = k(a), vb = k(b); const c = typeof va === "string" ? va.localeCompare(vb) : va - vb; return st.desc ? -c : c; });
+    const uniq = (f) => [...new Set(r.items.flatMap(f).filter(Boolean))].sort();
+    const packs = series && st.episode == null ? r.items.filter(isPack).length : 0;
+    const filters = el("div", { class: "rel-bar" },
+      el("div", { class: "rel-chips", role: "group", "aria-label": L("Sorties à montrer") },
+        chip(L("Acceptées"), st.show === "ok", () => { st.show = st.show === "ok" ? "all" : "ok"; }, base.length - rej),
+        chip(L("Refusées"), st.show === "rej", () => { st.show = st.show === "rej" ? "all" : "rej"; }, rej),
+        packs && packs < r.items.length ? chip(L("Saison entière"), st.pack === "pack", () => { st.pack = st.pack === "pack" ? "" : "pack"; }, packs) : "",
+        packs && packs < r.items.length ? chip(L("Épisodes"), st.pack === "ep", () => { st.pack = st.pack === "ep" ? "" : "ep"; }, r.items.length - packs) : ""),
+      el("span", { class: "sp" }),
+      pickSel(L("Qualité"), L("Qualité"), st.q, uniq((x) => [x.quality]).map((v) => [v, v]), (v) => { st.q = v; }),
+      pickSel(L("Langue"), L("Langue"), st.lang, uniq((x) => x.languages).map((v) => [v, lname(v)]), (v) => { st.lang = v; }),
+      pickSel(L("Indexeur"), L("Indexeur"), st.ix, uniq((x) => [x.indexer]).map((v) => [v, v]), (v) => { st.ix = v; }),
+      el("select", { class: "rel-sort", "aria-label": L("Trier"), onchange: (e) => { st.sort = e.target.value; st.desc = !["quality", "indexer"].includes(st.sort); draw(); } },
+        ...REL_SORT.map(([v, t]) => el("option", { value: v, selected: st.sort === v }, L(t)))));
+    // en-têtes triables : un clic trie, un second inverse ; « Sortie » revient à l'ordre du profil
+    const th = (label, key, cls = "") => {
+      const on = st.sort === key, dir = on && key !== "profile" ? (st.desc ? "descending" : "ascending") : "none";
+      return el("th", { scope: "col", class: cls, "aria-sort": on ? (key === "profile" ? "other" : dir) : "none" },
+        el("button", { type: "button", class: "rel-sh" + (on ? " on" : ""), onclick: () => {
+          if (on && key !== "profile") st.desc = !st.desc; else { st.sort = key; st.desc = !["quality", "indexer"].includes(key); }
+          draw(); } }, label, on && key !== "profile" ? el("span", { "aria-hidden": "true" }, st.desc ? " ↓" : " ↑") : ""));
+    };
+    const list = !items.length ? el("p", { class: "muted rel-empty" }, r.items.length ? L("Aucune sortie pour ce filtre.") : L("Aucune sortie trouvée."))
+      : el("div", { class: "rel-wrap" }, el("table", { class: "rel-t" },
+        el("thead", {}, el("tr", {}, th(L("Sortie"), "profile"), th(L("Qualité"), "quality"), el("th", { scope: "col" }, L("Langues")),
+          th(L("Taille"), "size", "r"), th(L("Sources"), "seeders", "r"), th(L("Âge"), "age", "r"), th(L("Indexeur"), "indexer"), th(L("Score"), "score", "r"),
+          el("th", { scope: "col", class: "r" }, el("span", { class: "sr-only" }, L("Télécharger"))))),
+        el("tbody", {}, ...items.map((x) => el("tr", { class: x.rejected ? "rej" : "" },
+          el("td", { class: "rel-n" }, el("div", { class: "rel-tt" }, x.title), why(x),
+            el("div", { class: "rel-m muted" }, [x.quality, size(x.size), langs(x)].filter(Boolean).join(" · ")),
+            el("div", { class: "rel-m muted" }, [x.seeders != null ? `▲ ${fmtN(x.seeders)}` : "", age(x), x.indexer, score(x)].filter(Boolean).join(" · "))),
+          el("td", {}, x.quality), el("td", {}, langs(x)), el("td", { class: "r" }, size(x.size)),
+          el("td", { class: "r" }, x.seeders != null ? fmtN(x.seeders) : "", x.leechers != null ? el("span", { class: "muted" }, ` / ${fmtN(x.leechers)}`) : ""),
+          el("td", { class: "r" }, age(x)), el("td", {}, x.indexer), el("td", { class: "r rel-sc" }, score(x)), el("td", { class: "r" }, grab(x)))))));
+    $("#ac-dlg-sub").textContent = nt(r.total, "{n} sortie trouvée", "{n} sorties trouvées") + " · " + L`classées par ${r.by} selon le profil`;
+    $("#ac-dlg-sub").hidden = false;
+    $("#ac-dlg-body").replaceChildren(seasons, filters, list);
+  };
   await load();
 }
+acDlg.addEventListener("close", () => acDlg.classList.remove("ac-wide"));
 async function acDiagnose(iid, aid, title) {
   const r = await api(`/api/activity/diagnose?instance=${encodeURIComponent(iid)}&arr_id=${aid}`);
   acOpen(L`Diagnostic : ${title}`, r.by, [el("ul", { class: "ac-diag" }, ...r.findings.map((f) => el("li", { class: f.level }, el("span", { class: "cx-dot " + (f.level === "ok" ? "ok" : f.level === "info" ? "info" : "ko"), "aria-hidden": "true" }), f.text))),

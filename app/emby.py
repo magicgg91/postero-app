@@ -151,6 +151,27 @@ class Emby:
             if not batch or start >= page.get("TotalRecordCount", start):
                 break
 
+    def children(self, parent_id: str) -> list[str]:
+        """Titres d'une collection (identifiants), dans l'ordre d'Emby ou de Jellyfin."""
+        page = self._items_page({"ParentId": parent_id, "Fields": "ProviderIds", "Limit": 2000})
+        return [str(i["Id"]) for i in page.get("Items") or [] if i.get("Type") in ("Movie", "Series")]
+
+    def item_full(self, item_id: str) -> dict:
+        """Fiche complète d'un titre, telle que l'éditeur de métadonnées d'Emby ou de Jellyfin la renvoie."""
+        return self._get(f"/Users/{self._admin_user()}/Items/{item_id}").json()
+
+    def update_item(self, item_id: str, dto: dict) -> None:
+        """Enregistre une fiche modifiée (POST /Items/{id}, comme l'éditeur de métadonnées)."""
+        r = self.c.post(f"{self.prefix}/Items/{item_id}", json=dto)
+        r.raise_for_status()
+
+    def collection_edit(self, cid: str, ids: list[str], add: bool) -> None:
+        """Ajoute des titres à une collection, ou les en retire (POST ou DELETE /Collections/{id}/Items)."""
+        if not ids:
+            return
+        r = (self.c.post if add else self.c.delete)(f"{self.prefix}/Collections/{cid}/Items", params={"Ids": ",".join(ids)})
+        r.raise_for_status()
+
     def get_image(self, item_id: str, kind: str = "Primary", max_width: int | None = None):
         params = {"maxWidth": max_width} if max_width else None
         r = self._get(f"/Items/{item_id}/Images/{kind}", params)

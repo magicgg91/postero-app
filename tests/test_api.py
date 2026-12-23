@@ -3,6 +3,7 @@ import base64
 import copy
 import json
 import re
+import time
 import io
 from pathlib import Path
 
@@ -62,6 +63,30 @@ def env(tmp_path, monkeypatch):
             return httpx.Response(200, content=_jpeg(), headers={"content-type": "image/jpeg"})
         if path.endswith("/Refresh"):
             calls["refresh"].append(path)
+            return httpx.Response(204)
+        if path == "/emby/Users":
+            return httpx.Response(200, json=[{"Id": "u1", "Policy": {"IsAdministrator": True}}])
+        if path.startswith("/emby/Users/u1/Items/"):  # fiche complète (éditeur de métadonnées)
+            iid = path.rsplit("/", 1)[1]
+            row = next(r for v in items.values() for r in v if r["Id"] == iid)
+            return httpx.Response(200, json={**row, **calls.setdefault("saved", {}).get(iid, {})})
+        if req.method == "POST" and path.startswith("/emby/Items/") and path.count("/") == 3:  # fiche enregistrée
+            iid, dto = path.rsplit("/", 1)[1], json.loads(req.content)
+            calls.setdefault("saved", {})[iid] = dto
+            for v in items.values():
+                for r in v:
+                    if r["Id"] == iid:
+                        r["Genres"] = dto["Genres"]
+            return httpx.Response(204)
+        if path.startswith("/emby/Collections/") and path.endswith("/Items"):  # ajout ou retrait dans une collection
+            cid, ids = path.split("/")[3], req.url.params["Ids"].split(",")
+            calls.setdefault("coll", []).append((req.method, cid, ids))
+            rows = items.setdefault(cid, [])
+            every = {r["Id"]: r for k, v in items.items() if k != cid for r in v}
+            if req.method == "POST":
+                rows.extend(every[i] for i in ids if i in every and all(r["Id"] != i for r in rows))
+            else:
+                rows[:] = [r for r in rows if r["Id"] not in ids]
             return httpx.Response(204)
         return httpx.Response(404)
 
@@ -1323,11 +1348,13 @@ def test_libraries_and_types_come_from_emby(env, monkeypatch):
     try:
         client.post("/api/scan")
         r = client.get("/api/items?status=all").json()
-        assert r["libraries"] == ["Animation", "Films", "Séries", "Mes sagas"]
-        assert r["lib_types"] == {"Animation": ["Movie"], "Films": ["Movie"], "Séries": ["Series", "Season"], "Mes sagas": ["BoxSet"]}
-        assert r["types"] == ["Movie", "Series", "BoxSet"]  # les saisons ne sont pas un type des filtres
+        # Les collections ont leur page : ni leur médiathèque ni leur type dans les filtres de la grille
+        assert r["libraries"] == ["Animation", "Films", "Séries"]
+        assert r["lib_types"] == {"Animation": ["Movie"], "Films": ["Movie"], "Séries": ["Series", "Season"]}
+        assert r["types"] == ["Movie", "Series"]  # les saisons ne sont pas un type des filtres
         assert "ignored" not in r  # les non gérées ne sont plus dans les filtres, mais dans Réglages > Emby
-        assert {i["id"]: i["library"] for i in r["items"]}["90"] == "Mes sagas"
+        assert "90" not in {i["id"] for i in r["items"]}
+        assert {i["id"]: i["library"] for i in client.get("/api/items?type=BoxSet&status=all").json()["items"]}["90"] == "Mes sagas"
         el = {l["name"]: l for l in client.get("/api/emby/libraries").json()}
         assert list(el) == ["Animation", "Films", "Séries", "Mes sagas", "Special", "Listes de lecture"]
         assert el["Special"] == {"name": "Special", "kind": "homevideos", "counts": {}, "managed": False, "scanned": True, "enabled": True}
@@ -1344,7 +1371,7 @@ def test_libraries_and_types_come_from_emby(env, monkeypatch):
         # Sans film ni série, le type « Films » disparaît des filtres
         items["L1"], items["L5"] = [], [dict(saga)]
         client.post("/api/scan")
-        assert client.get("/api/items?status=all").json()["types"] == ["Series", "BoxSet"]
+        assert client.get("/api/items?status=all").json()["types"] == ["Series"]
     finally:
         for k in ("L3", "L4", "L5", "L6"):
             items.pop(k, None)
@@ -2548,7 +2575,7 @@ def test_statistiques_et_analyse_des_fichiers(env, monkeypatch):
         probed.append(path)
         if "Severance" not in path:  # le film
             return {"res": "4K", "vcodec": "H.265", "acodec": "E-AC3", "langs": ["fre", "eng"], "subs": ["fre"],
-                    "hdr": "Dolby Vision"}
+                    "hdr": "Dolby Vision", "atmos": True}
         return {"res": "1080p", "vcodec": "H.264", "acodec": "AAC", "langs": ["eng"], "subs": [], "hdr": None}
     monkeypatch.setattr(analysis, "probe", probe)
     # Progression : d'abord les titres parcourus (recherche des fichiers), puis les fichiers lus
@@ -2569,7 +2596,12 @@ def test_statistiques_et_analyse_des_fichiers(env, monkeypatch):
     fc = client.get("/api/items?status=all").json()["file_counts"]
     assert fc["res"] == {"4K": 1, "1080p": 1} and fc["hdr"] == {"Dolby Vision": 1, "SDR": 1}
     assert fc["version"] == {"MULTI": 1, "VO": 1} and fc["vcodec"] == {"H.264": 1, "H.265": 1}
-    assert fc["lang"] == {"en": 2, "fr": 1} and fc["sub"] == {"fr": 1, "none": 1}
+    assert fc["lang"] == {"en": 2, "fr": 1} and fc["sub"] == {"fr": 1, "none": 1, "nofr": 1}
+    # Badges des vignettes : résolution, HDR, version, codecs, Atmos (choix dans Affichage)
+    by = {i["id"]: i for i in client.get("/api/items?status=all").json()["items"]}
+    assert {k: by["10"][k] for k in ("res", "hdr", "version", "vcodec", "acodec", "atmos")} == \
+        {"res": "4K", "hdr": "Dolby Vision", "version": "MULTI", "vcodec": "H.265", "acodec": "E-AC3", "atmos": True}
+    assert (by["20"]["hdr"], by["20"]["atmos"], by["20"]["over"]) == ("SDR", False, False)
     ids = lambda qs: sorted(i["id"] for i in client.get("/api/items?" + qs).json()["items"])  # noqa: E731
     assert ids("res=4K") == ["10"] and ids("res=4K&res=1080p") == ["10", "20"] and ids("lang=fr") == ["10"]
     assert ids("sub=none") == ["20"] and ids("res=4K&version=VO") == [] and ids("acodec=AAC&lang=en") == ["20"]
@@ -3194,3 +3226,131 @@ def test_score_filtres_fiche_accueil_statistiques(env):
     assert client.put("/api/settings", json={"score_enabled": False}).status_code == 200
     assert client.get("/api/items/20").json()["score"] is None and client.get("/api/home").json()["score"] is None
     assert client.get("/api/items?status=all").json()["file_counts"]["score"] == {}
+
+
+def test_fiche_canaux_audio(env):
+    """Fiche d'une série : les canaux audio de chaque épisode et de la saison (ils comptent dans la note Audio)."""
+    from app import config, db, stats
+    client, *_ = env
+    client.post("/api/scan")
+    with db.conn() as c:
+        c.execute("DELETE FROM media_files")
+    db.file_put("/s/S01E01.mkv", "20", 10**9, 0, {"res": "1080p", "vcodec": "H.265", "acodec": "E-AC3", "ch": "2.0"})
+    db.file_put("/s/S01E02.mkv", "20", 10**9, 0, {"res": "1080p", "vcodec": "H.265", "acodec": "E-AC3", "ch": "5.1"})
+    db.file_put("/s/S01E03.mkv", "20", 10**9, 0, {"res": "1080p", "vcodec": "H.265", "acodec": "E-AC3", "ch": "5.1"})
+    it = db.get_item("20")
+    m = stats.media_files(it, config.load())
+    assert [f["ch"] for f in m["files"]] == ["2.0", "5.1", "5.1"]
+    assert m["summary"]["ch"] == "5.1" and m["summary"]["ch_other"] == [["2.0", 1]]
+
+
+def test_collections_page(env, monkeypatch):
+    """Collections (maquette 8) : liste avec le nombre de titres, une collection et ses titres, les films de la saga
+    TMDB qui manquent, ajout et retrait par l'API d'Emby, notés au Journal avec la liste d'avant, et « Annuler »."""
+    client, tmp, imp, calls = env
+    calls["libs"].append({"Name": "Collections", "CollectionType": "boxsets", "ItemId": "L9"})
+    calls["items"]["L9"] = [{"Id": "90", "Type": "BoxSet", "Name": "Dune - Saga", "Path": "/config/collections/Dune [boxset]",
+                             "ProviderIds": {"Tmdb": "726871"}}]
+    calls["items"]["90"] = []
+    client.post("/api/scan")
+    from app import collections
+    from app.tmdb import Tmdb
+    collections.forget()
+    monkeypatch.setattr(deps, "make_tmdb", lambda cfg=None: Tmdb("k", transport=httpx.MockTransport(lambda req: httpx.Response(503))))
+    r = client.get("/api/collections").json()
+    assert r["items"] == [{"id": "90", "title": "Dune - Saga", "count": 0, "kinds": []}]
+    # Candidats : films et séries pas encore dans la collection, avec une recherche
+    assert [i["id"] for i in client.get("/api/collections/90/candidates").json()["items"]] == ["10", "20"]
+    assert [i["id"] for i in client.get("/api/collections/90/candidates?q=dun").json()["items"]] == ["10"]
+    assert client.post("/api/collections/90/items", json={"add": ["21"]}).status_code == 400  # une saison : non
+    assert client.post("/api/collections/90/items", json={"add": ["10", "20"]}).json() == {"ok": True, "changed": 2}
+    assert calls["coll"][-1] == ("POST", "90", ["10", "20"])
+    d = client.get("/api/collections/90").json()
+    assert [i["id"] for i in d["items"]] == ["10", "20"] and d["editable"] and d["missing"] == []  # TMDB ne répond pas
+    assert client.get("/api/collections").json()["items"][0]["count"] == 2
+    assert client.post("/api/collections/90/items", json={"remove": ["20"]}).json()["changed"] == 1
+    assert calls["coll"][-1] == ("DELETE", "90", ["20"])
+    assert client.post("/api/collections/90/items", json={"remove": ["20"]}).json()["changed"] == 0  # déjà retiré
+    j = [e for e in client.get("/api/journal?days=1").json() if e["kind"] == "collections"]
+    assert [e["detail"]["removed"] for e in j] == [["Severance"], []]
+    assert j[1]["detail"]["added"] == ["Dune", "Severance"] and j[0]["can_undo"]
+    assert client.post(f"/api/journal/{j[0]['id'][1:]}/undo").json()["ok"]  # Annuler : la série revient
+    assert calls["coll"][-1] == ("POST", "90", ["20"])
+    assert [i["id"] for i in client.get("/api/collections/90").json()["items"]] == ["10", "20"]
+    # La grille de la Médiathèque ne montre plus les collections
+    assert "90" not in {i["id"] for i in client.get("/api/items?status=all").json()["items"]}
+    # TMDB répond : les films de la saga qui manquent, sortis ou non
+
+    def tmdb(req):
+        assert req.url.path == "/3/collection/726871"
+        return httpx.Response(200, json={"parts": [{"id": 438631, "title": "Dune", "release_date": "2021-09-15"},
+                                                   {"id": 693134, "title": "Dune : Deuxième partie", "release_date": "2024-02-27",
+                                                    "poster_path": "/p.jpg"},
+                                                   {"id": 1170608, "title": "Dune : Messie", "release_date": "2099-12-18"}]})
+    monkeypatch.setattr(deps, "make_tmdb", lambda cfg=None: Tmdb("k", transport=httpx.MockTransport(tmdb)))
+    client.put("/api/settings", json={"tmdb_key": "k"})
+    collections.forget()
+    m = client.get("/api/collections/90").json()["missing"]
+    assert [(x["tmdb"], x["year"], x["released"]) for x in m] == [(693134, 2024, True), (1170608, 2099, False)]
+    assert m[0]["poster"] == "https://image.tmdb.org/t/p/w342/p.jpg"
+
+
+def test_genres_fusion(env):
+    """Réglages › Genres (maquette 3) : doublons anglais / français et écrits autrement, fusion par l'API d'Emby avec
+    verrou des genres, sauvegarde au Journal et « Annuler », « Ignorer »."""
+    client, tmp, imp, calls = env
+    calls["items"]["L1"][0]["Genres"] = ["Drama", "Science Fiction"]
+    calls["items"]["L1"].append({"Id": "11", "Type": "Movie", "Name": "Arrival", "Path": "/m/Arrival.mkv", "Genres": ["Drame", "Science-Fiction"],
+                                 "LockedFields": ["Name"]})
+    calls["items"]["L2"][0]["Genres"] = ["Drama", "science-fiction"]
+    client.post("/api/scan")
+    g = client.get("/api/genres").json()
+    assert g["titles"] == 3
+    pairs = [(p["src"], p["dst"]) for p in g["pairs"]]
+    assert ("Drama", "Drame") in pairs and ("Science Fiction", "Science-Fiction") in pairs
+    assert ("science-fiction", "Science-Fiction") in pairs  # même nom, autre casse
+    assert ("Science-Fiction", "Science Fiction") not in pairs  # jamais dans les deux sens
+    assert {x["name"]: (x["count"], x["dup"]) for x in g["genres"]}["Drama"] == (2, True)
+    assert client.post("/api/genres/merge", json={"src": "Drame", "dst": "Drame"}).status_code == 400
+    r = client.post("/api/genres/merge", json={"src": "Drama", "dst": "Drame"}).json()
+    assert r == {"ok": True, "changed": 2, "failed": []}
+    assert calls["saved"]["10"]["Genres"] == ["Drame", "Science Fiction"] and "Genres" in calls["saved"]["10"]["LockedFields"]
+    assert calls["saved"]["10"]["GenreItems"] == [{"Name": "Drame"}, {"Name": "Science Fiction"}]
+    assert "11" not in calls["saved"]  # Arrival avait déjà « Drame » seul : pas réécrit
+    assert {x["name"]: x["count"] for x in client.get("/api/genres").json()["genres"]}["Drame"] == 3  # base locale à jour
+    j = [e for e in client.get("/api/journal?days=1").json() if e["kind"] == "genres"]
+    assert j[0]["detail"]["count"] == 2 and j[0]["can_undo"]
+    assert client.post(f"/api/journal/{j[0]['id'][1:]}/undo").json()["ok"]  # Annuler : genres et verrous d'avant
+    assert calls["saved"]["10"]["Genres"] == ["Drama", "Science Fiction"] and "Genres" not in calls["saved"]["10"]["LockedFields"]
+    assert ("Drama", "Drame") in [(p["src"], p["dst"]) for p in client.get("/api/genres").json()["pairs"]]
+    client.post("/api/genres/ignore", json={"src": "Drama", "dst": "Drame"})
+    assert ("Drama", "Drame") not in [(p["src"], p["dst"]) for p in client.get("/api/genres").json()["pairs"]]
+
+
+def test_statistiques_maquette_7(env):
+    """Statistiques (maquette 7) : séries complètes, incomplètes, partielles ; profil de qualité atteint ; ajouts par
+    mois ; plus gros titres ; débit par résolution ; sous-titres français des titres en VO."""
+    from app import arr, stats
+    assert arr._health("radarr", {"hasFile": True, "movieFile": {"qualityCutoffNotMet": True}}) == {"file": True, "cutoff": True}
+    sn = {"statistics": {"episodeCount": 20, "episodeFileCount": 10},
+          "seasons": [{"seasonNumber": 0, "statistics": {"episodeCount": 3, "episodeFileCount": 0}},
+                      {"seasonNumber": 1, "statistics": {"episodeCount": 10, "episodeFileCount": 10}},
+                      {"seasonNumber": 2, "statistics": {"episodeCount": 10, "episodeFileCount": 0}}]}
+    assert arr._health("sonarr", sn) == {"aired": 20, "have": 10, "gone": 1}  # les bonus (saison 0) ne comptent pas
+    db.meta_set("arr_health", {
+        "radarr": {"items": {"1": {"file": True, "cutoff": False}, "2": {"file": True, "cutoff": True}, "3": {"file": False, "cutoff": False}}, "cutoff": 1},
+        "sonarr": {"items": {"7": {"aired": 10, "have": 10, "gone": 0}, "8": {"aired": 10, "have": 8, "gone": 0},
+                             "9": {"aired": 20, "have": 10, "gone": 1}}, "cutoff": 5}})
+    month = time.strftime("%Y-%m")
+    row = {"type": "Movie", "size": None, "res": None, "langs": None, "kbps": None, "frsub": None, "added": "", "name": "", "year": None, "arr": None}
+    rows = [{**row, "id": "a", "arr": ["radarr", 1], "size": 9e9, "res": "4K", "kbps": 40000, "langs": "VO", "frsub": True, "added": month, "name": "A"},
+            {**row, "id": "b", "arr": ["radarr", 2], "size": 3e9, "res": "4K", "kbps": 20000, "langs": "VO", "frsub": False, "name": "B"},
+            {**row, "id": "c", "arr": ["radarr", 3], "res": "1080p", "kbps": 8000, "langs": "VF", "frsub": False},
+            *({**row, "id": f"s{k}", "type": "Series", "arr": ["sonarr", k]} for k in (7, 8, 9))]
+    m = stats.more(rows)
+    assert m["series"] == {"full": 1, "some": 1, "gone": 1}
+    assert m["profile"] == {"films": {"met": 1, "below": 1}, "episodes": {"met": 23, "below": 5}}
+    assert len(m["added"]) == 12 and m["added"][-1] == {"month": month, "n": 1}
+    assert [b["id"] for b in m["biggest"]] == ["a", "b"]
+    assert m["bitrate"] == [{"res": "4K", "kbps": 30000, "n": 2}, {"res": "1080p", "kbps": 8000, "n": 1}]
+    assert m["frsub"] == {"with": 1, "without": 1}  # « c » est en VF : pas compté

@@ -93,7 +93,14 @@ def initial() -> dict:
             "health": [{"type": "warning", "source": "IndexerStatusCheck", "message": "Indexeurs indisponibles : Tracker C",
                         "wikiUrl": "https://wiki.servarr.com/sonarr/system#indexers-are-unavailable-due-to-failures"}],
             "lookup": [{"title": "Silo", "year": 2023, "tvdbId": 403245, "overview": "Un silo.", "images": [], "seasons": []}],
-            "releases": [],
+            "releases": [{"guid": "s-1", "indexerId": 1, "indexer": "Tracker A", "title": "Severance.S02.MULTi.1080p.WEB.H265",
+                          "size": 14 << 30, "seeders": 40, "age": 3, "protocol": "torrent", "rejected": False, "rejections": [],
+                          "languages": [{"id": 2, "name": "French"}, {"id": 1, "name": "English"}], "customFormatScore": 60,
+                          "releaseWeight": 2, **_q("WEBDL-1080p")},
+                         {"guid": "s-2", "indexerId": 1, "indexer": "Tracker A", "title": "Severance.S02.FRENCH.1080p.WEB", "fullSeason": True,
+                          "size": 18 << 30, "seeders": 300, "age": 5, "protocol": "torrent", "rejected": False, "rejections": [],
+                          "languages": [{"id": 2, "name": "French"}], "customFormatScore": 120, "releaseWeight": 1,
+                          **_q("WEBDL-1080p")}],
             "manual": [{"path": "/downloads/Andor.2x03.1080p.WEB/Andor.2x03.1080p.WEB.mkv", "relativePath": "Andor.2x03.1080p.WEB.mkv",
                         "size": 3 << 30, "series": {"id": 11, "title": "Andor"}, "seasonNumber": 2, "episodes": [],
                         "quality": {"quality": {"id": 3, "name": "WEBDL-1080p"}},
@@ -113,12 +120,35 @@ def initial() -> dict:
              "requestedBy": {"displayName": "Camille"}, "seasons": [], "is4k": False}],
             "titles": {"movie/974576": {"title": "Conclave", "releaseDate": "2024-10-25"},
                        "tv/125988": {"name": "Silo", "firstAirDate": "2023-05-04"},
-                       "movie/949": {"title": "Heat", "releaseDate": "1995-12-15"}}},
+                       "movie/949": {"title": "Heat", "releaseDate": "1995-12-15"},
+                       "tv/93405": {"name": "Squid Game", "firstAirDate": "2021-09-17", "overview": "Des joueurs endettés…",
+                                    "voteAverage": 7.8, "genres": [{"name": "Drame"}], "networks": [{"name": "Netflix"}],
+                                    "seasons": [{"seasonNumber": 0, "episodeCount": 2}, {"seasonNumber": 1, "episodeCount": 9},
+                                                {"seasonNumber": 2, "episodeCount": 7}, {"seasonNumber": 3, "episodeCount": 6}],
+                                    "mediaInfo": {"status": 4, "seasons": [{"seasonNumber": 1, "status": 5}],
+                                                  "requests": [{"status": 2, "seasons": [{"seasonNumber": 2}]}]}}},
+            "search": [{"mediaType": "tv", "id": 93405, "name": "Squid Game", "firstAirDate": "2021-09-17",
+                        "mediaInfo": {"status": 4}},
+                       {"mediaType": "movie", "id": 974576, "title": "Conclave", "releaseDate": "2024-10-25", "mediaInfo": {"status": 2}},
+                       {"mediaType": "person", "id": 5, "name": "Lee Jung-jae"}],
+            "servers": {"sonarr": [{"name": "Sonarr", "isDefault": True, "is4k": False, "activeProfileName": "HD-1080p",
+                                    "activeDirectory": "/media/series"}], "radarr": []},
+            "asked": []},
         "prowlarr": {"indexers": [
             {"id": 1, "name": "Tracker A", "enable": True, "protocol": "torrent", "privacy": "private"},
             {"id": 2, "name": "Tracker B", "enable": True, "protocol": "torrent", "privacy": "private"},
             {"id": 3, "name": "Tracker C", "enable": True, "protocol": "torrent", "privacy": "private"},
             {"id": 4, "name": "Public", "enable": False, "protocol": "torrent", "privacy": "public"}],
+            "results": [{"guid": "p-1", "indexerId": 1, "indexer": "Tracker A", "title": "Squid.Game.S02.MULTi.1080p.WEB.H265",
+                         "size": 9 << 30, "seeders": 50, "leechers": 3, "age": 12, "protocol": "torrent",
+                         "categories": [{"id": 5000, "name": "TV"}, {"id": 5040, "name": "TV/HD"}]},
+                        {"guid": "p-2", "indexerId": 2, "indexer": "Tracker B", "title": "Squid.Game.S02.2160p.WEB",
+                         "size": 30 << 30, "seeders": 400, "leechers": 9, "publishDate": "2025-01-01T00:00:00Z", "protocol": "torrent",
+                         "categories": [{"id": 5045, "name": "TV/UHD"}]},
+                        {"indexerId": 2, "title": "sans guid"}],
+            "clients": [{"name": "qBittorrent", "enable": False, "priority": 1, "protocol": "torrent"},
+                        {"name": "Transmission", "enable": True, "priority": 1, "protocol": "torrent"}],
+            "searched": [], "grabbed": [],
             "status": [{"indexerId": 3, "disabledTill": _day(1), "mostRecentFailure": _day(0, 1)}]},
         "transmission": {"session": {"version": "4.0.6 (38c164933e)", "rpc-version": 18, "seedRatioLimit": 2.0,
                                      "seedRatioLimited": False, "idle-seeding-limit": 30, "idle-seeding-limit-enabled": False,
@@ -296,6 +326,7 @@ class Stack:
         if path == "/episode":
             return httpx.Response(200, json=[e for e in s["episodes"] if e["seriesId"] == int(p["seriesId"])])
         if path == "/release" and req.method == "GET":
+            st.setdefault("release_q", []).append((kind, dict(p)))
             return httpx.Response(200, json=s["releases"])
         if path == "/release" and req.method == "POST":
             st.setdefault("grabbed", []).append((kind, body))
@@ -311,8 +342,17 @@ class Stack:
             return httpx.Response(200, json={"version": "2.1.0", "commitTag": "v2.1.0"})
         if path == "/auth/me":
             return httpx.Response(200, json={"id": 1})
+        if path == "/request" and req.method == "POST":
+            s["asked"].append(json.loads(req.content))
+            return httpx.Response(201, json={"id": 99, "status": 1})
         if path == "/request":
             return httpx.Response(200, json={"pageInfo": {"results": len(s["requests"])}, "results": s["requests"]})
+        if path == "/search":
+            s["query"] = req.url.query.decode()
+            return httpx.Response(200, json={"results": s["search"]})
+        m = re.fullmatch(r"/settings/(radarr|sonarr)", path)
+        if m:
+            return httpx.Response(200, json=s["servers"][m[1]])
         m = re.fullmatch(r"/request/(\d+)(?:/(approve|decline))?", path)
         if m:
             r = next((x for x in s["requests"] if x["id"] == int(m[1])), None)
@@ -346,6 +386,15 @@ class Stack:
             if any(st["indexerId"] == body["id"] for st in s["status"]):
                 return httpx.Response(400, json=[{"errorMessage": "Délai dépassé"}])
             return httpx.Response(200, json={})
+        if path == "/search" and req.method == "POST":
+            s["grabbed"].append(json.loads(req.content))
+            return httpx.Response(200, json={})
+        if path == "/search":
+            s["searched"].append(dict(req.url.params.multi_items()))
+            s["searched_multi"] = req.url.params.multi_items()
+            return httpx.Response(200, json=s["results"])
+        if path == "/downloadclient":
+            return httpx.Response(200, json=s["clients"])
         if path == "/health":  # Prowlarr n'a pas /diskspace : 404, comme le vrai
             return httpx.Response(200, json=[])
         return httpx.Response(404)

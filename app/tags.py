@@ -180,10 +180,12 @@ def sync() -> dict:
     if cfg.get("streaming_tags") and not sources:
         errors.append(tr("Tags de plateforme : TMDB ou Seerr à connecter (Réglages › Connexions)"))
     ids = configured(cfg)
-    for gone in {m["service"] for m in db.arr_media()} | set(names):  # instance supprimée : ses titres et tags aussi
+    health = db.meta_get("arr_health") or {}
+    for gone in {m["service"] for m in db.arr_media()} | set(names) | set(health):  # instance supprimée : ses titres et tags aussi
         if gone not in ids:
             db.arr_clear(gone)
             names.pop(gone, None)
+            health.pop(gone, None)
     for service in ids:
         label = conns.name_of(service, cfg)
         try:
@@ -199,10 +201,12 @@ def sync() -> dict:
                     continue
                 names[service] = arr_tags
                 db.arr_replace(service, media)
+            health[service] = {"items": {str(r["id"]): r.get("health") for r in media}, "cutoff": arr.cutoff_unmet()}
         except (ValueError, httpx.HTTPError) as e:
             errors.append(f"{label} : {_why(e)}")
     with WRITE:
         db.meta_set("arr_tags", {k: v for k, v in names.items() if k in configured()})
+        db.meta_set("arr_health", {k: v for k, v in health.items() if k in configured()})  # Statistiques (maquette 7)
     state = {"at": t0, "duration": round(time.time() - t0, 1), "changes": changes, "error": " ; ".join(errors) or None}
     db.meta_set("tags_sync", state)
     if changes:

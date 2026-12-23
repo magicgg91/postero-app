@@ -163,8 +163,9 @@ def add(body: AddIn):
 
 
 @router.get("/api/activity/releases")
-def releases(instance: str, arr_id: int | None = None, episode_id: int | None = None, season: int | None = None):
-    return activity.releases(instance, arr_id, episode_id, season)
+def releases(instance: str, arr_id: int | None = None, episode_id: int | None = None, season: int | None = None,
+             episode: int | None = None):
+    return activity.releases(instance, arr_id, episode_id, season, episode=episode)
 
 
 class GrabIn(BaseModel):
