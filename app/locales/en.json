@@ -1579,7 +1579,9 @@
   "séries": "series",
   "streaming": "streaming",
   "affiches": "posters",
-  "affiches, streaming": "posters, streaming"
+  "affiches, streaming": "posters, streaming",
+  "Lu au prochain scan": "Read at the next scan",
+  "titres, affiches": "titles, posters"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
@@ -1789,6 +1791,7 @@
   "Adresse et clé à renseigner": "Address and key required",
   "Connexion introuvable": "Connection not found",
   "Le nom {name} est déjà pris": "The name {name} is already taken",
-  "Service inconnu": "Unknown service"
+  "Service inconnu": "Unknown service",
+  "Titre de {name} seulement : l'affiche est envoyée par son API (pas de fichier), avec une sauvegarde de l'affiche actuelle.": "Title on {name} only: the poster is sent through its API (no file), with a backup of the current poster."
  }
 }

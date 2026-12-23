@@ -966,7 +966,7 @@ label.inline { display:flex; gap:6px; align-items:center; }
   #set-notify .bar { display:none; }  /* Envoyer un test et son résultat : en haut de la partie */
   #tab-settings[data-sub="set-conn"] .set-layout { grid-template-columns:190px minmax(0, 1180px); }
   #tab-settings[data-sub="set-conn"] .set-body { max-width:none; }
-  .cx-top { display:none; }  /* « Tout tester » : en haut de la partie */
+  #tab-settings .cx-top { display:none; }  /* « Tout tester » : en haut de la partie */
 }
 
 /* Réglages > Sauvegardes : titres disparus d'Emby */
@@ -1473,7 +1473,7 @@ body.selecting .tile[aria-pressed="true"]::after { content:"✓"; position:absol
 @media (max-width:999px) {
   .cx-row .cx-tbtn, .cx-row .cx-more { display:none; }
   .cx-add { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:46px; }
-  .cx-pick { width:100vw; max-width:none; height:100dvh; max-height:none; margin:0; border:0; border-radius:0; padding:calc(10px + env(safe-area-inset-top)) 16px 16px; }
+  .cx-pick { width:100%; max-width:none; height:100%; max-height:none; inset:0; margin:0; border:0; border-radius:0; padding:calc(10px + env(safe-area-inset-top)) 16px 16px; }
   .cx-pk { min-height:46px; font-size:16px; }
   .cx-row .cx-edit { display:block; width:34px; padding:0; border:0; background:none; color:var(--muted); }
   .cx-row .cx-edit::after { content:""; position:absolute; inset:0; }

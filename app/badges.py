@@ -35,7 +35,8 @@ def wanted(quality, b: dict) -> list[str]:
 
 def complete(it: dict, cfg: dict) -> bool:
     """Plex : tant que la fiche du film n'a pas été lue pour ses fichiers actuels, seule la 4K est connue."""
-    return cfg["server_kind"] != "plex" or not it.get("qkey") or it.get("qdone") == it["qkey"]
+    from . import deps  # import tardif : deps importe beaucoup
+    return deps.item_server_kind(it["id"], cfg) != "plex" or not it.get("qkey") or it.get("qdone") == it["qkey"]
 
 
 def _differ(a: list[str], b: list[str], full: bool) -> bool:

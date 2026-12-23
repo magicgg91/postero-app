@@ -2854,3 +2854,82 @@ def test_plusieurs_sonarr(env, monkeypatch):
         config.forget(["sonarr_url", "sonarr_key", "sonarr_name"])
         db.arr_clear("sonarr")
         db.meta_set("arr_tags", None)
+
+
+def test_deux_serveurs(env, monkeypatch):
+    """Étape 2 de « Ajouter un service » : un 2ᵉ serveur (« Emby 4K »). Ses titres déjà connus ne sont pas doublés
+    (Dune par TMDB, Severance et sa saison par nom et année) ; Arrival, qu'il est seul à avoir, est ajouté.
+    L'affiche posée l'est sur les deux, avec une sauvegarde sur chacun ; le retour remet l'ancienne sur chacun."""
+    from app import servers
+    client, tmp, _imp, calls = env
+    posts2, info = [], {"Id": "srv4k", "ServerName": "Emby 4K", "Version": "4.9"}
+    items2 = {
+        "M": [{"Id": "a1", "Type": "Movie", "Name": "Dune", "ProductionYear": 2021, "Path": "/4k/Dune.mkv",
+               "ProviderIds": {"Tmdb": "438631"}, "ImageTags": {"Primary": "x"}},
+              {"Id": "c1", "Type": "Movie", "Name": "Arrival", "ProductionYear": 2016, "Path": "/4k/Arrival.mkv",
+               "ProviderIds": {"Tmdb": "329865"}}],
+        "S": [{"Id": "b1", "Type": "Series", "Name": "Severance", "ProductionYear": 2022, "Path": "/4k/Severance"},
+              {"Id": "b2", "Type": "Season", "Name": "Season 1", "IndexNumber": 1, "SeriesId": "b1", "ParentId": "b1",
+               "SeriesName": "Severance", "Path": "/4k/Severance/Season 1"},
+              {"Id": "b3", "Type": "Season", "Name": "Season 2", "IndexNumber": 2, "SeriesId": "b1", "ParentId": "b1",
+               "SeriesName": "Severance", "Path": "/4k/Severance/Season 2"}],
+    }
+
+    def handler2(req: httpx.Request) -> httpx.Response:
+        path = req.url.path
+        if path in ("/System/Info/Public", "/emby/System/Info/Public", "/emby/System/Info"):
+            return httpx.Response(200, json=info)
+        if path == "/emby/Library/VirtualFolders":
+            return httpx.Response(200, json=[{"Name": "Films 4K", "CollectionType": "movies", "ItemId": "M"},
+                                             {"Name": "Séries", "CollectionType": "tvshows", "ItemId": "S"}])
+        if path == "/emby/Items":
+            rows = items2[req.url.params["ParentId"]]
+            return httpx.Response(200, json={"Items": rows, "TotalRecordCount": len(rows)})
+        if path.startswith("/emby/Items/") and path.endswith("/Images/Primary"):
+            if req.method == "POST":
+                posts2.append(path)
+                return httpx.Response(204)
+            return httpx.Response(200, content=_jpeg(), headers={"content-type": "image/jpeg"})
+        if path.endswith("/Refresh"):
+            return httpx.Response(204)
+        return httpx.Response(404)
+    monkeypatch.setattr(deps, "new_server", lambda kind, url, key: Emby(url, key, transport=httpx.MockTransport(handler2), kind=kind))
+    client.post("/api/scan")
+    # Test avant l'ajout, puis ajout : nommé, rangé dans la base, clé jamais renvoyée
+    assert client.post("/api/connections/test", json={"kind": "emby", "url": "emby4k:8096", "key": "k4"}).json() == \
+        {"ok": True, "detail": "Emby 4K 4.9"}
+    assert client.post("/api/connections", json={"kind": "emby", "name": "emby", "url": "e:1", "key": "k"}).status_code == 400
+    c = client.post("/api/connections", json={"kind": "emby", "name": "Emby 4K", "url": "emby4k:8096", "key": "k4"}).json()
+    assert c["id"] == "server-2" and c["servers"][0]["name"] == "Emby 4K" and "k4" not in json.dumps(c)
+    r = client.post("/api/scan").json()
+    by = {i["id"]: i for i in db.all_items()}
+    assert {"10", "20", "21", "server-2_c1", "server-2_b3"} == set(by)  # pas de doublon ; Arrival et la saison 2 ajoutés
+    assert by["server-2_b3"]["parent_id"] == "20" and by["server-2_c1"]["library"] == "Films 4K"
+    assert r["total"] == 5
+    assert {m["rid"] for m in db.mirrors("10")} == {"a1"} and {m["rid"] for m in db.mirrors("21")} == {"b2"}
+    conn = client.get("/api/connections").json()
+    assert conn["servers"][0]["count"] == 3 and conn["servers"][0]["read"]  # Dune, Arrival, Severance
+    # Fiche : un lien par serveur
+    d = client.get("/api/items/10").json()
+    assert d["links"]["servers"][-1]["name"] == "Emby 4K"
+    assert "srv4k" in d["links"]["servers"][-1]["url"] and "a1" in d["links"]["servers"][-1]["url"]
+    # Pose : sur les deux serveurs, sauvegarde de l'ancienne affiche du 2ᵉ ; titre propre au 2ᵉ : sur lui seul
+    src = {"kind": "emby", "ref": "10"}
+    config.save({"write_mode": "api"})
+    out = client.post("/api/apply", json={"item_id": "10", "source": src, "style": None, "dry_run": False}).json()
+    assert posts2 == ["/emby/Items/a1/Images/Primary"]
+    m = out["detail"]["servers"][0]
+    assert m["ok"] and m["name"] == "Emby 4K" and Path(m["backup"]).is_file()
+    client.post("/api/apply", json={"item_id": "server-2_c1", "source": {"kind": "emby", "ref": "server-2_c1"},
+                                    "style": None, "dry_run": False})
+    assert posts2[-1] == "/emby/Items/c1/Images/Primary"
+    assert "api_only" in client.get("/api/items/server-2_c1").json()["target"]  # pas de fichier : chemins d'un autre serveur
+    assert client.get("/api/emby-image/server-2_c1").status_code == 200
+    # Retour : l'ancienne affiche renvoyée au 2ᵉ serveur aussi
+    n = len(posts2)
+    assert client.post(f"/api/history/{out['history_id']}/restore").status_code == 200
+    assert posts2[n:] == ["/emby/Items/a1/Images/Primary"]
+    # Suppression du serveur : ses titres propres et ses rapprochements retirés
+    assert client.post("/api/connections/server-2/forget").status_code == 200
+    assert {i["id"] for i in db.all_items()} == {"10", "20", "21"} and not db.mirrors("10")
+    assert servers.extras() == []

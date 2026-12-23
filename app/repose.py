@@ -119,7 +119,8 @@ def after_scan(cfg: dict, emby=None) -> list[dict]:
                 continue
             try:
                 emby = emby or deps.make_emby(cfg)
-                gone = distance(emby.get_image(item_id, "Primary", 200)[0], after) > LIMIT
+                srv, rid = deps.server_for(item_id, cfg, emby)
+                gone = distance(srv.get_image(rid, "Primary", 200)[0], after) > LIMIT
             except (ValueError, OSError, httpx.HTTPError):
                 continue  # serveur injoignable ou image illisible : revu au prochain scan
         if gone and w["state"] != "replaced":

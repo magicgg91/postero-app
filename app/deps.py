@@ -31,6 +31,41 @@ def make_emby(cfg: dict | None = None) -> Emby | Plex:
     return Emby(cfg["emby_url"], cfg["emby_key"], kind=kind)
 
 
+def new_server(kind: str, url: str, key: str) -> Emby | Plex:
+    """Client d'un serveur ajouté, ou d'un serveur à tester avant de l'ajouter (remplacé dans les tests)."""
+    if kind == "plex":
+        return Plex(url, key)
+    return Emby(url, key, kind=kind)
+
+
+def make_server(sid: str, cfg: dict | None = None) -> Emby | Plex:
+    """Client d'un serveur : « emby » (le principal) ou un serveur ajouté (« server-2 »)."""
+    from . import servers  # import tardif : servers importe db
+    if sid == servers.PRIMARY:
+        return make_emby(cfg)
+    i = servers.get(sid)
+    if not i:
+        raise UserError(i18n.tr("Connexion introuvable"))
+    return new_server(i["kind"], i["url"], i["key"])
+
+
+def server_for(item_id: str, cfg: dict | None = None, primary=None) -> tuple:
+    """Client du serveur qui donne ce titre et son identifiant là-bas. primary : client du principal déjà ouvert."""
+    from . import servers
+    sid, rid = servers.split(item_id)
+    if sid == servers.PRIMARY:
+        return primary or make_emby(cfg), rid
+    return make_server(sid, cfg), rid
+
+
+def item_server_kind(item_id: str, cfg: dict | None = None) -> str:
+    """Type (emby, jellyfin, plex) du serveur qui donne ce titre."""
+    from . import servers
+    cfg = cfg or config.load()
+    sid, _rid = servers.split(item_id)
+    return config.server_kind(cfg.get("server_kind")) if sid == servers.PRIMARY else servers.kind_of(sid, cfg)
+
+
 def _detect_other(cfg: dict, emby) -> str | None:
     """Type du serveur qui répond quand ce n'est pas celui choisi : Plex derrière un choix Emby ou Jellyfin,
     ou l'inverse. None si rien ne répond comme un autre serveur connu."""

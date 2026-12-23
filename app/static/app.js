@@ -4423,6 +4423,9 @@ async function openMedia(id, push = true, nav = false) {
   const ln = d.links || {};
   $("#mf-srv").hidden = !ln.server;
   if (ln.server) { $("#mf-srv").href = ln.server.url; $("#mf-srv").textContent = ln.server.name; }
+  // Titre présent sur plusieurs serveurs (« Emby », « Emby 4K ») : un lien pour chacun
+  document.querySelectorAll(".mf-srv-x").forEach((x) => x.remove());
+  $("#mf-srv").after(...(ln.servers || []).slice(1).map((sv) => el("a", { class: "btn mf-srv-x", href: sv.url, target: "_blank", rel: "noopener noreferrer" }, sv.name)));
   $("#mf-seerr").hidden = !ln.seerr;
   if (ln.seerr) $("#mf-seerr").href = ln.seerr;
   // Fichier (film : le fichier ; série : son dossier) en pleine largeur
@@ -4823,6 +4826,10 @@ function platformsPatch() {
 // une instance de Radarr ou de Sonarr s'enregistre à part (nom, adresse, clé). ThePosterDB n'est jamais testé (une
 // recherche à l'ouverture d'un titre, rien d'autre : accord du 8 décembre 2026).
 const ARR_KINDS = { radarr: "Radarr", sonarr: "Sonarr" };
+// Serveurs multimédia ajoutés à côté du principal (« emby ») : leurs titres sont lus au scan, rapprochés de ceux
+// déjà connus ; une affiche posée l'est sur chaque serveur qui a le titre.
+const SRV_KINDS = { emby: "Emby", jellyfin: "Jellyfin", plex: "Plex" };
+const INST_KINDS = { ...ARR_KINDS, ...SRV_KINDS };
 /** @type {Record<string, {name: string, use: string, keys?: string[], forget?: boolean, test?: boolean, tag?: string}>} */
 const CX = {
   emby: { get name() { return SRV; }, use: L("Titres, affiches, scan"), keys: ["emby_url", "emby_key"] },
@@ -4833,6 +4840,7 @@ const CX = {
 };
 // Liste « Ajouter un service » : par groupe ; soon : pas encore branché.
 const CX_PICK = /** @type {[string, [string, string, boolean?][]][]} */ ([
+  [L("Serveur multimédia"), [["srv:emby", "Emby"], ["srv:jellyfin", "Jellyfin"], ["srv:plex", "Plex"]]],
   [L("Gestion des médias"), [["radarr", "Radarr"], ["sonarr", "Sonarr"], ["seerr", "Seerr"], ["prowlarr", "Prowlarr", true]]],
   [L("Téléchargement"), [["transmission", "Transmission", true], ["qbittorrent", "qBittorrent", true]]],
   [L("Sources et données"), [["tmdb", "TMDB"], ["fanart", "Fanart.tv"], ["tpdb", "ThePosterDB"]]],
@@ -4843,16 +4851,17 @@ let CONN = {};
 let cxSvc = "";  // service ou instance ouvert ; « new:sonarr » : instance en cours d'ajout
 let cxFilled = "";  // instance dont les champs ont été remplis (les valeurs tapées restent ensuite)
 const CX_SHOWN = new Set();  // services pas encore enregistrés, montrés le temps de les renseigner
-const isArr = (k) => !!CONN[k]?.kind || k.startsWith("new:");
+const isArr = (k) => !!CONN[k]?.kind || k.startsWith("new:");  // une instance (Radarr, Sonarr, serveur ajouté)
 const arrKind = (k) => (k.startsWith("new:") ? k.slice(4) : CONN[k]?.kind || "");
+const isSrv = (k) => isArr(k) && !!SRV_KINDS[arrKind(k)];
 /** @typedef {{name: string, use: string, app?: string, keys?: string[], forget?: boolean, test?: boolean, tag?: string, arr?: boolean}} CxDef */
 /** Description d'une ligne : un service fixe (CX) ou une instance de Radarr ou de Sonarr. @returns {CxDef} */
 function cxDef(k) {
   if (CX[k]) return CX[k];
-  const kind = arrKind(k), app = ARR_KINDS[kind] || kind;
+  const kind = arrKind(k), app = INST_KINDS[kind] || kind;
   const name = k.startsWith("new:") ? ($("#cxa-name").value.trim() || L`Nouveau ${app}`) : CONN[k]?.name || app;
-  return { name, app, use: kind === "radarr" ? L("Films : tags, taille, lien depuis la fiche") : L("Séries : tags, taille, lien depuis la fiche"),
-    forget: !k.startsWith("new:"), arr: true };
+  return { name, app, use: SRV_KINDS[kind] ? L("Titres, affiches, scan") : kind === "radarr" ? L("Films : tags, taille, lien depuis la fiche")
+    : L("Séries : tags, taille, lien depuis la fiche"), forget: !k.startsWith("new:"), arr: true };
 }
 const hm = (t) => new Date(t * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
 const cxWhen = (t) => new Date(t * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" });
@@ -4869,7 +4878,9 @@ function cxState(k) {
   const off = (k === "tmdb" || k === "fanart") && c.set && !c.enabled ? L(" · source coupée") : "";
   if (c.last) return { tone: c.last.ok ? "ok" : "ko", text: c.last.detail + off, mark: true };
   if (!c.set) return { tone: "off", text: L("Non connecté") };
+  if (c.error) return { tone: "ko", text: c.error, mark: true };  // serveur ajouté : échec de son dernier scan
   if (c.read) return { tone: "ok", text: nt(c.count, "{n} titre", "{n} titres") + " · " + L`lu ${ago(c.read)}` + off };
+  if (isSrv(k)) return { tone: "info", text: L("Lu au prochain scan") };
   return { tone: "info", text: L("Pas encore testé") + off };
 }
 const cxMark = (st) => (st.mark ? (st.tone === "ok" ? "✓ " : "✕ ") : "");
@@ -4881,9 +4892,10 @@ function cxAdded(k) {
 }
 /** Lignes de chaque groupe, dans l'ordre. */
 function cxGroups() {
-  const arr = (CONN.arr || []).map((a) => a.id);
-  const adding = cxSvc.startsWith("new:") ? [cxSvc] : [];
-  return /** @type {[string, string[]][]} */ ([[L("Serveur multimédia"), ["emby"]],
+  const arr = (CONN.arr || []).map((a) => a.id), srv = (CONN.servers || []).map((a) => a.id);
+  const adding = cxSvc.startsWith("new:") && !isSrv(cxSvc) ? [cxSvc] : [];
+  const addingSrv = cxSvc.startsWith("new:") && isSrv(cxSvc) ? [cxSvc] : [];
+  return /** @type {[string, string[]][]} */ ([[L("Serveur multimédia"), ["emby", ...srv, ...addingSrv]],
     [L("Gestion des médias"), [...arr, ...adding, "seerr"].filter(cxAdded)],
     [L("Sources et données"), ["tmdb", "fanart", "tpdb"].filter(cxAdded)]]).filter(([, ks]) => ks.length);
 }
@@ -4894,7 +4906,7 @@ function cxRow(k) {
     "aria-label": L`Autres actions pour ${d.name}`, title: L("Autres actions") }, "⋯");
   return el("div", { class: "cx-row" + (k === cxSvc ? " on" : ""), "data-k": k },
     el("span", { class: "cx-dot " + st.tone, "aria-hidden": "true" }),
-    el("span", { class: "cx-name" }, el("b", {}, d.name, d.app && d.app !== d.name ? el("small", {}, " · " + d.app) : "", isNew ? el("small", {}, " · " + L("nouveau")) : "")),
+    el("span", { class: "cx-name" }, el("b", {}, d.name, d.app && d.app !== d.name && !isNew ? el("small", {}, " · " + d.app) : "", isNew ? el("small", {}, " · " + L("nouveau")) : "")),
     el("span", { class: "cx-url" }, c.url || ""),
     el("span", { class: "cx-st " + st.tone }, cxMark(st) + st.text),
     el("span", { class: "cx-btns" },
@@ -4929,15 +4941,19 @@ function renderCxEd() {
   document.querySelectorAll(".cx-f").forEach((f) => (f.hidden = f.dataset.svc !== (arr ? "arr" : k)));
   if (arr && cxFilled !== k) {  // champs remplis à l'ouverture seulement : les valeurs tapées restent
     cxFilled = k;
-    const kind = arrKind(k), app = ARR_KINDS[kind];
-    const n = (CONN.arr || []).filter((a) => a.kind === kind).length;
+    const kind = arrKind(k), app = INST_KINDS[kind];
+    const n = [...(CONN.arr || []), ...(CONN.servers || [])].filter((a) => a.kind === kind).length
+      + (SRV_KINDS[kind] && form.elements.server_kind.value === kind ? 1 : 0);
     $("#cxa-name").value = isNew ? (n ? `${app} ${n + 1}` : app) : c.name || app;
     $("#cxa-url").value = isNew ? "" : c.url || "";
-    $("#cxa-url").placeholder = kind === "radarr" ? "http://radarr:7878" : "http://sonarr:8989";
+    $("#cxa-url").placeholder = { radarr: "http://radarr:7878", sonarr: "http://sonarr:8989", emby: "http://emby:8096",
+      jellyfin: "http://jellyfin:8096", plex: "http://plex:32400" }[kind] || "";
     $("#cxa-key").value = "";
-    $("#cxa-key").placeholder = isNew || !c.set ? "Settings › General › API Key" : L("déjà enregistrée (laisser vide pour la conserver)");
+    $("#cxa-key").placeholder = !isNew && c.set ? L("déjà enregistrée (laisser vide pour la conserver)")
+      : kind === "plex" ? "X-Plex-Token" : SRV_KINDS[kind] ? "" : "Settings › General › API Key";    const b = $(`.cx-row[data-k="${k}"] .cx-name b`);
+    if (isNew && b) b.firstChild.textContent = cxDef(k).name;  // nom proposé, aussi sur la ligne
   }
-  $("#cx-ed-title").textContent = isNew ? L`Nouveau ${ARR_KINDS[arrKind(k)]}` : d.name;
+  $("#cx-ed-title").textContent = isNew ? L`Nouveau ${INST_KINDS[arrKind(k)]}` : d.name;
   $("#cx-ed-state").replaceChildren(el("span", { class: "test-pill " + (st.tone === "ok" || st.tone === "ko" ? st.tone : "busy") }, cxMark(st) + st.text));
   $("#cx-ed-use").textContent = d.use;
   $("#cx-test").hidden = d.test === false;
@@ -4956,7 +4972,7 @@ async function loadConn() {
   const busy = Object.fromEntries(Object.entries(CONN).filter(([, v]) => v?.busy));
   const keep = Object.fromEntries(Object.entries(CONN).filter(([k]) => k.startsWith("new:")));
   CONN = { ...(await api("/api/connections")), ...keep };
-  for (const a of CONN.arr || []) CONN[a.id] = a;
+  for (const a of [...(CONN.arr || []), ...(CONN.servers || [])]) CONN[a.id] = a;
   for (const k of Object.keys(busy)) CONN[k] = { ...CONN[k], busy: true };
   if (cxSvc && !cxSvc.startsWith("new:") && !CONN[cxSvc]) cxSvc = "";  // instance supprimée
   renderConn();
@@ -5020,16 +5036,20 @@ async function cxArrSave() {
   if (k.startsWith("new:")) {
     const r = await api("/api/connections", { method: "POST", json: { kind: arrKind(k), ...t } });
     delete CONN[k];
-    toast(L`${t.name || ARR_KINDS[arrKind(k)]} ajouté`, true);
+    toast(L`${t.name || INST_KINDS[arrKind(k)]} ajouté`, true);
     cxSvc = "";
     CONN = { ...r };
+    if (SRV_KINDS[arrKind(k)]) {  // serveur ajouté : ses titres lus tout de suite (le principal, s'il n'y en avait pas)
+      if (r.id === "emby") await loadSettings();
+      guard(runScan)().then(() => loadConn()).catch(() => {});
+    }
   } else {
     CONN = { ...(await api(`/api/connections/${encodeURIComponent(k)}`, { method: "PUT", json: t })) };
     toast(L`${t.name || cxDef(k).name} enregistré`, true);
     cxSvc = "";
   }
   cxFilled = "";
-  for (const a of CONN.arr || []) CONN[a.id] = a;
+  for (const a of [...(CONN.arr || []), ...(CONN.servers || [])]) CONN[a.id] = a;
   renderConn();
 }
 async function cxForget(k) {
@@ -5038,6 +5058,7 @@ async function cxForget(k) {
   if (k === "tpdb") await api("/api/settings", { method: "PUT", json: { tpdb_enabled: false } });
   else await api(`/api/connections/${encodeURIComponent(k)}/forget`, { method: "POST" });
   toast(L`${d.name} supprimé`, true);
+  if (isSrv(k)) refreshMenuCounts().catch(() => {});  // ses titres propres sont retirés
   CX_SHOWN.delete(k);
   if (cxSvc === k) cxSvc = "";
   await loadSettings();
@@ -5074,8 +5095,8 @@ function renderCxPick() {
   const q = $("#cx-pick-q").value.trim().toLowerCase();
   $("#cx-pick-list").replaceChildren(...CX_PICK.map(([g, items]) => {
     const rows = items.filter(([, name]) => !q || name.toLowerCase().includes(q)).map(([k, name, soon]) => {
-      const done = !ARR_KINDS[k] && !soon && cxAdded(k);
-      const tag = soon ? L("bientôt") : done ? L("déjà ajouté") : ARR_TAG[k] || CX[k]?.tag || "";
+      const done = !ARR_KINDS[k] && !k.startsWith("srv:") && !soon && cxAdded(k);
+      const tag = soon ? L("bientôt") : done ? L("déjà ajouté") : ARR_TAG[k] || CX[k]?.tag || (k.startsWith("srv:") ? L("titres, affiches") : "");
       const on = !soon && !done;
       return el("button", { type: "button", class: "cx-pk" + (on ? "" : " off"), disabled: !on, "data-pick": k },
         el("b", {}, name), el("span", { class: "cx-pk-tag" }, tag), on ? el("span", { class: "cx-pk-add", "aria-hidden": "true" }, "+") : "");
@@ -5100,6 +5121,16 @@ $("#cx-pick").addEventListener("click", (e) => {
   if (cxSvc.startsWith("new:")) delete CONN[cxSvc];
   cxFilled = "";
   if (ARR_KINDS[k]) { cxSvc = ""; openConn("new:" + k); return; }
+  if (k.startsWith("srv:")) {  // serveur multimédia : le principal s'il n'y en a pas encore, sinon un de plus
+    const kind = k.slice(4);
+    cxSvc = "";
+    if (CONN.emby?.set) { openConn("new:" + kind); return; }
+    form.elements.server_kind.value = kind;
+    form.elements.server_kind.dispatchEvent(new Event("change", { bubbles: true }));
+    openConn("emby");
+    form.elements.emby_url.focus();
+    return;
+  }
   if (k === "tpdb") form.elements.tpdb_enabled.checked = true;
   openConn(k);
 });
