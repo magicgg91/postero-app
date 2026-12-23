@@ -648,7 +648,8 @@ button.jg-t:hover { color:var(--accent); }
   .jg-ic { width:36px; height:36px; }
   .jg-time, .jg-by { display:none; }
   .jg-m { display:inline; }
-  .jg-tab td:nth-child(2) { display:none; }
+  .jg-tab td:nth-child(2):not(.jg-st) { display:none; }
+  .jg-tab td.jg-st { white-space:normal; overflow-wrap:anywhere; }  /* le message d'erreur reste lisible sur téléphone */
 }
 .h-pair { display:flex; align-items:center; gap:5px; }
 .h-arrow { color:var(--muted); }
