@@ -22,6 +22,7 @@ from .deps import STATIC, BgJob, _has_data, client_ip, log, page_html
 from .errors import UserError
 from .i18n import tr
 from .importer import INDEX
+from .routes import activity as r_activity
 from .routes import auth as r_auth
 from .routes import badges as r_badges
 from .routes import delete as r_delete
@@ -222,7 +223,7 @@ def health():
     return {"ok": True, "version": deps._asset_version()}
 
 
-for _r in (r_settings, r_home, r_items, r_imports, r_posters, r_history, r_lot, r_badges, r_repose, r_stats, r_tags, r_delete, r_auth):
+for _r in (r_settings, r_home, r_items, r_imports, r_posters, r_history, r_lot, r_badges, r_repose, r_stats, r_tags, r_delete, r_activity, r_auth):
     app.include_router(_r.router)
 
 

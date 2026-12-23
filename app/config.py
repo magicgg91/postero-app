@@ -11,7 +11,8 @@ from pathlib import Path
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 TMDB_LANGUAGES = "null,fr,en"  # sans texte d'abord, puis français, puis anglais
 OLD_TMDB_LANGUAGES = "fr,en,null"  # ancienne valeur par défaut (l'ordre ne comptait pas alors)
-SECRET_KEYS = ("emby_key", "tmdb_key", "tpdb_cookie", "fanart_key", "notify_url", "radarr_key", "sonarr_key", "seerr_key")
+SECRET_KEYS = ("emby_key", "tmdb_key", "tpdb_cookie", "fanart_key", "notify_url", "radarr_key", "sonarr_key", "seerr_key",
+               "prowlarr_key", "transmission_password")
 _lock = threading.RLock()
 OLD_FILE = "settings.json"  # ancien emplacement des réglages, avant la base
 
@@ -155,6 +156,12 @@ def defaults() -> dict:
         # Seerr : seconde source de la dispo en streaming, après TMDB (Réglages › Connexions)
         "seerr_url": os.environ.get("SEERR_URL", ""),
         "seerr_key": os.environ.get("SEERR_API_KEY", ""),
+        # Activité (reprise d'arr-mcp, 22 décembre 2026) : Prowlarr (indexeurs, santé) et Transmission (file, partage)
+        "prowlarr_url": os.environ.get("PROWLARR_URL", ""),
+        "prowlarr_key": os.environ.get("PROWLARR_API_KEY", ""),
+        "transmission_url": os.environ.get("TRANSMISSION_URL", ""),
+        "transmission_user": os.environ.get("TRANSMISSION_USER", ""),
+        "transmission_password": os.environ.get("TRANSMISSION_PASSWORD", ""),
         # Suppression de médias (Réglages › Suppression, choix de Guillaume du 22 décembre 2026) : un titre qui porte
         # un tag protégé n'est jamais supprimé, ni compté dans la place récupérable (mes plateformes, sans tag protégé) ; seules les instances cochées suppriment (« radarr », « sonarr-2 »,
         # « seerr ») : aucune par défaut.
@@ -291,8 +298,10 @@ def _clean(key, value):
         return "\n".join(u.strip() for u in str(value).splitlines() if u.strip())
     if key == "tpdb_cookie":
         return str(value).replace("\n", " ").replace("\r", " ").strip()
-    if key in ("radarr_url", "sonarr_url", "seerr_url"):
+    if key in ("radarr_url", "sonarr_url", "seerr_url", "prowlarr_url", "transmission_url"):
         return arr_url(value)
+    if key == "transmission_user":
+        return str(value or "").strip()[:100]
     if key == "scan_cron":
         from .cron import clean  # import tardif, comme streaming
         return clean(value)

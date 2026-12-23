@@ -1,0 +1,582 @@
+"""Activité (reprise d'arr-mcp, décisions de Guillaume du 22 décembre 2026) : file de téléchargement, historique,
+partage, calendrier, manquants, demandes Seerr, santé, liste noire, indexeurs, ajout d'un titre, choix d'une sortie,
+suivi, diagnostic et import manuel guidé.
+
+Une couche par service (arr.py, transmission.py) ; ce module les réunit pour l'interface et pour le serveur MCP
+(mcp.py), qui appellent les mêmes fonctions. Un service qui ne répond pas n'empêche pas les autres : il est nommé
+dans « degraded ». Chaque écriture est notée au journal (sans clé ni mot de passe)."""
+import datetime as dt
+import threading
+import time
+
+import httpx
+
+from . import config, conns, deps, journal
+from .catalog import _by_id, _why
+from .errors import UserError
+from .i18n import tr
+
+EVENTS = {"grabbed": "grabbed", "downloadFolderImported": "imported", "movieFileImported": "imported",
+          "episodeFileImported": "imported", "downloadFailed": "failed", "importFailed": "failed",
+          "downloadIgnored": "ignored", "movieFileDeleted": "deleted", "episodeFileDeleted": "deleted",
+          "movieFileRenamed": "renamed", "episodeFileRenamed": "renamed", "movieFolderImported": "imported"}
+_TITLES: dict[tuple[str, int], dict] = {}  # titres des demandes Seerr, gardés en mémoire
+_LOCK = threading.Lock()
+
+
+# --- outils ---------------------------------------------------------------------------------------------------
+def _cfg(cfg: dict | None) -> dict:
+    return cfg or config.load()
+
+
+def _fail(degraded: list, name: str, e: Exception) -> None:
+    degraded.append({"service": name, "detail": str(e) if isinstance(e, UserError) else _why(e)})
+
+
+def _instances(cfg: dict, kind: str | None = None) -> list[dict]:
+    return [i for i in conns.instances(cfg) if not kind or i["kind"] == kind]
+
+
+def _arr(iid: str, cfg: dict | None = None):
+    cfg = _cfg(cfg)
+    if not any(i["id"] == iid for i in conns.instances(cfg)):
+        raise UserError(tr("Connexion introuvable"))
+    return deps.make_arr(iid, cfg)
+
+
+def _has(cfg: dict, svc: str) -> bool:
+    if svc == "transmission":
+        return bool(cfg.get("transmission_url"))
+    return bool(cfg.get(svc + "_url") and cfg.get(svc + "_key"))
+
+
+def _index() -> dict:
+    """Titres de la Médiathèque par numéro TMDB (films) et TVDB (séries) : affiche et fiche dans Postero."""
+    out: dict = {}
+    for i in _by_id().values():
+        if i["type"] == "Movie" and i.get("tmdb"):
+            out[("tmdb", int(i["tmdb"]))] = i["id"]
+        elif i["type"] == "Series" and i.get("tvdb"):
+            out[("tvdb", int(i["tvdb"]))] = i["id"]
+    return out
+
+
+def _link(row: dict, idx: dict) -> dict:
+    key = ("tmdb", row["tmdb"]) if row.get("tmdb") and not row.get("tvdb") else ("tvdb", row.get("tvdb"))
+    row["item"] = idx.get(key) if key[1] else None
+    return row
+
+
+def services(cfg: dict | None = None) -> dict:
+    """Ce qui est connecté, pour les menus : instances de Radarr et Sonarr, Seerr, Prowlarr, Transmission."""
+    cfg = _cfg(cfg)
+    return {"arr": [{"id": i["id"], "kind": i["kind"], "name": i["name"]} for i in _instances(cfg)],
+            "seerr": _has(cfg, "seerr"), "prowlarr": _has(cfg, "prowlarr"), "transmission": _has(cfg, "transmission")}
+
+
+# --- file ---------------------------------------------------------------------------------------------------------
+def _state(q: dict | None, t: dict | None) -> str:
+    """downloading, queued, paused, blocked (import bloqué), failed, seeding, done."""
+    if q:
+        if q["tracked"] == "error" or q["status"] in ("failed", "warning") and q["tracked"] != "warning":
+            return "failed"
+        if q["state"] in ("importblocked", "importpending", "importfailed") or (q["tracked"] == "warning" and q["progress"] >= 1):
+            return "blocked"
+        if q["state"] == "importing":
+            return "importing"
+    if t:
+        if t["error"]:
+            return "failed"
+        if t["status"] == "stopped":
+            return "done" if t["finished"] or (t["progress"] >= 1 and not q) else "paused"
+        if t["status"] in ("seed", "seed_wait"):
+            return "seeding"
+        if t["status"] in ("download_wait", "check_wait", "check"):
+            return "queued"
+        return "downloading"
+    if q and q["status"] in ("queued", "delay", "paused"):
+        return "paused" if q["status"] == "paused" else "queued"
+    return "downloading" if q and q["progress"] < 1 else "blocked" if q else "done"
+
+
+def queue(cfg: dict | None = None) -> dict:
+    """La file : téléchargements suivis par Radarr et Sonarr, réunis avec ceux du client (Transmission) par leur
+    empreinte ; les torrents que personne ne suit (déjà importés, en partage) suivent."""
+    cfg = _cfg(cfg)
+    degraded: list = []
+    rows: list[dict] = []
+    for i in _instances(cfg):
+        try:
+            for q in deps.make_arr(i["id"], cfg).queue():
+                rows.append({"q": q, "inst": i})
+        except (ValueError, httpx.HTTPError) as e:
+            _fail(degraded, i["name"], e)
+    torrents: dict[str, dict] = {}
+    client = None
+    if _has(cfg, "transmission"):
+        try:
+            tr_ = deps.make_transmission(cfg)
+            torrents = {t["hash"]: t for t in tr_.torrents()}
+            lim = tr_.limits()
+            client = {"name": "Transmission", "dir": lim["dir"], "free": tr_.free_space(lim["dir"]) if lim["dir"] else None}
+        except (ValueError, httpx.HTTPError) as e:
+            _fail(degraded, "Transmission", e)
+    idx = _index()
+    out, seen = [], set()
+    for r in rows:
+        q, inst = r["q"], r["inst"]
+        t = torrents.get(q["download_id"].lower())
+        if t:
+            seen.add(t["hash"])
+        it = {"id": f"{inst['id']}:{q['id']}", "instance": inst["id"], "by": inst["name"], "title": q["title"],
+              "release": q["release"], "quality": q["quality"], "size": q["size"],
+              "progress": t["progress"] if t else q["progress"], "rate": t["rate"] if t else 0,
+              "eta": t["eta"] if t and t["eta"] >= 0 else None, "timeleft": q["timeleft"], "ratio": t["ratio"] if t else None,
+              "hash": t["hash"] if t else q["download_id"].lower(), "state": _state(q, t),
+              "messages": q["messages"] or ([q["error"]] if q["error"] else []) or ([t["error"]] if t and t["error"] else []),
+              "arr_id": q["arr_id"], "tmdb": q["tmdb"], "tvdb": q["tvdb"], "download_id": q["download_id"],
+              "episode_ids": q["episode_ids"], "tracked": True}
+        out.append(_link(it, idx))
+    for h, t in torrents.items():
+        if h in seen:
+            continue
+        out.append({"id": f"t:{h}", "instance": "", "by": "Transmission", "title": t["name"], "release": t["name"],
+                    "quality": "", "size": t["size"], "progress": t["progress"], "rate": t["rate"],
+                    "eta": t["eta"] if t["eta"] >= 0 else None, "timeleft": "", "ratio": t["ratio"], "hash": h,
+                    "state": _state(None, t), "messages": [t["error"]] if t["error"] else [], "arr_id": None,
+                    "tmdb": None, "tvdb": None, "item": None, "download_id": "", "episode_ids": [], "tracked": False})
+    order = {"blocked": 0, "failed": 1, "importing": 2, "downloading": 3, "queued": 4, "paused": 5, "seeding": 6, "done": 7}
+    out.sort(key=lambda x: (order.get(x["state"], 9), -(x["rate"] or 0), x["title"].lower()))
+    return {"items": out, "client": client, "degraded": degraded, "services": services(cfg)}
+
+
+def _find(qid: str, cfg: dict) -> dict:
+    for it in queue(cfg)["items"]:
+        if it["id"] == qid:
+            return it
+    raise UserError(tr("Téléchargement introuvable (déjà terminé ?)"))
+
+
+def pause(qid: str | None = None, resume: bool = False, cfg: dict | None = None) -> dict:
+    """Met en pause (ou reprend) un téléchargement ; sans identifiant, tous."""
+    cfg = _cfg(cfg)
+    if not _has(cfg, "transmission"):
+        raise UserError(tr("{name} n'est pas configuré", name="Transmission"))
+    t = deps.make_transmission(cfg)
+    hashes = None
+    title = ""
+    if qid:
+        it = _find(qid, cfg)
+        if not it["hash"]:
+            raise UserError(tr("Ce téléchargement n'est pas dans Transmission"))
+        hashes, title = [it["hash"]], it["title"]
+    (t.start if resume else t.stop)(hashes)
+    journal.log("activity", "resume" if resume else "pause", {"title": title or "*"})
+    return {"ok": True}
+
+
+def remove(qid: str, blocklist: bool = False, cfg: dict | None = None) -> dict:
+    """Retire un téléchargement, fichiers téléchargés compris ; blocklist : la sortie passe en liste noire et le
+    service en cherche une autre."""
+    cfg = _cfg(cfg)
+    it = _find(qid, cfg)
+    if it["tracked"]:
+        deps.make_arr(it["instance"], cfg).queue_remove(int(qid.rsplit(":", 1)[1]), blocklist=blocklist)
+    else:
+        deps.make_transmission(cfg).remove([it["hash"]], delete_data=True)
+    journal.log("activity", "remove", {"title": it["title"], "by": it["by"], "blocklist": bool(blocklist)})
+    return {"ok": True, "title": it["title"]}
+
+
+def clean_plan(cfg: dict | None = None) -> list[dict]:
+    """Ce que « Nettoyer » retirerait : téléchargements en échec (une autre sortie sera cherchée) et torrents
+    terminés que personne ne suit plus (partage fini)."""
+    return [{"id": it["id"], "title": it["title"], "by": it["by"], "state": it["state"]}
+            for it in queue(cfg)["items"] if it["state"] == "failed" or (it["state"] == "done" and not it["tracked"])]
+
+
+def clean(cfg: dict | None = None) -> dict:
+    cfg = _cfg(cfg)
+    done, errors = [], []
+    for p in clean_plan(cfg):
+        try:
+            remove(p["id"], blocklist=p["state"] == "failed", cfg=cfg)
+            done.append(p["title"])
+        except (ValueError, httpx.HTTPError) as e:
+            errors.append({"title": p["title"], "detail": str(e) if isinstance(e, UserError) else _why(e)})
+    return {"removed": done, "errors": errors}
+
+
+def history(n: int = 20, cfg: dict | None = None) -> dict:
+    """Derniers événements de Radarr et Sonarr réunis : importé, échec, récupéré, supprimé."""
+    cfg = _cfg(cfg)
+    degraded: list = []
+    out = []
+    idx = _index()
+    for i in _instances(cfg):
+        try:
+            for h in deps.make_arr(i["id"], cfg).history(n):
+                h["event"] = EVENTS.get(h["event"], h["event"])
+                out.append(_link({**h, "instance": i["id"], "by": i["name"]}, idx))
+        except (ValueError, httpx.HTTPError) as e:
+            _fail(degraded, i["name"], e)
+    out.sort(key=lambda h: h["date"], reverse=True)
+    return {"items": out[:n], "degraded": degraded}
+
+
+def seed(cfg: dict | None = None) -> dict:
+    """Partage : limites de Transmission et indexeurs privés de Prowlarr (ceux qui exigent souvent un ratio)."""
+    cfg = _cfg(cfg)
+    degraded: list = []
+    out: dict = {"limits": None, "private": None}
+    if _has(cfg, "transmission"):
+        try:
+            out["limits"] = deps.make_transmission(cfg).limits()
+        except (ValueError, httpx.HTTPError) as e:
+            _fail(degraded, "Transmission", e)
+    if _has(cfg, "prowlarr"):
+        try:
+            out["private"] = sum(1 for i in deps.make_prowlarr(cfg).indexers() if i["enabled"] and i["privacy"] == "private")
+        except (ValueError, httpx.HTTPError) as e:
+            _fail(degraded, "Prowlarr", e)
+    out["degraded"] = degraded
+    return out
+
+
+def set_seed(ratio: float | None, idle: int | None, cfg: dict | None = None) -> dict:
+    """Limites de partage de Transmission : ratio (0,1 à 100) et minutes d'inactivité (1 à 525 600) ; None : sans."""
+    cfg = _cfg(cfg)
+    if ratio is not None and not 0.1 <= float(ratio) <= 100:
+        raise UserError(tr("Ratio entre 0,1 et 100"))
+    if idle is not None and not 1 <= int(idle) <= 525600:
+        raise UserError(tr("Durée entre 1 minute et un an"))
+    deps.make_transmission(cfg).set_limits(ratio, idle)
+    journal.log("activity", "seed", {"ratio": ratio, "idle": idle})
+    return seed(cfg)
+
+
+# --- calendrier et manquants -------------------------------------------------------------------------------------
+def calendar(start: str, end: str, cfg: dict | None = None) -> dict:
+    """Sorties suivies entre deux dates (62 jours au plus) : épisodes, films en salle, en numérique, en disque."""
+    cfg = _cfg(cfg)
+    try:
+        a, b = dt.date.fromisoformat(start), dt.date.fromisoformat(end)
+    except ValueError:
+        raise UserError(tr("Date invalide")) from None
+    if b < a or (b - a).days > 62:
+        raise UserError(tr("Période de 62 jours au plus"))
+    degraded: list = []
+    out = []
+    idx = _index()
+    for i in _instances(cfg):
+        try:
+            for r in deps.make_arr(i["id"], cfg).calendar(a.isoformat(), b.isoformat()):
+                out.append(_link({**r, "instance": i["id"], "by": i["name"]}, idx))
+        except (ValueError, httpx.HTTPError) as e:
+            _fail(degraded, i["name"], e)
+    out.sort(key=lambda r: (r["date"], r["title"]))
+    return {"items": out, "degraded": degraded}
+
+
+def missing(cfg: dict | None = None) -> dict:
+    """Suivis sans fichier, déjà sortis, toutes instances réunies (100 par instance) ; total : tous."""
+    cfg = _cfg(cfg)
+    degraded: list = []
+    out, total = [], 0
+    idx = _index()
+    for i in _instances(cfg):
+        try:
+            rows, n = deps.make_arr(i["id"], cfg).missing(100)
+            total += n
+            out += [_link({**r, "instance": i["id"], "by": i["name"]}, idx) for r in rows]
+        except (ValueError, httpx.HTTPError) as e:
+            _fail(degraded, i["name"], e)
+    out.sort(key=lambda r: r.get("date") or "", reverse=True)
+    return {"items": out, "total": total, "degraded": degraded}
+
+
+def search(instance: str | None = None, arr_id: int | None = None, episode_ids: list[int] | None = None,
+           cfg: dict | None = None) -> dict:
+    """Lance une recherche : un titre, des épisodes ; sans titre, tous les manquants (d'une instance, ou de toutes)."""
+    cfg = _cfg(cfg)
+    targets = [instance] if instance else [i["id"] for i in _instances(cfg)]
+    if not targets:
+        raise UserError(tr("Aucun Radarr ni Sonarr connecté"))
+    for iid in targets:
+        _arr(iid, cfg).search(arr_id, episode_ids)
+    journal.log("activity", "search", {"instance": instance or "*", "arr_id": arr_id, "episodes": len(episode_ids or [])})
+    return {"ok": True, "instances": len(targets)}
+
+
+# --- demandes Seerr ---------------------------------------------------------------------------------------------
+def requests(cfg: dict | None = None) -> dict:
+    cfg = _cfg(cfg)
+    if not _has(cfg, "seerr"):
+        return {"items": [], "degraded": [], "set": False}
+    degraded: list = []
+    out = []
+    try:
+        s = deps.make_seerr(cfg)
+        idx = _index()
+        for r in s.requests(50):
+            key = (r["kind"], int(r["tmdb"] or 0))
+            with _LOCK:
+                info = _TITLES.get(key)
+            if info is None and r["tmdb"]:
+                try:
+                    info = s.title_of(*key)
+                    with _LOCK:
+                        _TITLES[key] = info
+                except httpx.HTTPError:
+                    info = None
+            info = info or {"title": f"TMDB {r['tmdb']}", "year": None}
+            item = idx.get(("tmdb", int(r["tmdb"]))) if r["kind"] == "movie" and r["tmdb"] else None
+            out.append({**r, "title": info["title"], "year": info.get("year"), "item": item})
+    except (ValueError, httpx.HTTPError) as e:
+        _fail(degraded, "Seerr", e)
+    return {"items": out, "degraded": degraded, "set": True}
+
+
+def answer(rid: int, action: str, cfg: dict | None = None) -> dict:
+    """Accepte (approve), refuse (decline) ou supprime (delete) une demande Seerr."""
+    if action not in ("approve", "decline", "delete"):
+        raise UserError(tr("Action inconnue"))
+    deps.make_seerr(_cfg(cfg)).request_action(int(rid), action)
+    journal.log("activity", "request", {"id": int(rid), "answer": action})
+    return {"ok": True}
+
+
+# --- santé ----------------------------------------------------------------------------------------------------------
+def health(cfg: dict | None = None) -> dict:
+    """Services (version, réponse), alertes de Radarr, Sonarr et Prowlarr, disques, indexeurs en panne."""
+    cfg = _cfg(cfg)
+    svcs, alerts, disks = [], [], {}
+    t0 = time.monotonic()
+
+    def one(sid: str, name: str, make, extra=None):
+        try:
+            c = make()
+            info = c.ping()
+            svcs.append({"id": sid, "name": name, "ok": True, "version": str(info.get("version") or info.get("Version") or "")})
+            if extra:
+                extra(c)
+        except (ValueError, httpx.HTTPError) as e:
+            svcs.append({"id": sid, "name": name, "ok": False, "detail": str(e) if isinstance(e, UserError) else _why(e)})
+
+    def arr_extra(name):
+        def f(c):
+            for h in c.health():
+                alerts.append({**h, "service": name})
+            for d in c.diskspace():
+                disks.setdefault(d["path"], d)
+        return f
+
+    if cfg.get("emby_url") and cfg.get("emby_key"):
+        one("emby", config.server_name(cfg), lambda: deps.make_emby(cfg))
+    for i in _instances(cfg):
+        one(i["id"], i["name"], lambda i=i: deps.make_arr(i["id"], cfg), arr_extra(i["name"]))
+    if _has(cfg, "prowlarr"):
+        def prow(c):
+            arr_extra("Prowlarr")(c)
+            for ix in c.indexers():
+                if ix["enabled"] and ix["disabled_till"]:
+                    alerts.append({"level": "warning", "source": ix["name"], "service": "Prowlarr",
+                                   "message": tr("Indexeur {name} en pause après des échecs", name=ix["name"]), "url": ""})
+        one("prowlarr", "Prowlarr", lambda: deps.make_prowlarr(cfg), prow)
+    if _has(cfg, "seerr"):
+        one("seerr", "Seerr", lambda: deps.make_seerr(cfg))
+    if _has(cfg, "transmission"):
+        def trx(c):
+            lim = c.limits()
+            if lim["dir"]:
+                disks.setdefault(lim["dir"], {"path": lim["dir"], "label": "Transmission", "free": c.free_space(lim["dir"]), "total": 0})
+        one("transmission", "Transmission", lambda: deps.make_transmission(cfg), trx)
+    levels = {"error": 0, "warning": 1, "notice": 2}
+    alerts.sort(key=lambda a: levels.get(a["level"], 3))
+    return {"services": svcs, "alerts": alerts, "disks": sorted(disks.values(), key=lambda d: d["path"]),
+            "took": round(time.monotonic() - t0, 2)}
+
+
+# --- liste noire et indexeurs -----------------------------------------------------------------------------------
+def blocklist(cfg: dict | None = None) -> dict:
+    cfg = _cfg(cfg)
+    degraded: list = []
+    out = []
+    for i in _instances(cfg):
+        try:
+            out += [{**b, "id": f"{i['id']}:{b['id']}", "instance": i["id"], "by": i["name"]}
+                    for b in deps.make_arr(i["id"], cfg).blocklist(50)]
+        except (ValueError, httpx.HTTPError) as e:
+            _fail(degraded, i["name"], e)
+    out.sort(key=lambda b: b["date"], reverse=True)
+    return {"items": out, "degraded": degraded}
+
+
+def unblock(bid: str, cfg: dict | None = None) -> dict:
+    """Retire une sortie de la liste noire (elle pourra être récupérée à nouveau)."""
+    iid, _, n = str(bid).rpartition(":")
+    if not n.isdigit():
+        raise UserError(tr("Entrée inconnue"))
+    _arr(iid, cfg).blocklist_remove(int(n))
+    journal.log("activity", "unblock", {"instance": iid, "id": int(n)})
+    return {"ok": True}
+
+
+def indexers(cfg: dict | None = None) -> dict:
+    cfg = _cfg(cfg)
+    if not _has(cfg, "prowlarr"):
+        return {"items": [], "set": False, "degraded": []}
+    try:
+        return {"items": deps.make_prowlarr(cfg).indexers(), "set": True, "degraded": []}
+    except (ValueError, httpx.HTTPError) as e:
+        degraded: list = []
+        _fail(degraded, "Prowlarr", e)
+        return {"items": [], "set": True, "degraded": degraded}
+
+
+def test_indexer(iid: int, cfg: dict | None = None) -> dict:
+    try:
+        deps.make_prowlarr(_cfg(cfg)).test_indexer(int(iid))
+        return {"ok": True}
+    except UserError as e:
+        return {"ok": False, "detail": str(e)}
+
+
+# --- ajouter, chercher une sortie, suivre ------------------------------------------------------------------------
+def lookup(instance: str, term: str, cfg: dict | None = None) -> dict:
+    """Titres à ajouter, trouvés par le service ; arr_id renseigné : déjà dans le service."""
+    term = " ".join(str(term or "").split())[:100]
+    if len(term) < 2:
+        raise UserError(tr("Au moins deux caractères"))
+    a = _arr(instance, cfg)
+    idx = _index()
+    rows = []
+    for r in a.lookup(term):
+        r.pop("raw", None)
+        rows.append(_link(r, idx) if r["arr_id"] else {**r, "item": None})
+    return {"items": rows, "options": a.options()}
+
+
+def add(instance: str, ref: int, root: str, profile: int, monitored: bool = True, search_now: bool = True,
+        cfg: dict | None = None) -> dict:
+    """Ajoute un film (ref : numéro TMDB, Radarr) ou une série (ref : numéro TVDB, Sonarr)."""
+    a = _arr(instance, cfg)
+    opts = a.options()
+    if root not in [r["path"] for r in opts["roots"]]:
+        raise UserError(tr("Dossier inconnu"))
+    if int(profile) not in [p["id"] for p in opts["profiles"]]:
+        raise UserError(tr("Profil inconnu"))
+    found = a.lookup(f"{'tmdb' if a.kind == 'radarr' else 'tvdb'}:{int(ref)}")
+    if not found:
+        raise UserError(tr("Titre introuvable"))
+    if found[0]["arr_id"]:
+        raise UserError(tr("{title} est déjà dans {name}", title=found[0]["title"], name=a.name))
+    r = a.add(found[0]["raw"], root, int(profile), monitored, search_now)
+    journal.log("activity", "add", {"title": r["title"], "instance": instance, "search": bool(search_now)})
+    return r
+
+
+def releases(instance: str, arr_id: int | None = None, episode_id: int | None = None, season: int | None = None,
+             cfg: dict | None = None) -> dict:
+    """Recherche interactive : sorties proposées par les indexeurs, les refusées à la fin."""
+    a = _arr(instance, cfg)
+    rows = a.releases(arr_id, episode_id, season)
+    rows.sort(key=lambda r: (r["rejected"], -(r["seeders"] or 0)))
+    return {"items": rows[:100], "total": len(rows)}
+
+
+def grab(instance: str, guid: str, indexer_id: int, title: str = "", cfg: dict | None = None) -> dict:
+    """Récupère une sortie choisie : elle part au client de téléchargement."""
+    _arr(instance, cfg).grab(guid, int(indexer_id))
+    journal.log("activity", "grab", {"instance": instance, "release": str(title)[:200]})
+    return {"ok": True}
+
+
+def monitor(instance: str, arr_id: int, on: bool, cfg: dict | None = None) -> dict:
+    a = _arr(instance, cfg)
+    a.set_monitored(int(arr_id), bool(on))
+    journal.log("activity", "monitor", {"instance": instance, "arr_id": int(arr_id), "on": bool(on)})
+    return {"ok": True}
+
+
+# --- diagnostic ---------------------------------------------------------------------------------------------------
+def diagnose(instance: str, arr_id: int, cfg: dict | None = None) -> dict:
+    """Pourquoi un titre n'est pas là : suivi, fichier, file, derniers événements, alertes du service."""
+    cfg = _cfg(cfg)
+    a = _arr(instance, cfg)
+    m = a.item(int(arr_id))
+    if not m:
+        raise UserError(tr("Titre introuvable"))
+    title = m.get("title") or ""
+    found: list[dict] = []
+    stats = m.get("statistics") or {}
+    has_file = bool(m.get("hasFile")) if a.kind == "radarr" else int(stats.get("episodeFileCount") or 0) >= int(stats.get("episodeCount") or 0) > 0
+    if not m.get("monitored"):
+        found.append({"level": "warning", "text": tr("Non suivi : {name} ne le cherche pas", name=a.name)})
+    if has_file:
+        found.append({"level": "ok", "text": tr("Fichier présent")})
+    elif a.kind == "sonarr":
+        n = int(stats.get("episodeCount") or 0) - int(stats.get("episodeFileCount") or 0)
+        found.append({"level": "warning", "text": tr("{n} épisodes suivis sans fichier", n=n)})
+    elif a.kind == "radarr" and not m.get("isAvailable", True):
+        found.append({"level": "info", "text": tr("Pas encore sorti")})
+    else:
+        found.append({"level": "warning", "text": tr("Aucun fichier")})
+    q = [x for x in a.queue() if x["arr_id"] == int(arr_id)]
+    for x in q:
+        found.append({"level": "warning" if x["tracked"] == "warning" else "info",
+                      "text": tr("Dans la file : {title} ({pct} %)", title=x["title"], pct=round(x["progress"] * 100))
+                      + (" · " + "; ".join(x["messages"]) if x["messages"] else "")})
+    hist = a.item_history(int(arr_id), 10)
+    for h in hist:
+        h["event"] = EVENTS.get(h["event"], h["event"])
+    fails = [h for h in hist if h["event"] == "failed"]
+    if fails:
+        found.append({"level": "error", "text": tr("Dernier échec : {why}", why=fails[0]["reason"] or fails[0]["release"])})
+    for h in a.health():
+        if h["level"] in ("error", "warning"):
+            found.append({"level": h["level"], "text": f"{a.name} : {h['message']}"})
+    return {"title": title, "instance": instance, "by": a.name, "monitored": bool(m.get("monitored")), "has_file": has_file,
+            "findings": found, "history": hist, "queue": q}
+
+
+# --- import manuel guidé -----------------------------------------------------------------------------------------
+def import_candidates(qid: str, cfg: dict | None = None) -> dict:
+    """Fichiers d'un import bloqué, avec ce que le service propose (titre, épisodes) : à valider avant l'import."""
+    cfg = _cfg(cfg)
+    it = _find(qid, cfg)
+    if not it["tracked"] or not it["download_id"]:
+        raise UserError(tr("Import manuel : seulement pour un téléchargement de Radarr ou de Sonarr"))
+    a = deps.make_arr(it["instance"], cfg)
+    files = a.manual_candidates(it["download_id"])
+    for f in files:
+        f.pop("quality", None)
+        f.pop("languages", None)
+        if not f["arr_id"]:
+            f["arr_id"], f["title"] = it["arr_id"], it["title"]
+    eps = a.episodes(it["arr_id"]) if a.kind == "sonarr" and it["arr_id"] else []
+    return {"title": it["title"], "instance": it["instance"], "kind": a.kind, "files": files, "episodes": eps}
+
+
+def manual_import(qid: str, files: list[dict], cfg: dict | None = None) -> dict:
+    """Importe les fichiers validés : chemin, titre (arr_id) et, pour une série, épisodes. Qualité et langues
+    reprises de ce que le service a lu, jamais de la page."""
+    cfg = _cfg(cfg)
+    it = _find(qid, cfg)
+    a = deps.make_arr(it["instance"], cfg)
+    known = {f["path"]: f for f in a.manual_candidates(it["download_id"])}
+    body = []
+    for f in files:
+        k = known.get(str(f.get("path") or ""))
+        if not k:
+            raise UserError(tr("Fichier inconnu"))
+        aid = int(f.get("arr_id") or k["arr_id"] or it["arr_id"] or 0)
+        eps = [int(e) for e in f.get("episode_ids") or []]
+        if not aid or (a.kind == "sonarr" and not eps):
+            raise UserError(tr("Titre et épisodes à choisir"))
+        body.append({"path": k["path"], "arr_id": aid, "episode_ids": eps, "quality": k["quality"], "languages": k["languages"]})
+    if not body:
+        raise UserError(tr("Aucun fichier choisi"))
+    a.manual_import(it["download_id"], body)
+    journal.log("activity", "import", {"title": it["title"], "files": len(body), "by": it["by"]})
+    return {"ok": True, "files": len(body)}

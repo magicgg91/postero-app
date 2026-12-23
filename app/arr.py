@@ -1,5 +1,7 @@
-"""Clients Radarr et Sonarr (API v3) : état, tags, films ou séries, création d'un tag, tags en lot. Et Seerr (API v1) :
-offres de streaming d'un titre, seconde source après TMDB.
+"""Clients Radarr et Sonarr (API v3) : état, tags, films ou séries, création d'un tag, tags en lot ; et l'activité
+(reprise d'arr-mcp, décisions de Guillaume du 22 décembre 2026) : file, historique, calendrier, manquants, recherche,
+liste noire, santé, disques, ajout, sorties, suivi, import manuel. Seerr (API v1) : offres de streaming d'un titre,
+seconde source après TMDB, et demandes. Prowlarr (API v1) : indexeurs et santé.
 
 Radarr range les films, Sonarr les séries ; les deux ont la même API pour les tags. La clé part dans l'en-tête
 X-Api-Key (Seerr aussi), jamais dans l'adresse (elle finirait dans les journaux d'un proxy)."""
@@ -9,8 +11,8 @@ from .errors import UserError
 from .i18n import tr
 
 SERVICES = {"radarr": "Radarr", "sonarr": "Sonarr"}
-NAMES = {**SERVICES, "seerr": "Seerr"}
-PORTS = {"radarr": 7878, "sonarr": 8989, "seerr": 5055}  # ports par défaut, pour les messages d'erreur
+NAMES = {**SERVICES, "seerr": "Seerr", "prowlarr": "Prowlarr"}
+PORTS = {"radarr": 7878, "sonarr": 8989, "seerr": 5055, "prowlarr": 9696}  # ports par défaut, pour les messages d'erreur
 # Chemin des titres et nom de leur liste dans l'éditeur en lot, par service.
 _MEDIA = {"radarr": ("movie", "movieIds"), "sonarr": ("series", "seriesIds")}
 
@@ -25,7 +27,7 @@ class Arr:
         if not url.lower().startswith(("http://", "https://")):
             raise UserError(tr("Adresse de {name} invalide (http:// ou https://)", name=name))
         self.kind, self.name = kind, name
-        self.api = "/api/v1" if kind == "seerr" else "/api/v3"
+        self.api = "/api/v1" if kind in ("seerr", "prowlarr") else "/api/v3"
         self.url = url.rstrip("/")
         self.c = httpx.Client(headers={"X-Api-Key": key.strip()}, timeout=30, transport=transport)
 
@@ -151,6 +153,218 @@ class Arr:
         path, field = _MEDIA[self.kind]
         self._req("PUT", f"/{path}/editor", json={field: ids, "tags": tag_ids, "applyTags": "add" if add else "remove"})
 
+    # --- activité (reprise d'arr-mcp) ---------------------------------------------------------------------------
+    def _label(self, r: dict) -> str:
+        """Titre lisible d'un élément (file, historique, calendrier) : « Dune », « Severance S02E05 »."""
+        if self.kind == "radarr":
+            m = r.get("movie") or r
+            return str(m.get("title") or r.get("title") or "")
+        s, e = r.get("series") or {}, r.get("episode") or r
+        num = e.get("seasonNumber"), e.get("episodeNumber")
+        tail = f" S{int(num[0]):02d}E{int(num[1]):02d}" if None not in num else ""
+        return f"{s.get('title') or r.get('title') or ''}{tail}".strip()
+
+    def _ref(self, r: dict) -> dict:
+        """Titre visé : numéro dans le service, numéro TMDB (films) ou TVDB (séries)."""
+        m = r.get("movie") if self.kind == "radarr" else r.get("series")
+        m = m or {}
+        arr_id = r.get("movieId") if self.kind == "radarr" else r.get("seriesId")
+        return {"arr_id": int(arr_id or m.get("id") or 0) or None, "tmdb": m.get("tmdbId") or None, "tvdb": m.get("tvdbId") or None}
+
+    def queue(self) -> list[dict]:
+        """File : chaque téléchargement suivi par le service (numéro, titre, qualité, avancement, reste, état, messages,
+        identifiant du téléchargement chez le client)."""
+        params = {"pageSize": 500, "includeUnknownMovieItems" if self.kind == "radarr" else "includeUnknownSeriesItems": "true",
+                  **({"includeMovie": "true"} if self.kind == "radarr" else {"includeSeries": "true", "includeEpisode": "true"})}
+        d = self._req("GET", "/queue", params=params) or {}
+        out = []
+        for r in d.get("records", d if isinstance(d, list) else []):
+            size, left = float(r.get("size") or 0), float(r.get("sizeleft") or 0)
+            msgs = [m for s in r.get("statusMessages") or [] for m in s.get("messages") or [s.get("title")] if m]
+            out.append({"id": int(r["id"]), "title": self._label(r) or str(r.get("title") or ""), "release": r.get("title") or "",
+                        "quality": ((r.get("quality") or {}).get("quality") or {}).get("name") or "",
+                        "size": int(size), "left": int(left), "progress": round(1 - left / size, 4) if size else 0,
+                        "timeleft": r.get("timeleft") or "", "status": str(r.get("status") or "").lower(),
+                        "tracked": str(r.get("trackedDownloadStatus") or "").lower(),
+                        "state": str(r.get("trackedDownloadState") or "").lower(), "messages": msgs[:5],
+                        "error": r.get("errorMessage") or "", "client": r.get("downloadClient") or "",
+                        "download_id": str(r.get("downloadId") or ""), "protocol": r.get("protocol") or "",
+                        "episode_ids": [int(r["episodeId"])] if r.get("episodeId") else [], **self._ref(r)})
+        return out
+
+    def queue_remove(self, qid: int, blocklist: bool = False, remove_from_client: bool = True) -> None:
+        """Retire un élément de la file ; blocklist : la sortie passe en liste noire et une autre est cherchée."""
+        self._req("DELETE", f"/queue/{int(qid)}", params={"removeFromClient": str(remove_from_client).lower(),
+                                                         "blocklist": str(blocklist).lower(), "skipRedownload": "false"})
+
+    def history(self, n: int = 20) -> list[dict]:
+        """Derniers événements : récupéré, importé, échec, supprimé…"""
+        params = {"pageSize": int(n), "sortKey": "date", "sortDirection": "descending",
+                  **({"includeMovie": "true"} if self.kind == "radarr" else {"includeSeries": "true", "includeEpisode": "true"})}
+        d = self._req("GET", "/history", params=params) or {}
+        return [{"id": int(r.get("id") or 0), "title": self._label(r), "release": r.get("sourceTitle") or "",
+                 "event": str(r.get("eventType") or ""), "date": r.get("date") or "",
+                 "quality": ((r.get("quality") or {}).get("quality") or {}).get("name") or "",
+                 "reason": (r.get("data") or {}).get("message") or (r.get("data") or {}).get("reason") or "", **self._ref(r)}
+                for r in d.get("records") or []]
+
+    def calendar(self, start: str, end: str) -> list[dict]:
+        """Sorties suivies entre deux dates (AAAA-MM-JJ) : épisodes (Sonarr), films en salle, numérique, physique (Radarr)."""
+        params = {"start": start, "end": end, "unmonitored": "false",
+                  **({"includeSeries": "true"} if self.kind == "sonarr" else {})}
+        out = []
+        for r in self._req("GET", "/calendar", params=params) or []:
+            if self.kind == "sonarr":
+                out.append({"title": self._label(r), "name": r.get("title") or "", "date": r.get("airDateUtc") or r.get("airDate") or "",
+                            "has_file": bool(r.get("hasFile")), "kind": "episode", "episode_ids": [int(r["id"])], **self._ref(r)})
+                continue
+            for k, what in (("inCinemas", "cinema"), ("digitalRelease", "digital"), ("physicalRelease", "physical")):
+                if r.get(k) and start <= str(r[k])[:10] <= end:
+                    out.append({"title": r.get("title") or "", "name": "", "date": r[k], "has_file": bool(r.get("hasFile")),
+                                "kind": what, "episode_ids": [], "arr_id": int(r["id"]), "tmdb": r.get("tmdbId"), "tvdb": None})
+        return out
+
+    def missing(self, n: int = 100) -> tuple[list[dict], int]:
+        """Suivis sans fichier, déjà sortis : (premiers éléments, nombre total)."""
+        params = {"pageSize": int(n), "sortKey": "airDateUtc" if self.kind == "sonarr" else "digitalRelease",
+                  "sortDirection": "descending", "monitored": "true", **({"includeSeries": "true"} if self.kind == "sonarr" else {})}
+        d = self._req("GET", "/wanted/missing", params=params) or {}
+        rows = []
+        for r in d.get("records") or []:
+            if self.kind == "sonarr":
+                rows.append({"title": self._label(r), "date": r.get("airDateUtc") or "", "episode_ids": [int(r["id"])], **self._ref(r)})
+            else:
+                rows.append({"title": r.get("title") or "", "year": r.get("year"), "date": r.get("digitalRelease") or r.get("physicalRelease") or r.get("inCinemas") or "",
+                             "episode_ids": [], "arr_id": int(r["id"]), "tmdb": r.get("tmdbId"), "tvdb": None})
+        return rows, int(d.get("totalRecords") or len(rows))
+
+    def search(self, arr_id: int | None = None, episode_ids: list[int] | None = None) -> None:
+        """Lance une recherche : un film, une série entière, des épisodes ; sans rien, tous les manquants."""
+        if episode_ids:
+            body = {"name": "EpisodeSearch", "episodeIds": [int(i) for i in episode_ids]}
+        elif arr_id:
+            body = {"name": "MoviesSearch", "movieIds": [int(arr_id)]} if self.kind == "radarr" else {"name": "SeriesSearch", "seriesId": int(arr_id)}
+        else:
+            body = {"name": "MissingMoviesSearch" if self.kind == "radarr" else "MissingEpisodeSearch"}
+        self._req("POST", "/command", json=body)
+
+    def item_history(self, arr_id: int, n: int = 10) -> list[dict]:
+        """Derniers événements d'un titre (le plus récent d'abord)."""
+        if self.kind == "radarr":
+            rows = self._req("GET", "/history/movie", params={"movieId": int(arr_id)}) or []
+        else:
+            rows = self._req("GET", "/history/series", params={"seriesId": int(arr_id), "includeEpisode": "true"}) or []
+        rows = sorted(rows, key=lambda r: r.get("date") or "", reverse=True)[:n]
+        return [{"title": self._label(r), "release": r.get("sourceTitle") or "", "event": str(r.get("eventType") or ""),
+                 "date": r.get("date") or "", "reason": (r.get("data") or {}).get("message") or ""} for r in rows]
+
+    def blocklist(self, n: int = 50) -> list[dict]:
+        d = self._req("GET", "/blocklist", params={"pageSize": int(n), "sortKey": "date", "sortDirection": "descending",
+                                                    **({"includeMovie": "true"} if self.kind == "radarr" else {"includeSeries": "true"})}) or {}
+        return [{"id": int(r["id"]), "title": self._label(r), "release": r.get("sourceTitle") or "", "date": r.get("date") or "",
+                 "reason": r.get("message") or "", **self._ref(r)} for r in d.get("records") or []]
+
+    def blocklist_remove(self, bid: int) -> None:
+        self._req("DELETE", f"/blocklist/{int(bid)}")
+
+    def health(self) -> list[dict]:
+        """Alertes du service (indexeur en panne, dossier introuvable…)."""
+        return [{"level": str(h.get("type") or "").lower(), "source": h.get("source") or "", "message": h.get("message") or "",
+                 "url": h.get("wikiUrl") or ""} for h in self._req("GET", "/health") or []]
+
+    def diskspace(self) -> list[dict]:
+        return [{"path": d.get("path") or "", "label": d.get("label") or "", "free": int(d.get("freeSpace") or 0),
+                 "total": int(d.get("totalSpace") or 0)} for d in self._req("GET", "/diskspace") or []]
+
+    def item(self, arr_id: int) -> dict:
+        path = _MEDIA[self.kind][0]
+        return self._req("GET", f"/{path}/{int(arr_id)}") or {}
+
+    def episodes(self, series_id: int) -> list[dict]:
+        return [{"id": int(e["id"]), "season": int(e.get("seasonNumber") or 0), "episode": int(e.get("episodeNumber") or 0),
+                 "title": e.get("title") or "", "date": e.get("airDateUtc") or "", "has_file": bool(e.get("hasFile")),
+                 "monitored": bool(e.get("monitored"))} for e in self._req("GET", "/episode", params={"seriesId": int(series_id)}) or []]
+
+    def lookup(self, term: str) -> list[dict]:
+        """Recherche d'un titre à ajouter (base TMDB ou TVDB du service) ; arr_id : déjà dans le service."""
+        path = _MEDIA[self.kind][0]
+        out = []
+        for m in (self._req("GET", f"/{path}/lookup", params={"term": term}) or [])[:20]:
+            img = next((i.get("remoteUrl") or i.get("url") for i in m.get("images") or [] if i.get("coverType") == "poster"), "")
+            out.append({"title": m.get("title") or "", "year": m.get("year") or None, "tmdb": m.get("tmdbId") or None,
+                        "tvdb": m.get("tvdbId") or None, "overview": (m.get("overview") or "")[:400], "poster": img or "",
+                        "arr_id": int(m["id"]) if m.get("id") else None, "raw": m})
+        return out
+
+    def options(self) -> dict:
+        """Dossiers racines et profils de qualité, pour l'ajout d'un titre."""
+        return {"roots": [{"path": r.get("path") or "", "free": int(r.get("freeSpace") or 0)} for r in self._req("GET", "/rootfolder") or []],
+                "profiles": [{"id": int(p["id"]), "name": p.get("name") or ""} for p in self._req("GET", "/qualityprofile") or []]}
+
+    def add(self, raw: dict, root: str, profile: int, monitored: bool = True, search: bool = True) -> dict:
+        """Ajoute un titre trouvé par lookup (son objet brut), avec dossier, profil, suivi et recherche immédiate."""
+        body = {**raw, "rootFolderPath": root, "qualityProfileId": int(profile), "monitored": bool(monitored)}
+        body.pop("id", None)
+        if self.kind == "radarr":
+            body["addOptions"] = {"searchForMovie": bool(search), "monitor": "movieOnly" if monitored else "none"}
+            r = self._req("POST", "/movie", json=body)
+        else:
+            body["languageProfileId"] = body.get("languageProfileId") or 1
+            body["seasonFolder"] = True
+            body["addOptions"] = {"searchForMissingEpisodes": bool(search), "monitor": "all" if monitored else "none"}
+            r = self._req("POST", "/series", json=body)
+        return {"arr_id": int((r or {}).get("id") or 0), "title": (r or {}).get("title") or raw.get("title") or ""}
+
+    def set_monitored(self, arr_id: int, on: bool) -> None:
+        path, field = _MEDIA[self.kind]
+        self._req("PUT", f"/{path}/editor", json={field: [int(arr_id)], "monitored": bool(on)})
+
+    def releases(self, arr_id: int | None = None, episode_id: int | None = None, season: int | None = None) -> list[dict]:
+        """Sorties trouvées par les indexeurs (recherche interactive) : un film, un épisode, ou une saison entière."""
+        if self.kind == "radarr":
+            params = {"movieId": int(arr_id or 0)}
+        elif episode_id:
+            params = {"episodeId": int(episode_id)}
+        else:
+            params = {"seriesId": int(arr_id or 0), "seasonNumber": int(season or 0)}
+        out = []
+        for r in self._req("GET", "/release", params=params) or []:
+            out.append({"guid": r.get("guid") or "", "indexer_id": int(r.get("indexerId") or 0), "indexer": r.get("indexer") or "",
+                        "title": r.get("title") or "", "size": int(r.get("size") or 0), "seeders": r.get("seeders"),
+                        "quality": ((r.get("quality") or {}).get("quality") or {}).get("name") or "", "age": r.get("age"),
+                        "protocol": r.get("protocol") or "", "rejected": bool(r.get("rejected")),
+                        "reasons": [str(x) for x in r.get("rejections") or []][:4]})
+        return out
+
+    def grab(self, guid: str, indexer_id: int) -> None:
+        self._req("POST", "/release", json={"guid": guid, "indexerId": int(indexer_id)})
+
+    def manual_candidates(self, download_id: str) -> list[dict]:
+        """Import manuel : les fichiers d'un téléchargement bloqué, avec ce que le service en a compris."""
+        out = []
+        for f in self._req("GET", "/manualimport", params={"downloadId": download_id, "filterExistingFiles": "false"}) or []:
+            m = f.get("movie") or f.get("series") or {}
+            eps = f.get("episodes") or []
+            out.append({"path": f.get("path") or "", "name": f.get("relativePath") or f.get("name") or "", "size": int(f.get("size") or 0),
+                        "arr_id": int(m.get("id") or 0) or None, "title": m.get("title") or "",
+                        "season": f.get("seasonNumber"), "episode_ids": [int(e["id"]) for e in eps if e.get("id")],
+                        "episodes": [f"S{int(e.get('seasonNumber') or 0):02d}E{int(e.get('episodeNumber') or 0):02d}" for e in eps],
+                        "quality": f.get("quality"), "languages": f.get("languages") or [],
+                        "rejections": [str((x or {}).get("reason") or x) for x in f.get("rejections") or []][:4]})
+        return out
+
+    def manual_import(self, download_id: str, files: list[dict]) -> None:
+        """Importe les fichiers validés (chemin, titre, épisodes, qualité) ; le service range et renomme."""
+        body = []
+        for f in files:
+            one = {"path": f["path"], "downloadId": download_id, "quality": f.get("quality"), "languages": f.get("languages") or []}
+            if self.kind == "radarr":
+                one["movieId"] = int(f["arr_id"])
+            else:
+                one["seriesId"], one["episodeIds"] = int(f["arr_id"]), [int(i) for i in f.get("episode_ids") or []]
+            body.append(one)
+        self._req("POST", "/command", json={"name": "ManualImport", "files": body, "importMode": "auto"})
+
 
 class Seerr(Arr):
     """Seerr (Overseerr, Jellyseerr) : la fiche d'un film ou d'une série donne ses offres de streaming par pays,
@@ -198,3 +412,63 @@ class Seerr(Arr):
             if country:
                 out[country] = {"flatrate": [{"provider_name": p.get("name") or ""} for p in w.get("flatrate") or []]}
         return {"results": out}
+
+    REQ_STATUS = {1: "pending", 2: "approved", 3: "declined", 4: "failed", 5: "completed"}
+
+    def requests(self, n: int = 50) -> list[dict]:
+        """Demandes, les plus récentes d'abord : film ou série, qui, quand, état (attente, acceptée, refusée…)."""
+        d = self._req("GET", "/request", params={"take": int(n), "skip": 0, "sort": "added", "filter": "all"}) or {}
+        out = []
+        for r in d.get("results") or []:
+            m = r.get("media") or {}
+            out.append({"id": int(r["id"]), "kind": "movie" if r.get("type") == "movie" else "tv", "tmdb": m.get("tmdbId"),
+                        "status": self.REQ_STATUS.get(int(r.get("status") or 0), ""), "date": r.get("createdAt") or "",
+                        "by": (r.get("requestedBy") or {}).get("displayName") or "",
+                        "seasons": [int(s.get("seasonNumber") or 0) for s in r.get("seasons") or []], "is4k": bool(r.get("is4k"))})
+        return out
+
+    def title_of(self, kind: str, tmdb_id: int) -> dict:
+        d = self._req("GET", f"/{'movie' if kind == 'movie' else 'tv'}/{int(tmdb_id)}") or {}
+        date = d.get("releaseDate") or d.get("firstAirDate") or ""
+        return {"title": d.get("title") or d.get("name") or "", "year": int(date[:4]) if date[:4].isdigit() else None,
+                "poster": d.get("posterPath") or ""}
+
+    def request_action(self, rid: int, action: str) -> None:
+        """approve, decline (refuser) ou delete (supprimer la demande)."""
+        if action == "delete":
+            self._req("DELETE", f"/request/{int(rid)}")
+        elif action in ("approve", "decline"):
+            self._req("POST", f"/request/{int(rid)}/{action}")
+        else:
+            raise ValueError(action)
+
+
+class Prowlarr(Arr):
+    """Prowlarr : indexeurs (état, test) et santé."""
+
+    def __init__(self, url: str, key: str, transport=None):
+        super().__init__("prowlarr", url, key, transport)
+
+    def indexers(self) -> list[dict]:
+        st = {int(s["indexerId"]): s for s in self._req("GET", "/indexerstatus") or [] if s.get("indexerId")}
+        out = []
+        for i in self._req("GET", "/indexer") or []:
+            s = st.get(int(i["id"])) or {}
+            out.append({"id": int(i["id"]), "name": i.get("name") or "", "enabled": bool(i.get("enable")),
+                        "protocol": i.get("protocol") or "", "privacy": i.get("privacy") or "",
+                        "disabled_till": s.get("disabledTill") or "", "failure": s.get("mostRecentFailure") or ""})
+        return out
+
+    def test_indexer(self, iid: int) -> None:
+        """Teste un indexeur : une erreur (HTTP 400) dit pourquoi il ne répond pas."""
+        i = self._req("GET", f"/indexer/{int(iid)}")
+        try:
+            self._req("POST", "/indexer/test", json=i)
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 400:
+                try:
+                    msg = "; ".join(str(x.get("errorMessage") or "") for x in e.response.json() if isinstance(x, dict))
+                except ValueError:
+                    msg = ""
+                raise UserError(msg or tr("Indexeur en échec")) from None
+            raise
