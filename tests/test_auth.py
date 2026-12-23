@@ -475,3 +475,18 @@ def test_reset_password_command(admin, monkeypatch, capsys):
     assert auth.COOKIE in _login_pw(client, new).cookies
     db.meta_set("account", None)
     assert reset_password.main() == 0 and "Aucun compte" in capsys.readouterr().out
+
+
+def test_account_events_go_to_the_journal(admin):
+    """Retour du 23/12 : connexions (réussies ou refusées), mot de passe et déconnexion notés au Journal."""
+    client = admin
+    _login_pw(client, "faux", user="intrus")
+    _login_pw(client, PW)
+    assert client.post("/api/account/password", json={"current": "faux", "password": "x", "confirm": "x"}).status_code == 403
+    client.post("/auth/logout")
+    ev = [e for e in db.events(0) if e["kind"] == "account"]
+    got = [(e["action"], e["actor"]) for e in ev]
+    assert ("login_failed", "anon") in got and ("login", "user") in got and ("password_failed", "user") in got
+    assert ("logout", "user") in got
+    failed = next(e for e in ev if e["action"] == "login_failed")
+    assert failed["detail"]["user"] == "intrus" and "faux" not in str(failed["detail"]) and PW not in str(ev)  # jamais le mot de passe

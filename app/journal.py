@@ -20,8 +20,16 @@ CONN_KEYS = {"emby": ("emby_url", "emby_key"), "radarr": ("radarr_url", "radarr_
 QUIET = {"ui_lang", "theme"}  # réglages d'affichage : pas une modification à journaliser
 
 
-def log(kind: str, action: str, detail: dict, undo: dict | None = None) -> int:
-    return db.add_event(kind, action, detail, undo)
+def log(kind: str, action: str, detail: dict, undo: dict | None = None, actor: str | None = None) -> int:
+    return db.add_event(kind, action, detail, undo, actor)
+
+
+def safe(kind: str, action: str, detail: dict, actor: str | None = None) -> None:
+    """Entrée qui ne doit jamais faire échouer l'action qu'elle note (connexion, déconnexion…)."""
+    try:
+        log(kind, action, detail, actor=actor)
+    except Exception:  # noqa: BLE001 - base indisponible : l'action passe quand même
+        pass
 
 
 def settings_changed(before: dict, after: dict) -> None:
@@ -39,6 +47,14 @@ def settings_changed(before: dict, after: dict) -> None:
     keys = sorted(k for k in after if k not in seen and k not in QUIET and before.get(k) != after.get(k))
     if keys:
         log("settings", "save", {"keys": keys})
+
+
+def title_of(item_id: str) -> str:
+    """Nom d'un titre pour une entrée (le numéro si le titre n'est plus connu)."""
+    it = db.get_item(item_id)
+    if not it:
+        return str(item_id)
+    return f"{it['series_name']} — {it['name']}" if it["type"] == "Season" else it["name"]
 
 
 def _host(url: str | None) -> str:

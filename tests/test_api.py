@@ -3339,6 +3339,8 @@ def test_genres_fusion(env):
     assert ("Drama", "Drame") in [(p["src"], p["dst"]) for p in client.get("/api/genres").json()["pairs"]]
     client.post("/api/genres/ignore", json={"src": "Drama", "dst": "Drame"})
     assert ("Drama", "Drame") not in [(p["src"], p["dst"]) for p in client.get("/api/genres").json()["pairs"]]
+    j = [e for e in client.get("/api/journal?days=1").json() if e["kind"] == "genres"]
+    assert j[0]["action"] == "ignore" and j[0]["detail"] == {"src": "Drama", "dst": "Drame"}  # noté au Journal
 
 
 def test_statistiques_maquette_7(env):

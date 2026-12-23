@@ -4,7 +4,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
-from .. import config, db, fonts, render
+from .. import config, db, fonts, journal, render
 from ..catalog import _by_id
 from ..errors import UserError
 from ..i18n import tr
@@ -27,13 +27,18 @@ def list_presets():
 
 @router.put("/api/presets/{name}")
 def put_preset(name: str, style: dict):
-    db.save_preset(name.strip()[:60], _preset_style(style))
+    n = name.strip()[:60]
+    known = n in db.presets()
+    db.save_preset(n, _preset_style(style))
+    journal.log("settings", "preset", {"name": n, "state": "changed" if known else "added"})
     return {"ok": True}
 
 
 @router.delete("/api/presets/{name}")
 def del_preset(name: str):
-    db.delete_preset(name)
+    if name in db.presets():
+        db.delete_preset(name)
+        journal.log("settings", "preset", {"name": name, "state": "removed"})
     return {"ok": True}
 
 
@@ -49,6 +54,7 @@ def rename_preset(name: str, body: PresetRename):
     if not db.rename_preset(name, new):
         raise UserError(tr("Aucun modèle « {name} »", name=name) if name not in db.presets()
                         else tr("Un modèle porte déjà le nom « {name} »", name=new))
+    journal.log("settings", "preset", {"name": new, "old": name, "state": "renamed"})
     return {"ok": True}
 
 

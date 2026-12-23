@@ -2517,8 +2517,12 @@ const JG_ICON = {
   action: ["M12 3v12M7 10l5 5 5-5M5 21h14"], scan: ["M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3z"],
   settings: ["M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1", [12, 12, 3.5]],
   activity: ["M12 3v12M7 10l5 5 5-5M4 21h16"],
+  account: ["M4 21a8 8 0 0 1 16 0", [12, 8, 4]], title: ["M4 4h16v16H4zM4 9h16M9 4v16"],
+  genres: ["M4 6h16M4 12h10M4 18h6"], collections: ["M3 7h18v13H3zM6 4h12"],
 };
-const JG_BY = { get user() { return L("vous"); }, get scan() { return L("scan auto"); }, api: "API", mcp: "Claude (MCP)" };
+// Filtre « Médiathèque » du Journal : titres, genres et collections (retour du 23/12 : plus d'actions notées)
+const JG_KINDS = { title: ["title", "genres", "collections"] };
+const JG_BY = { get user() { return L("vous"); }, get scan() { return L("scan auto"); }, get anon() { return L("inconnu"); }, api: "API", mcp: "Claude (MCP)" };
 const JG_SVC = { radarr: "Radarr", sonarr: "Sonarr", seerr: "Seerr", tmdb: "TMDB", fanart: "Fanart.tv", prowlarr: "Prowlarr",
   transmission: "Transmission", qbittorrent: "qBittorrent", rutorrent: "ruTorrent", get emby() { return SRV; } };
 const jgSvc = (s) => JG_SVC[s] || JG_SVC[String(s || "").replace(/-\d+$/, "")] || s || "";
@@ -2547,6 +2551,34 @@ function jgText(e) {
       more: () => el("div", { class: "jg-pair" }, el("div", { class: "h-pair" }, histThumb({ ...e, id: e.hid }, "before"),
         el("span", { class: "h-arrow", "aria-hidden": "true" }, "→"), histThumb({ ...e, id: e.hid }, "after")),
         el("button", { type: "button", class: "jg-link", onclick: () => openDrawer(e.item_id) }, L("Voir le titre"))) };
+  }
+  if (e.kind === "scan" && e.action === "analysis") {
+    return { title: L("Analyse des fichiers terminée"), sub: [nt(d.probed || 0, "{n} fichier lu", "{n} fichiers lus"), d.files != null ? nt(d.files, "sur {n}", "sur {n}") : "",
+      d.errors ? nt(d.errors, "{n} erreur", "{n} erreurs") : "", d.duration != null ? dur(d.duration) : ""].filter(Boolean).join(" · ") };
+  }
+  if (e.kind === "account") {
+    const via = d.via === "oidc" ? "OIDC" : d.via === "local" ? L("compte local") : "";
+    const T = {
+      login: [L`Connexion de **${d.user || "?"}**`, [via, d.ip].filter(Boolean).join(" · ")],
+      login_failed: [L`Connexion refusée pour **${d.user || "?"}**`, [via, d.ip].filter(Boolean).join(" · ")],
+      logout: [L("Déconnexion"), d.user || ""],
+      logout_all: [L("Déconnexion de tous les appareils"), ""],
+      password: [L("Mot de passe changé"), d.ip || ""],
+      password_failed: [L("Changement de mot de passe refusé"), [L("mot de passe actuel incorrect"), d.ip].filter(Boolean).join(" · ")],
+      rename: [L`Compte renommé en **${d.new}**`, d.old || ""],
+      unlink: [L("Liaison OIDC retirée"), ""],
+    }[e.action];
+    if (T) return { title: T[0], sub: T[1] };
+  }
+  if (e.kind === "title") {
+    const t = d.title || d.id || "";
+    const T = {
+      ignore: [L`**${t}** ignoré`, ""], unignore: [L`**${t}** de nouveau à traiter`, ""],
+      tmdb: [d.reset ? L`**${t}** : correspondance TMDB d'origine remise` : L`**${t}** associé à TMDB ${d.tmdb}`, d.match || ""],
+      manual_add: [L`Image ajoutée à **${t}**`, d.from || L("fichier envoyé")], manual_remove: [L`Image retirée de **${t}**`, ""],
+      keep: [L`**${t}** : affiche actuelle gardée`, ""],
+    }[e.action];
+    if (T) return { title: T[0], sub: T[1], more: d.id ? () => el("button", { type: "button", class: "jg-link", onclick: () => openDrawer(d.id) }, L("Voir le titre")) : undefined };
   }
   if (e.kind === "scan") {
     if (e.action === "error") return { title: L("Scan en échec"), sub: d.error || "" };
@@ -2580,6 +2612,16 @@ function jgText(e) {
     return { title: L`Tag **${d.label}** créé`, sub: L("Radarr et Sonarr") };
   }
   if (e.kind === "settings") {
+    if (e.action === "preset") {
+      const T = { added: L`Modèle de style **${d.name}** enregistré`, changed: L`Modèle de style **${d.name}** modifié`,
+        removed: L`Modèle de style **${d.name}** supprimé`, renamed: L`Modèle de style **${d.old}** renommé en **${d.name}**` };
+      return { title: T[d.state] || T.changed, sub: "" };
+    }
+    if (e.action === "mcp") {
+      const T = { token: L("Accès Claude : nouveau jeton"), revoked: L("Accès Claude : jeton retiré"),
+        write: d.write ? L("Accès Claude : écriture permise") : L("Accès Claude : lecture seule") };
+      return { title: T[d.state] || "MCP", sub: d.state === "token" ? (d.write ? L("lecture et écriture") : L("lecture seule")) : "" };
+    }
     if (e.action === "connection") {
       const n = d.name || JG_SVC[d.service] || d.service;
       const title = { added: L`Connexion **${n}** ajoutée`, removed: L`Connexion **${n}** retirée` }[d.state] || L`Connexion **${n}** modifiée`;
@@ -2609,6 +2651,7 @@ function jgText(e) {
     }[e.action];
     if (T) return T();
   }
+  if (e.kind === "genres" && e.action === "ignore") return { title: L`Doublon **${d.src}** → **${d.dst}** ignoré`, sub: L("Réglages › Genres") };
   if (e.kind === "genres") {
     const f = d.failed || [];
     return { title: L`Genre **${d.src}** fusionné dans **${d.dst}**`, sub: [nt(d.count || 0, "{n} titre", "{n} titres"), f.length ? nt(f.length, "{n} erreur", "{n} erreurs") : ""].filter(Boolean).join(" · ") };
@@ -2627,6 +2670,9 @@ function jgText(e) {
         el("th", { scope: "row" }, name), el("td", { class: "muted" }, what(w, nums)), el("td", { class: "muted" }, svc))),
         ...fail.slice(0, 50).map(([name, err]) => el("tr", {}, el("th", { scope: "row" }, name), el("td", { colspan: "2", class: "jg-st" }, err))))) };
   }
+  if (e.action === "import_rescan") return { title: L("Dossier d'import relu"), sub: nt(d.count || 0, "{n} affiche", "{n} affiches") };
+  if (e.action === "import_upload") return { title: nt(d.saved || 0, "{n} affiche importée", "{n} affiches importées"),
+    sub: [(d.refused || []).length ? nt(d.refused.length, "{n} refusée", "{n} refusées") + " : " + listOf(d.refused) : "", nt(d.count || 0, "{n} au total", "{n} au total")].filter(Boolean).join(" · ") };
   if (e.action === "prune") return { title: L("Sauvegardes nettoyées"), sub: [nt(d.files || 0, "{n} fichier", "{n} fichiers"), L`${size(d.bytes || 0)} libérés`].join(" · ") };
   if (e.action === "orphans") return { title: L("Titres disparus nettoyés"), sub: [nt(d.count || 0, "{n} titre", "{n} titres"), L`${size(d.bytes || 0)} libérés`].join(" · ") };
   return { title: e.action, sub: "" };
@@ -2678,7 +2724,7 @@ function jgRow(e) {
     el("span", { class: "jg-time", title: whenFull(e.ts) }, when),
     el("span", { class: "jg-ic" }, strokeIcon(d, circle)),
     el("div", { class: "jg-main" }, title,
-      el("div", { class: "jg-s muted" }, el("span", { class: "jg-m" }, when, " · "), t.sub, el("span", { class: "jg-m" }, by ? " · " + by : ""))),
+      el("div", { class: "jg-s muted" }, el("span", { class: "jg-m" }, when, t.sub || by ? " · " : ""), t.sub, el("span", { class: "jg-m" }, by ? (t.sub ? " · " : "") + by : ""))),
     el("span", { class: "jg-by muted" }, by),
     el("div", { class: "jg-act" }, act),
     open && t.more ? el("div", { class: "jg-more" }, t.more()) : "");
@@ -2692,7 +2738,7 @@ function jgDay(ts) {
 }
 function renderJournal() {
   const q = $("#jg-q").value.trim().toLocaleLowerCase(LOCALE), by = $("#jg-by").value;
-  const rows = jgGroup(JG.rows.filter((e) => (!JG.kind || e.kind === JG.kind) && (!by || e.actor === by))).filter((e) => jgMatch(e, q));
+  const rows = jgGroup(JG.rows.filter((e) => (!JG.kind || (JG_KINDS[JG.kind] || [JG.kind]).includes(e.kind)) && (!by || e.actor === by))).filter((e) => jgMatch(e, q));
   if (!rows.length) {
     $("#jg-list").replaceChildren(el("p", { class: "empty muted" }, JG.rows.length ? L("Rien ne correspond.") : L("Rien sur cette période.")));
     $("#jg-more").hidden = true;

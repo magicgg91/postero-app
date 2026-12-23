@@ -105,11 +105,11 @@ ACTOR: contextvars.ContextVar[str] = contextvars.ContextVar("actor", default="us
 EVENTS_DAYS = 365
 
 
-def add_event(kind: str, action: str, detail: dict, undo: dict | None = None) -> int:
+def add_event(kind: str, action: str, detail: dict, undo: dict | None = None, actor: str | None = None) -> int:
     now = time.time()
     with conn() as c:
         cur = c.execute("INSERT INTO events(ts,kind,action,actor,detail,undo) VALUES(?,?,?,?,?,?)",
-                        (now, kind, action, ACTOR.get(), json.dumps(detail, ensure_ascii=False),
+                        (now, kind, action, actor or ACTOR.get(), json.dumps(detail, ensure_ascii=False),
                          json.dumps(undo, ensure_ascii=False) if undo else None))
         c.execute("DELETE FROM events WHERE ts < ?", (now - EVENTS_DAYS * 86400,))
         return cur.lastrowid

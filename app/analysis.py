@@ -282,7 +282,10 @@ def start(force: bool = False) -> bool:
     def work():
         with LOCK:
             try:
-                run(cfg)
+                st = run(cfg)
+                if st and (st.get("probed") or st.get("errors") or force):  # une analyse sans rien de neuf ne se note pas
+                    from . import journal
+                    journal.safe("scan", "analysis", {k: st.get(k) for k in ("files", "probed", "errors", "duration", "titles")})
                 from . import stats  # import tardif : stats importe ce module
 
                 stats.snapshot()

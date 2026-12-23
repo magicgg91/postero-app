@@ -79,6 +79,7 @@ def listing() -> dict:
 def ignore(src: str, dst: str) -> dict:
     ign = _ignored() | {f"{src}\t{dst}"}
     db.meta_set("genres_ignored", sorted(ign))
+    journal.log("genres", "ignore", {"src": src, "dst": dst})
     return {"ok": True}
 
 
