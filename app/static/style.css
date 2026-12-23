@@ -1353,6 +1353,10 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
 .mf-path-k { font-size:12px; letter-spacing:1px; text-transform:uppercase; color:var(--muted); font-weight:600; flex:none; }
 .mf-path { flex:1; min-width:0; font-size:13.5px; overflow-wrap:anywhere; background:none; padding:0; }
 .mf-path .mf-dir { color:var(--muted); } .mf-path b { color:var(--text); }
+.mf-pathbar { flex-wrap:wrap; }
+.mf-ids { flex-basis:100%; display:flex; flex-wrap:wrap; gap:4px 20px; }
+.mf-ids:empty { display:none; }
+.mf-id code { font-size:13.5px; background:none; padding:0; user-select:all; }
 .mf-copy { flex:none; height:30px; padding:0 10px; font-size:12.5px; border-radius:8px; }
 .mf-tiles { display:grid; grid-template-columns:repeat(8, minmax(0, 1fr)); gap:10px; margin:12px 28px 0; }
 .mf-tile { padding:10px 12px; border-radius:12px; background:var(--card2); border:1px solid var(--line); min-width:0; }
@@ -1414,6 +1418,7 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
   .mf-chips { margin-top:0; }
   .mf-pathbar { margin:14px 16px 0; flex-wrap:wrap; gap:6px 12px; }
   .mf-path { flex-basis:100%; order:3; }
+  .mf-ids { order:4; }
   .mf-copy { margin-left:auto; }
   .mf-tiles { grid-template-columns:repeat(2, minmax(0, 1fr)); margin:12px 16px 0; }
   .mf-files { margin:0 16px 24px; }

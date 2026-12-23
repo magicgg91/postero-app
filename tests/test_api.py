@@ -2832,6 +2832,7 @@ def test_doublon_du_serveur_meme_dossier(env):
     assert items["99"]["size"] == items["20"]["size"] == 4 * 10**9
     m = client.get("/api/items/99").json()
     assert len(m["media"]["files"]) == 2 and m["score"]
+    assert [x["id"] for x in m["links"]["ids"]] == ["99"]  # id dans le serveur, pour retrouver le doublon
 
 
 def test_mes_filtres(env):

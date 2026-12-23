@@ -320,12 +320,14 @@ def _server_link(inst: dict, sid: str | None, rid: str) -> dict | None:
 
 
 def _links(it: dict, cfg: dict) -> dict:
-    """Liens de la fiche vers le titre dans chaque serveur multimédia qui l'a, et dans Seerr."""
+    """Liens de la fiche vers le titre dans chaque serveur multimédia qui l'a, et dans Seerr ; ids : l'identifiant du
+    titre dans chacun de ces serveurs."""
     out = {}
     home, rid = servers.split(it["id"])
     ids = db.meta_get("server_ids") or {}
     places = [(home, rid)] + [(m["server"], m["rid"]) for m in db.mirrors(it["id"])]
     links = []
+    out["ids"] = [{"name": inst["name"], "id": str(r)} for sid, r in places if (inst := servers.get(sid, cfg))]
     for sid, r in places:
         inst = servers.get(sid, cfg)
         if inst:

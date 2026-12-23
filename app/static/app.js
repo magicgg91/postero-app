@@ -4839,6 +4839,9 @@ async function openMedia(id, push = true, nav = false) {
   const cut = path.lastIndexOf("/") + 1;
   $("#mf-path").replaceChildren(el("span", { class: "mf-dir" }, path.slice(0, cut)), el("b", {}, path.slice(cut)));
   MF.path = path;
+  // Identifiant du titre dans chaque serveur qui l'a (« ID Emby 391949 »), pour le retrouver dans le serveur
+  $("#mf-ids").replaceChildren(...(ln.ids || []).map((x) => el("span", { class: "mf-id" },
+    el("span", { class: "mf-path-k" }, L`ID ${x.name}`), " ", el("code", {}, x.id))));
   mfTiles(d);
   mfScore(d);
   $("#mf-state").replaceChildren(el("ul", { class: "mf-notes" }, ...[

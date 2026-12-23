@@ -2006,7 +2006,8 @@
   "élément": "item",
   "éléments": "items",
   "épisode": "episode",
-  "épisodes": "episodes"
+  "épisodes": "episodes",
+  "ID {0}": "ID {0}"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
