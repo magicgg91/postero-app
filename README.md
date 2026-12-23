@@ -1,6 +1,6 @@
 # Postero
 
-Outil auto-hébergé (Docker) pour gérer votre médiathèque Emby, Jellyfin ou Plex, avec Radarr, Sonarr et Seerr : vue d'ensemble, statistiques, tags, place récupérable, suppression, et des affiches soignées pour vos films, séries, saisons et collections.
+Outil auto-hébergé (Docker) pour gérer votre médiathèque Emby, Jellyfin ou Plex, avec Radarr, Sonarr, Prowlarr, Seerr et Transmission : vue d'ensemble, statistiques, tags, place récupérable, suppression, téléchargements, et des affiches soignées pour vos films, séries, saisons et collections.
 
 **Médiathèque**
 
@@ -12,6 +12,14 @@ Outil auto-hébergé (Docker) pour gérer votre médiathèque Emby, Jellyfin ou 
 - Radarr et Sonarr (plusieurs instances possibles) : tags en lot, tags de plateforme posés selon vos abonnements.
 - Suppression d'un film, d'une série ou de saisons, autorisée service par service, avec confirmation et trace dans le journal.
 - Plusieurs serveurs multimédia : une affiche posée l'est sur chaque serveur qui a le titre.
+
+**Activité**
+
+- La file de téléchargement, Radarr et Sonarr réunis avec Transmission : avancement, pause, retrait (avec ou sans liste noire), nettoyage, import manuel guidé quand un import bloque.
+- Le calendrier des sorties suivies (semaine, mois, liste), les titres suivis sans fichier, les demandes de Seerr à accepter ou refuser.
+- Ajouter un titre, chercher une sortie et la choisir, suivre ou non, diagnostic d'un titre absent.
+- Santé : services, alertes, disques, indexeurs de Prowlarr, liste noire. Limites de partage de Transmission.
+- Accès Claude (MCP) : Claude lit et pilote tout cela par un serveur MCP intégré (`/mcp`), avec un jeton créé dans les Réglages ; chaque action lui est d'abord décrite, puis confirmée, et va au journal.
 
 **Affiches**
 
@@ -73,7 +81,9 @@ Pour construire l'image vous-même : clonez le dépôt, remplacez la ligne `imag
 | `MEDIA_SERVER` | Serveur au premier lancement : `emby` (par défaut), `jellyfin` ou `plex`. |
 | `EMBY_URL`, `EMBY_API_KEY`, `TMDB_API_KEY`, `FANART_API_KEY` | Valeurs initiales des réglages. Pour Jellyfin et Plex aussi, `EMBY_URL` et `EMBY_API_KEY` donnent son URL et sa clé (pour Plex, le jeton). |
 | `RADARR_URL`, `RADARR_API_KEY`, `SONARR_URL`, `SONARR_API_KEY` | Valeurs initiales de la première instance de Radarr et de Sonarr (Réglages › Connexions). Les autres instances s'ajoutent dans l'interface. |
-| `SEERR_URL`, `SEERR_API_KEY` | Valeurs initiales de Seerr dans Réglages › Connexions (dispo en streaming, après TMDB). |
+| `SEERR_URL`, `SEERR_API_KEY` | Valeurs initiales de Seerr dans Réglages › Connexions (demandes, dispo en streaming après TMDB). |
+| `PROWLARR_URL`, `PROWLARR_API_KEY` | Valeurs initiales de Prowlarr (indexeurs, santé). |
+| `TRANSMISSION_URL`, `TRANSMISSION_USER`, `TRANSMISSION_PASSWORD` | Valeurs initiales de Transmission (file de téléchargement, partage). |
 | `NOTIFY_URL` | Adresse [Apprise](https://github.com/caronc/apprise/wiki) pour les notifications. |
 | `EXCLUDE_DIRS` | Dossiers à ignorer, séparés par `;` (nom ou chemin complet sur le serveur). |
 | `POSTERO_UPDATE_CHECK` | `off` : ne plus chercher de nouvelle version sur GitHub (une demande par heure au plus, activée par défaut ; rien ne se met à jour tout seul). |
@@ -83,7 +93,7 @@ Sauvegarde : copiez tout le dossier `data/`, Postero arrêté (base `app.db` et 
 
 ## Connexion
 
-Au premier lancement, Postero demande de créer le compte administrateur (nom et mot de passe). OIDC peut s'y ajouter, et le compte local peut être lié à un compte OIDC (Réglages › Compte). Les scripts passent un en-tête Basic avec le nom et le mot de passe.
+Au premier lancement, Postero demande de créer le compte administrateur (nom et mot de passe). OIDC peut s'y ajouter, et le compte local peut être lié à un compte OIDC (Réglages › Compte). Les scripts passent un en-tête Basic avec le nom et le mot de passe. Claude passe par `/mcp` avec le jeton de Réglages › Accès Claude (en-tête `Authorization: Bearer`, ou adresse `/mcp/<jeton>` pour les connecteurs de claude.ai) ; un jeton « Lecture seule » refuse toute action.
 
 Mot de passe oublié :
 

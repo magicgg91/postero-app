@@ -123,6 +123,8 @@ function setTab(tab) {
   if (HOME.edit && tab !== "home") homeEdit(false);  // changer d'écran abandonne la modification de l'accueil
   if (tab === "home") guard(loadHome)();
   if (tab === "history") guard(loadJournal)();
+  if (tab === "activity") setAcSub(AC.sub);
+  if (tab === "health") guard(loadHealth)();
   if (tab === "settings") { openSub(wide.matches ? pcPart : null, false); guard(loadSettings)(); guard(loadAbout)(); }
   if (tab === "import") guard(loadImportInfo)();
   if (tab === "lot") guard(loadLot)();
@@ -211,6 +213,8 @@ const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", 
 // Mes filtres : filtres de la Médiathèque enregistrés dans la base (nom et adresse de la liste).
 // builtin : « Place récupérable » (mes plateformes, sans tag protégé), donné par le serveur, sans « Supprimer ».
 // Accueil personnalisable (plus bas) : déclaré ici, setTab le lit dès le chargement.
+// Activité (reprise d'arr-mcp) : déclarée tôt, loadConn et setTab la lisent (voir la fin du fichier).
+const AC = { sub: "file", svc: /** @type {any} */ (null), cal: { view: "week", at: new Date() }, timer: 0, q: /** @type {any} */ (null) };
 const HOME = { h: /** @type {any} */ (null), edit: false, draft: /** @type {any} */ (null), reset: false,
   filters: /** @type {Record<string, {n: number, size: number}>} */ ({}), stats: /** @type {any} */ (null), addOpen: false, q: "" };
 const SAVED = { list: /** @type {{id: number, name: string, query: string}[]} */ ([]), builtin: /** @type {{id: string, name: string, query: string}[]} */ ([]) };
@@ -2450,9 +2454,12 @@ const JG_ICON = {
   poster: ["M5 2h14v20H5zM5 16l4-4 3 3 3-3 4 4", [10, 7.5, 1.5]], tags: ["M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z", [7.5, 7.5, 1.5]],
   action: ["M12 3v12M7 10l5 5 5-5M5 21h14"], scan: ["M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3z"],
   settings: ["M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1", [12, 12, 3.5]],
+  activity: ["M12 3v12M7 10l5 5 5-5M4 21h16"],
 };
-const JG_BY = { get user() { return L("vous"); }, get scan() { return L("scan auto"); }, api: "API" };
-const JG_SVC = { radarr: "Radarr", sonarr: "Sonarr", seerr: "Seerr", tmdb: "TMDB", fanart: "Fanart.tv", get emby() { return SRV; } };
+const JG_BY = { get user() { return L("vous"); }, get scan() { return L("scan auto"); }, api: "API", mcp: "Claude (MCP)" };
+const JG_SVC = { radarr: "Radarr", sonarr: "Sonarr", seerr: "Seerr", tmdb: "TMDB", fanart: "Fanart.tv", prowlarr: "Prowlarr",
+  transmission: "Transmission", get emby() { return SRV; } };
+const jgSvc = (s) => JG_SVC[s] || JG_SVC[String(s || "").replace(/-\d+$/, "")] || s || "";
 // « **gras** » dans un texte traduit : le nom d'un titre ou d'un tag.
 const rich = (s) => s.split(/\*\*(.+?)\*\*/).map((p, i) => (i % 2 ? el("b", {}, p) : p));
 const plain = (s) => s.replace(/\*\*/g, "");
@@ -2519,6 +2526,25 @@ function jgText(e) {
     const keys = d.keys || [];
     return { title: nt(keys.length, "{n} réglage modifié", "{n} réglages modifiés"), sub: [...new Set(keys.map(setPart).filter(Boolean))].join(", ") };
   }
+  if (e.kind === "activity") {
+    const t = d.title && d.title !== "*" ? d.title : "";
+    const T = {
+      pause: () => ({ title: t ? L`**${t}** mis en pause` : L("Téléchargements en pause"), sub: "" }),
+      resume: () => ({ title: t ? L`**${t}** repris` : L("Téléchargements repris"), sub: "" }),
+      remove: () => ({ title: L`**${d.title}** retiré de la file`, sub: [d.by, d.blocklist ? L("mis en liste noire") : ""].filter(Boolean).join(" · ") }),
+      seed: () => ({ title: L("Limites de partage modifiées"), sub: [d.ratio != null ? L`ratio ${d.ratio}` : L("sans limite de ratio"),
+        d.idle != null ? L`${d.idle} min sans envoi` : L("sans limite de durée")].join(" · ") }),
+      search: () => ({ title: L("Recherche lancée"), sub: [d.instance === "*" ? L("tous les manquants") : jgSvc(d.instance),
+        d.episodes ? nt(d.episodes, "{n} épisode", "{n} épisodes") : ""].filter(Boolean).join(" · ") }),
+      request: () => ({ title: { approve: L("Demande acceptée"), decline: L("Demande refusée") }[d.answer] || L("Demande supprimée"), sub: "Seerr" }),
+      unblock: () => ({ title: L("Retirée de la liste noire"), sub: jgSvc(d.instance) }),
+      add: () => ({ title: L`**${d.title}** ajouté`, sub: [jgSvc(d.instance), d.search ? L("recherche lancée") : ""].filter(Boolean).join(" · ") }),
+      grab: () => ({ title: L("Sortie envoyée au téléchargement"), sub: [jgSvc(d.instance), d.release].filter(Boolean).join(" · ") }),
+      monitor: () => ({ title: d.on ? L("Suivi activé") : L("Suivi désactivé"), sub: jgSvc(d.instance) }),
+      import: () => ({ title: L`**${d.title}** importé à la main`, sub: [d.by, nt(d.files || 0, "{n} fichier", "{n} fichiers")].filter(Boolean).join(" · ") }),
+    }[e.action];
+    if (T) return T();
+  }
   if (e.action === "restore_all") return { title: L("Affiches d'origine remises"), sub: [d.library || L("Toutes les médiathèques"), nt(d.count || 0, "{n} titre", "{n} titres")].join(" · ") };
   if (e.action === "delete_media") {
     const items = d.items || [], fail = d.failed || [];
@@ -2552,7 +2578,7 @@ function jgGroup(rows) {
 function jgMatch(e, q) {
   if (!q) return true;
   const d = e.detail || {};
-  const hay = [e.name, d.label, d.old, d.new, ...(e.group || []).map((h) => h.name), ...(d.items || []).map((x) => x[0]),
+  const hay = [e.name, d.label, d.old, d.new, d.title, d.release, ...(e.group || []).map((h) => h.name), ...(d.items || []).map((x) => x[0]),
     ...(d.changes || []).flatMap((c) => [c.tag, ...(c.titles || [])])];
   return hay.some((t) => t && t.toLocaleLowerCase(LOCALE).includes(q));
 }
@@ -3133,7 +3159,7 @@ async function loadSettings() {
     else if (el_.name === "exclude_dirs") el_.value = (s.exclude_dirs || []).join("\n");
     else if (el_.type === "checkbox") el_.checked = !!s[el_.name];
     else if (el_.dataset.plat || el_.dataset.platTag) continue;  // plateformes : renderPlatforms
-    else if (el_.name.endsWith("_key") || el_.name.endsWith("_cookie") || el_.name === "notify_url") { el_.value = ""; el_.placeholder = s[el_.name + "_set"] ? L("déjà enregistrée (laisser vide pour la conserver)") : L("non renseignée"); }
+    else if (el_.name.endsWith("_key") || el_.name.endsWith("_cookie") || el_.name.endsWith("_password") || el_.name === "notify_url") { el_.value = ""; el_.placeholder = s[el_.name + "_set"] ? L("déjà enregistrée (laisser vide pour la conserver)") : L("non renseignée"); }
     else el_.value = s[el_.name] ?? "";
   }
   renderLangs();
@@ -3756,6 +3782,7 @@ function onSubOpen(id) {
   if (id === "set-about") renderAbout();
   if (id === "set-models") guard(renderModels)();
   if (id === "set-tags") guard(loadTags)();
+  if (id === "set-mcp") guard(loadMcp)();
   if (id === "set-news" && NEWS) {
     renderNews();
     if (NEWS.latest > NEWS.seen) guard(markNews)({ seen: NEWS.latest });  // la page est lue : bandeau et pastilles s'en vont
@@ -5066,6 +5093,7 @@ function renderDelSvcs() {
 // Fiche d'un titre : ses tags (un clic sur ✕ le retire), un champ pour en ajouter, le lien vers Radarr ou Sonarr.
 function renderMediaTags(d) {
   const a = d.arr;
+  acFiche(d);
   MF.d = d;
   $("#mf-del").hidden = !d.can_delete;
   $("#mf-tagbox").hidden = !a;
@@ -5246,7 +5274,10 @@ const INST_KINDS = { ...ARR_KINDS, ...SRV_KINDS };
 /** @type {Record<string, {name: string, use: string, keys?: string[], forget?: boolean, test?: boolean, tag?: string}>} */
 const CX = {
   emby: { get name() { return SRV; }, use: L("Titres, affiches, scan"), keys: ["emby_url", "emby_key"] },
-  seerr: { name: "Seerr", use: L("Dispo en streaming, après TMDB"), keys: ["seerr_url", "seerr_key"], forget: true, tag: L("streaming") },
+  seerr: { name: "Seerr", use: L("Demandes, dispo en streaming après TMDB"), keys: ["seerr_url", "seerr_key"], forget: true, tag: L("demandes, streaming") },
+  prowlarr: { name: "Prowlarr", use: L("Indexeurs, santé"), keys: ["prowlarr_url", "prowlarr_key"], forget: true, tag: L("indexeurs") },
+  transmission: { name: "Transmission", use: L("File de téléchargement, partage"), keys: ["transmission_url", "transmission_user", "transmission_password"],
+    forget: true, tag: L("téléchargement") },
   tmdb: { name: "TMDB", use: L("Affiches, dispo en streaming"), keys: ["tmdb_key"], forget: true, tag: L("affiches, streaming") },
   fanart: { name: "Fanart.tv", use: L("Affiches"), keys: ["fanart_key"], forget: true, tag: L("affiches") },
   tpdb: { name: "ThePosterDB", use: L("Affiches, à l'ouverture d'un titre"), forget: true, tag: L("affiches") },
@@ -5254,8 +5285,8 @@ const CX = {
 // Liste « Ajouter un service » : par groupe ; soon : pas encore branché.
 const CX_PICK = /** @type {[string, [string, string, boolean?][]][]} */ ([
   [L("Serveur multimédia"), [["srv:emby", "Emby"], ["srv:jellyfin", "Jellyfin"], ["srv:plex", "Plex"]]],
-  [L("Gestion des médias"), [["radarr", "Radarr"], ["sonarr", "Sonarr"], ["seerr", "Seerr"], ["prowlarr", "Prowlarr", true]]],
-  [L("Téléchargement"), [["transmission", "Transmission", true], ["qbittorrent", "qBittorrent", true]]],
+  [L("Gestion des médias"), [["radarr", "Radarr"], ["sonarr", "Sonarr"], ["seerr", "Seerr"], ["prowlarr", "Prowlarr"]]],
+  [L("Téléchargement"), [["transmission", "Transmission"], ["qbittorrent", "qBittorrent", true]]],
   [L("Sources et données"), [["tmdb", "TMDB"], ["fanart", "Fanart.tv"], ["tpdb", "ThePosterDB"]]],
 ]);
 const ARR_TAG = { radarr: L("films"), sonarr: L("séries") };
@@ -5310,7 +5341,8 @@ function cxGroups() {
   const adding = cxSvc.startsWith("new:") && !isSrv(cxSvc) ? [cxSvc] : [];
   const addingSrv = cxSvc.startsWith("new:") && isSrv(cxSvc) ? [cxSvc] : [];
   return /** @type {[string, string[]][]} */ ([[L("Serveur multimédia"), ["emby", ...srv, ...addingSrv]],
-    [L("Gestion des médias"), [...arr, ...adding, "seerr"].filter(cxAdded)],
+    [L("Gestion des médias"), [...arr, ...adding, "seerr", "prowlarr"].filter(cxAdded)],
+    [L("Téléchargement"), ["transmission"].filter(cxAdded)],
     [L("Sources et données"), ["tmdb", "fanart", "tpdb"].filter(cxAdded)]]).filter(([, ks]) => ks.length);
 }
 function cxRow(k) {
@@ -5387,6 +5419,7 @@ async function loadConn() {
   if (cxSvc && !cxSvc.startsWith("new:") && !CONN[cxSvc]) cxSvc = "";  // instance supprimée
   renderConn();
   renderDelSvcs();
+  guard(loadAcServices)();
 }
 // Partie ouverte : la liste, avec le bloc du premier service en échec déplié (aucun sinon).
 function connOpened() {
@@ -5886,3 +5919,539 @@ document.addEventListener("click", (e) => {
   const b = e.target.closest("button[data-part]");
   if (b) openSub(b.dataset.part);
 });
+
+// --- Activité et Santé (reprise d'arr-mcp, décisions de Guillaume du 22 décembre 2026) -----------------------------
+// Même fonctions que le serveur MCP (activity.py) : file de téléchargement, calendrier, manquants, demandes Seerr,
+// santé ; et, depuis la fiche, recherche, sorties, suivi, diagnostic. Une action qui efface demande confirmation.
+const AC_STATE = {
+  downloading: ["téléchargement", "ok"], queued: ["en attente", "muted"], paused: ["en pause", "muted"],
+  blocked: ["import bloqué", "warn"], failed: ["échec", "err"], importing: ["import en cours", "info"],
+  seeding: ["en partage", "info"], done: ["terminé", "muted"],
+};
+const AC_EVENT = { grabbed: ["Récupéré", "muted"], imported: ["Importé", "ok"], failed: ["Échec", "err"], deleted: ["Supprimé", "muted"],
+  renamed: ["Renommé", "muted"], ignored: ["Ignoré", "muted"] };
+const acDlg = /** @type {HTMLDialogElement} */ ($("#ac-dlg"));
+const acSvcs = () => AC.svc || { arr: [], seerr: false, prowlarr: false, transmission: false };
+
+async function loadAcServices() {
+  AC.svc = await api("/api/activity/services");
+  const s = acSvcs(), act = !!(s.arr.length || s.transmission);
+  /** @type {HTMLElement} */ ($('#nav [data-tab="activity"]')).hidden = !act;
+  /** @type {HTMLElement} */ ($('#nav [data-tab="health"]')).hidden = !(act || s.prowlarr || s.seerr);
+  /** @type {HTMLElement} */ ($('#ac-tabs [data-v="requests"]')).hidden = !s.seerr;
+  /** @type {HTMLElement} */ ($('#ac-tabs [data-v="cal"]')).hidden = !s.arr.length;
+  /** @type {HTMLElement} */ ($('#ac-tabs [data-v="missing"]')).hidden = !s.arr.length;
+  if (act) acCount().catch(() => {});
+}
+// Nombre du menu : téléchargements en cours et imports bloqués.
+async function acCount(q) {
+  q = q || await api("/api/activity/queue");
+  const n = q.items.filter((i) => ["downloading", "queued", "blocked", "failed", "importing"].includes(i.state)).length;
+  $('#nav [data-tab="activity"] .n').textContent = n ? String(n) : "";
+}
+const acPoster = (it) => it.item ? el("img", { class: "ac-po", src: `/api/emby-image/${it.item}?w=80`, alt: "", loading: "lazy" })
+  : el("span", { class: "ac-po ac-po-none", "aria-hidden": "true" }, (it.title || "?").trim().charAt(0).toUpperCase());
+const acEta = (s) => s == null ? "—" : s < 60 ? L("< 1 min") : s < 3600 ? L`${Math.round(s / 60)} min` : s < 86400 * 2
+  ? L`${Math.floor(s / 3600)} h ${String(Math.round((s % 3600) / 60)).padStart(2, "0")}` : L`${Math.round(s / 86400)} jours`;
+const acRate = (b) => (b ? size(b) + L("/s") : "");
+const acPct = (p) => Math.floor((p || 0) * 100) + " %";
+const acDay = (iso) => new Date(iso).toLocaleDateString(LOCALE, { weekday: "short", day: "numeric", month: "short" });
+const acAgo = (iso) => ago(new Date(iso).getTime() / 1000);
+function acStateText(it) {
+  const [t] = AC_STATE[it.state] || [it.state];
+  const msg = it.messages?.[0] || "";
+  if ((it.state === "blocked" || it.state === "failed") && msg) return `${L(t)} : ${msg}`;
+  if (it.state === "seeding" && it.ratio != null) return `${L(t)} · ${L("ratio")} ${it.ratio.toLocaleString(LOCALE, { maximumFractionDigits: 1 })}`;
+  return L(t);
+}
+function acDegraded(list) {
+  const p = $("#ac-deg");
+  p.hidden = !list?.length;
+  if (list?.length) p.textContent = L`Sans réponse : ${list.map((d) => `${d.service} (${d.detail})`).join(", ")}`;
+}
+
+// Fenêtre d'action : titre, texte, contenu, boutons ; renvoie quand elle se ferme.
+function acOpen(title, sub, body, buttons) {
+  $("#ac-dlg-title").textContent = title;
+  $("#ac-dlg-sub").textContent = sub || "";
+  $("#ac-dlg-sub").hidden = !sub;
+  $("#ac-dlg-body").replaceChildren(...(Array.isArray(body) ? body : [body]).filter(Boolean));
+  $("#ac-dlg-bt").replaceChildren(...buttons);
+  if (!acDlg.open) acDlg.showModal();
+}
+const acClose = () => acDlg.open && acDlg.close();
+$("#ac-dlg-close").addEventListener("click", acClose);
+/** Confirmation d'une action qui efface : renvoie true si la personne confirme. */
+function acConfirm(title, sub, label, extra = null) {
+  return new Promise((done) => {
+    let ok = false;
+    acOpen(title, sub, extra, [el("button", { type: "button", onclick: acClose }, L("Annuler")),
+      el("button", { type: "button", class: "danger-fill", onclick: () => { ok = true; acClose(); } }, label)]);
+    acDlg.addEventListener("close", () => done(ok), { once: true });
+  });
+}
+
+function setAcSub(sub) {
+  AC.sub = sub;
+  document.querySelectorAll("#ac-tabs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === sub)));
+  $("#ac-body").replaceChildren(el("p", { class: "muted" }, L("Chargement…")));
+  $("#ac-act").replaceChildren();
+  acDegraded([]);
+  guard(loadActivity)();
+}
+$("#ac-tabs").addEventListener("click", (e) => {
+  const b = /** @type {HTMLElement} */ (e.target).closest("button[data-v]");
+  if (b) setAcSub(/** @type {HTMLElement} */ (b).dataset.v);
+});
+async function loadActivity() {
+  clearTimeout(AC.timer);
+  if (!AC.svc) await loadAcServices();
+  const sub = AC.sub;
+  if (sub === "file") await loadQueue();
+  else if (sub === "cal") await loadCal();
+  else if (sub === "missing") await loadMissing();
+  else if (sub === "requests") await loadRequests();
+}
+function acRefreshSoon() {
+  clearTimeout(AC.timer);
+  AC.timer = setTimeout(() => {
+    if (document.body.dataset.tab === "activity" && AC.sub === "file" && !document.hidden && !acDlg.open) loadQueue().catch(() => {});
+    else acRefreshSoon();
+  }, 5000);
+}
+
+// --- File -------------------------------------------------------------------------------------------------------
+async function loadQueue() {
+  const [q, h, sd] = await Promise.all([api("/api/activity/queue"), api("/api/activity/history?n=8"), api("/api/activity/seed")]);
+  if (AC.sub !== "file") return;
+  AC.q = q;
+  acCount(q).catch(() => {});
+  acDegraded([...q.degraded, ...h.degraded.filter((d) => !q.degraded.some((x) => x.service === d.service))]);
+  const s = acSvcs(), c = q.client;
+  $("#ac-title").textContent = L("File de téléchargement");
+  $("#ac-sub").textContent = c ? [c.name, c.free != null ? L`${size(c.free)} libres sur ${c.dir}` : ""].filter(Boolean).join(" · ")
+    : nt(q.items.length, "{n} téléchargement", "{n} téléchargements");
+  const paused = q.items.length && q.items.every((i) => !["downloading", "queued", "seeding"].includes(i.state));
+  $("#ac-act").replaceChildren(
+    s.arr.length ? el("button", { type: "button", class: "small", onclick: () => acAdd() }, L("Ajouter un titre")) : "",
+    s.transmission ? el("button", { type: "button", class: "small", onclick: guard(async () => {
+      await api("/api/activity/queue/pause", { json: { resume: paused } });
+      toast(paused ? L("Téléchargements repris") : L("Téléchargements en pause"), true);
+      await loadQueue();
+    }) }, paused ? L("Tout reprendre") : L("Tout mettre en pause")) : "",
+    el("button", { type: "button", class: "small", onclick: guard(acClean) }, L("Nettoyer")));
+  const rows = q.items.map(acQueueRow);
+  $("#ac-body").replaceChildren(
+    q.items.length ? el("div", { class: "ac-q", role: "table", "aria-label": L("File de téléchargement") },
+      el("div", { class: "ac-qh", role: "row" }, ...[L("Titre"), L("Par"), L("Qualité"), L("Avancement"), L("Reste"), L("État"), ""].map((t) => el("span", { role: "columnheader" }, t))),
+      ...rows) : el("p", { class: "ac-empty muted" }, L("Aucun téléchargement.")),
+    el("div", { class: "ac-cards" }, acHistCard(h.items), acSeedCard(sd)));
+  acRefreshSoon();
+}
+function acQueueRow(it) {
+  const [, tone] = AC_STATE[it.state] || ["", "muted"];
+  const live = it.state === "downloading" && it.rate;
+  const pause = it.hash && acSvcs().transmission && it.state !== "done"
+    ? el("button", { type: "button", class: "icon-btn", "aria-label": (it.state === "paused" ? L`Reprendre ${it.title}` : L`Mettre en pause ${it.title}`),
+      title: it.state === "paused" ? L("Reprendre") : L("Mettre en pause"), onclick: guard(() => acPause(it)) },
+    svgIcon(it.state === "paused" ? "M7 4l13 8-13 8z" : "M8 5v14M16 5v14")) : "";
+  return el("div", { class: "ac-qr", role: "row", "data-state": it.state },
+    el("span", { class: "ac-qt", role: "cell" }, acPoster(it), el("span", {},
+      it.item ? el("button", { type: "button", class: "link ac-name", onclick: () => guard(openMedia)(it.item) }, it.title) : el("b", { class: "ac-name" }, it.title),
+      el("small", { class: "ac-m muted" }, [it.by, it.quality, it.eta != null && it.state === "downloading" ? L`reste ${acEta(it.eta)}` : ""].filter(Boolean).join(" · ")))),
+    el("span", { role: "cell", class: "ac-c-by" }, it.by),
+    el("span", { role: "cell", class: "ac-c-q" }, it.quality || "—"),
+    el("span", { role: "cell", class: "ac-c-p" }, el("span", { class: "ac-bar " + tone, role: "progressbar", "aria-label": L`Avancement de ${it.title}`,
+      "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.floor(it.progress * 100)) }, el("i", { style: `width:${Math.min(100, it.progress * 100)}%` })),
+      el("small", { class: "muted" }, [acPct(it.progress), live ? acRate(it.rate) : ""].filter(Boolean).join(" · "))),
+    el("span", { role: "cell", class: "ac-c-eta" }, it.state === "downloading" ? acEta(it.eta) : "—"),
+    el("span", { role: "cell", class: "ac-c-st " + tone }, acStateText(it)),
+    el("span", { role: "cell", class: "ac-c-x" },
+      it.state === "blocked" && it.tracked ? el("button", { type: "button", class: "small", onclick: guard(() => acImport(it)) }, L("Importer…")) : "",
+      pause,
+      el("button", { type: "button", class: "icon-btn", "aria-label": L`Retirer ${it.title}`, title: L("Retirer"), onclick: guard(() => acRemove(it)) }, svgIcon("M6 6l12 12M18 6L6 18")),
+      el("button", { type: "button", class: "icon-btn ac-more", "aria-label": L`Actions pour ${it.title}`, title: L("Actions"), onclick: () => acActions(it) }, svgIcon("M5 12h.01M12 12h.01M19 12h.01"))));
+}
+// Téléphone : « ⋯ » ouvre les actions d'un téléchargement.
+function acActions(it) {
+  const b = (label, fn, cls = "") => el("button", { type: "button", class: "ac-act-b " + cls, onclick: guard(async () => { acClose(); await fn(); }) }, label);
+  acOpen(it.title, [it.by, it.quality, acStateText(it)].filter(Boolean).join(" · "), el("div", { class: "ac-act-list" },
+    it.item ? b(L("Ouvrir la fiche"), () => openMedia(it.item)) : "",
+    it.state === "blocked" && it.tracked ? b(L("Import manuel…"), () => acImport(it)) : "",
+    it.hash && acSvcs().transmission && it.state !== "done" ? b(it.state === "paused" ? L("Reprendre") : L("Mettre en pause"), () => acPause(it)) : "",
+    b(L("Retirer…"), () => acRemove(it), "danger")), []);
+}
+async function acPause(it) {
+  await api("/api/activity/queue/pause", { json: { id: it.id, resume: it.state === "paused" } });
+  await loadQueue();
+}
+async function acRemove(it) {
+  const bl = el("input", { type: "checkbox", id: "ac-bl", checked: it.state === "failed" || it.state === "blocked" });
+  const extra = it.tracked ? el("label", { class: "check", for: "ac-bl" }, bl, " ", L("Liste noire : chercher une autre sortie")) : null;
+  if (!await acConfirm(L`Retirer ${it.title} ?`, L("Les fichiers téléchargés sont effacés ; la médiathèque n'est pas touchée."), L("Retirer"), extra)) return;
+  await api("/api/activity/queue/remove", { json: { id: it.id, blocklist: !!it.tracked && /** @type {HTMLInputElement} */ (bl).checked } });
+  toast(L`${it.title} retiré`, true);
+  await loadQueue();
+}
+async function acClean() {
+  const p = (await api("/api/activity/queue/clean")).items;
+  if (!p.length) { toast(L("Rien à nettoyer : aucun échec, aucun partage terminé"), true); return; }
+  const list = el("ul", { class: "ac-list" }, ...p.map((x) => el("li", {}, el("b", {}, x.title), " ",
+    el("small", { class: "muted" }, x.state === "failed" ? L("échec : une autre sortie sera cherchée") : L("partage terminé")))));
+  if (!await acConfirm(L("Nettoyer la file"), nt(p.length, "{n} téléchargement retiré, fichiers téléchargés compris", "{n} téléchargements retirés, fichiers téléchargés compris"), L("Nettoyer"), list)) return;
+  const r = await api("/api/activity/queue/clean", { method: "POST" });
+  toast(r.errors.length ? L`${r.removed.length} retirés, ${r.errors.length} en échec` : nt(r.removed.length, "{n} téléchargement retiré", "{n} téléchargements retirés"), !r.errors.length);
+  await loadQueue();
+}
+function acHistCard(items) {
+  return el("section", { class: "st-card ac-hist", "aria-labelledby": "ac-hist-h" }, el("div", { class: "st-card-head" }, el("h3", { id: "ac-hist-h" }, L("Historique récent"))),
+    items.length ? el("ul", { class: "ac-list" }, ...items.map((h) => {
+      const [t, tone] = AC_EVENT[h.event] || [h.event, "muted"];
+      return el("li", {}, el("span", { class: "ac-ev " + tone }, L(t)), " ", el("span", { class: "ac-ht" }, [h.title, h.quality].filter(Boolean).join(" · "),
+        h.event === "failed" && h.reason ? el("small", { class: "muted" }, " · " + h.reason) : ""), el("small", { class: "muted ac-when" }, acAgo(h.date)));
+    })) : el("p", { class: "muted" }, L("Rien pour l'instant.")));
+}
+function acSeedCard(sd) {
+  if (!sd.limits) return acSvcs().transmission ? "" : el("section", { class: "st-card" }, el("h3", {}, L("Partage")),
+    el("p", { class: "muted" }, L("Transmission à connecter pour voir et régler le partage.")),
+    el("button", { type: "button", class: "small", "data-cx": "transmission" }, L("Connexions")));
+  const lim = sd.limits, parts = [];
+  if (sd.private != null) parts.push(nt(sd.private, "{n} indexeur privé", "{n} indexeurs privés"));
+  parts.push(lim.ratio_on ? L`partage jusqu'au ratio ${lim.ratio.toLocaleString(LOCALE)}` : L("sans limite de ratio"));
+  parts.push(lim.idle_on ? L`arrêt après ${lim.idle} min sans envoi` : L("sans limite de durée"));
+  return el("section", { class: "st-card ac-seed", "aria-labelledby": "ac-seed-h" }, el("div", { class: "st-card-head" }, el("h3", { id: "ac-seed-h" }, L("Partage (seed)"))),
+    el("p", { class: "muted" }, parts.join(" · ")),
+    el("button", { type: "button", class: "small", onclick: () => acSeedEdit(lim) }, L("Régler les limites")));
+}
+function acSeedEdit(lim) {
+  const ron = el("input", { type: "checkbox", id: "ac-ron", checked: lim.ratio_on }), r = el("input", { type: "number", id: "ac-r", min: "0.1", max: "100", step: "0.1", value: String(lim.ratio || 2), inputmode: "decimal" });
+  const ion = el("input", { type: "checkbox", id: "ac-ion", checked: lim.idle_on }), i = el("input", { type: "number", id: "ac-i", min: "1", max: "525600", step: "1", value: String(lim.idle || 30), inputmode: "numeric" });
+  acOpen(L("Limites de partage"), L("Transmission arrête de partager au premier seuil atteint. Un indexeur privé peut exiger un ratio ou une durée minimale."), el("div", { class: "ac-form" },
+    el("label", { class: "check" }, ron, " ", L("Ratio maximal")), el("label", { class: "ac-in" }, el("span", { class: "sr-only" }, L("Ratio")), r),
+    el("label", { class: "check" }, ion, " ", L("Minutes sans envoi avant l'arrêt")), el("label", { class: "ac-in" }, el("span", { class: "sr-only" }, L("Minutes")), i)),
+  [el("button", { type: "button", onclick: acClose }, L("Annuler")), el("button", { type: "button", class: "primary", onclick: guard(async () => {
+    const v = (x) => Number(/** @type {HTMLInputElement} */ (x).value.replace(",", "."));
+    await api("/api/activity/seed", { method: "PUT", json: { ratio: /** @type {HTMLInputElement} */ (ron).checked ? v(r) : null,
+      idle: /** @type {HTMLInputElement} */ (ion).checked ? Math.round(v(i)) : null } });
+    acClose(); toast(L("Limites de partage enregistrées"), true); await loadQueue();
+  }) }, L("Enregistrer"))]);
+}
+
+// Import manuel guidé : Postero propose le titre et l'épisode, la personne valide, Radarr ou Sonarr importe.
+async function acImport(it) {
+  acOpen(L`Importer ${it.title}`, L("Lecture des fichiers…"), null, []);
+  const c = await api(`/api/activity/import?id=${encodeURIComponent(it.id)}`);
+  const eps = c.episodes || [];
+  const guess = (name) => { const m = /s(\d{1,2})[ ._-]?e(\d{1,3})|(\d{1,2})x(\d{2,3})/i.exec(name); return m ? [Number(m[1] || m[3]), Number(m[2] || m[4])] : null; };
+  const rows = c.files.map((f, n) => {
+    const box = el("input", { type: "checkbox", checked: true, "aria-label": L`Importer ${f.name}` });
+    let pick = null;
+    if (c.kind === "sonarr") {
+      const g = guess(f.name), def = f.episode_ids[0] || eps.find((e) => g && e.season === g[0] && e.episode === g[1])?.id;
+      pick = el("select", { "aria-label": L`Épisode de ${f.name}` }, el("option", { value: "" }, L("Choisir l'épisode")),
+        ...eps.map((e) => el("option", { value: String(e.id), selected: e.id === def }, `S${String(e.season).padStart(2, "0")}E${String(e.episode).padStart(2, "0")} · ${e.title}${e.has_file ? " · " + L("déjà là") : ""}`)));
+    }
+    return { f, box, pick, node: el("div", { class: "ac-imp", "data-n": String(n) }, el("label", { class: "check" }, box, " ", el("b", {}, f.name)),
+      el("small", { class: "muted" }, [size(f.size), f.title, ...f.rejections].filter(Boolean).join(" · ")), pick) };
+  });
+  acOpen(L`Importer ${it.title}`, c.kind === "sonarr" ? L("Vérifiez l'épisode de chaque fichier ; Sonarr le range et le renomme.")
+    : L("Radarr range et renomme le fichier dans le dossier du film."), rows.length ? rows.map((r) => r.node) : el("p", { class: "muted" }, L("Aucun fichier vidéo trouvé.")),
+  [el("button", { type: "button", onclick: acClose }, L("Annuler")), el("button", { type: "button", class: "primary", disabled: !rows.length, onclick: guard(async () => {
+    const files = rows.filter((r) => /** @type {HTMLInputElement} */ (r.box).checked).map((r) => ({ path: r.f.path, arr_id: r.f.arr_id,
+      episode_ids: r.pick && /** @type {HTMLSelectElement} */ (r.pick).value ? [Number(/** @type {HTMLSelectElement} */ (r.pick).value)] : [] }));
+    await api("/api/activity/import", { json: { id: it.id, files } });
+    acClose(); toast(nt(files.length, "{n} fichier envoyé à l'import", "{n} fichiers envoyés à l'import"), true); await loadQueue();
+  }) }, L("Importer"))]);
+}
+
+// --- Calendrier -------------------------------------------------------------------------------------------------
+const acIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const acMonday = (d) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+const acAdd1 = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const CAL_KIND = { cinema: "film · en salle", digital: "film · sortie numérique", physical: "film · sortie en disque" };
+function acCalRange() {
+  const v = AC.cal.view, at = AC.cal.at;
+  if (v === "week") { const a = acMonday(at); return [a, acAdd1(a, 6)]; }
+  if (v === "month") { const a = acMonday(new Date(at.getFullYear(), at.getMonth(), 1)); const end = new Date(at.getFullYear(), at.getMonth() + 1, 0);
+    return [a, acAdd1(acMonday(end), 6)]; }
+  const a = new Date(at.getFullYear(), at.getMonth(), at.getDate()); return [a, acAdd1(a, 30)];
+}
+async function loadCal() {
+  const [a, b] = acCalRange();
+  const d = await api(`/api/activity/calendar?start=${acIso(a)}&end=${acIso(b)}`);
+  if (AC.sub !== "cal") return;
+  acDegraded(d.degraded);
+  const v = AC.cal.view;
+  $("#ac-title").textContent = L("Calendrier");
+  $("#ac-sub").textContent = v === "month" ? AC.cal.at.toLocaleDateString(LOCALE, { month: "long", year: "numeric" })
+    : v === "week" ? L`Semaine du ${a.toLocaleDateString(LOCALE, { day: "numeric", month: "long" })}` : L("30 prochains jours");
+  const seg = el("div", { class: "seg st-mini", role: "group", "aria-label": L("Affichage") }, ...[["week", L("Semaine")], ["month", L("Mois")], ["list", L("Liste")]].map(([k, t]) =>
+    el("button", { type: "button", "aria-pressed": String(v === k), onclick: () => { AC.cal.view = k; guard(loadCal)(); } }, t)));
+  const step = (n) => { const x = new Date(AC.cal.at); if (v === "month") x.setMonth(x.getMonth() + n); else x.setDate(x.getDate() + n * (v === "week" ? 7 : 30)); AC.cal.at = x; guard(loadCal)(); };
+  $("#ac-act").replaceChildren(el("div", { class: "ac-nav" },
+    el("button", { type: "button", class: "icon-btn", "aria-label": L("Période précédente"), onclick: () => step(-1) }, svgIcon("M15 6l-6 6 6 6")),
+    el("button", { type: "button", class: "small", onclick: () => { AC.cal.at = new Date(); guard(loadCal)(); } }, L("Aujourd'hui")),
+    el("button", { type: "button", class: "icon-btn", "aria-label": L("Période suivante"), onclick: () => step(1) }, svgIcon("M9 6l6 6-6 6"))), seg);
+  const byDay = {};
+  for (const it of d.items) (byDay[acIso(new Date(it.date))] ||= []).push(it);
+  const today = acIso(new Date());
+  const days = [];
+  for (let x = a; x <= b; x = acAdd1(x, 1)) days.push(x);
+  const entry = (it, small = false) => {
+    const ep = /^(.*) (S\d+E\d+)$/.exec(it.title);
+    const head = ep ? ep[1] : it.title, sub = ep ? ep[2] : L(CAL_KIND[it.kind] || "");
+    const kids = [small ? "" : acPoster(it), el("span", { class: "ac-ce-t" }, el("b", {}, head), el("small", { class: "muted" }, sub),
+      it.has_file ? el("small", { class: "ok" }, "✓ " + L("téléchargé")) : "")];
+    const cls = "ac-ce" + (it.has_file ? " has" : it.kind !== "episode" ? " film" : "") + (small ? " sm" : "");
+    return it.item ? el("button", { type: "button", class: cls, onclick: () => guard(openMedia)(it.item) }, ...kids) : el("div", { class: cls }, ...kids);
+  };
+  const dayHead = (x) => el("h3", { class: "ac-dh" + (acIso(x) === today ? " today" : "") }, x.toLocaleDateString(LOCALE, { weekday: "short", day: "numeric" }));
+  let body;
+  if (v === "month") {
+    const m = AC.cal.at.getMonth();
+    body = el("div", { class: "ac-month" }, ...days.slice(0, 7).map((x) => el("span", { class: "ac-wd", "aria-hidden": "true" }, x.toLocaleDateString(LOCALE, { weekday: "short" }))),
+      ...days.map((x) => { const its = byDay[acIso(x)] || [];
+        return el("div", { class: "ac-md" + (x.getMonth() !== m ? " out" : "") + (acIso(x) === today ? " today" : "") },
+          el("span", { class: "ac-mn" }, el("span", { class: "sr-only" }, x.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" })), el("span", { "aria-hidden": "true" }, String(x.getDate()))),
+          ...its.slice(0, 3).map((it) => entry(it, true)), its.length > 3 ? el("small", { class: "muted" }, L`+ ${its.length - 3}`) : ""); }));
+  } else if (v === "week") {
+    body = el("div", { class: "ac-week" }, ...days.map((x) => el("div", { class: "ac-wcol" + (acIso(x) === today ? " today" : "") }, dayHead(x), ...(byDay[acIso(x)] || []).map((it) => entry(it)))));
+  } else {
+    const full = days.filter((x) => byDay[acIso(x)]);
+    body = full.length ? el("div", { class: "ac-clist" }, ...full.map((x) => el("div", {}, dayHead(x), ...byDay[acIso(x)].map((it) => entry(it)))))
+      : el("p", { class: "ac-empty muted" }, L("Aucune sortie suivie sur cette période."));
+  }
+  $("#ac-body").replaceChildren(body);
+}
+
+// --- Manquants --------------------------------------------------------------------------------------------------
+async function loadMissing() {
+  const d = await api("/api/activity/missing");
+  if (AC.sub !== "missing") return;
+  acDegraded(d.degraded);
+  $("#ac-title").textContent = L("Manquants");
+  $("#ac-sub").textContent = nt(d.total, "{n} titre suivi sans fichier", "{n} titres suivis sans fichier");
+  $("#ac-act").replaceChildren(d.total ? el("button", { type: "button", class: "small", onclick: guard(async () => {
+    await api("/api/activity/search", { json: {} });
+    toast(L("Recherche lancée pour tous les manquants"), true);
+  }) }, L("Tout chercher")) : "");
+  $("#ac-body").replaceChildren(d.items.length ? el("ul", { class: "ac-rows" }, ...d.items.slice(0, 300).map((it) => el("li", { class: "ac-row" }, acPoster(it),
+    el("span", { class: "ac-rt" }, it.item ? el("button", { type: "button", class: "link ac-name", onclick: () => guard(openMedia)(it.item) }, it.title) : el("b", { class: "ac-name" }, it.title),
+      el("small", { class: "muted" }, [it.year, it.by, it.date ? L`sorti le ${new Date(it.date).toLocaleDateString(LOCALE, { dateStyle: "medium" })}` : ""].filter(Boolean).join(" · "))),
+    el("button", { type: "button", class: "small", onclick: guard(async (e) => {
+      await api("/api/activity/search", { json: { instance: it.instance, arr_id: it.episode_ids.length ? null : it.arr_id, episode_ids: it.episode_ids } });
+      /** @type {HTMLButtonElement} */ (e.target).disabled = true; toast(L`Recherche lancée : ${it.title}`, true);
+    }) }, L("Chercher")))))
+    : el("p", { class: "ac-empty muted" }, L("Rien ne manque.")));
+}
+
+// --- Demandes Seerr ---------------------------------------------------------------------------------------------
+const REQ_STATUS = { pending: ["en attente", "warn"], approved: ["acceptée", "ok"], declined: ["refusée", "err"], failed: ["en échec", "err"], completed: ["disponible", "ok"] };
+async function loadRequests() {
+  const d = await api("/api/activity/requests");
+  if (AC.sub !== "requests") return;
+  acDegraded(d.degraded);
+  const pend = d.items.filter((r) => r.status === "pending").length;
+  $("#ac-title").textContent = L("Demandes");
+  $("#ac-sub").textContent = nt(pend, "{n} en attente", "{n} en attente");
+  const act = (r, action, label, cls = "small") => el("button", { type: "button", class: cls, onclick: guard(async () => {
+    if (action === "delete" && !await acConfirm(L`Supprimer la demande de ${r.title} ?`, L("La demande est retirée de Seerr ; rien n'est supprimé de la médiathèque."), L("Supprimer"))) return;
+    await api(`/api/activity/requests/${r.id}`, { json: { action } });
+    toast({ approve: L`${r.title} : demande acceptée`, decline: L`${r.title} : demande refusée`, delete: L`${r.title} : demande supprimée` }[action], true);
+    await loadRequests();
+  }) }, label);
+  $("#ac-body").replaceChildren(d.items.length ? el("ul", { class: "ac-rows" }, ...d.items.map((r) => {
+    const [st, tone] = REQ_STATUS[r.status] || [r.status, "muted"];
+    return el("li", { class: "ac-row" }, acPoster(r), el("span", { class: "ac-rt" },
+      r.item ? el("button", { type: "button", class: "link ac-name", onclick: () => guard(openMedia)(r.item) }, r.title) : el("b", { class: "ac-name" }, r.title),
+      el("small", { class: "muted" }, [r.year, r.kind === "tv" ? (r.seasons.length ? nt(r.seasons.length, "{n} saison", "{n} saisons") : L("série")) : L("film"), r.is4k ? "4K" : "",
+        r.by ? L`par ${r.by}` : "", acAgo(r.date)].filter(Boolean).join(" · "))),
+      el("span", { class: "ac-c-st " + tone }, L(st)),
+      el("span", { class: "ac-rb" }, ...(r.status === "pending" ? [act(r, "approve", L("Accepter"), "small primary"), act(r, "decline", L("Refuser"))] : []),
+        el("button", { type: "button", class: "icon-btn", "aria-label": L`Supprimer la demande de ${r.title}`, title: L("Supprimer"), onclick: () => act(r, "delete", "").click() }, svgIcon("M6 6l12 12M18 6L6 18"))));
+  })) : el("p", { class: "ac-empty muted" }, L("Aucune demande.")));
+}
+
+// --- Ajouter un titre -------------------------------------------------------------------------------------------
+function acAdd() {
+  const s = acSvcs();
+  const inst = el("select", { id: "ac-add-inst", "aria-label": L("Service") }, ...s.arr.map((a) => el("option", { value: a.id }, `${a.name} · ${a.kind === "radarr" ? L("films") : L("séries")}`)));
+  const q = el("input", { type: "search", id: "ac-add-q", placeholder: L("Titre à chercher"), "aria-label": L("Titre à chercher"), autocomplete: "off" });
+  const out = el("div", { class: "ac-add-res", "aria-live": "polite" });
+  const run = guard(async () => {
+    const term = /** @type {HTMLInputElement} */ (q).value.trim();
+    if (term.length < 2) return;
+    out.replaceChildren(el("p", { class: "muted" }, L("Recherche…")));
+    const iid = /** @type {HTMLSelectElement} */ (inst).value, r = await api(`/api/activity/lookup?instance=${encodeURIComponent(iid)}&term=${encodeURIComponent(term)}`);
+    out.replaceChildren(...(r.items.length ? r.items.map((m) => el("div", { class: "ac-row" },
+      m.poster && /^https:\/\//.test(m.poster) ? el("span", { class: "ac-po ac-po-none", "aria-hidden": "true" }, m.title.charAt(0)) : acPoster(m),
+      el("span", { class: "ac-rt" }, el("b", {}, m.title, m.year ? ` (${m.year})` : ""), el("small", { class: "muted ac-ov" }, m.overview)),
+      m.arr_id ? el("span", { class: "muted" }, L("déjà là")) : el("button", { type: "button", class: "small", onclick: () => acAddPick(iid, m, r.options) }, L("Ajouter"))))
+      : [el("p", { class: "muted" }, L("Aucun résultat."))]));
+  });
+  q.addEventListener("keydown", (e) => { if (/** @type {KeyboardEvent} */ (e).key === "Enter") { e.preventDefault(); run(); } });
+  acOpen(L("Ajouter un titre"), "", [el("div", { class: "ac-add-q" }, inst, q, el("button", { type: "button", class: "primary small", onclick: run }, L("Chercher"))), out], []);
+  /** @type {HTMLElement} */ (q).focus();
+}
+function acAddPick(iid, m, opts) {
+  const root = el("select", { id: "ac-root" }, ...opts.roots.map((r) => el("option", { value: r.path }, `${r.path} · ${L`${size(r.free)} libres`}`)));
+  const prof = el("select", { id: "ac-prof" }, ...opts.profiles.map((p) => el("option", { value: String(p.id) }, p.name)));
+  const mon = el("input", { type: "checkbox", id: "ac-mon", checked: true }), srch = el("input", { type: "checkbox", id: "ac-srch", checked: true });
+  acOpen(L`Ajouter ${m.title}`, m.year ? String(m.year) : "", el("div", { class: "ac-form" },
+    el("label", { for: "ac-root" }, L("Dossier")), root, el("label", { for: "ac-prof" }, L("Profil de qualité")), prof,
+    el("label", { class: "check" }, mon, " ", L("Suivre (télécharger les sorties)")), el("label", { class: "check" }, srch, " ", L("Chercher tout de suite"))),
+  [el("button", { type: "button", onclick: acClose }, L("Annuler")), el("button", { type: "button", class: "primary", onclick: guard(async () => {
+    const r = await api("/api/activity/add", { json: { instance: iid, ref: m.tmdb && !m.tvdb ? m.tmdb : m.tvdb || m.tmdb, root: /** @type {HTMLSelectElement} */ (root).value,
+      profile: Number(/** @type {HTMLSelectElement} */ (prof).value), monitored: /** @type {HTMLInputElement} */ (mon).checked, search: /** @type {HTMLInputElement} */ (srch).checked } });
+    acClose(); toast(L`${r.title} ajouté`, true);
+    if (document.body.dataset.tab === "activity") guard(loadActivity)();
+  }) }, L("Ajouter"))]);
+}
+
+// --- Fiche d'un titre : chercher, sorties, suivi, diagnostic ------------------------------------------------------
+function acFiche(d) {
+  const box = $("#mf-dl");
+  const a = d.arr && d.arr.all && d.arr.all[0];
+  box.hidden = !a || !AC.svc?.arr.some((x) => x.id === a[0]);
+  if (box.hidden) return;
+  const [iid, aid] = a, series = d.type === "Series";
+  $("#mf-dl-b").replaceChildren(
+
+    el("button", { type: "button", class: "small", onclick: guard(async () => {
+      await api("/api/activity/search", { json: { instance: iid, arr_id: aid } });
+      toast(series ? L("Recherche lancée pour les épisodes manquants") : L("Recherche lancée"), true);
+    }) }, L("Chercher")),
+    el("button", { type: "button", class: "small", onclick: guard(() => acReleases(iid, aid, d)) }, L("Choisir une sortie…")),
+    el("button", { type: "button", class: "small", onclick: guard(() => acDiagnose(iid, aid, d.display)) }, L("Diagnostic")),
+    el("button", { type: "button", class: "small", onclick: guard(async () => {
+      const r = await api(`/api/activity/diagnose?instance=${encodeURIComponent(iid)}&arr_id=${aid}`);
+      await api("/api/activity/monitor", { json: { instance: iid, arr_id: aid, on: !r.monitored } });
+      toast(r.monitored ? L`${d.display} n'est plus suivi` : L`${d.display} est suivi`, true);
+    }) }, L("Suivi oui / non")));
+}
+async function acReleases(iid, aid, d) {
+  const series = d.type === "Series";
+  let season = null;
+  if (series) {
+    const ss = (await api(`/api/items/${d.id}/seasons`)).map((x) => x.season).filter((x) => x != null && x > 0);
+    season = ss.length ? Math.max(...ss) : 1;
+  }
+  const load = guard(async () => {
+    acOpen(L`Sorties pour ${d.display}`, L("Recherche auprès des indexeurs… (jusqu'à une minute)"), null, []);
+    const r = await api(`/api/activity/releases?instance=${encodeURIComponent(iid)}&arr_id=${aid}${season != null ? "&season=" + season : ""}`);
+    const pick = series ? el("label", { class: "ac-in" }, L("Saison"), el("input", { type: "number", min: "0", max: "99", value: String(season), onchange: (e) => { season = Number(e.target.value); load(); } })) : "";
+    acOpen(L`Sorties pour ${d.display}`, nt(r.total, "{n} sortie trouvée", "{n} sorties trouvées"), [pick, r.items.length ? el("ul", { class: "ac-rel" }, ...r.items.map((x) => el("li", { class: x.rejected ? "rej" : "" },
+      el("span", { class: "ac-rt" }, el("b", { class: "ac-rel-t" }, x.title), el("small", { class: "muted" }, [x.quality, size(x.size), x.seeders != null ? L`${x.seeders} sources` : "", x.indexer,
+        x.age != null ? nt(x.age, "{n} jour", "{n} jours") : ""].filter(Boolean).join(" · ")),
+        x.rejected ? el("small", { class: "warn" }, x.reasons.join(" · ")) : ""),
+      el("button", { type: "button", class: "small" + (x.rejected ? "" : " primary"), onclick: guard(async () => {
+        await api("/api/activity/grab", { json: { instance: iid, guid: x.guid, indexer_id: x.indexer_id, title: x.title } });
+        acClose(); toast(L`Envoyé au téléchargement : ${x.title}`, true);
+      }) }, L("Récupérer"))))) : el("p", { class: "muted" }, L("Aucune sortie trouvée."))], [el("button", { type: "button", onclick: acClose }, L("Fermer"))]);
+  });
+  await load();
+}
+async function acDiagnose(iid, aid, title) {
+  const r = await api(`/api/activity/diagnose?instance=${encodeURIComponent(iid)}&arr_id=${aid}`);
+  acOpen(L`Diagnostic : ${title}`, r.by, [el("ul", { class: "ac-diag" }, ...r.findings.map((f) => el("li", { class: f.level }, el("span", { class: "cx-dot " + (f.level === "ok" ? "ok" : f.level === "info" ? "info" : "ko"), "aria-hidden": "true" }), f.text))),
+    r.history.length ? el("h3", { class: "ac-sub-h" }, L("Derniers événements")) : "",
+    r.history.length ? el("ul", { class: "ac-list" }, ...r.history.map((h) => { const [t, tone] = AC_EVENT[h.event] || [h.event, "muted"];
+      return el("li", {}, el("span", { class: "ac-ev " + tone }, L(t)), " ", el("span", { class: "ac-ht" }, h.release || h.title, h.reason ? el("small", { class: "muted" }, " · " + h.reason) : ""), el("small", { class: "muted ac-when" }, acAgo(h.date))); })) : ""],
+  [el("button", { type: "button", onclick: acClose }, L("Fermer"))]);
+}
+
+// --- Santé ------------------------------------------------------------------------------------------------------
+async function loadHealth() {
+  $("#hl-body").replaceChildren(el("p", { class: "muted" }, L("Chargement…")));
+  const [h, b, ix] = await Promise.all([api("/api/activity/health"), api("/api/activity/blocklist"), api("/api/activity/indexers")]);
+  const ko = h.services.filter((x) => !x.ok).length, warn = h.alerts.filter((a) => a.level === "error" || a.level === "warning").length;
+  $("#hl-sub").textContent = ko ? nt(ko, "{n} service ne répond pas", "{n} services ne répondent pas") : warn ? nt(warn, "{n} alerte", "{n} alertes") : L("Tout répond");
+  $('#nav [data-tab="health"] .n').textContent = ko + warn ? String(ko + warn) : "";
+  const card = (id, title, ...kids) => el("section", { class: "st-card", "aria-labelledby": id }, el("div", { class: "st-card-head" }, el("h3", { id }, title)), ...kids);
+  $("#hl-body").replaceChildren(
+    card("hl-svc", L("Services"), el("ul", { class: "ac-rows hl-svc" }, ...h.services.map((x) => el("li", { class: "ac-row" },
+      el("span", { class: "cx-dot " + (x.ok ? "ok" : "ko"), "aria-hidden": "true" }), el("b", {}, x.name),
+      el("span", { class: x.ok ? "muted" : "err" }, x.ok ? (x.version ? L`version ${x.version}` : L("répond")) : x.detail))))),
+    card("hl-al", L("Alertes"), h.alerts.length ? el("ul", { class: "ac-rows" }, ...h.alerts.map((a) => el("li", { class: "ac-row" },
+      el("span", { class: "ac-ev " + (a.level === "error" ? "err" : a.level === "warning" ? "warn" : "muted") }, a.service),
+      el("span", { class: "ac-rt" }, a.message), a.url && /^https:\/\//.test(a.url) ? el("a", { href: a.url, target: "_blank", rel: "noopener noreferrer", class: "small btn" }, L("Aide")) : "")))
+      : el("p", { class: "muted" }, L("Aucune alerte."))),
+    h.disks.length ? card("hl-dk", L("Disques"), el("ul", { class: "ac-rows" }, ...h.disks.map((dk) => el("li", { class: "ac-row hl-disk" }, el("b", {}, dk.path),
+      dk.total ? el("span", { class: "ac-bar " + (dk.free / dk.total < 0.1 ? "err" : "ok"), role: "img", "aria-label": L`${Math.round((1 - dk.free / dk.total) * 100)} % occupés` },
+        el("i", { style: `width:${Math.round((1 - dk.free / dk.total) * 100)}%` })) : el("span", {}),
+      el("span", { class: "muted" }, dk.total ? L`${size(dk.free)} libres sur ${size(dk.total)}` : L`${size(dk.free)} libres`))))) : "",
+    ix.set ? card("hl-ix", L("Indexeurs"), ix.items.length ? el("ul", { class: "ac-rows" }, ...ix.items.map((i) => {
+      const st = !i.enabled ? [L("désactivé"), "muted"] : i.disabled_till ? [L`en pause, ${acDay(i.disabled_till)}`, "warn"] : [L("actif"), "ok"];
+      return el("li", { class: "ac-row" }, el("span", { class: "ac-rt" }, el("b", {}, i.name), el("small", { class: "muted" }, [i.privacy === "private" ? L("privé") : i.privacy === "public" ? L("public") : i.privacy, i.protocol].filter(Boolean).join(" · "))),
+        el("span", { class: "ac-c-st " + st[1] }, st[0]),
+        el("button", { type: "button", class: "small", onclick: guard(async (e) => {
+          const btn = /** @type {HTMLButtonElement} */ (e.target); btn.disabled = true;
+          try { const r = await api(`/api/activity/indexers/${i.id}/test`, { method: "POST" }); toast(r.ok ? L`${i.name} répond` : `${i.name} : ${r.detail}`, r.ok); } finally { btn.disabled = false; }
+        }) }, L("Tester")));
+    })) : el("p", { class: "muted" }, L("Aucun indexeur dans Prowlarr."))) : "",
+    acSvcs().arr.length ? card("hl-bl", L("Liste noire"), b.items.length ? el("ul", { class: "ac-rows" }, ...b.items.map((x) => el("li", { class: "ac-row" },
+      el("span", { class: "ac-rt" }, el("b", {}, x.title), el("small", { class: "muted" }, [x.release, x.reason, x.by, acAgo(x.date)].filter(Boolean).join(" · "))),
+      el("button", { type: "button", class: "small", onclick: guard(async () => {
+        if (!await acConfirm(L`Retirer ${x.release || x.title} de la liste noire ?`, L("Cette sortie pourra être récupérée à nouveau."), L("Retirer"))) return;
+        await api(`/api/activity/blocklist/${encodeURIComponent(x.id)}`, { method: "DELETE" });
+        toast(L("Retirée de la liste noire"), true); await loadHealth();
+      }) }, L("Retirer")))))
+      : el("p", { class: "muted" }, L("Liste noire vide."))) : "");
+}
+$("#hl-reload").addEventListener("click", guard(loadHealth));
+guard(loadAcServices)();
+
+// --- Accès Claude (MCP) ------------------------------------------------------------------------------------------
+// Jeton du serveur MCP intégré : créé ici, montré une seule fois (avec l'adresse et la commande prêtes à copier),
+// gardé haché ; « Lecture seule » refuse toute écriture.
+const MCP = { fresh: "" };
+const mcpUrl = () => location.origin + "/mcp";
+async function mcpCopy(text) {
+  try { await navigator.clipboard.writeText(text); toast(L("Copié"), true); } catch { toast(L("Copie impossible : sélectionnez le texte"), false); }
+}
+function mcpLine(label, text) {
+  return el("div", { class: "mcp-line" }, el("span", { class: "muted" }, label),
+    el("div", { class: "mcp-copy" }, el("code", {}, text), el("button", { type: "button", class: "small", onclick: () => mcpCopy(text) }, L("Copier"))));
+}
+function mcpAccess(cur, onPick) {
+  const seg = el("div", { class: "seg", role: "group", "aria-label": L("Droits") },
+    ...[[false, L("Lecture seule")], [true, L("Lecture et actions")]].map(([v, t]) =>
+      el("button", { type: "button", "aria-pressed": String(cur === v), onclick: () => onPick(v) }, t)));
+  return el("div", { class: "mcp-line" }, el("span", { class: "muted" }, L("Droits")), seg);
+}
+async function loadMcp() {
+  const s = await api("/api/mcp"), b = $("#mcp-body");
+  $("#sum-mcp").textContent = s.set ? (s.write ? L("lecture et actions") : L("lecture seule")) : "";
+  if (!s.set) {
+    let write = true;
+    const draw = () => b.replaceChildren(
+      mcpAccess(write, (v) => { write = v; draw(); }),
+      el("div", { class: "bar" }, el("button", { type: "button", class: "primary", onclick: guard(async () => {
+        MCP.fresh = (await api("/api/mcp/token", { json: { write } })).token; await loadMcp();
+      }) }, L("Créer le jeton"))));
+    draw();
+    return;
+  }
+  const parts = [
+    mcpAccess(s.write, guard(async (v) => { await api("/api/mcp", { method: "PUT", json: { write: v } }); await loadMcp(); })),
+    el("div", { class: "mcp-line" }, el("span", { class: "muted" }, L("Jeton")),
+      el("span", {}, "pst_…" + s.hint, el("span", { class: "muted" }, " · " + L`créé ${ago(s.created)}` + (s.used ? " · " + L`utilisé ${ago(s.used)}` : " · " + L("jamais utilisé"))))),
+  ];
+  if (MCP.fresh) {
+    const t = MCP.fresh;
+    parts.push(el("div", { class: "mcp-fresh", role: "status" }, el("b", {}, L("Copiez-le maintenant : il ne sera plus affiché.")),
+      mcpLine(L("Jeton"), t),
+      mcpLine(L("Claude Code"), `claude mcp add --transport http postero ${mcpUrl()} --header "Authorization: Bearer ${t}"`),
+      mcpLine(L("claude.ai, connecteur personnalisé"), `${mcpUrl()}/${t}`)));
+  } else parts.push(mcpLine(L("Adresse"), mcpUrl()));
+  parts.push(el("div", { class: "bar" },
+    el("button", { type: "button", onclick: guard(async () => {
+      if (!confirm(L("Créer un nouveau jeton ? L'actuel cesse de marcher tout de suite."))) return;
+      MCP.fresh = (await api("/api/mcp/token", { json: { write: s.write } })).token; await loadMcp();
+    }) }, L("Nouveau jeton")),
+    el("button", { type: "button", class: "danger", onclick: guard(async () => {
+      if (!confirm(L("Révoquer le jeton ? Claude n'aura plus accès à Postero."))) return;
+      MCP.fresh = ""; await api("/api/mcp/token", { method: "DELETE" }); toast(L("Jeton révoqué"), true); await loadMcp();
+    }) }, L("Révoquer"))));
+  b.replaceChildren(...parts);
+}

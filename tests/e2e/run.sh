@@ -6,9 +6,10 @@ set -euo pipefail
 PY=${PYTHON:-python}
 TMP=$(mktemp -d)
 mkdir -p "$TMP/data" "$TMP/import"
-cleanup() { kill "${EMBY_PID:-}" "${APP_PID:-}" 2>/dev/null || true; rm -rf "$TMP"; }
+cleanup() { kill "${EMBY_PID:-}" "${APP_PID:-}" "${STACK_PID:-}" 2>/dev/null || true; rm -rf "$TMP"; }
 trap cleanup EXIT
 (cd tests/e2e && exec "$PY" -m uvicorn fake_emby:app --port 8196 --log-level warning) & EMBY_PID=$!
+"$PY" tests/e2e/fake_stack_srv.py & STACK_PID=$!
 DATA_DIR="$TMP/data" IMPORT_DIR="$TMP/import" "$PY" -m uvicorn app.main:app --port 8100 --log-level warning & APP_PID=$!
 for _ in $(seq 1 60); do curl -sf -o /dev/null http://127.0.0.1:8100/api/health && curl -sf -o /dev/null http://127.0.0.1:8196/emby/System/Info && break; sleep 0.5; done
 export E2E_USER=admin E2E_PW="mot de passe des essais"
@@ -20,6 +21,8 @@ curl -sf -X POST http://127.0.0.1:8100/api/scan "${H[@]}" -o /dev/null
 curl -sf -X PUT http://127.0.0.1:8100/api/settings "${H[@]}" -d '{"radarr_url":"http://127.0.0.1:8196","radarr_key":"essai"}' -o /dev/null
 curl -sf -X POST http://127.0.0.1:8100/api/tags/sync "${H[@]}" -o /dev/null
 for _ in $(seq 1 30); do curl -sf http://127.0.0.1:8100/api/tags "${H[@]}" | grep -q '"running":false' && break; sleep 0.5; done
+# Activité et Santé : Seerr, Prowlarr et Transmission de la fausse pile (fake_stack_srv.py)
+curl -sf -X PUT http://127.0.0.1:8100/api/settings "${H[@]}" -d '{"seerr_url":"http://127.0.0.1:5055","seerr_key":"k","prowlarr_url":"http://127.0.0.1:9696","prowlarr_key":"k","transmission_url":"http://127.0.0.1:9091"}' -o /dev/null
 # Journal : une pose de tag en lot, dépliable
 curl -sf -X POST http://127.0.0.1:8100/api/tags/apply "${H[@]}" -d '{"items":["100","101","102","103"],"label":"a-voir","add":true}' -o /dev/null
 # Fiche d'une série : fichiers analysés (deux saisons, un épisode trop gros) pour « Saisons et épisodes »

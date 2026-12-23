@@ -13,7 +13,7 @@ import httpx
 from fastapi import HTTPException, Request
 
 from . import config, db, fanart, i18n
-from .arr import Arr, Seerr
+from .arr import Arr, Prowlarr, Seerr
 from .errors import UserError
 from .emby import Emby
 from .plex import Plex
@@ -99,6 +99,19 @@ def make_seerr(cfg: dict | None = None) -> Seerr:
     """Client Seerr (Réglages › Connexions) : seconde source de la dispo en streaming."""
     cfg = cfg or config.load()
     return Seerr(cfg["seerr_url"], cfg["seerr_key"])
+
+
+def make_prowlarr(cfg: dict | None = None) -> Prowlarr:
+    """Client Prowlarr (Réglages › Connexions) : indexeurs et santé."""
+    cfg = cfg or config.load()
+    return Prowlarr(cfg["prowlarr_url"], cfg["prowlarr_key"])
+
+
+def make_transmission(cfg: dict | None = None):
+    """Client Transmission (Réglages › Connexions) : file de téléchargement, limites de partage."""
+    from .transmission import Transmission
+    cfg = cfg or config.load()
+    return Transmission(cfg["transmission_url"], cfg["transmission_user"], cfg["transmission_password"])
 
 
 def stream_sources(cfg: dict) -> list[tuple[str, object]]:

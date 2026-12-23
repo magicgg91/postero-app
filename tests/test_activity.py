@@ -1,0 +1,212 @@
+"""Activité (reprise d'arr-mcp) : file, historique, partage, calendrier, manquants, demandes, santé, liste noire,
+indexeurs, ajout, sorties, suivi, diagnostic, import manuel ; sur la fausse pile de services (fake_stack.py)."""
+import datetime as dt
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app import arr, config, conns, deps, journal, main, transmission
+from tests.fake_stack import KEY, Stack
+
+
+@pytest.fixture()
+def stack(monkeypatch):
+    s = Stack()
+    t = s.transport()
+
+    def make_arr(kind, cfg=None):
+        cfg = cfg or config.load()
+        i = conns.get(kind, cfg)
+        return arr.Arr(i["kind"], i["url"], i["key"], transport=t, name=i["name"])
+
+    monkeypatch.setattr(deps, "make_arr", make_arr)
+    monkeypatch.setattr(deps, "make_seerr", lambda cfg=None: arr.Seerr((cfg or config.load())["seerr_url"], KEY, transport=t))
+    monkeypatch.setattr(deps, "make_prowlarr", lambda cfg=None: arr.Prowlarr((cfg or config.load())["prowlarr_url"], KEY, transport=t))
+    monkeypatch.setattr(deps, "make_transmission", lambda cfg=None: transmission.Transmission(
+        (cfg or config.load())["transmission_url"], "u", "p", transport=t))
+    with TestClient(main.app) as client:
+        config.save({"radarr_url": "http://radarr:7878", "radarr_key": KEY, "sonarr_url": "http://sonarr:8989", "sonarr_key": KEY,
+                     "seerr_url": "http://seerr:5055", "seerr_key": KEY, "prowlarr_url": "http://prowlarr:9696",
+                     "prowlarr_key": KEY, "transmission_url": "http://transmission:9091", "transmission_user": "u",
+                     "transmission_password": "p"})
+        yield client, s
+        config.forget(["radarr_url", "radarr_key", "sonarr_url", "sonarr_key", "seerr_url", "seerr_key", "prowlarr_url",
+                       "prowlarr_key", "transmission_url", "transmission_user", "transmission_password"])
+
+
+def test_file_reunit_arr_et_transmission(stack):
+    client, s = stack
+    d = client.get("/api/activity/queue").json()
+    assert d["degraded"] == [] and d["client"] == {"name": "Transmission", "dir": "/downloads", "free": 243 << 30}
+    by = {i["title"]: i for i in d["items"]}
+    assert list(by)[0] == "Andor S02E03"  # import bloqué en tête
+    andor = by["Andor S02E03"]
+    assert andor["state"] == "blocked" and andor["messages"] == ["épisode non reconnu"] and andor["by"] == "Sonarr"
+    dune = by["Dune : Deuxième partie"]
+    assert (dune["state"], dune["progress"], dune["rate"], dune["eta"], dune["quality"]) == ("downloading", 0.72, 42 << 20, 480, "WEBDL-2160p")
+    assert by["Severance S02E05"]["state"] == "downloading"
+    alien = by["Alien Romulus (2024)"]  # importé, encore en partage : seul Transmission le suit
+    assert (alien["state"], alien["ratio"], alien["tracked"], alien["by"]) == ("seeding", 0.4, False, "Transmission")
+    assert by["Heat (1995)"]["state"] == "done"
+    # Pause d'un téléchargement, puis de tout ; reprise
+    assert client.post("/api/activity/queue/pause", json={"id": dune["id"]}).json()["ok"]
+    assert s.state["rpc"][-1] == ("torrent-stop", {"ids": ["aaaa1111"]})
+    client.post("/api/activity/queue/pause", json={})
+    assert s.state["rpc"][-1] == ("torrent-stop", {})
+    client.post("/api/activity/queue/pause", json={"resume": True})
+    assert s.state["rpc"][-1] == ("torrent-start", {})
+    # Retrait : par Sonarr (liste noire : une autre sortie est cherchée) ; torrent seul : par Transmission, fichiers compris
+    client.post("/api/activity/queue/remove", json={"id": andor["id"], "blocklist": True})
+    assert s.state["queue_removed"][-1] == ("sonarr", 602, {"removeFromClient": "true", "blocklist": "true", "skipRedownload": "false"})
+    client.post("/api/activity/queue/remove", json={"id": alien["id"]})
+    assert s.state["rpc"][-1] == ("torrent-remove", {"ids": ["dddd4444"], "delete-local-data": True})
+    assert client.post("/api/activity/queue/remove", json={"id": "radarr:999"}).status_code == 400
+    acts = [e["action"] for e in journal.feed(1) if e["kind"] == "activity"]
+    assert acts[:2] == ["remove", "remove"] and "pause" in acts
+
+
+def test_nettoyer_aperçu_puis_retrait(stack):
+    client, s = stack
+    s.state["transmission"]["torrents"][1]["error"], s.state["transmission"]["torrents"][1]["errorString"] = 3, "disque plein"
+    plan = client.get("/api/activity/queue/clean").json()["items"]
+    assert {(p["title"], p["state"]) for p in plan} == {("Severance S02E05", "failed"), ("Heat (1995)", "done")}
+    r = client.post("/api/activity/queue/clean").json()
+    assert sorted(r["removed"]) == ["Heat (1995)", "Severance S02E05"] and r["errors"] == []
+    assert ("sonarr", 601, {"removeFromClient": "true", "blocklist": "true", "skipRedownload": "false"}) in s.state["queue_removed"]
+
+
+def test_service_en_panne_nomme(stack, monkeypatch):
+    client, s = stack
+    real = s.handle
+
+    def down(req):
+        if req.url.host == "sonarr":
+            raise httpx.ConnectError("down")
+        return real(req)
+
+    monkeypatch.setattr(s, "handle", down)
+    d = client.get("/api/activity/queue").json()
+    assert d["degraded"] == [{"service": "Sonarr", "detail": "serveur injoignable"}]
+    assert any(i["title"] == "Dune : Deuxième partie" for i in d["items"])  # les autres répondent
+
+
+def test_historique_partage(stack):
+    client, s = stack
+    h = client.get("/api/activity/history").json()["items"]
+    assert [(x["title"], x["event"]) for x in h] == [("Heat", "imported"), ("The Bear S03E10", "imported"), ("Drive", "failed")]
+    assert h[2]["reason"] == "fichier corrompu"
+    sd = client.get("/api/activity/seed").json()
+    assert sd["private"] == 3 and sd["limits"]["ratio_on"] is False and sd["limits"]["dir"] == "/downloads"
+    r = client.put("/api/activity/seed", json={"ratio": 2, "idle": None}).json()
+    assert r["limits"]["ratio_on"] and r["limits"]["ratio"] == 2 and not r["limits"]["idle_on"]
+    assert client.put("/api/activity/seed", json={"ratio": 0}).status_code == 400
+
+
+def test_calendrier_manquants_recherche(stack):
+    client, s = stack
+    today = dt.date.today()
+    c = client.get(f"/api/activity/calendar?start={today - dt.timedelta(days=3)}&end={today + dt.timedelta(days=4)}").json()
+    got = {(i["title"], i["kind"]) for i in c["items"]}
+    assert {("Severance S02E05", "episode"), ("Andor S02E04", "episode"), ("Nosferatu", "physical")} <= got
+    assert client.get(f"/api/activity/calendar?start={today}&end={today + dt.timedelta(days=90)}").status_code == 400
+    assert client.get("/api/activity/calendar?start=x&end=y").status_code == 400
+    m = client.get("/api/activity/missing").json()
+    assert m["total"] == 5 and {"The Brutalist", "Severance S01E04"} <= {i["title"] for i in m["items"]}
+    sev = next(i for i in m["items"] if i["title"] == "Severance S01E04")
+    client.post("/api/activity/search", json={"instance": sev["instance"], "episode_ids": sev["episode_ids"]})
+    assert s.state["commands"][-1] == ("sonarr", {"name": "EpisodeSearch", "episodeIds": [103]})
+    client.post("/api/activity/search", json={"instance": "radarr", "arr_id": 3})
+    assert s.state["commands"][-1] == ("radarr", {"name": "MoviesSearch", "movieIds": [3]})
+    client.post("/api/activity/search", json={})  # tous les manquants, partout
+    assert s.state["commands"][-2:] == [("radarr", {"name": "MissingMoviesSearch"}), ("sonarr", {"name": "MissingEpisodeSearch"})]
+    assert client.post("/api/activity/search", json={"instance": "sonarr-9"}).status_code == 400
+
+
+def test_demandes_seerr(stack):
+    client, s = stack
+    d = client.get("/api/activity/requests").json()
+    assert [(r["title"], r["status"], r["by"]) for r in d["items"]] == [
+        ("Conclave", "pending", "Camille"), ("Silo", "pending", "Léo"), ("Heat", "completed", "Camille")]
+    assert d["items"][1]["seasons"] == [2] and d["items"][0]["year"] == 2024
+    client.post("/api/activity/requests/7", json={"action": "approve"})
+    client.post("/api/activity/requests/8", json={"action": "decline"})
+    client.post("/api/activity/requests/6", json={"action": "delete"})
+    assert [(r["id"], r["status"]) for r in s.state["seerr"]["requests"]] == [(7, 2), (8, 3)]
+    assert client.post("/api/activity/requests/7", json={"action": "x"}).status_code == 422
+
+
+def test_sante_liste_noire_indexeurs(stack):
+    client, s = stack
+    h = client.get("/api/activity/health").json()
+    assert {x["name"]: x["ok"] for x in h["services"]} == {"Radarr": True, "Sonarr": True, "Prowlarr": True, "Seerr": True, "Transmission": True}
+    assert next(x for x in h["services"] if x["name"] == "Transmission")["version"] == "4.0.6"
+    assert [a["message"] for a in h["alerts"]] == ["Indexeurs indisponibles : Tracker C", "Indexeur Tracker C en pause après des échecs"]
+    assert [d["path"] for d in h["disks"]] == ["/downloads", "/media"]
+    b = client.get("/api/activity/blocklist").json()["items"]
+    assert [(x["id"], x["title"], x["reason"]) for x in b] == [("radarr:71", "Drive", "fichier corrompu")]
+    client.delete("/api/activity/blocklist/radarr:71")
+    assert s.state["radarr"]["blocklist"] == []
+    ix = client.get("/api/activity/indexers").json()
+    assert [i["name"] for i in ix["items"] if i["disabled_till"]] == ["Tracker C"]
+    assert client.post("/api/activity/indexers/1/test").json() == {"ok": True}
+    assert client.post("/api/activity/indexers/3/test").json() == {"ok": False, "detail": "Délai dépassé"}
+
+
+def test_ajout_sorties_suivi_diagnostic(stack):
+    client, s = stack
+    lk = client.get("/api/activity/lookup?instance=radarr&term=conclave").json()
+    assert lk["items"][0]["title"] == "Conclave" and "raw" not in lk["items"][0]
+    assert lk["options"]["profiles"][0] == {"id": 1, "name": "HD-1080p"}
+    bad = {"instance": "radarr", "ref": 974576, "root": "/ailleurs", "profile": 1}
+    assert client.post("/api/activity/add", json=bad).status_code == 400  # dossier hors de la liste du service
+    r = client.post("/api/activity/add", json={**bad, "root": "/films"}).json()
+    added = s.state["added"][-1]
+    assert r["title"] == "Conclave" and added["rootFolderPath"] == "/films" and added["addOptions"]["searchForMovie"]
+    assert client.post("/api/activity/add", json={**bad, "root": "/films"}).status_code == 400  # déjà dans Radarr
+    rel = client.get("/api/activity/releases?instance=radarr&arr_id=1").json()
+    assert [x["rejected"] for x in rel["items"]] == [False, True] and rel["items"][1]["reasons"] == ["Qualité non voulue"]
+    client.post("/api/activity/grab", json={"instance": "radarr", "guid": "g-1", "indexer_id": 1, "title": rel["items"][0]["title"]})
+    assert s.state["grabbed"] == [("radarr", {"guid": "g-1", "indexerId": 1})]
+    client.post("/api/activity/monitor", json={"instance": "radarr", "arr_id": 3, "on": False})
+    assert s.state["radarr"]["items"][2]["monitored"] is False
+    d = client.get("/api/activity/diagnose?instance=radarr&arr_id=3").json()
+    assert d["title"] == "The Brutalist" and d["findings"][0]["text"].startswith("Non suivi")
+    d = client.get("/api/activity/diagnose?instance=radarr&arr_id=1").json()
+    assert any(f["text"].startswith("Dans la file : Dune") for f in d["findings"])
+    d = client.get("/api/activity/diagnose?instance=sonarr&arr_id=10").json()
+    assert any("2 épisodes suivis sans fichier" in f["text"] for f in d["findings"])
+    assert any("Tracker C" in f["text"] for f in d["findings"])  # alerte de Sonarr
+
+
+def test_import_manuel_guide(stack):
+    client, s = stack
+    qid = next(i["id"] for i in client.get("/api/activity/queue").json()["items"] if i["state"] == "blocked")
+    c = client.get(f"/api/activity/import?id={qid}").json()
+    f = c["files"][0]
+    assert (c["kind"], f["arr_id"], f["title"], f["rejections"]) == ("sonarr", 11, "Andor", ["Épisode non reconnu"])
+    assert "quality" not in f and [e["episode"] for e in c["episodes"] if e["season"] == 2] == [3, 4]
+    assert client.post("/api/activity/import", json={"id": qid, "files": [{"path": f["path"]}]}).status_code == 400  # épisode à choisir
+    assert client.post("/api/activity/import", json={"id": qid, "files": [{"path": "/etc/passwd", "episode_ids": [111]}]}).status_code == 400
+    r = client.post("/api/activity/import", json={"id": qid, "files": [{"path": f["path"], "arr_id": 11, "episode_ids": [111]}]}).json()
+    assert r == {"ok": True, "files": 1}
+    kind, cmd = s.state["commands"][-1]
+    assert kind == "sonarr" and cmd["name"] == "ManualImport" and cmd["files"][0]["episodeIds"] == [111]
+    assert cmd["files"][0]["quality"] == {"quality": {"id": 3, "name": "WEBDL-1080p"}}  # repris de Sonarr, pas de la page
+
+
+def test_connexions_prowlarr_transmission(stack):
+    client, s = stack
+    c = client.get("/api/connections").json()
+    assert c["prowlarr"] == {"set": True, "url": "http://prowlarr:9696"} | {k: v for k, v in c["prowlarr"].items() if k not in ("set", "url")}
+    assert c["transmission"]["user"] == "u" and "transmission_password" not in str(c)
+    st = client.get("/api/settings").json()
+    assert st["transmission_password_set"] and "transmission_password" not in st and st["prowlarr_key_set"]
+    t = client.post("/api/settings/test?part=transmission", json={}).json()
+    assert t["transmission"]["ok"] and t["transmission"]["detail"] == "Transmission 4.0.6"
+    t = client.post("/api/settings/test?part=prowlarr", json={}).json()
+    assert t["prowlarr"]["ok"] and "1.30.2" in t["prowlarr"]["detail"]
+    s.sid = "autre"  # nouvel identifiant de session : la réponse 409 le donne, la requête repart
+    assert client.post("/api/settings/test?part=transmission", json={}).json()["transmission"]["ok"]
+    client.post("/api/connections/transmission/forget")
+    assert config.load()["transmission_password"] == "" and not client.get("/api/connections").json()["transmission"]["set"]

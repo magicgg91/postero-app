@@ -37,9 +37,12 @@
     <button type="button" data-list="lib"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"></rect><rect x="14" y="3" width="7" height="9" rx="1"></rect><rect x="3" y="15" width="7" height="6" rx="1"></rect><rect x="14" y="15" width="7" height="6" rx="1"></rect></svg><span class="lbl">Médiathèque</span><span class="n"></span></button>
     <div id="nav-saved" class="nav-saved" hidden></div>
     <button type="button" data-tab="posters"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"></rect><path d="M5 16l4-4 3 3 3-3 4 4"></path><circle cx="10" cy="7.5" r="1.5"></circle></svg><span class="lbl">Affiches</span></button>
+    <!-- Activité et Santé (reprise d'arr-mcp, décisions du 22 décembre 2026) : montrées dès qu'un service les sert. -->
+    <button type="button" data-tab="activity" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"></path></svg><span class="lbl">Activité</span><span class="n"></span></button>
     <button type="button" data-tab="stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"></path></svg><span class="lbl">Statistiques</span></button>
     <button type="button" data-tab="history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg><span class="lbl">Journal</span></button>
     <hr class="nav-sep">
+    <button type="button" data-tab="health" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"></path></svg><span class="lbl">Santé</span><span class="n"></span></button>
     <button type="button" data-tab="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg><span class="lbl">Réglages</span></button>
   </nav>
   <button type="button" class="icon theme-toggle theme-m"><svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"></path></svg><svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></button>
@@ -96,6 +99,26 @@
       <input id="home-add-q" type="search" placeholder="Chercher" aria-label="Chercher une tuile" autocomplete="off">
       <div id="home-add-list" class="ha-list"></div>
     </aside>
+  </section>
+
+  <!-- Activité (maquettes queue et cal du 22 décembre 2026) : file de téléchargement, calendrier, manquants, demandes. -->
+  <section id="tab-activity" hidden>
+    <div class="home-head ac-head">
+      <div><h2 id="ac-title">Activité</h2><p id="ac-sub" class="muted" role="status"></p></div>
+      <div id="ac-act" class="ac-act"></div>
+    </div>
+    <div id="ac-tabs" class="seg ac-tabs" role="group" aria-label="Activité">
+      <button type="button" data-v="file" aria-pressed="true">File</button><button type="button" data-v="cal" aria-pressed="false">Calendrier</button><button type="button" data-v="missing" aria-pressed="false">Manquants</button><button type="button" data-v="requests" aria-pressed="false">Demandes</button>
+    </div>
+    <p id="ac-deg" class="ac-deg" role="alert" hidden></p>
+    <div id="ac-body" class="ac-body"></div>
+  </section>
+
+  <!-- Santé : services, alertes, disques, indexeurs (Prowlarr), liste noire. -->
+  <section id="tab-health" hidden>
+    <div class="home-head"><div><h2>Santé</h2><p id="hl-sub" class="muted" role="status"></p></div>
+      <div class="ac-act"><button type="button" id="hl-reload" class="small">Actualiser</button></div></div>
+    <div id="hl-body" class="hl-body"></div>
   </section>
 
   <!-- Tags Radarr et Sonarr (maquette du 22 décembre 2026) : chaque tag, son nombre de titres et leur taille. -->
@@ -306,8 +329,8 @@
       </label>
     </div>
     <div class="jg-bar">
-      <div id="jg-kind" class="seg" role="group" aria-label="Type"><button type="button" data-v="" aria-pressed="true">Tout</button><button type="button" data-v="poster" aria-pressed="false">Affiches</button><button type="button" data-v="tags" aria-pressed="false">Tags</button><button type="button" data-v="action" aria-pressed="false">Actions</button><button type="button" data-v="scan" aria-pressed="false">Scans</button><button type="button" data-v="settings" aria-pressed="false">Réglages</button></div>
-      <select id="jg-by" aria-label="Par"><option value="">Par : tous</option><option value="user">Par : vous</option><option value="scan">Par : scan auto</option><option value="api">Par : API</option></select>
+      <div id="jg-kind" class="seg" role="group" aria-label="Type"><button type="button" data-v="" aria-pressed="true">Tout</button><button type="button" data-v="poster" aria-pressed="false">Affiches</button><button type="button" data-v="tags" aria-pressed="false">Tags</button><button type="button" data-v="action" aria-pressed="false">Actions</button><button type="button" data-v="scan" aria-pressed="false">Scans</button><button type="button" data-v="activity" aria-pressed="false">Activité</button><button type="button" data-v="settings" aria-pressed="false">Réglages</button></div>
+      <select id="jg-by" aria-label="Par"><option value="">Par : tous</option><option value="user">Par : vous</option><option value="scan">Par : scan auto</option><option value="api">Par : API</option><option value="mcp">Par : Claude (MCP)</option></select>
       <select id="jg-days" aria-label="Période"><option value="7">7 jours</option><option value="30" selected>30 jours</option><option value="365">1 an</option></select>
     </div>
     <div id="jg-list" class="jg-list"></div>
@@ -327,6 +350,7 @@
         <button type="button" data-go="set-files"><span class="sm-ic" style="background:#f59e0b"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg></span><span class="sm-tx"><b>Fichiers et chemins</b><i id="sum-files"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-write"><span class="sm-ic" style="background:#ef4444"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path><path d="M13 7l4 4"></path></svg></span><span class="sm-tx"><b>Écriture</b><i id="sum-write"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-notify"><span class="sm-ic" style="background:#ec4899"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"></path><path d="M10 20a2 2 0 0 0 4 0"></path></svg></span><span class="sm-tx"><b>Notifications</b><i id="sum-notify"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <button type="button" data-go="set-mcp"><span class="sm-ic" style="background:#d4703c"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"></path></svg></span><span class="sm-tx"><b>Accès Claude (MCP)</b><i id="sum-mcp"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-look"><span class="sm-ic" style="background:#64748b"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"></path></svg></span><span class="sm-tx"><b>Apparence</b><i id="sum-look"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-models"><span class="sm-ic" style="background:#0d9488"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"></rect><path d="M8 15h8M8 18h5"></path><path d="M5 11l4-3 4 3 6-4"></path></svg></span><span class="sm-tx"><b>Modèles de style</b><i id="sum-models"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="account"><span class="sm-ic" style="background:#14b8a6"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg></span><span class="sm-tx"><b>Compte</b><i id="sum-account"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
@@ -348,6 +372,7 @@
         <button type="button" data-go="set-files">Fichiers et chemins</button>
         <button type="button" data-go="set-write">Écriture</button>
         <button type="button" data-go="set-notify">Notifications</button>
+        <button type="button" data-go="set-mcp">Accès Claude (MCP)</button>
         <button type="button" data-go="set-look">Apparence</button>
         <button type="button" data-go="set-models">Modèles de style</button>
         <button type="button" data-go="account">Compte</button>
@@ -390,7 +415,16 @@
               <div class="cx-f" data-svc="seerr">
           <label>Adresse de Seerr<input name="seerr_url" type="text" inputmode="url" placeholder="http://seerr:5055" autocomplete="off"></label>
           <label>Clé API de Seerr<input name="seerr_key" type="password" autocomplete="off"></label>
-          <p class="muted note-tight">Dans Seerr : Paramètres › Général › Clé API. Sert à la dispo en streaming quand TMDB n'est pas connecté ou ne répond pas.</p>
+          <p class="muted note-tight">Dans Seerr : Paramètres › Général › Clé API. Sert aux demandes (Activité), et à la dispo en streaming quand TMDB n'est pas connecté ou ne répond pas.</p>
+              </div>
+              <div class="cx-f" data-svc="prowlarr">
+          <label>Adresse de Prowlarr<input name="prowlarr_url" type="text" inputmode="url" placeholder="http://prowlarr:9696" autocomplete="off"></label>
+          <label>Clé API de Prowlarr<input name="prowlarr_key" type="password" autocomplete="off" placeholder="Settings › General › API Key"></label>
+              </div>
+              <div class="cx-f" data-svc="transmission">
+          <label>Adresse de Transmission<input name="transmission_url" type="text" inputmode="url" placeholder="http://transmission:9091" autocomplete="off"></label>
+          <label>Identifiant (facultatif)<input name="transmission_user" type="text" autocomplete="off"></label>
+          <label>Mot de passe (facultatif)<input name="transmission_password" type="password" autocomplete="off"></label>
               </div>
               <div class="cx-f" data-svc="tmdb">
           <label class="check cx-use"><input type="checkbox" name="tmdb_enabled" class="sw" role="switch"> <span>Chercher des affiches sur TMDB (coupé : la clé reste pour le streaming, l'onglet TMDB disparaît de la fiche)</span></label>
@@ -529,6 +563,12 @@
         <h3>Tags</h3>
         <div class="tags-head"><p id="tags-sub" class="muted"></p><button type="button" id="tags-sync">Relire</button></div>
         <div id="tags-body" class="tags-body"></div>
+      </section>
+      <!-- Accès Claude (MCP) : jeton du serveur MCP intégré (/mcp), montré une seule fois, gardé haché, révocable. -->
+      <section class="set-card" id="set-mcp">
+        <h3>Accès Claude (MCP)</h3>
+        <p class="muted set-desc">Claude lit la file, le calendrier, les demandes, la santé et la médiathèque. Chaque action lui est d'abord décrite, puis confirmée, et va au journal.</p>
+        <div id="mcp-body" class="mcp-body"></div>
       </section>
       <section class="set-card" id="set-look">
         <h3>Apparence</h3>
@@ -839,6 +879,7 @@
   <div class="mf-blocks">
     <section class="mf-card" aria-labelledby="mf-tags-h" id="mf-tagbox" hidden><h3 id="mf-tags-h">Tags</h3><div id="mf-taglist" class="mf-taglist"></div>
       <form id="mf-tagadd" class="mf-tagadd"><input id="mf-tagin" list="tag-names" aria-label="Tag à ajouter" placeholder="Ajouter un tag" autocomplete="off" maxlength="40"><button type="submit">Ajouter</button></form></section>
+    <section class="mf-card" aria-labelledby="mf-dl-h" id="mf-dl" hidden><h3 id="mf-dl-h">Téléchargement</h3><div id="mf-dl-b" class="mf-dl-b"></div></section>
     <section class="mf-card" aria-labelledby="mf-poster-h"><h3 id="mf-poster-h">Affiche</h3><div id="mf-state"></div><div id="mf-seasons" hidden></div></section>
     <section class="mf-card" aria-labelledby="mf-hist-h"><h3 id="mf-hist-h">Historique</h3><ul id="mf-hist" class="mf-hist"></ul></section>
   </div>
@@ -893,6 +934,14 @@
   <div id="del-rows" class="del-rows"></div>
   <div id="del-skip" class="del-skip"></div>
   <div class="del-bt"><button type="button" id="del-cancel">Annuler</button><button type="button" id="del-go" class="danger-fill" disabled>Supprimer</button></div>
+</dialog>
+<!-- Activité : une fenêtre pour chaque action (retrait, import manuel, sorties, ajout, partage, diagnostic). -->
+<dialog id="ac-dlg" class="del-dlg ac-dlg" aria-labelledby="ac-dlg-title">
+  <div class="ac-dlg-head"><h2 id="ac-dlg-title"></h2>
+    <button type="button" class="icon-btn" id="ac-dlg-close" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+  <p id="ac-dlg-sub" class="muted del-sub"></p>
+  <div id="ac-dlg-body" class="ac-dlg-body"></div>
+  <div id="ac-dlg-bt" class="del-bt"></div>
 </dialog>
 <!-- Nom d'un modèle : nouveau, renommer, dupliquer. -->
 <dialog id="name-dlg" aria-labelledby="nd-title">

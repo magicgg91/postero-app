@@ -68,11 +68,15 @@ def put_settings(patch: dict):
 
 
 # Réglages › Connexions : un service par ligne, testé seul ; « Tout tester » passe sur ceux qui sont renseignés.
-CONN = ("emby", "radarr", "sonarr", "seerr", "tmdb", "fanart", "tpdb")
+CONN = ("emby", "radarr", "sonarr", "seerr", "prowlarr", "transmission", "tmdb", "fanart", "tpdb")
 FORGET = {"radarr": ("radarr_url", "radarr_key"), "sonarr": ("sonarr_url", "sonarr_key"), "seerr": ("seerr_url", "seerr_key"),
+          "prowlarr": ("prowlarr_url", "prowlarr_key"),
+          "transmission": ("transmission_url", "transmission_user", "transmission_password"),
           "tmdb": ("tmdb_key",), "fanart": ("fanart_key",)}
 TYPED = ("emby_url", "emby_key", "tmdb_key", "fanart_key", "radarr_url", "radarr_key", "sonarr_url", "sonarr_key",
-         "seerr_url", "seerr_key")
+         "seerr_url", "seerr_key", "prowlarr_url", "prowlarr_key", "transmission_url", "transmission_user",
+         "transmission_password")
+URLS = ("radarr_url", "sonarr_url", "seerr_url", "prowlarr_url", "transmission_url")
 
 
 def _typed(cfg: dict, typed: dict | None) -> dict:
@@ -83,11 +87,11 @@ def _typed(cfg: dict, typed: dict | None) -> dict:
         if k not in TYPED or v is None:
             continue
         v = str(v).strip()
-        if k.endswith("_key"):
+        if k.endswith(("_key", "_password")):
             if v:
                 cfg[k] = v
         else:
-            cfg[k] = config.arr_url(v) if k in ("radarr_url", "sonarr_url", "seerr_url") else v.rstrip("/")
+            cfg[k] = config.arr_url(v) if k in URLS else v.rstrip("/") if k.endswith("_url") else v
     return cfg
 
 
@@ -127,7 +131,8 @@ def _test_arr(k: str, cfg: dict, make=None, raw_url: str | None = None) -> dict:
         if make is not None:
             info = make().ping()
         else:
-            info = (deps.make_seerr(cfg) if k == "seerr" else deps.make_arr(k, cfg)).ping()
+            info = (deps.make_seerr(cfg) if k == "seerr" else deps.make_prowlarr(cfg) if k == "prowlarr"
+                    else deps.make_arr(k, cfg)).ping()
         return {"ok": True, "detail": f"{info['name']} {info['version']}".strip()}
     except (ValueError, httpx.HTTPError) as e:
         detail = _why(e)
@@ -153,6 +158,16 @@ def _test_server(kind: str, url: str, key: str) -> dict:
             raise UserError(tr("Ce serveur est un {found}, pas un {name}", found=config.SERVERS[found][0], name=name))
         info = srv.ping()
         return {"ok": True, "detail": f"{info.get('ServerName', name)} {info.get('Version', '')}".strip()}
+    except (ValueError, httpx.HTTPError) as e:
+        return {"ok": False, "detail": _why(e)}
+
+
+def _test_transmission(cfg: dict) -> dict:
+    if not cfg["transmission_url"]:
+        return {"ok": False, "detail": tr("adresse à renseigner")}
+    try:
+        info = deps.make_transmission(cfg).ping()
+        return {"ok": True, "detail": f"{info['name']} {info['version']}".strip()}
     except (ValueError, httpx.HTTPError) as e:
         return {"ok": False, "detail": _why(e)}
 
@@ -201,8 +216,10 @@ def test_settings(part: str = "", kind: str = "", typed: dict | None = Body(None
             out["fanart"] = _test_key(deps.make_fanart, cfg)
     if part == "tpdb":  # jamais par « Tout tester » : une requête sur clic seulement (accord du 23 décembre 2026)
         out["tpdb"] = _test_tpdb(cfg)
-    if part in ("", "arr", "seerr", *SERVICES):
-        for k in [part] if part in NAMES else [*SERVICES, "seerr"] if part == "" else SERVICES:
+    if part == "transmission" or (part == "" and cfg["transmission_url"]):
+        out["transmission"] = _test_transmission(cfg)
+    if part in ("", "arr", "seerr", "prowlarr", *SERVICES):
+        for k in [part] if part in NAMES else [*SERVICES, "seerr", "prowlarr"] if part == "" else SERVICES:
             if not (cfg[k + "_url"] or cfg[k + "_key"]):
                 if part:
                     out[k] = {"ok": False, "detail": tr("adresse et clé à renseigner")}
@@ -266,6 +283,9 @@ def connections():
                                "url": i["url"], "read": sc.get("at") if sc.get("at") and not sc.get("error") else None,
                                "count": sc.get("count") or 0, "error": sc.get("error"), "last": last.get(i["id"])})
     out["seerr"] = {"set": bool(cfg["seerr_url"] and cfg["seerr_key"]), "url": cfg["seerr_url"]}
+    out["prowlarr"] = {"set": bool(cfg["prowlarr_url"] and cfg["prowlarr_key"]), "url": cfg["prowlarr_url"]}
+    out["transmission"] = {"set": bool(cfg["transmission_url"]), "url": cfg["transmission_url"],
+                           "user": cfg["transmission_user"]}
     for k in CONN:
         if k in out:
             out[k]["last"] = last.get(k)
