@@ -126,6 +126,7 @@ function setTab(tab) {
   if (tab === "activity") setAcSub(AC.sub);
   if (tab === "search") rqShow();
   if (tab === "collections") guard(clShow)(null);
+  if (tab === "reco") guard(rcShow)();
   if (tab === "health") guard(loadHealth)();
   if (tab === "settings") { openSub(wide.matches ? pcPart : null, false); guard(loadSettings)(); guard(loadAbout)(); }
   if (tab === "import") guard(loadImportInfo)();
@@ -4370,6 +4371,7 @@ function renderMenuCounts(h) {
   const total = (h.types.Movie || 0) + (h.types.Series || 0);
   $('#nav [data-list="lib"] .n').textContent = total ? fmt(total) : "";
   $('#nav [data-tab="collections"]').hidden = !h.types.BoxSet;
+  $('#nav [data-tab="reco"]').hidden = !h.score;
   // Tags : l'entrée n'apparaît qu'avec Radarr ou Sonarr ; le nombre est celui des titres sans aucun tag.
 }
 async function refreshMenuCounts() { renderMenuCounts(await api("/api/home")); }
@@ -4483,7 +4485,7 @@ function homeScoreReco(sc) {
   return el("section", { class: "h-card", "aria-labelledby": "h-scr" }, el("h3", { id: "h-scr" }, L("À améliorer"),
     " ", el("span", { class: "muted" }, nt(sc.to_improve, "{n} titre", "{n} titres"))),
     rows.length ? el("ul", { class: "h-libs" }, ...rows.map(([k, n]) => el("li", {},
-      el("button", { type: "button", class: "link", onclick: () => goList("", "all", false, { reco: [k] }) }, RECO_NAMES[k] || k),
+      el("button", { type: "button", class: "link", onclick: () => rcOpen(k) }, RECO_NAMES[k] || k),
       el("span", { class: "muted" }, fmt(n))))) : el("p", { class: "muted" }, L("Aucune recommandation.")));
 }
 function homeScoreList(title, rows, id) {
@@ -6949,6 +6951,72 @@ const rqAge = (a) => a == null ? "—" : a < 1 ? L("aujourd'hui") : a < 365 ? L`
 function rqPress(box, v) {
   box.querySelectorAll("button[data-v]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
 }
+// --- Recommandations (retour du 23/12 : « il manque une page dédiée ») --------------------------------------------
+// Sous-menu de Statistiques : chaque titre à améliorer, son score et ses recommandations, la plus urgente d'abord ;
+// recherche, type de recommandation, films ou séries, tri. Une ligne ouvre la fiche du titre.
+const RC = { q: "", type: "", kind: "all", sort: "prio", data: null };
+const RC_SORTS = [["prio", "Priorité"], ["score", "Score (bas d'abord)"], ["size", "Taille"], ["alpha", "Titre (A → Z)"]];
+function rcOpen(type = "") { RC.type = type; setTab("reco"); }
+function rcRows() {
+  const q = fold(RC.q.trim());
+  const rows = RC.data.items.filter((i) => (!q || fold(i.name).includes(q))
+    && (RC.kind === "all" || i.type === RC.kind) && (!RC.type || i.recs.some((r) => r.type === RC.type)));
+  const by = { score: (a, b) => (a.score ?? 101) - (b.score ?? 101), size: (a, b) => (b.size || 0) - (a.size || 0),
+    alpha: (a, b) => a.name.localeCompare(b.name, LOCALE) }[RC.sort];
+  return by ? rows.sort(by) : rows;
+}
+function rcDraw() {
+  const rows = rcRows(), all = RC.data.items.length, box = $("#rc-list");
+  $("#rc-count").textContent = rows.length === all ? "" : L`${fmt(rows.length)} sur ${fmt(all)}`;
+  for (const b of document.querySelectorAll("#rc-types button")) b.setAttribute("aria-pressed", String(b.dataset.v === RC.type));
+  if (!rows.length) { box.replaceChildren(el("p", { class: "muted" }, all ? L("Aucun titre ne correspond.") : L("Aucune recommandation."))); return; }
+  const shown = rows.slice(0, 300);
+  box.replaceChildren(el("ul", { class: "rc-list" }, ...shown.map((i) => el("li", {},
+    el("button", { type: "button", class: "rc-row", onclick: () => openMedia(i.id) },
+      el("img", { loading: "lazy", alt: "", src: `/api/emby-image/${i.id}?w=120`, onerror: (e) => { e.target.replaceWith(el("span", { class: "r-noimg", "aria-hidden": "true" })); } }),
+      el("span", { class: "rc-main" },
+        el("span", { class: "rc-h" }, el("b", {}, i.name), el("span", { class: "muted" },
+          [i.year, KIND[i.type] ? KIND[i.type][0].toUpperCase() + KIND[i.type].slice(1) : "", i.size ? size(i.size) : ""].filter(Boolean).join(" · "))),
+        el("ul", { class: "rc-recs" }, ...i.recs.map((r) => el("li", { class: r.sev > 1 ? "hi" : "" },
+          el("span", { class: "rc-k" }, RECO_NAMES[r.type] || r.type), el("span", {}, r.text))))),
+      i.score != null ? scorePill(i.score, "qs-t") : "")))),
+    rows.length > shown.length ? el("p", { class: "muted rc-more" }, L`${fmt(shown.length)} premiers titres sur ${fmt(rows.length)} : affinez avec la recherche ou les filtres.`) : "");
+}
+async function rcShow() {
+  const body = $("#rc-body");
+  body.setAttribute("aria-busy", "true");
+  try { RC.data = await api("/api/recommendations"); } finally { body.removeAttribute("aria-busy"); }
+  const d = RC.data;
+  if (!d.enabled) {
+    body.replaceChildren(el("div", { class: "cl-top" }, el("h2", {}, L("Recommandations"))),
+      el("p", { class: "muted" }, L("Le score de qualité est coupé (Réglages › Score).")));
+    return;
+  }
+  const kinds = el("div", { id: "rc-kind", class: "seg", role: "group", "aria-label": L("Type") },
+    ...[["all", L("Tout")], ["Movie", L("Films")], ["Series", L("Séries")]].map(([v, t]) => el("button", { type: "button", "data-v": v,
+      "aria-pressed": String(v === RC.kind), onclick: (e) => {
+        e.currentTarget.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget)));
+        RC.kind = v; rcDraw(); } }, t)));
+  const types = el("div", { id: "rc-types", class: "rc-types", role: "group", "aria-label": L("Recommandation") },
+    ...Object.entries(d.counts).filter(([, n]) => n).map(([k, n]) => el("button", { type: "button", class: "ac-fb", "data-v": k,
+      "aria-pressed": String(RC.type === k), onclick: () => { RC.type = RC.type === k ? "" : k; rcDraw(); } },
+    RECO_NAMES[k] || k, " ", el("span", { class: "n" }, fmt(n)))));
+  body.replaceChildren(
+    el("div", { class: "cl-top" },
+      el("h2", {}, L("Recommandations"), " ", el("span", { class: "n" }, fmt(d.total))),
+      el("label", { class: "search" }, el("span", { class: "rc-ico", "aria-hidden": "true" }),
+        el("input", { id: "rc-q", type: "search", placeholder: L("Rechercher un titre"), "aria-label": L("Rechercher un titre"), value: RC.q,
+          oninput: (e) => { RC.q = e.target.value; rcDraw(); } }))),
+    el("div", { class: "cl-bar" }, kinds, types,
+      el("select", { id: "rc-sort", "aria-label": L("Trier"), onchange: (e) => { RC.sort = e.target.value; rcDraw(); } },
+        ...RC_SORTS.map(([v, t]) => el("option", { value: v, selected: v === RC.sort }, L(t)))),
+      el("span", { id: "rc-count", class: "muted" })),
+    el("div", { id: "rc-list" }));
+  const ico = document.createElement("template");
+  ico.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>';
+  $("#rc-body .rc-ico").replaceWith(ico.content.firstChild);
+  rcDraw();
+}
 // --- Collections (maquette 8 validée le 23 décembre 2026) ---------------------------------------------------------
 // Sous-menu de Médiathèque : la liste des collections, puis une collection avec ses titres par année (comme Emby ou
 // Seerr), « × » pour en retirer un, « Ajouter un titre ». Chaque changement passe par l'API du serveur, la liste d'avant
@@ -6966,16 +7034,77 @@ function clPoster(src, letter, extra = null) {
 }
 const kindYear = (it) => [KIND[it.type] ? KIND[it.type][0].toUpperCase() + KIND[it.type].slice(1) : "", it.year].filter(Boolean).join(" · ");
 const clKinds = (k) => k.length === 2 ? L("Films et séries") : k[0] === "Series" ? L("Séries") : k[0] === "Movie" ? L("Films") : "";
-async function clList() {
-  const d = await api("/api/collections");
-  $("#cl-body").replaceChildren(
-    el("div", { class: "home-head cl-h" }, el("div", {}, el("h2", {}, L("Collections"), " ", el("span", { class: "n" }, fmt(d.total))),
-      el("p", { class: "muted" }, L`Films et séries rassemblés, comme dans ${SRV}`))),
-    d.items.length ? el("div", { class: "cl-grid" }, ...d.items.map((c) => el("div", { class: "cl-t" },
-      el("button", { type: "button", class: "cl-open", onclick: () => guard(clShow)(c.id) },
+// Liste comme la Médiathèque (retour du 23/12) : recherche (nom de la collection ou d'un de ses titres), Grille ou
+// Tableau, type, sans affiche, tri ; pas d'infos techniques. Filtres appliqués dans la page, sans nouvelle requête.
+Object.assign(CL, { q: "", kind: "all", bare: false, sort: "alpha", data: null,
+  view: localStorage.getItem("postero.cl-view") === "table" ? "table" : "grid" });
+const fold = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const CL_SORTS = [["alpha", "Titre (A → Z)"], ["count", "Plus de titres"], ["year", "Année (récentes)"], ["added", "Ajout récent"]];
+const clYears = (c) => !c.years ? "" : c.years[0] === c.years[1] ? String(c.years[0]) : `${c.years[0]} – ${c.years[1]}`;
+const clMeta = (c) => c.count == null ? L`${SRV} ne répond pas` : [clKinds(c.kinds) || L("Vide"), clYears(c)].filter(Boolean).join(" · ");
+function clRows() {
+  const q = fold(CL.q.trim());
+  const ok = (c) => (!q || fold(c.title).includes(q) || (c.names || []).some((n) => fold(n).includes(q)))
+    && (CL.kind === "all" || (CL.kind === "mixed" ? c.kinds.length === 2 : c.kinds.length === 1 && c.kinds[0] === CL.kind))
+    && (!CL.bare || !c.poster);
+  const by = { count: (a, b) => (b.count || 0) - (a.count || 0), year: (a, b) => (b.years?.[1] || 0) - (a.years?.[1] || 0),
+    added: (a, b) => String(b.added).localeCompare(String(a.added)) }[CL.sort];
+  const rows = CL.data.items.filter(ok);
+  return by ? rows.sort((a, b) => by(a, b) || a.title.localeCompare(b.title, LOCALE)) : rows;
+}
+function clDraw() {
+  const rows = clRows(), all = CL.data.items.length, box = $("#cl-list");
+  $("#cl-count").textContent = rows.length === all ? "" : L`${fmt(rows.length)} sur ${fmt(all)}`;
+  const open = (c) => () => guard(clShow)(c.id);
+  if (!rows.length) { box.replaceChildren(el("p", { class: "muted" }, all ? L("Aucune collection ne correspond.") : L("Aucune collection."))); return; }
+  if (CL.view === "grid") {
+    box.replaceChildren(el("div", { class: "cl-grid" }, ...rows.map((c) => el("div", { class: "cl-t" },
+      el("button", { type: "button", class: "cl-open", onclick: open(c) },
         clPoster(`/api/emby-image/${c.id}?w=300`, c.title, c.count != null ? el("span", { class: "cl-n" }, fmt(c.count)) : ""), el("b", {}, c.title)),
-      el("small", {}, c.count == null ? L`${SRV} ne répond pas` : clKinds(c.kinds) || L("Vide")))))
-      : el("p", { class: "muted" }, L("Aucune collection.")));
+      el("small", {}, clMeta(c))))));
+    return;
+  }
+  const th = (t, cls) => el("th", { scope: "col", class: cls }, t);
+  box.replaceChildren(el("div", { class: "ltable cl-table" }, el("table", {},
+    el("caption", { class: "sr-only" }, L("Collections")),
+    el("thead", {}, el("tr", {}, th(L("Titre"), "c-title"), th(L("Type"), "c-type"), th(L("Titres"), "c-n"),
+      th(L("Années"), "c-years"), th(L("Affiche"), "c-poster"))),
+    el("tbody", {}, ...rows.map((c) => el("tr", { "data-id": c.id },
+      el("td", { class: "c-title" }, el("button", { type: "button", class: "r-open", onclick: open(c) },
+        el("img", { loading: "lazy", alt: "", src: `/api/emby-image/${c.id}?w=120`, onerror: (e) => { e.target.replaceWith(el("span", { class: "r-noimg", "aria-hidden": "true" })); } }),
+        el("span", { class: "r-t" }, el("b", {}, c.title),
+          el("span", { class: "r-meta" }, [c.count != null ? nt(c.count, "{n} titre", "{n} titres") : "", clMeta(c)].filter(Boolean).join(" · "))))),
+      el("td", { class: "c-type" }, c.count == null ? "—" : clKinds(c.kinds) || L("Vide")),
+      el("td", { class: "c-n" }, c.count == null ? "—" : fmt(c.count)),
+      el("td", { class: "c-years" }, clYears(c) || "—"),
+      el("td", { class: "c-poster" }, c.poster ? el("span", { class: "ps ps-done" }, L("posée")) : el("span", { class: "ps ps-miss" }, L("manquante")))))))));
+}
+async function clList() {
+  CL.data = await api("/api/collections");
+  const seg = (id, label, cur, opts, set) => el("div", { id, class: "seg" + (id === "cl-view" ? " view-seg" : ""), role: "group", "aria-label": label },
+    ...opts.map(([v, t, icon]) => el("button", { type: "button", "data-v": v, "aria-pressed": String(v === cur), "aria-label": icon ? t : null,
+      onclick: (e) => { const g = e.currentTarget.parentElement;
+        g.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget))); set(v); clDraw(); } },
+    icon ? icon() : "", icon ? el("span", { class: "lbl" }, t) : t)));
+  const ico = (html) => () => { const t = document.createElement("template"); t.innerHTML = html; return t.content.firstChild; };
+  const inp = el("input", { id: "cl-q", type: "search", placeholder: L("Rechercher une collection"), "aria-label": L("Rechercher une collection"), value: CL.q,
+    oninput: (e) => { CL.q = e.target.value; clDraw(); } });
+  const sort = el("select", { id: "cl-sort", "aria-label": L("Trier"), onchange: (e) => { CL.sort = e.target.value; clDraw(); } },
+    ...CL_SORTS.map(([v, t]) => el("option", { value: v, selected: v === CL.sort }, L(t))));
+  const bare = el("button", { type: "button", class: "ac-fb", "aria-pressed": String(CL.bare),
+    onclick: (e) => { CL.bare = !CL.bare; e.currentTarget.setAttribute("aria-pressed", String(CL.bare)); clDraw(); } }, L("Sans affiche"));
+  $("#cl-body").replaceChildren(
+    el("div", { class: "cl-top" },
+      el("h2", {}, L("Collections"), " ", el("span", { class: "n" }, fmt(CL.data.total))),
+      el("label", { class: "search" }, ico('<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>')(), inp),
+      seg("cl-view", L("Vue"), CL.view, [["grid", L("Grille"), ico('<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"></rect></svg>')],
+        ["table", L("Tableau"), ico('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>')]],
+      (v) => { CL.view = v; localStorage.setItem("postero.cl-view", v); })),
+    el("div", { class: "cl-bar" },
+      seg("cl-kind", L("Type"), CL.kind, [["all", L("Tout")], ["Movie", L("Films")], ["Series", L("Séries")], ["mixed", L("Films et séries")]], (v) => { CL.kind = v; }),
+      bare, sort, el("span", { id: "cl-count", class: "muted" })),
+    el("div", { id: "cl-list" }));
+  clDraw();
 }
 async function clOne(id) {
   const d = await api(`/api/collections/${encodeURIComponent(id)}`);

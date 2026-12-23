@@ -3205,6 +3205,10 @@ def test_score_filtres_fiche_accueil_statistiques(env):
     assert [x["id"] for x in h["lowest"]] == ["20", "10"] and h["to_improve"] == 1 and h["reco"]["quality"] == 1
     ring = client.get("/api/stats?by=count").json()["rings"]["level"]
     assert [(r["key"], r["value"]) for r in ring] == [("5", 1), ("2", 1)]
+    # Page Recommandations : seulement les titres à améliorer, leurs textes, le nombre par type
+    rc = client.get("/api/recommendations").json()
+    assert rc["enabled"] and rc["total"] == 1 and [i["id"] for i in rc["items"]] == ["20"] and rc["counts"]["quality"] == 1
+    assert rc["items"][0]["score"] == 23 and any("française" in r["text"] for r in rc["items"][0]["recs"])
     # Claude (MCP) lit la même médiathèque : fiche technique, score, filtres, fiche d'un titre, statistiques
     from app import mcp
     from app.errors import UserError
@@ -3231,6 +3235,7 @@ def test_score_filtres_fiche_accueil_statistiques(env):
     assert client.get("/api/items?status=all").json()["file_counts"]["reco"] == {"quality": 1, "none": 1}
     assert client.put("/api/settings", json={"score_enabled": False}).status_code == 200
     assert client.get("/api/items/20").json()["score"] is None and client.get("/api/home").json()["score"] is None
+    assert client.get("/api/recommendations").json() == {"enabled": False, "items": [], "counts": {}, "total": 0}
     assert client.get("/api/items?status=all").json()["file_counts"]["score"] == {}
 
 
@@ -3264,7 +3269,8 @@ def test_collections_page(env, monkeypatch):
     collections.forget()
     monkeypatch.setattr(deps, "make_tmdb", lambda cfg=None: Tmdb("k", transport=httpx.MockTransport(lambda req: httpx.Response(503))))
     r = client.get("/api/collections").json()
-    assert r["items"] == [{"id": "90", "title": "Dune - Saga", "count": 0, "kinds": []}]
+    assert r["items"] == [{"id": "90", "title": "Dune - Saga", "count": 0, "kinds": [], "years": None,
+                           "added": r["items"][0]["added"], "poster": r["items"][0]["poster"], "names": []}]
     # Candidats : films et séries pas encore dans la collection, avec une recherche
     assert [i["id"] for i in client.get("/api/collections/90/candidates").json()["items"]] == ["10", "20"]
     assert [i["id"] for i in client.get("/api/collections/90/candidates?q=dun").json()["items"]] == ["10"]
@@ -3273,7 +3279,8 @@ def test_collections_page(env, monkeypatch):
     assert calls["coll"][-1] == ("POST", "90", ["10", "20"])
     d = client.get("/api/collections/90").json()
     assert [i["id"] for i in d["items"]] == ["10", "20"] and d["editable"] and d["missing"] == []  # TMDB ne répond pas
-    assert client.get("/api/collections").json()["items"][0]["count"] == 2
+    c = client.get("/api/collections").json()["items"][0]
+    assert c["count"] == 2 and len(c["names"]) == 2 and c["years"] and c["years"][0] <= c["years"][1]
     assert client.post("/api/collections/90/items", json={"remove": ["20"]}).json()["changed"] == 1
     assert calls["coll"][-1] == ("DELETE", "90", ["20"])
     assert client.post("/api/collections/90/items", json={"remove": ["20"]}).json()["changed"] == 0  # déjà retiré

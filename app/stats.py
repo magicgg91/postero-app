@@ -611,6 +611,29 @@ def score_summary(rows: list[dict], cfg: dict) -> dict | None:
             "levels": {lv: sum(1 for r in scored if r["level"] == lv) for lv in ORDER["level"]}}
 
 
+def recommendations(cfg: dict | None = None) -> dict:
+    """Page Recommandations (retour du 23/12) : chaque film ou série qui a au moins une recommandation, avec son score
+    et les textes (langue de la requête), la plus urgente d'abord ; et le nombre de titres par type."""
+    cfg = cfg or config.load()
+    if not cfg.get("score_enabled", True):
+        return {"enabled": False, "items": [], "counts": {}, "total": 0}
+    rank = lambda r: (r["prio"], score.TYPE_RANK[r["type"]], r["sev"])  # noqa: E731
+    items = []
+    for r in titles(cfg):
+        sc = r.get("quality")
+        if not sc or not sc.get("recs"):
+            continue
+        recs = sorted(sc["recs"], key=rank, reverse=True)
+        items.append({"id": r["id"], "name": r["name"], "year": r["year"], "type": r["type"], "score": sc["score"],
+                      "level": sc["level"], "size": r["size"], "prio": max(x["prio"] for x in recs),
+                      "sev": max(x["sev"] for x in recs),
+                      "recs": [{"rule": x["id"], "type": x["type"], "sev": x["sev"], "text": score.text(x),
+                                "seasons": x.get("seasons")} for x in recs]})
+    items.sort(key=lambda i: (-i["prio"], -i["sev"], i["score"] if i["score"] is not None else 101, i["name"].casefold()))
+    counts = Counter(t for i in items for t in {x["type"] for x in i["recs"]})
+    return {"enabled": True, "items": items, "total": len(items), "counts": {t: counts[t] for t in score.TYPES}}
+
+
 def title_score(it: dict, cfg: dict) -> dict | None:
     """Score d'un film ou d'une série pour sa fiche : total, niveau, parties, saisons et recommandations (textes dans
     la langue de la requête). None : score coupé, ou rien de connu sur ses fichiers."""

@@ -44,6 +44,7 @@
     <!-- Activité et Santé (reprise d'arr-mcp, décisions du 22 décembre 2026) : montrées dès qu'un service les sert. -->
     <button type="button" data-tab="activity" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"></path></svg><span class="lbl">Activité</span><span class="n"></span></button>
     <button type="button" data-tab="stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"></path></svg><span class="lbl">Statistiques</span></button>
+    <button type="button" data-tab="reco" class="nav-sub" hidden><span class="lbl">Recommandations</span></button>
     <button type="button" data-tab="history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg><span class="lbl">Journal</span></button>
     <hr class="nav-sep">
     <button type="button" data-tab="health" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"></path></svg><span class="lbl">Santé</span><span class="n"></span></button>
@@ -109,6 +110,7 @@
   <!-- Activité (maquettes queue et cal du 22 décembre 2026) : file de téléchargement, calendrier, manquants, demandes. -->
   <!-- Rechercher : Titres (TMDB, « Demander » par Seerr, puis Radarr ou Sonarr) et Trackers (Prowlarr, client par défaut). -->
   <section id="tab-collections" hidden><div id="cl-body"></div></section>
+  <section id="tab-reco" hidden><div id="rc-body"></div></section>
   <section id="tab-search" hidden>
     <div class="home-head"><div><h2>Rechercher</h2></div></div>
     <form id="rq-form" class="rq-q" role="search">

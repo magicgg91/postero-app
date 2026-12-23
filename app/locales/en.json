@@ -515,7 +515,8 @@
   "Genres": "Genres",
   "Catégorie": "Category",
   "Indexeur": "Indexer",
-  "Sortie": "Release"
+  "Sortie": "Release",
+  "Recommandations": "Recommendations"
  },
  "same": [
   "1500 px",
@@ -2180,7 +2181,22 @@
   "Choisir…": "Choose…",
   "Saison entière": "Full season",
   "Tous les indexeurs": "All indexers",
-  "Envoie à {0}": "Sends to {0}"
+  "Envoie à {0}": "Sends to {0}",
+  "Tableau": "Table",
+  "Grille": "Grid",
+  "Aucune collection ne correspond.": "No collection matches.",
+  "{0} premiers titres sur {1} : affinez avec la recherche ou les filtres.": "First {0} titles of {1}: narrow down with the search or the filters.",
+  "Années": "Years",
+  "posée": "set",
+  "Rechercher une collection": "Search for a collection",
+  "Recommandation": "Recommendation",
+  "Le score de qualité est coupé (Réglages › Score).": "The quality score is turned off (Settings › Score).",
+  "Aucun titre ne correspond.": "No title matches.",
+  "Rechercher un titre": "Search for a title",
+  "Plus de titres": "Most titles",
+  "Année (récentes)": "Year (newest)",
+  "Priorité": "Priority",
+  "Score (bas d'abord)": "Score (lowest first)"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

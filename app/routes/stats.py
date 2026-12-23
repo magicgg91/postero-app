@@ -20,6 +20,12 @@ def stats_overview(kind: Literal["all", "Movie", "Series"] = "all", by: Literal[
     return stats.overview(kind, by, flt if isinstance(flt, dict) else {})
 
 
+@router.get("/api/recommendations")
+def recommendations():
+    """Page Recommandations : titres à améliorer, leurs recommandations et le nombre de titres par type."""
+    return stats.recommendations()
+
+
 @router.get("/api/analysis")
 def analysis_status():
     return analysis.status()
