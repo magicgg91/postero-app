@@ -767,7 +767,7 @@ label.inline { display:flex; gap:6px; align-items:center; }
   /* Enregistrer seulement en haut (chaque service des Connexions a son propre Tester). */
   .set-save { display:none; }
   .sub-head { position:sticky; top:var(--head-h, 62px); z-index:4; display:none; grid-template-columns:1fr auto 1fr; align-items:center; min-height:48px; margin:-6px -14px 10px;
-    padding:4px 10px; background:color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); }
+    padding:4px 10px; background:var(--bg); }
   #tab-settings[data-sub] .sub-head { display:grid; }
   .sub-head b { font-size:17px; text-align:center; }
   .sub-back { display:inline-flex; align-items:center; gap:2px; justify-self:start; padding:8px 4px; background:none; border:0; color:var(--accent); font-size:16px; text-decoration:none; }

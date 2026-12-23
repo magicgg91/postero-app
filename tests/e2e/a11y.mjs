@@ -303,6 +303,7 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await audit(page, `${tag}, Collection`);
     await page.click("#cl-body .cl-acts .primary");
     await page.waitForSelector("#ac-dlg[open] .cl-add label");
+    await page.waitForTimeout(400);  // fin de l'ouverture de la fenêtre (fond assombri)
     await audit(page, `${tag}, Collection, ajouter`);
     await page.click("#ac-dlg-close");
     await page.goto(BASE + "/");
@@ -325,10 +326,12 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await audit(page, `${tag}, Réglages, Genres`);
     await page.locator("#gn-body .gn-c .primary").first().click();
     await page.waitForSelector("#ac-dlg[open] .gn-ul");
+    await page.waitForTimeout(400);  // fin de l'ouverture de la fenêtre (fond assombri)
     await audit(page, `${tag}, Genres, fusion`);
     await page.click("#ac-dlg-close");
     await page.locator("#gn-body .gn-list button").first().click();
     await page.waitForSelector("#ac-dlg[open] .gn-pick select");
+    await page.waitForTimeout(400);  // fin de l'ouverture de la fenêtre (fond assombri)
     await audit(page, `${tag}, Genres, fusionner dans`);
     await page.click("#ac-dlg-close");
     // Connexions : « Ajouter un service » (liste, recherche), puis le bloc d'un nouveau Sonarr
