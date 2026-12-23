@@ -5,18 +5,18 @@
 @font-face { font-family:'Space Grotesk'; font-style:normal; font-weight:500 700; font-display:swap; src:url(/static/fonts/space-grotesk-latin.woff2) format('woff2'); unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 :root { --accent-txt:color-mix(in srgb, var(--accent) 78%, var(--text)); --bg:#101014; --side:#131318; --card:#1a1a21; --card2:#1c1c23; --line:#2a2a33; --text:#ececf1; --muted:#a9a9b6;
   --accent:#2dd4bf; --accent-ink:#032b26; --ok:#a3e635; --ok-ink:#1a2e05; --warn:#f5a623; --ignored:#52525b; --info:#60a5fa;
-  --err:#f87171; --skel1:#18181d; --skel2:#24242b; --ring:#101014aa; --shadow:#0006;
+  --err:#f87171; --err-ink:#2b0a0a; --skel1:#18181d; --skel2:#24242b; --ring:#101014aa; --shadow:#0006;
   --toast-err:#3a1d1d; --toast-err-line:#7a3030; --toast-ok:#16301f; --toast-ok-line:#2f7a4b; color-scheme:dark;
   --title:"Space Grotesk", Inter, system-ui, sans-serif; }
 /* Mode clair : choisi dans les réglages (par appareil), ou celui du système quand le choix est « Système ».
    Les dégradés posés sur les affiches restent sombres dans les deux modes. */
 :root[data-theme="light"] { --bg:#f5f5f8; --side:#ececf1; --card:#ffffff; --card2:#eeeef3; --line:#d9d9e1; --text:#17171c; --muted:#5d5d6a;
   --accent:#0f766e; --accent-ink:#ffffff; --ok:#4d7c0f; --ok-ink:#ffffff; --warn:#b45309; --ignored:#a1a1aa; --info:#2563eb;
-  --err:#dc2626; --skel1:#e7e7ed; --skel2:#f3f3f7; --ring:#f5f5f8aa; --shadow:#0002;
+  --err:#dc2626; --err-ink:#ffffff; --skel1:#e7e7ed; --skel2:#f3f3f7; --ring:#f5f5f8aa; --shadow:#0002;
   --toast-err:#fdecec; --toast-err-line:#f2a7a7; --toast-ok:#e7f6ec; --toast-ok-line:#8fd0a2; color-scheme:light; }
 @media (prefers-color-scheme: light) { :root:not([data-theme]) { --bg:#f5f5f8; --side:#ececf1; --card:#ffffff; --card2:#eeeef3; --line:#d9d9e1; --text:#17171c; --muted:#5d5d6a;
   --accent:#0f766e; --accent-ink:#ffffff; --ok:#4d7c0f; --ok-ink:#ffffff; --warn:#b45309; --ignored:#a1a1aa; --info:#2563eb;
-  --err:#dc2626; --skel1:#e7e7ed; --skel2:#f3f3f7; --ring:#f5f5f8aa; --shadow:#0002;
+  --err:#dc2626; --err-ink:#ffffff; --skel1:#e7e7ed; --skel2:#f3f3f7; --ring:#f5f5f8aa; --shadow:#0002;
   --toast-err:#fdecec; --toast-err-line:#f2a7a7; --toast-ok:#e7f6ec; --toast-ok-line:#8fd0a2; color-scheme:light; } }
 * { box-sizing: border-box; }
 /* Lien d'évitement : premier arrêt de la touche Tab, visible seulement au focus. */
@@ -1172,6 +1172,40 @@ button.md-add:hover { color:var(--accent); border-color:var(--accent); }
 /* Nom d'un modèle */
 #name-dlg { width:min(340px, calc(100vw - 24px)); border:1px solid var(--line); border-radius:14px; background:var(--card); color:var(--text); padding:16px; }
 #name-dlg::backdrop { background:#0008; }
+/* Suppression de médias : récapitulatif puis bouton rouge (maquette suppression du 22 décembre 2026). */
+button.danger-fill { background:var(--err); border-color:var(--err); color:var(--err-ink); font-weight:700; }
+button.danger-fill:disabled { opacity:.5; }
+.del-dlg { width:min(520px, calc(100vw - 24px)); max-height:calc(100dvh - 48px); border:1px solid var(--line); border-radius:16px;
+  background:var(--card); color:var(--text); padding:18px 18px 16px; overflow:auto; }
+.del-dlg::backdrop { background:#000a; }
+.del-dlg h2 { margin:0; font:700 21px/1.2 var(--title); }
+.del-sub { margin:4px 0 12px; font-size:13.5px; } .del-sub:empty { display:none; }
+.del-pick { display:grid; margin:0 0 12px; padding:0; border:1px solid var(--line); border-radius:10px; }
+.del-pick[hidden] { display:none; }
+.del-pick label { display:flex; align-items:center; gap:10px; min-height:38px; padding:0 12px; border-top:1px solid var(--line); }
+.del-pick label:first-of-type { border-top:0; }
+.del-pick label span { flex:1; } .del-pick small { color:var(--muted); font-size:12.5px; }
+.del-rows { border:1px solid var(--line); border-radius:10px; overflow:hidden; } .del-rows:empty { display:none; }
+.del-row { display:grid; grid-template-columns:minmax(0, 1fr) 110px 64px; gap:14px; align-items:center; padding:9px 12px; border-top:1px solid var(--line); font-size:14px; }
+.del-row:first-child { border-top:0; }
+.del-row .what, .del-row .svc { color:var(--muted); font-size:12.5px; }
+.del-row .svc { text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.del-row .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.del-row .sz { text-align:right; font-variant-numeric:tabular-nums; }
+.del-skip { display:grid; gap:6px; margin-top:10px; } .del-skip:empty { display:none; }
+.del-skip p { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin:0; padding:8px 10px; border-radius:10px; background:var(--card2); font-size:13.5px; }
+.del-skip .names { margin-left:auto; color:var(--muted); }
+.del-bt { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+.mf-del { color:var(--err); border-color:color-mix(in srgb, var(--err) 45%, var(--line)); }
+.sel-act.sel-del { color:var(--err); }
+.del-svcs { list-style:none; margin:6px 0 0; padding:0; display:grid; }
+.del-svcs li { border-top:1px solid var(--line); } .del-svcs li:first-child { border-top:0; }
+.del-svcs label.check { min-height:40px; margin:0; }
+@media (max-width:999px) {
+  .del-dlg { width:100%; max-width:none; height:100%; max-height:none; margin:0; border:0; border-radius:0; padding:calc(16px + env(safe-area-inset-top)) 16px 16px; }
+  .del-row { grid-template-columns:minmax(0, 1fr) auto; } .del-row .svc { display:none; }
+  .del-bt { display:grid; grid-template-columns:1fr 1fr; } .del-bt button { min-height:46px; }
+}
 #nd-form { display:grid; }
 #nd-form > b { font-size:16px; margin-bottom:12px; }
 #nd-form label { font-size:12.5px; color:var(--muted); font-weight:600; margin-bottom:5px; }

@@ -6,7 +6,7 @@ import httpx
 from fastapi import APIRouter, Body
 from pydantic import BaseModel, Field
 
-from .. import changelog, config, conns, db, deps, i18n, journal, servers, tags, tpdb
+from .. import changelog, config, conns, db, delete, deps, i18n, journal, servers, tags, tpdb
 from ..arr import NAMES, PORTS, SERVICES
 from ..catalog import _public, _read_libraries, _why
 from ..deps import _detect_other
@@ -358,6 +358,7 @@ def forget(svc: str):
         last.pop(svc, None)
         db.meta_set("conn_tests", last)
         db.arr_clear(svc)  # ses titres et tags retirés tout de suite
+        delete.forget_instance(svc)
         tags.start()
         return _public()
     if svc not in FORGET:

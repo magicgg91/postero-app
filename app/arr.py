@@ -113,6 +113,37 @@ class Arr:
                                    name=self.name)) from None
             raise
 
+    def delete_media(self, arr_id: int) -> None:
+        """Supprime un film (Radarr) ou une série (Sonarr) : le titre, ses fichiers, et une exclusion pour qu'il ne
+        revienne pas par une liste d'import (choix de Guillaume du 22 décembre 2026)."""
+        if self.kind == "radarr":
+            self._req("DELETE", f"/movie/{int(arr_id)}", params={"deleteFiles": "true", "addImportExclusion": "true"})
+        else:
+            self._req("DELETE", f"/series/{int(arr_id)}", params={"deleteFiles": "true", "addImportListExclusion": "true"})
+
+    def seasons(self, arr_id: int) -> list[dict]:
+        """Saisons d'une série (Sonarr) : numéro et taille sur le disque (les spéciaux, saison 0, compris)."""
+        s = self._req("GET", f"/series/{int(arr_id)}") or {}
+        return sorted(({"season": int(x["seasonNumber"]), "size": int((x.get("statistics") or {}).get("sizeOnDisk") or 0)}
+                       for x in s.get("seasons") or [] if "seasonNumber" in x), key=lambda x: x["season"])
+
+    def delete_seasons(self, arr_id: int, numbers: list[int]) -> int:
+        """Efface les fichiers de saisons d'une série (Sonarr) et cesse de les suivre, pour qu'elles ne soient pas
+        téléchargées à nouveau. Renvoie la taille effacée."""
+        want = {int(n) for n in numbers}
+        s = self._req("GET", f"/series/{int(arr_id)}") or {}
+        changed = False
+        for x in s.get("seasons") or []:
+            if x.get("seasonNumber") in want and x.get("monitored"):
+                x["monitored"], changed = False, True
+        if changed:
+            self._req("PUT", f"/series/{int(arr_id)}", json=s)
+        files = [f for f in self._req("GET", "/episodefile", params={"seriesId": int(arr_id)}) or []
+                 if f.get("seasonNumber") in want]
+        if files:
+            self._req("DELETE", "/episodefile/bulk", json={"episodeFileIds": [int(f["id"]) for f in files]})
+        return sum(int(f.get("size") or 0) for f in files)
+
     def edit_tags(self, ids: list[int], tag_ids: list[int], add: bool) -> None:
         """Ajoute ou retire des tags sur des titres, en une requête (éditeur en lot du service)."""
         if not ids or not tag_ids:
@@ -142,6 +173,21 @@ class Seerr(Arr):
         if not isinstance(me, dict) or "id" not in me:
             raise UserError(tr("Clé API de {name} refusée", name=self.name))
         return {"name": self.name, "version": str(s.get("version") or "")}
+
+    def forget_media(self, kind: str, tmdb_id: int) -> bool:
+        """Retire un titre de Seerr avec ses demandes (kind : movie ou tv) : il pourra être demandé à nouveau.
+        False : Seerr ne le connaît pas."""
+        try:
+            d = self._req("GET", f"/{'movie' if kind == 'movie' else 'tv'}/{int(tmdb_id)}") or {}
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 404:
+                return False
+            raise
+        mid = (d.get("mediaInfo") or {}).get("id")
+        if not mid:
+            return False
+        self._req("DELETE", f"/media/{int(mid)}")
+        return True
 
     def watch_providers(self, kind: str, tmdb_id: int) -> dict:
         """Offres d'un titre (kind : movie ou tv), au format de TMDB : {"results": {"FR": {"flatrate": [...]}}}."""

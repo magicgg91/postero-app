@@ -466,7 +466,11 @@
   "Ajouter un service": "Add a service",
   "Chercher un service": "Search for a service",
   "Nom": "Name",
-  "Settings › General › API Key": "Settings › General › API Key"
+  "Settings › General › API Key": "Settings › General › API Key",
+  "Quoi supprimer": "What to delete",
+  "Suppression": "Deletion",
+  "Suppression autorisée": "Deletion allowed",
+  "Tags protégés": "Protected tags"
  },
  "same": [
   "1500 px",
@@ -1579,7 +1583,33 @@
   "affiches": "posters",
   "affiches, streaming": "posters, streaming",
   "Lu au prochain scan": "Read at the next scan",
-  "titres, affiches": "titles, posters"
+  "titres, affiches": "titles, posters",
+  "saison {0}": "season {0}",
+  "saisons {0}": "seasons {0}",
+  "Série entière": "Whole series",
+  "Supprimer {n} titre": "Delete {n} title",
+  "Supprimer {n} titres": "Delete {n} titles",
+  "demandes Seerr retirées": "Seerr requests removed",
+  "série entière": "whole series",
+  "{n} titre protégé écarté": "{n} protected title left out",
+  "{n} titres protégés écartés": "{n} protected titles left out",
+  "{n} titre écarté": "{n} title left out",
+  "{n} titres écartés": "{n} titles left out",
+  ": suppression coupée pour {0}": ": deletion turned off for {0}",
+  "{n} titre hors de Radarr et Sonarr": "{n} title outside Radarr and Sonarr",
+  "{n} titres hors de Radarr et Sonarr": "{n} titles outside Radarr and Sonarr",
+  "{n} titre supprimé": "{n} title deleted",
+  "{n} titres supprimés": "{n} titles deleted",
+  "{n} erreur (voir le Journal)": "{n} error (see the Log)",
+  "{n} erreurs (voir le Journal)": "{n} errors (see the Log)",
+  "Radarr, Sonarr ou Seerr à connecter d'abord.": "Connect Radarr, Sonarr or Seerr first.",
+  "autorisée pour {n} service": "allowed for {n} service",
+  "autorisée pour {n} services": "allowed for {n} services",
+  "coupée": "off",
+  "Supprimer {n} saison": "Delete {n} season",
+  "Supprimer {n} saisons": "Delete {n} seasons",
+  "Supprimer la série · {0}": "Delete the series · {0}",
+  "Suppression en échec": "Deletion failed"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
@@ -1790,6 +1820,9 @@
   "Connexion introuvable": "Connection not found",
   "Le nom {name} est déjà pris": "The name {name} is already taken",
   "Service inconnu": "Unknown service",
-  "Titre de {name} seulement : l'affiche est envoyée par son API (pas de fichier), avec une sauvegarde de l'affiche actuelle.": "Title on {name} only: the poster is sent through its API (no file), with a backup of the current poster."
+  "Titre de {name} seulement : l'affiche est envoyée par son API (pas de fichier), avec une sauvegarde de l'affiche actuelle.": "Title on {name} only: the poster is sent through its API (no file), with a backup of the current poster.",
+  "Rien à supprimer": "Nothing to delete",
+  "demande Seerr gardée (Seerr n'a pas répondu)": "Seerr request kept (Seerr did not answer)",
+  "{name} n'a pas répondu": "{name} did not answer"
  }
 }

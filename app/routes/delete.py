@@ -1,0 +1,31 @@
+"""Routes : suppression de médias (sélection de la Médiathèque, fiche d'un titre). Aperçu d'abord, puis suppression."""
+from fastapi import APIRouter
+from pydantic import BaseModel, Field
+
+from .. import delete
+from ..catalog import _by_id
+
+router = APIRouter()
+
+
+class DeleteIn(BaseModel):
+    items: list[str] = Field(max_length=20000)
+    seasons: dict[str, list[int]] = Field(default_factory=dict)
+
+
+@router.post("/api/delete/preview")
+def delete_preview(body: DeleteIn):
+    """Ce que supprimerait la sélection : titres, instances, taille libérée, titres protégés ou bloqués."""
+    return delete.plan(body.items, body.seasons, _by_id())
+
+
+@router.post("/api/delete")
+def delete_run(body: DeleteIn):
+    """Supprime dans Radarr et Sonarr (fichiers compris) et retire la demande Seerr ; noté au journal."""
+    return delete.run(body.items, body.seasons, _by_id())
+
+
+@router.get("/api/delete/seasons/{item_id}")
+def delete_seasons(item_id: str):
+    """Saisons d'une série et leur taille dans Sonarr, pour choisir quoi supprimer dans la fiche."""
+    return delete.seasons_of(item_id, _by_id())

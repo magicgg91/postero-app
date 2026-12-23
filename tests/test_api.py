@@ -2133,7 +2133,12 @@ def _fake_arr():
             {"id": 2, "title": "Autre", "year": 2020, "tmdbId": 999, "tags": [], "sizeOnDisk": 500, "titleSlug": "autre"}]},
         "sonarr": {"tags": [], "items": [
             {"id": 5, "title": "Severance", "year": 2022, "tvdbId": 371980, "tmdbId": 95396, "tags": [],
-             "statistics": {"sizeOnDisk": 2000}, "titleSlug": "severance", "path": "/s/Severance"}]},
+             "statistics": {"sizeOnDisk": 2000}, "titleSlug": "severance", "path": "/s/Severance",
+             "seasons": [{"seasonNumber": 1, "monitored": True, "statistics": {"sizeOnDisk": 1200}},
+                         {"seasonNumber": 2, "monitored": True, "statistics": {"sizeOnDisk": 800}}]}],
+                   "files": [{"id": 31, "seriesId": 5, "seasonNumber": 1, "size": 1200},
+                             {"id": 32, "seriesId": 5, "seasonNumber": 2, "size": 500},
+                             {"id": 33, "seriesId": 5, "seasonNumber": 2, "size": 300}]},
         "offers": {"movie/438631": ["Netflix"], "movie/999": [], "tv/95396": ["Apple TV"]},
         "calls": [],
     }
@@ -2164,6 +2169,24 @@ def _fake_arr():
                 return httpx.Response(200)
             if path in ("/api/v3/movie", "/api/v3/series"):
                 return httpx.Response(200, json=s["items"])
+            m = re.fullmatch(r"/api/v3/(movie|series)/(\d+)", path)
+            if m:
+                it = next((x for x in s["items"] if x["id"] == int(m[2])), None)
+                if it is None:
+                    return httpx.Response(404)
+                if req.method == "DELETE":
+                    s["items"].remove(it)
+                    s.setdefault("deleted", []).append((it["id"], dict(req.url.params)))
+                    return httpx.Response(200)
+                if req.method == "PUT":
+                    it.update(json.loads(req.content))
+                return httpx.Response(200, json=it)
+            if path == "/api/v3/episodefile":
+                return httpx.Response(200, json=[f for f in s["files"] if f["seriesId"] == int(req.url.params["seriesId"])])
+            if path == "/api/v3/episodefile/bulk" and req.method == "DELETE":
+                ids = json.loads(req.content)["episodeFileIds"]
+                s["files"] = [f for f in s["files"] if f["id"] not in ids]
+                return httpx.Response(200)
             if path.endswith("/editor"):
                 b = json.loads(req.content)
                 ids = b.get("movieIds") or b.get("seriesIds")
@@ -2953,3 +2976,67 @@ def test_reglages_et_secret_en_base(tmp_path, monkeypatch):
     assert _auth._secret() == b"ancien-secret"  # gardé : les sessions ouvertes restent valides
     assert sorted(p.name for p in tmp_path.iterdir() if not p.name.startswith("app.db")) == []
     assert (tmp_path / "app.db").stat().st_mode & 0o077 == 0  # la base garde les clés : lisible par Postero seul
+
+
+def test_suppression_de_medias(env, monkeypatch):
+    """Suppression (choix du 22 décembre 2026) : coupée par défaut pour chaque instance ; un titre protégé (keep) n'est
+    jamais supprimé ; aperçu puis suppression : titre, fichiers et exclusion dans Radarr ou Sonarr, demande Seerr
+    retirée ; des saisons seulement ; retiré de la Médiathèque et noté au journal."""
+    from app import arr, tags
+    client, *_rest, calls = env
+    calls["items"]["L2"][0]["ProviderIds"] = {"Tvdb": "371980", "Tmdb": "95396"}
+    client.post("/api/scan")
+    st, handler, _tm = _fake_arr()
+    seerr_calls = []
+
+    def seerr_h(req: httpx.Request) -> httpx.Response:
+        seerr_calls.append((req.method, req.url.path))
+        if req.url.path == "/api/v1/tv/95396":
+            return httpx.Response(200, json={"mediaInfo": {"id": 42}})
+        if req.url.path == "/api/v1/media/42" and req.method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(404)
+    monkeypatch.setattr(deps, "make_arr", lambda kind, cfg=None: arr.Arr(
+        kind, (cfg or config.load())[kind + "_url"], "k-" + kind, transport=httpx.MockTransport(handler(kind))))
+    monkeypatch.setattr(deps, "make_seerr", lambda cfg=None: arr.Seerr("http://seerr:5055", "k", transport=httpx.MockTransport(seerr_h)))
+    config.save({"radarr_url": "http://radarr:7878", "radarr_key": "k-radarr", "sonarr_url": "http://sonarr:8989",
+                 "sonarr_key": "k-sonarr", "seerr_url": "http://seerr:5055", "seerr_key": "k", "streaming_tags": {}})
+    try:
+        tags.sync()
+        assert config.load()["protected_tags"] == ["keep"] and config.load()["delete_allowed"] == []
+        # Rien d'autorisé : Severance bloquée ; Dune protégée par keep
+        pv = client.post("/api/delete/preview", json={"items": ["10", "20"]}).json()
+        assert pv["rows"] == [] and [x["name"] for x in pv["protected"]] == ["Dune"] and pv["protected"][0]["tags"] == ["keep"]
+        assert pv["blocked"] == [{"id": "20", "name": "Severance", "services": ["Sonarr"]}]
+        assert client.post("/api/delete", json={"items": ["20"]}).status_code == 400
+        assert config.save({"delete_allowed": ["radarr", "x", "sonarr", "seerr", "sonarr"]})["delete_allowed"] == ["radarr", "sonarr", "seerr"]
+        # Saisons : leurs tailles ; la saison 2 seulement (fichiers effacés, plus suivie), sans toucher Seerr
+        assert client.get("/api/delete/seasons/20").json() == [{"season": 1, "size": 1200}, {"season": 2, "size": 800}]
+        pv = client.post("/api/delete/preview", json={"items": [], "seasons": {"20": [2]}}).json()
+        assert [(r["name"], r["seasons"], r["size"], r["names"]) for r in pv["rows"]] == [("Severance", [2], 800, ["Sonarr"])]
+        assert pv["seerr"] is False and pv["size"] == 800
+        r = client.post("/api/delete", json={"items": [], "seasons": {"20": [2]}}).json()
+        assert r == {"done": 1, "bytes": 800, "failed": []}
+        sev = st["sonarr"]["items"][0]
+        assert [x["monitored"] for x in sev["seasons"]] == [True, False] and [f["id"] for f in st["sonarr"]["files"]] == [31]
+        assert seerr_calls == [] and "20" in {i["id"] for i in client.get("/api/items?status=all").json()["items"]}
+        # Saison cochée dans la Médiathèque + toutes les saisons = la série entière ; Dune (keep) écartée
+        pv = client.post("/api/delete/preview", json={"items": ["10", "21"], "seasons": {"20": [2]}}).json()
+        assert [(r["name"], r["seasons"]) for r in pv["rows"]] == [("Severance", None)] and pv["seerr"] is True
+        assert [x["name"] for x in pv["protected"]] == ["Dune"] and pv["per"] == {"Sonarr": 1}
+        r = client.post("/api/delete", json={"items": ["10", "20"]}).json()
+        assert r["done"] == 1 and r["bytes"] == 2000 and r["failed"] == []
+        assert st["sonarr"]["deleted"] == [(5, {"deleteFiles": "true", "addImportListExclusion": "true"})]
+        assert st["radarr"].get("deleted") is None and len(st["radarr"]["items"]) == 2  # Dune gardée
+        assert ("DELETE", "/api/v1/media/42") in seerr_calls
+        ids = {i["id"] for i in client.get("/api/items?status=all").json()["items"]}
+        assert "20" not in ids and "21" not in ids and "10" in ids
+        assert ("sonarr", 5) not in {(m["service"], m["arr_id"]) for m in db.arr_media()}
+        ev = [e for e in db.events(0) if e["action"] == "delete_media"]
+        assert [e["detail"]["items"] for e in ev][0] == [["Severance", "series", [], "Sonarr"]]
+        assert ev[0]["detail"]["seerr"] is True and ev[0]["undo"] is None
+        # Une instance supprimée sort des autorisées
+        client.post("/api/connections/sonarr/forget")
+        assert config.load()["delete_allowed"] == ["radarr", "seerr"]
+    finally:
+        config.forget(["seerr_url", "seerr_key"])

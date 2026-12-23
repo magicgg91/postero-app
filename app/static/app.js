@@ -2473,6 +2473,15 @@ function jgText(e) {
     return { title: nt(keys.length, "{n} réglage modifié", "{n} réglages modifiés"), sub: [...new Set(keys.map(setPart).filter(Boolean))].join(", ") };
   }
   if (e.action === "restore_all") return { title: L("Affiches d'origine remises"), sub: [d.library || L("Toutes les médiathèques"), nt(d.count || 0, "{n} titre", "{n} titres")].join(" · ") };
+  if (e.action === "delete_media") {
+    const items = d.items || [], fail = d.failed || [];
+    const what = (w, nums) => w === "seasons" ? seasonsText(nums) : w === "film" ? L("film") : L("série entière");
+    return { title: d.count ? nt(d.count, "{n} titre supprimé", "{n} titres supprimés") : L("Suppression en échec"),
+      sub: [d.bytes ? L`${size(d.bytes)} libérés` : "", d.seerr ? L("demandes Seerr retirées") : "", fail.length ? nt(fail.length, "{n} erreur", "{n} erreurs") : ""].filter(Boolean).join(" · "),
+      more: () => el("table", { class: "jg-tab" }, el("tbody", {}, ...items.slice(0, 50).map(([name, w, nums, svc]) => el("tr", {},
+        el("th", { scope: "row" }, name), el("td", { class: "muted" }, what(w, nums)), el("td", { class: "muted" }, svc))),
+        ...fail.slice(0, 50).map(([name, err]) => el("tr", {}, el("th", { scope: "row" }, name), el("td", { colspan: "2", class: "jg-st" }, err))))) };
+  }
   if (e.action === "prune") return { title: L("Sauvegardes nettoyées"), sub: [nt(d.files || 0, "{n} fichier", "{n} fichiers"), L`${size(d.bytes || 0)} libérés`].join(" · ") };
   if (e.action === "orphans") return { title: L("Titres disparus nettoyés"), sub: [nt(d.count || 0, "{n} titre", "{n} titres"), L`${size(d.bytes || 0)} libérés`].join(" · ") };
   return { title: e.action, sub: "" };
@@ -3070,6 +3079,7 @@ async function loadSettings() {
   api("/api/analysis").then(renderAnInfo).catch(() => {});
   const s = await api("/api/settings");
   setServer(s.server_kind);
+  DEL_ON = s.delete_allowed || [];
   for (const el_ of form.elements) {
     if (!el_.name) continue;
     if (el_.name === "path_map") el_.value = s.path_map.map((r) => `${r.emby}=${r.local}`).join("\n");
@@ -3191,7 +3201,7 @@ $("#notify-test").addEventListener("click", guard(async () => {
   // Accueil tout de suite (sans attendre les polices) : un clic dans le menu pendant le chargement n'est pas annulé.
   const list = !!listPart(location.search);
   if (!list) setTab("home");
-  api("/api/settings").then((s) => setServer(s.server_kind)).catch(() => {});
+  api("/api/settings").then((s) => { setServer(s.server_kind); DEL_ON = s.delete_allowed || []; }).catch(() => {});
   try {
     S.fonts = await api("/api/fonts"); await loadPresets();
     if (list) await loadItems();
@@ -3282,7 +3292,7 @@ document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".view-w
 // Sur ordinateur, la même mécanique : le sommaire à gauche ouvre une partie à la fois (choix P1 du 8 décembre 2026),
 // avec son titre, Tester et Enregistrer en haut.
 const tocBtns = [...document.querySelectorAll(".set-toc button")];
-const FORM_SECS = ["set-conn", "set-emby", "set-stream", "set-files", "set-write", "set-notify"];
+const FORM_SECS = ["set-conn", "set-emby", "set-stream", "set-delete", "set-files", "set-write", "set-notify"];
 const wide = matchMedia("(min-width:1000px)");
 const SET_TEST = { "set-conn": [L("Tout tester"), "#cx-all"], "set-notify": [L("Envoyer un test"), "#notify-test"] };
 let pcPart = "set-conn";
@@ -3353,6 +3363,7 @@ function settingsSummaries(s) {
   const n = s.path_map.length, x = (s.exclude_dirs || []).length + (s.exclude_dirs_env || []).length;
   const plats = Object.keys(s.streaming_tags || {}).map((k) => PLATFORMS[k] || k);
   sum("stream", plats.length ? plats.join(", ") : L("aucun abonnement"));
+  sum("delete", (s.delete_allowed || []).length ? nt(s.delete_allowed.length, "autorisée pour {n} service", "autorisée pour {n} services") : L("coupée"));
   sum("files", `${plural(n, "correspondance")} · ${nt(x, "{n} dossier exclu", "{n} dossiers exclus")}`);
   sum("write", { file: L("Fichier"), api: L`Envoi à ${SRV}`, both: L`Fichier et envoi à ${SRV}` }[s.write_mode] + (s.dry_run ? L(" · simulation") : ""));
   sum("notify", s.notify_url_set ? [s.notify_new && L("nouveaux titres"), s.notify_badges && L("badges à refaire"), s.notify_repose && L("affiches à reposer"), s.notify_errors && L("erreurs")].filter(Boolean).join(L(" et ")) || L("adresse enregistrée") : L("aucune adresse"));
@@ -4304,7 +4315,7 @@ if (document.body.dataset.tab !== "home") refreshMenuCounts().catch(() => {});  
 // --- fiche d'un média (maquette 3 du 22 décembre 2026) --------------------------------------
 // Tout sur une page : bandeau, affiche, titre, qualité, statut, puis Fichier, Affiche (et saisons) et Historique.
 // « Changer l'affiche » ouvre l'éditeur ; le fermer ramène à la fiche (entrée d'historique « media »).
-const MF = { id: null, opener: null, nav: false, path: "", open: /** @type {Set<string>} */ (new Set()) };
+const MF = { id: null, d: /** @type {any} */ (null), opener: null, nav: false, path: "", open: /** @type {Set<string>} */ (new Set()) };
 const mfDur = (sec) => { const mn = Math.round(sec / 60); return mn >= 60 ? L`${Math.floor(mn / 60)} h ${String(mn % 60).padStart(2, "0")}` : L`${mn} min`; };
 const mfRate = (b) => (b / 1e6).toLocaleString(LOCALE, { maximumFractionDigits: 1 }) + L(" Mb/s");
 const mfLangs = (codes) => (codes || []).map(audioLang).join(", ");
@@ -4551,7 +4562,8 @@ function selBar() {
   $("#sel-all").hidden = !lastTotal || n >= lastTotal;
   $("#sel-all").textContent = wide.matches ? L`Tout le filtre (${fmt(lastTotal)})` : L`Tout (${fmt(lastTotal)})`;
   $("#sel-tags").hidden = !SEL.arr;
-  for (const b of [$("#sel-tags"), $("#sel-posters")]) b.disabled = !n;
+  $("#sel-del").hidden = !SEL.arr || !DEL_ON.length;
+  for (const b of [$("#sel-tags"), $("#sel-posters"), $("#sel-del")]) b.disabled = !n;
   if (!n || !SEL.on) closeSelPop();
   else if (!$("#sel-pop").hidden) spRender();
 }
@@ -4643,6 +4655,8 @@ $("#sel-apply").addEventListener("click", guard(async () => {
   setSel(false);
   guard(loadItems)();
 }));
+// Supprimer la sélection : récapitulatif d'abord (titres protégés et instances coupées écartés).
+$("#sel-del").addEventListener("click", () => guard(openDelete)([...SEL.ids], null, "sel"));
 // Affiches en lot : la page Remplir en lot, avec la sélection pour titres.
 $("#sel-posters").addEventListener("click", () => {
   if (!LQ.ids) LQ.keep = LQ.status;
@@ -4652,9 +4666,117 @@ $("#sel-posters").addEventListener("click", () => {
   setTab("lot");
 });
 
+// --- Suppression de médias (maquette validée le 22 décembre 2026) ---------------------------------------------------
+// Instances où la suppression est autorisée (Réglages › Suppression) : sans elles, pas de bouton « Supprimer ».
+let DEL_ON = /** @type {string[]} */ ([]);
+const DEL = { items: /** @type {string[]} */ ([]), series: "", from: "", pv: /** @type {any} */ (null), seq: 0 };
+const seasonsText = (nums) => nums.length === 1 ? L`saison ${nums[0]}`
+  : L`saisons ${nums.slice(0, -1).join(", ")}` + L(" et ") + nums[nums.length - 1];
+/** Ouvre le récapitulatif : items (sélection) ou une série de la fiche (choix des saisons). */
+async function openDelete(items, series, from) {
+  Object.assign(DEL, { items, series: series || "", from, pv: null });
+  const pick = $("#del-pick");
+  pick.hidden = !series;
+  pick.replaceChildren(pick.firstElementChild);
+  if (series) {
+    const ss = await api(`/api/delete/seasons/${encodeURIComponent(series)}`);
+    const total = ss.reduce((a, x) => a + x.size, 0);
+    const box = (v, label, sz, on) => el("label", {}, el("input", { type: "checkbox", value: v, checked: on }),
+      el("span", {}, label), el("small", {}, sz ? size(sz) : ""));
+    pick.append(box("all", L("Série entière"), total, true), ...ss.map((x) => box(String(x.season),
+      x.season ? L`Saison ${x.season}` : L("Spéciaux"), x.size, false)));
+  }
+  const dlg = /** @type {HTMLDialogElement} */ ($("#del-dlg"));
+  if (!dlg.open) dlg.showModal();
+  await delPreview();
+}
+// Série : « Série entière » et les saisons s'excluent ; rien de coché, rien à supprimer.
+$("#del-pick").addEventListener("change", (e) => {
+  const t = /** @type {HTMLInputElement} */ (e.target), boxes = [...$("#del-pick").querySelectorAll("input")];
+  if (t.value === "all" && t.checked) boxes.forEach((b) => { if (b !== t) b.checked = false; });
+  else if (t.checked) boxes[0].checked = false;
+  guard(delPreview)();
+});
+function delBody() {
+  if (!DEL.series) return { items: DEL.items, seasons: {} };
+  const on = [...$("#del-pick").querySelectorAll("input:checked")].map((b) => b.value);
+  if (on.includes("all")) return { items: [DEL.series], seasons: {} };
+  return { items: [], seasons: on.length ? { [DEL.series]: on.map(Number) } : {} };
+}
+async function delPreview() {
+  const seq = ++DEL.seq, body = delBody();
+  $("#del-go").disabled = true;
+  const p = !body.items.length && !Object.keys(body.seasons).length ? { rows: [], size: 0, per: {}, seerr: false, protected: [], blocked: [], missing: [] }
+    : await api("/api/delete/preview", { method: "POST", json: body });
+  if (seq !== DEL.seq) return;
+  DEL.pv = p;
+  const n = p.rows.length, r0 = p.rows[0];
+  // Fiche d'une série : son nom en titre, les cases font le récapitulatif
+  $("#del-title").textContent = DEL.series ? MF.d?.display || "" : nt(n, "Supprimer {n} titre", "Supprimer {n} titres");
+  $("#del-sub").textContent = n ? [L`${size(p.size)} libérés`, ...Object.entries(p.per).map(([k, v]) => `${k} ${fmtN(v)}`),
+    p.seerr ? L("demandes Seerr retirées") : ""].filter(Boolean).join(" · ") : "";
+  const what = (r) => r.seasons ? seasonsText(r.seasons) : r.type === "Movie" ? L("film") : L("série entière");
+  $("#del-rows").replaceChildren(...(DEL.series ? [] : p.rows).slice(0, 100).map((r) => el("div", { class: "del-row" },
+    el("span", { class: "nm" }, r.name, el("span", { class: "what" }, " · " + what(r))),
+    el("span", { class: "svc" }, r.names.join(", ")), el("span", { class: "sz" }, size(r.size)))),
+    ...(n > 100 ? [el("div", { class: "del-row muted" }, nt(n - 100, "… et {n} autre", "… et {n} autres"))] : []));
+  const skip = [];
+  if (p.protected.length) {
+    const tags = [...new Set(p.protected.flatMap((x) => x.tags))];
+    skip.push(el("p", {}, ...tags.map((t) => el("span", { class: "chip inc" }, t)),
+      nt(p.protected.length, "{n} titre protégé écarté", "{n} titres protégés écartés"), el("span", { class: "names" }, listOf(p.protected.map((x) => x.name)))));
+  }
+  if (p.blocked.length) {
+    const svcs = [...new Set(p.blocked.flatMap((x) => x.services))].join(", ");
+    skip.push(el("p", {}, nt(p.blocked.length, "{n} titre écarté", "{n} titres écartés"), L`: suppression coupée pour ${svcs}`,
+      el("button", { type: "button", class: "link", onclick: () => { $("#del-dlg").close(); closeMedia(); setTab("settings"); openSub("set-delete"); } }, L("Réglages"))));
+  }
+  if (p.missing.length) skip.push(el("p", {}, nt(p.missing.length, "{n} titre hors de Radarr et Sonarr", "{n} titres hors de Radarr et Sonarr"),
+    el("span", { class: "names" }, listOf(p.missing.map((x) => x.name)))));
+  $("#del-skip").replaceChildren(...skip);
+  $("#del-go").textContent = !DEL.series ? nt(n, "Supprimer {n} titre", "Supprimer {n} titres")
+    : r0?.seasons ? nt(r0.seasons.length, "Supprimer {n} saison", "Supprimer {n} saisons") + " · " + size(p.size)
+    : L`Supprimer la série · ${size(p.size)}`;
+  $("#del-go").disabled = !n;
+}
+$("#del-cancel").addEventListener("click", () => $("#del-dlg").close());
+$("#del-go").addEventListener("click", guard(async () => {
+  const b = /** @type {HTMLButtonElement} */ ($("#del-go"));
+  b.disabled = true;
+  try {
+    const r = await api("/api/delete", { method: "POST", json: delBody() });
+    toast([nt(r.done, "{n} titre supprimé", "{n} titres supprimés"), r.bytes ? L`${size(r.bytes)} libérés` : "",
+      r.failed.length ? nt(r.failed.length, "{n} erreur (voir le Journal)", "{n} erreurs (voir le Journal)") : ""].filter(Boolean).join(" · "), !r.failed.length);
+  } finally { b.disabled = false; }
+  $("#del-dlg").close();
+  if (DEL.from === "sel") setSel(false);
+  if (DEL.from === "fiche") {
+    const whole = !delBody().seasons[DEL.series];
+    if (whole) closeMedia(); else guard(openMedia)(MF.id, false);
+  }
+  guard(loadItems)();
+  refreshMenuCounts().catch(() => {});
+}));
+$("#mf-del").addEventListener("click", () => {
+  const d = MF.d;
+  if (d) guard(openDelete)([d.id], d.type === "Series" ? d.id : "", "fiche");
+});
+// Réglages › Suppression : un interrupteur par instance de Radarr et de Sonarr, et Seerr (coupés par défaut).
+function renderDelSvcs() {
+  const input = form.elements.delete_allowed, on = new Set(String(input.value || "").split(",").filter(Boolean));
+  const svcs = [...(CONN.arr || []).map((a) => [a.id, a.name]), ...(CONN.seerr?.set ? [["seerr", "Seerr"]] : [])];
+  $("#del-svcs").replaceChildren(...(svcs.length ? svcs.map(([id, name]) => el("li", {}, el("label", { class: "check" },
+    el("input", { type: "checkbox", class: "sw", role: "switch", checked: on.has(id), onchange: (e) => {
+      if (e.target.checked) on.add(id); else on.delete(id);
+      input.value = [...on].join(",");
+    } }), " ", name))) : [el("li", { class: "muted" }, L("Radarr, Sonarr ou Seerr à connecter d'abord."))]));
+}
+
 // Fiche d'un titre : ses tags (un clic sur ✕ le retire), un champ pour en ajouter, le lien vers Radarr ou Sonarr.
 function renderMediaTags(d) {
   const a = d.arr;
+  MF.d = d;
+  $("#mf-del").hidden = !d.can_delete;
   $("#mf-tagbox").hidden = !a;
   $("#mf-arr").hidden = !a?.url;
   document.querySelectorAll(".mf-arr-x").forEach((x) => x.remove());
@@ -4972,6 +5094,7 @@ async function loadConn() {
   for (const k of Object.keys(busy)) CONN[k] = { ...CONN[k], busy: true };
   if (cxSvc && !cxSvc.startsWith("new:") && !CONN[cxSvc]) cxSvc = "";  // instance supprimée
   renderConn();
+  renderDelSvcs();
 }
 // Partie ouverte : la liste, avec le bloc du premier service en échec déplié (aucun sinon).
 function connOpened() {
@@ -5467,7 +5590,8 @@ function renderTagsets() {
       else add.value = "";
     };
     add.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); push(); } });
-    box.replaceChildren(...vals.map((v) => el("span", { class: "chip " + (box.dataset.for.endsWith("include") ? "inc" : "exc") }, v,
+    const tone = box.dataset.for.endsWith("include") || box.dataset.for === "protected_tags" ? "inc" : "exc";
+    box.replaceChildren(...vals.map((v) => el("span", { class: "chip " + tone }, v,
       el("button", { type: "button", class: "chip-x", "aria-label": L`Retirer ${v}`, title: L`Retirer ${v}`, onclick: () => set(vals.filter((x) => x !== v)) }, "×"))),
       el("span", { class: "tag-add" }, add, el("button", { type: "button", onclick: push }, L("Ajouter"))));
   }

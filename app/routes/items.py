@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from collections import Counter
 
-from .. import config, conns, db, deps, fanart, notify, paths, servers, similar, stats, streaming, tags, tpdb
+from .. import config, conns, db, delete, deps, fanart, notify, paths, servers, similar, stats, streaming, tags, tpdb
 from ..badges import state as badges_state  # « badges » est aussi un paramètre de la liste
 from ..repose import state as repose_state  # « repose » aussi
 from ..catalog import (
@@ -268,7 +268,9 @@ def item_detail(item_id: str):
                 pages.append({"name": inst["name"],
                               "url": f"{inst['url']}/{'movie' if inst['kind'] == 'radarr' else 'series'}/{m['slug']}"})
         arr = {**a, "name": pages[0]["name"] if pages else "", "url": pages[0]["url"] if pages else "", "pages": pages}
-    return {**it, "arr": arr, "display": _display(it), "status": s, "redhead": matches, "target": target,
+    # « Supprimer » dans la fiche : une instance qui a le titre autorise la suppression (Réglages › Suppression)
+    can_delete = bool(a) and bool({s for s, _i, _t in a["all"]} & delete.allowed(cfg))
+    return {**it, "arr": arr, "can_delete": can_delete, "display": _display(it), "status": s, "redhead": matches, "target": target,
             "applied_count": len(db.active_history(item_id)), "badges_redo": redo,
             "repose": repose_state({item_id: it}).get(item_id), "links": _links(it, cfg),
             "media": stats.media_files(it, cfg)}

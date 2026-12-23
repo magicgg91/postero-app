@@ -511,6 +511,18 @@ def mirrors_set(server: str, pairs: list[tuple[str, str]]) -> None:
         c.executemany("INSERT OR REPLACE INTO server_items VALUES(?,?,?)", [(i, server, r) for i, r in pairs])
 
 
+def media_forget(item_ids: list[str], seasons: dict[str, list[int]], arr: list[tuple[str, int]]) -> None:
+    """Titres supprimés (delete.py) : retirés tout de suite de la Médiathèque, avec leurs saisons ; pour une série
+    gardée, seulement les saisons effacées. Leurs films et séries de Radarr et Sonarr aussi."""
+    with conn() as c:
+        for i in item_ids:
+            c.execute("DELETE FROM items WHERE id=? OR parent_id=?", (i, i))
+            c.execute("DELETE FROM server_items WHERE item_id=?", (i,))
+        for sid, nums in seasons.items():
+            c.executemany("DELETE FROM items WHERE type='Season' AND parent_id=? AND idx=?", [(sid, n) for n in nums])
+        c.executemany("DELETE FROM arr_media WHERE service=? AND arr_id=?", arr)
+
+
 def server_forget(server: str) -> None:
     """Serveur supprimé : ses rapprochements et les titres que lui seul donnait (« server-2_… »)."""
     pre = server + "_"

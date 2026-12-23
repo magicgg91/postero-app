@@ -159,6 +159,11 @@ def defaults() -> dict:
         # qui portent un tag exclu
         "recoverable_include": ["delete"],
         "recoverable_exclude": ["keep"],
+        # Suppression de médias (Réglages › Suppression, choix de Guillaume du 22 décembre 2026) : un titre qui porte
+        # un tag protégé n'est jamais supprimé ; seules les instances cochées suppriment (« radarr », « sonarr-2 »,
+        # « seerr ») : aucune par défaut.
+        "protected_tags": ["keep"],
+        "delete_allowed": [],
     }
 
 
@@ -288,7 +293,10 @@ def _clean(key, value):
     if key == "scan_cron":
         from .cron import clean  # import tardif, comme streaming
         return clean(value)
-    if key in ("recoverable_include", "recoverable_exclude"):
+    if key == "delete_allowed":
+        vals = value if isinstance(value, list) else str(value or "").split(",")
+        return list(dict.fromkeys(v for v in (str(x).strip() for x in vals) if re.fullmatch(r"(radarr|sonarr)(-\d+)?|seerr", v)))
+    if key in ("recoverable_include", "recoverable_exclude", "protected_tags"):
         vals = value if isinstance(value, list) else str(value or "").split(",")
         return list(dict.fromkeys(t for t in (tag_label(v) for v in vals) if t))[:20]
     if key == "streaming_country":
