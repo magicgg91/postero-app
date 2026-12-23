@@ -2613,6 +2613,25 @@ def test_statistiques_et_analyse_des_fichiers(env, monkeypatch):
     assert analysis.run()["probed"] == 0 and len(probed) == 3  # inchangés : rien n'est relu
     (ep / "S01E02.mkv").write_bytes(b"x" * 600)
     assert analysis.run()["probed"] == 1
+    # « Relire » sur la fiche : les fichiers d'un seul titre, même inchangés (retour du 23/12)
+    monkeypatch.setattr(analysis, "available", lambda: True)
+    n = len(probed)
+    r = client.post("/api/items/20/reanalyse").json()
+    assert (r["files"], r["errors"]) == (2, 0) and len(probed) == n + 2 and all("Severance" in p for p in probed[n:])
+    assert client.post("/api/items/nope/reanalyse").status_code == 404
+    # Film : le dossier est relu (le fichier a pu être remplacé sous un autre nom), sans les bonus ; un fichier parti est oublié
+    dune = tmp / "films" / "Dune (2021)"
+    (dune / "Dune.2021.2160p.mkv").write_bytes(b"x" * 700)
+    (dune / "Dune-sample.mkv").write_bytes(b"x" * 10)
+    n = len(probed)
+    assert client.post("/api/items/10/reanalyse").json()["files"] == 2
+    assert sorted(Path(p).name for p in probed[n:]) == ["Dune (2021).mkv", "Dune.2021.2160p.mkv"]
+    (dune / "Dune.2021.2160p.mkv").unlink()
+    (dune / "Dune-sample.mkv").unlink()
+    assert client.post("/api/items/10/reanalyse").json()["files"] == 1
+    assert [Path(f["path"]).name for f in client.get("/api/items/10").json()["media"]["files"]] == ["Dune (2021).mkv"]
+    with analysis.LOCK:  # pendant l'analyse de toute la médiathèque : refusé, sans attendre
+        assert client.post("/api/items/20/reanalyse").status_code == 400
     o = client.get("/api/stats?kind=Series").json()
     assert (o["by"], o["size"], o["files"]) == ("size", 900, 2)
     # par taille, chaque tranche garde aussi son nombre de titres (retour du 23/12 : voir les deux mesures)

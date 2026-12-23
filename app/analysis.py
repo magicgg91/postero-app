@@ -21,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import config, db, paths
+from .errors import UserError
 from .i18n import tr
 
 log = logging.getLogger(__name__)
@@ -270,6 +271,62 @@ def run(cfg: dict | None = None) -> dict:
              "errors": len(errors), "last_errors": errors[:5], "missing": missing, "titles": len(items)}
     db.meta_set("analysis", state)
     return state
+
+
+EXTRA_RE = re.compile(r"(^|[\W_])(sample|trailer|bande[\W_]?annonce|featurette|extras?|bonus)([\W_]|$)", re.I)
+
+
+def _folder_of(item: dict, cfg: dict) -> str | None:
+    """Ce que « Relire » parcourt : le dossier d'une série ; pour un film, son dossier (le fichier a pu être remplacé,
+    sous un autre nom), sauf si ce dossier en contient d'autres (médiathèque « à plat ») : alors le fichier seul."""
+    local = _local(item, cfg)
+    if not local or item["type"] != "Movie" or os.path.isdir(local) or Path(local).suffix.lower() not in VIDEO_EXT:
+        return local
+    folder = Path(local).parent
+    if not folder.is_dir():
+        return local
+    others = (_local(o, cfg) or "" for o in db.all_items() if o["type"] in ("Movie", "Series") and o["id"] != item["id"])
+    if any(o and (Path(o) == folder or folder in Path(o).parents) for o in others):
+        return local
+    return str(folder)
+
+
+def _main_files(folder: Path) -> list[Path]:
+    """Fichiers vidéo d'un dossier de film, sans les bonus (extrait, bande-annonce, dossier Extras…)."""
+    return [f for f in video_files(str(folder))
+            if not any(EXTRA_RE.search(part) for part in f.relative_to(folder).parts)]
+
+
+def run_one(item: dict, cfg: dict | None = None) -> dict:
+    """Relit le dossier d'un seul titre (bouton « Relire » de la fiche) : ffprobe sur chaque fichier, même inchangé ; un
+    fichier remplacé (autre nom) est lu et compte pour le score, l'ancien est oublié. Refusé pendant l'analyse de toute
+    la médiathèque."""
+    cfg = cfg or config.load()
+    if not available():
+        raise UserError(tr("ffprobe introuvable : il est livré dans l'image Docker de Postero"))
+    local = _folder_of(item, cfg)
+    if not local or not os.path.exists(local):
+        raise UserError(tr("Dossier introuvable : {path}", path=local or item.get("path") or "?"))
+    if not LOCK.acquire(blocking=False):
+        raise UserError(tr("Analyse des fichiers en cours : réessayez quand elle sera finie"))
+    try:
+        t0 = time.time()
+        files, errors = (_main_files(Path(local)) if os.path.isdir(local) and item["type"] == "Movie" else video_files(local)), []
+        for f in files:
+            try:
+                st = f.stat()
+                tech = probe(str(f))
+            except (ValueError, OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
+                errors.append(f"{f.name} : {e}"[:300])
+                tech, st = {"error": str(e)[:200]}, None
+            tech["v"] = TECH_V
+            db.file_put(str(f), item["id"], st.st_size if st else 0, st.st_mtime if st else 0, tech)
+        keep = {str(f) for f in files}
+        db.files_forget([r["path"] for r in db.files_of_folder(item["type"], item.get("path") or "", item["id"])
+                         if r["item_id"] == item["id"] and r["path"] not in keep])
+        return {"files": len(files), "errors": len(errors), "last_errors": errors[:5], "duration": round(time.time() - t0, 1)}
+    finally:
+        LOCK.release()
 
 
 def start(force: bool = False) -> bool:

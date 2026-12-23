@@ -365,7 +365,7 @@
   "Pays des offres": "Offers country",
   "Plateformes abonnées et leur tag": "Subscribed platforms and their tag",
   "Radarr et Sonarr": "Radarr and Sonarr",
-  "Relire": "Refresh",
+  "Relire": "Read again",
   "Retirer": "Remove",
   "Royaume-Uni": "United Kingdom",
   "Streaming": "Streaming",
@@ -2265,7 +2265,15 @@
   "Plus": "More",
   "Rechercher": "Search",
   "Recos": "Recs",
-  "Suivi": "Monitor"
+  "Suivi": "Monitor",
+  "Fichiers relus : **{0}**": "Files read again: **{0}**",
+  "Lecture…": "Reading…",
+  "Relire": "Read again",
+  "Relire les fichiers de {0}": "Read the files of {0} again",
+  "{n} fichier illisible": "{n} unreadable file",
+  "{n} fichiers illisibles": "{n} unreadable files",
+  "{n} fichier relu": "{n} file read again",
+  "{n} fichiers relus": "{n} files read again"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
@@ -2574,6 +2582,8 @@
   "Aucun titre n'a ce genre": "No title has this genre",
   "Choisissez deux genres différents": "Choose two different genres",
   "Plex : modifiez les genres dans Plex": "Plex: change genres in Plex",
-  "Recommandation inconnue": "Unknown recommendation"
+  "Recommandation inconnue": "Unknown recommendation",
+  "Analyse des fichiers en cours : réessayez quand elle sera finie": "File analysis in progress: try again when it is done",
+  "Dossier introuvable : {path}": "Folder not found: {path}"
  }
 }

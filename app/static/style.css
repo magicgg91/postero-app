@@ -1418,7 +1418,8 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
 .mf-tile b.muted { color:var(--muted); font-weight:600; }
 .mf-pathbar { position:relative; display:flex; align-items:center; gap:14px; margin:18px 28px 0; padding:12px 16px; border-radius:14px; background:var(--card2); border:1px solid var(--line); }
 .mf-path-k { font-size:12px; letter-spacing:1px; text-transform:uppercase; color:var(--muted); font-weight:600; flex:none; }
-.mf-path { flex:1; min-width:0; font-size:13.5px; overflow-wrap:anywhere; background:none; padding:0; }
+.mf-path { flex:1; min-width:0; margin:0; display:grid; grid-template-columns:auto minmax(0, 1fr); gap:6px 14px; align-items:baseline; }
+.mf-path dd { margin:0; min-width:0; } .mf-path code { font-size:13.5px; overflow-wrap:anywhere; background:none; padding:0; }
 .mf-path .mf-dir { color:var(--muted); } .mf-path b { color:var(--text); }
 .mf-pathbar { flex-wrap:wrap; }
 .mf-ids { flex-basis:100%; display:flex; flex-wrap:wrap; gap:4px 20px; }
