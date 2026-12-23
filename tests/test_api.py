@@ -2599,10 +2599,11 @@ def test_statistiques_et_analyse_des_fichiers(env, monkeypatch):
     db.meta_set("server_id", None)
     config.save({**config.load(), "server_kind": "emby"})
     r_items._SID_TRY["at"] = 0
+    ids = {"ids": [{"name": "Emby", "id": "10"}]}  # l'identifiant du titre reste affiché, sans lien
     monkeypatch.setattr(Emby, "server_id", lambda self: None)  # serveur sans identifiant : pas de lien
-    assert client.get("/api/items/10").json()["links"] == {}
+    assert client.get("/api/items/10").json()["links"] == ids
     monkeypatch.setattr(Emby, "server_id", lambda self: "lu")  # pas encore de scan : lu par la fiche, après 10 min
-    assert client.get("/api/items/10").json()["links"] == {}
+    assert client.get("/api/items/10").json()["links"] == ids
     r_items._SID_TRY["at"] = 0
     assert "serverId=lu" in client.get("/api/items/10").json()["links"]["server"]["url"] and db.meta_get("server_id") == "lu"
     db.meta_set("server_id", "srv1")
