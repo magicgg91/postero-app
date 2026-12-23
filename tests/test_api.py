@@ -3194,3 +3194,19 @@ def test_score_filtres_fiche_accueil_statistiques(env):
     assert client.put("/api/settings", json={"score_enabled": False}).status_code == 200
     assert client.get("/api/items/20").json()["score"] is None and client.get("/api/home").json()["score"] is None
     assert client.get("/api/items?status=all").json()["file_counts"]["score"] == {}
+
+
+def test_fiche_canaux_audio(env):
+    """Fiche d'une série : les canaux audio de chaque épisode et de la saison (ils comptent dans la note Audio)."""
+    from app import config, db, stats
+    client, *_ = env
+    client.post("/api/scan")
+    with db.conn() as c:
+        c.execute("DELETE FROM media_files")
+    db.file_put("/s/S01E01.mkv", "20", 10**9, 0, {"res": "1080p", "vcodec": "H.265", "acodec": "E-AC3", "ch": "2.0"})
+    db.file_put("/s/S01E02.mkv", "20", 10**9, 0, {"res": "1080p", "vcodec": "H.265", "acodec": "E-AC3", "ch": "5.1"})
+    db.file_put("/s/S01E03.mkv", "20", 10**9, 0, {"res": "1080p", "vcodec": "H.265", "acodec": "E-AC3", "ch": "5.1"})
+    it = db.get_item("20")
+    m = stats.media_files(it, config.load())
+    assert [f["ch"] for f in m["files"]] == ["2.0", "5.1", "5.1"]
+    assert m["summary"]["ch"] == "5.1" and m["summary"]["ch_other"] == [["2.0", 1]]

@@ -496,7 +496,14 @@
   "Plugins rpc et diskspace de ruTorrent ; erasedata pour effacer les fichiers au retrait.": "ruTorrent plugins rpc and diskspace; erasedata to delete files on removal.",
   "Calculer le score et les recommandations": "Calculate the score and recommendations",
   "Score de 0 à 100 et recommandations de chaque film et série, d'après les règles de MyMediaLibrary.": "Score from 0 to 100 and recommendations for each movie and series, based on MyMediaLibrary's rules.",
-  "Score de qualité": "Quality score"
+  "Score de qualité": "Quality score",
+  "Demander au serveur multimédia de rafraîchir les images après écriture": "Ask the media server to refresh the images after writing",
+  "Dossier d'import (vu par Postero)": "Import folder (as seen by Postero)",
+  "Dossiers exclus (une règle par ligne : un nom de dossier, cherché à n'importe quel niveau, ou un chemin complet du serveur multimédia ; majuscules ignorées)": "Excluded folders (one rule per line: a folder name, matched at any level, or a full media server path; case ignored)",
+  "Envoi direct au serveur multimédia (API)": "Sent directly to the media server (API)",
+  "Fichier|API du serveur|Les deux": "File|Server API|Both",
+  "Où Postero trouve les dossiers des médias et les affiches importées.": "Where Postero finds the media folders and the imported posters.",
+  "chemin du serveur multimédia=chemin de Postero": "media server path=Postero path"
  },
  "same": [
   "1500 px",
@@ -2018,7 +2025,9 @@
   "acceptée": "approved",
   "refusée": "declined",
   "en échec": "failed",
-  "disponible": "available"
+  "disponible": "available",
+  " (dossier introuvable pour Postero)": " (folder not found by Postero)",
+  " — dossier introuvable pour Postero": " — folder not found by Postero"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

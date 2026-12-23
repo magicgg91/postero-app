@@ -520,7 +520,7 @@ def _summary(fs: list[dict]) -> dict:
                  "subs": sorted(set().union(*(set(f.get("subs") or []) for f in fs))),
                  "over": sum(1 for f in fs if f.get("fit") == "over"), "judged": sum(1 for f in fs if f.get("fit")),
                  "excess": sum(f.get("excess") or 0 for f in fs)}
-    for k in ("res", "hdr", "vcodec", "acodec", "version"):
+    for k in ("res", "hdr", "vcodec", "acodec", "ch", "version"):
         c = Counter(f.get(k) for f in fs if f.get(k))
         top = c.most_common(1)[0][0] if c else None
         out[k] = top
@@ -582,7 +582,7 @@ def media_files(it: dict, cfg: dict) -> dict | None:
         f = {"path": r["path"], "size": r["size"], "season": s, "episode": e, "analysed": ok,
              "error": t.get("error") if r["tech"] and not ok else None}
         if ok:
-            f.update({k: t.get(k) for k in ("res", "vcodec", "acodec", "duration", "bitrate")})
+            f.update({k: t.get(k) for k in ("res", "vcodec", "acodec", "ch", "duration", "bitrate")})
             f["hdr"] = t.get("hdr") or ("SDR" if t.get("res") else None)
             f["langs"] = sorted(analysis.lang_codes(t.get("langs")))
             f["subs"] = sorted(analysis.lang_codes(t.get("subs")))

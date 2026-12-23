@@ -164,6 +164,13 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     const over = await page.evaluate(() => { const m = document.querySelector("#media"); return m.scrollWidth > m.clientWidth + 1; });
     if (over) problems.push(`${tag} : la fiche de la série déborde en largeur`);
     await audit(page, `${tag}, fiche d'une série`);
+    // Coin des tags : « + » ouvre le champ, un clic ailleurs dans la fiche le ferme
+    if (await page.locator("#mf-tagplus").isVisible()) {
+      await page.click("#mf-tagplus");
+      await page.waitForSelector("#mf-tagadd:not([hidden])");
+      await page.click("#mf-title");
+      if (await page.locator("#mf-tagadd").isVisible()) problems.push(`${tag} : le champ d'ajout de tag ne se ferme pas au clic en dehors`);
+    }
     await page.keyboard.press("Escape");
     await page.waitForSelector("#media:not([open])", { state: "attached" });
 
@@ -267,7 +274,7 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await menu("[data-tab=health]");
     await page.waitForSelector("#hl-body .st-card");
     await audit(page, `${tag}, Santé`);
-    for (const part of ["set-conn", "set-emby", "set-look", "set-models", "set-mcp", "account", "backups", "set-about"]) {
+    for (const part of ["set-conn", "set-emby", "set-models", "set-mcp", "account", "backups", "set-about"]) {
       await page.goto(BASE + "/");
       await menu("[data-tab=settings]");
       await page.waitForTimeout(200);

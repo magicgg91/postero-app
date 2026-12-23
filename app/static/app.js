@@ -1137,7 +1137,7 @@ async function openDrawer(id, push = true) {
   showReposeNotice(d);
   const t = d.target;
   $("#d-target").textContent = t.api_only || (t.error ? L("Écriture impossible : ") + t.error
-    : L`Fichier visé : ${t.dir}/${t.file}${t.dir_exists ? "" : L(" (dossier introuvable pour l'outil)")}`);
+    : L`Fichier visé : ${t.dir}/${t.file}${t.dir_exists ? "" : L(" (dossier introuvable pour Postero)")}`);
   $("#d-target").title = t.reason || "";
   $("#p-hint").hidden = true; showResult("");
   $("#c-lang").value = "";
@@ -2288,7 +2288,7 @@ function showResult(kind, ...lines) {
 function planLines(plan) {
   const out = [];
   if (plan.file) {
-    out.push(L`Fichier : ${plan.file}` + (plan.dir_exists ? "" : L(" — dossier introuvable pour l'outil")));
+    out.push(L`Fichier : ${plan.file}` + (plan.dir_exists ? "" : L(" — dossier introuvable pour Postero")));
     if (plan.conflicts?.length) out.push(L`${plan.conflicts.length} fichier(s) existant(s) remplacé(s), sauvegardé(s) avant.`);
   }
   if (plan.api) out.push(L`${SRV} : l'image sera envoyée par l'API.`);
@@ -3394,7 +3394,7 @@ const FORM_SECS = ["set-conn", "set-emby", "set-score", "set-stream", "set-delet
 const wide = matchMedia("(min-width:1000px)");
 const SET_TEST = { "set-conn": [L("Tout tester"), "#cx-all"], "set-notify": [L("Envoyer un test"), "#notify-test"] };
 let pcPart = "set-conn";
-try { pcPart = localStorage.getItem("postero.setPart") || pcPart; } catch { /* stockage indisponible */ }
+try { pcPart = localStorage.getItem("postero.setPart") || pcPart; if (pcPart === "set-look") pcPart = "account"; } catch { /* stockage indisponible */ }
 function openSub(id, push = true) {
   const t = $("#tab-settings");
   document.querySelectorAll(".set-card.cur").forEach((c) => c.classList.remove("cur"));
@@ -3414,8 +3414,6 @@ function openSub(id, push = true) {
   $("#set-head-add").hidden = id !== "set-conn";
   $("#set-head-test").hidden = !SET_TEST[id];
   if (SET_TEST[id]) $("#set-head-test").textContent = SET_TEST[id][0];
-  $("#set-head-hint").hidden = id !== "set-look";
-  $("#set-head-hint").textContent = id === "set-look" ? L("Appliquée tout de suite, sur cet appareil") : "";
   showTest([]);
   showTest([], "#notify-out");
   const part = id === "set-news" ? "set-about" : id;
@@ -3450,11 +3448,6 @@ addEventListener("popstate", () => {
 // Résumé de chaque partie, sous son nom dans la liste.
 const sum = (k, text) => { $("#sum-" + k).textContent = text; };
 const selText = (sel) => sel.selectedOptions[0]?.textContent.trim() || "";
-function lookSummary() {
-  sum("look", `${selText($("#theme"))} · ${$("#insp-layout").value === "tabs" ? L("retouches en onglets") : L("retouches en blocs")}`);
-}
-$("#theme").addEventListener("change", lookSummary);
-$("#insp-layout").addEventListener("change", lookSummary);
 function settingsSummaries(s) {
   const every = { 0: L("scan à la main"), 1: L("scan toutes les heures"), 6: L("scan toutes les 6 h"), 12: L("scan toutes les 12 h"), 24: L("scan chaque jour"), 168: L("scan chaque semaine") };
   sum("emby", [(SERVERS[s.server_kind] || SERVERS.emby)[0], s.scan_cron ? L`scan planifié (${s.scan_cron})` : every[s.scan_every] || ""].filter(Boolean).join(" · "));
@@ -3466,7 +3459,6 @@ function settingsSummaries(s) {
   sum("files", `${plural(n, "correspondance")} · ${nt(x, "{n} dossier exclu", "{n} dossiers exclus")}`);
   sum("write", { file: L("Fichier"), api: L`Envoi à ${SRV}`, both: L`Fichier et envoi à ${SRV}` }[s.write_mode] + (s.dry_run ? L(" · simulation") : ""));
   sum("notify", s.notify_url_set ? [s.notify_new && L("nouveaux titres"), s.notify_badges && L("badges à refaire"), s.notify_repose && L("affiches à reposer"), s.notify_errors && L("erreurs")].filter(Boolean).join(L(" et ")) || L("adresse enregistrée") : L("aucune adresse"));
-  lookSummary();
 }
 // Nombre de fichiers en attente dans le dossier d'import, à côté d'« Import » dans le menu.
 async function toolSummaries() {
@@ -4796,14 +4788,16 @@ function mfFiles(d) {
   if (!show) return $("#mf-files-body").replaceChildren();
   $("#mf-files-h").textContent = series ? L("Saisons et épisodes") : L("Fichiers");
   const fitCell = (f) => f.fit === "over" ? el("span", { class: "warn" }, L`+${size(f.excess)}`) : f.fit === "ok" ? el("span", { class: "ok" }, L("OK")) : "";
+  // Codec audio et canaux ensemble (« E-AC3 5.1 ») : les canaux comptent dans la note Audio (23 décembre 2026).
+  const aud = (x) => [x.acodec, x.ch].filter(Boolean).join(" ");
   const fileRow = (f) => {
     const name = f.path.slice(f.path.lastIndexOf("/") + 1);
-    const tech = f.analysed ? [f.res, f.vcodec, f.acodec, f.duration ? mfDur(f.duration) : ""] : [f.error ? L("Illisible") : L("Pas encore analysé")];
+    const tech = f.analysed ? [f.res, f.vcodec, aud(f), f.duration ? mfDur(f.duration) : ""] : [f.error ? L("Illisible") : L("Pas encore analysé")];
     return el("li", { class: "mf-ep" }, el("b", { class: "mf-ep-n" }, f.episode != null ? "E" + String(f.episode).padStart(2, "0") : "—"),
       el("span", { class: "mf-ep-f", title: f.path }, name),
       ...tech.map((t) => el("span", { class: "mf-ep-t" }, t || "")),
       el("span", { class: "mf-ep-s" }, f.size ? size(f.size) : ""), el("span", { class: "mf-ep-fit" }, fitCell(f)),
-      el("span", { class: "mf-ep-m" }, (f.analysed ? [f.res, f.acodec, f.duration ? mfDur(f.duration) : ""] : tech).filter(Boolean).join(" · "),
+      el("span", { class: "mf-ep-m" }, (f.analysed ? [f.res, aud(f), f.duration ? mfDur(f.duration) : ""] : tech).filter(Boolean).join(" · "),
         f.fit === "over" ? [" · ", fitCell(f)] : ""));
   };
   if (!series) {
@@ -4818,7 +4812,7 @@ function mfFiles(d) {
   $("#mf-files-body").replaceChildren(...m.seasons.map((x) => {
     const k = String(x.season), open = MF.open.has(k), id = "mf-s-" + (x.season ?? "x");
     const fit = x.over ? el("span", { class: "warn" }, nt(x.over, "{n} trop gros", "{n} trop gros")) : x.judged ? el("span", { class: "ok" }, L("Dans la cible")) : "";
-    const cells = [x.res, x.vcodec, x.acodec, x.version ? stLabel(x.version) : ""];
+    const cells = [x.res, x.vcodec, aud(x), x.version ? stLabel(x.version) : ""];
     // Score de la saison et ses parties (celles qui perdent beaucoup de points en orange)
     const ssc = (d.score?.seasons || []).find((s) => s.season === x.season && s.season != null && s.parts);
     const part = (/** @type {[string, string, any]} */ [pk, name]) => {
@@ -5240,6 +5234,15 @@ function tagForm(open) {
   if (open) $("#mf-tagin").focus();
 }
 $("#mf-tagplus").addEventListener("click", () => tagForm($("#mf-tagadd").hidden));
+// Le champ reste ouvert pour enchaîner les tags ; un clic hors du coin des tags ou Échap le ferme (23 décembre 2026).
+document.addEventListener("pointerdown", (e) => {
+  if (!$("#mf-tagadd").hidden && !$("#mf-tagbox").contains(/** @type {Node} */ (e.target))) tagForm(false);
+});
+$("#mf-tagin").addEventListener("keydown", (e) => {
+  if (/** @type {KeyboardEvent} */ (e).key !== "Escape") return;
+  e.preventDefault(); e.stopPropagation();
+  tagForm(false); $("#mf-tagplus").focus();
+});
 async function mediaTag(id, label, add) {
   await api("/api/tags/apply", { method: "POST", json: { items: [id], label, add } });
   const d = await api("/api/items/" + id);
