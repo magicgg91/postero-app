@@ -28,6 +28,10 @@ WRITES = [0]  # écritures de ce processus (cache des titres des Statistiques, a
 
 
 def init() -> None:
+    try:  # ancien diagnostic de ThePosterDB : plus écrit (choix du 22 décembre 2026), l'erreur reste dans le journal
+        (config.DATA_DIR / "tpdb-last-page.html").unlink(missing_ok=True)
+    except OSError:
+        pass
     with conn() as c:
         c.executescript(
             """

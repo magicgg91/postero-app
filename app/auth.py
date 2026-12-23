@@ -91,13 +91,25 @@ def _secret() -> bytes:
     s = _env("SESSION_SECRET")
     if s:
         return s.encode()
-    p = config.DATA_DIR / "session_secret"
+    # Gardé en base (choix du 22 décembre 2026 : pas d'autre fichier que les affiches et la base) ; l'ancien
+    # fichier session_secret est repris la première fois, puis supprimé : les sessions ouvertes restent valides.
     with _key_lock:
-        if not p.exists():
-            config.DATA_DIR.mkdir(parents=True, exist_ok=True)
-            p.write_text(secrets.token_urlsafe(48))
-            os.chmod(p, 0o600)
-        return p.read_text().strip().encode()
+        cur = db.meta_get("session_secret")
+        if cur:
+            return str(cur).encode()
+        old = config.DATA_DIR / "session_secret"
+        try:
+            cur = old.read_text().strip() if old.exists() else ""
+        except OSError:
+            cur = ""
+        cur = cur or secrets.token_urlsafe(48)
+        db.meta_set("session_secret", cur)
+        config._protect()
+        try:
+            old.unlink()
+        except OSError:
+            pass
+        return cur.encode()
 
 
 def _b64(b: bytes) -> str:

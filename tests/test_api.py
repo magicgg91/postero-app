@@ -547,9 +547,9 @@ def test_tmdb_posters_follow_language_order():
 def test_old_default_language_order_follows_new_default(tmp_path, monkeypatch):
     from app import config as _config
     monkeypatch.setattr(_config, "DATA_DIR", tmp_path)
-    (tmp_path / "settings.json").write_text('{"tmdb_languages": "fr,en,null"}')
+    _config.restore({"tmdb_languages": "fr,en,null"})
     assert _config.load()["tmdb_languages"] == "null,fr,en"  # ancienne valeur par défaut
-    (tmp_path / "settings.json").write_text('{"tmdb_languages": "en,fr"}')
+    _config.restore({"tmdb_languages": "en,fr"})
     assert _config.load()["tmdb_languages"] == "en,fr"  # un choix personnel est gardé
     assert _config.save({"tmdb_languages": "de, null"})["tmdb_languages"] == "de,null"
 
@@ -2779,7 +2779,7 @@ def test_titres_des_statistiques_gardes(env):
         wal.touch()  # deux lectures qui se chevauchent : journal vide, rien n'a changé
     assert stats.titles() is a
     if not existed:
-        wal.unlink()
+        wal.unlink(missing_ok=True)  # la base peut l'avoir déjà retiré (dernière connexion fermée)
     stats.snapshot()  # le relevé du jour n'efface pas le cache (il suit chaque scan)
     assert stats.titles() is a
     db.meta_set("arr_tags", {"radarr": {"1": "keep"}})  # une écriture : relus
@@ -2933,3 +2933,23 @@ def test_deux_serveurs(env, monkeypatch):
     assert client.post("/api/connections/server-2/forget").status_code == 200
     assert {i["id"] for i in db.all_items()} == {"10", "20", "21"} and not db.mirrors("10")
     assert servers.extras() == []
+
+
+def test_reglages_et_secret_en_base(tmp_path, monkeypatch):
+    """Choix du 22 décembre 2026 : réglages et secret des sessions dans la base ; les anciens fichiers sont repris au
+    premier chargement puis supprimés ; le diagnostic tpdb-last-page.html n'existe plus."""
+    from app import auth as _auth, config as _config, db as _db
+    monkeypatch.setattr(_config, "DATA_DIR", tmp_path)
+    monkeypatch.delenv("SESSION_SECRET", raising=False)
+    (tmp_path / "settings.json").write_text('{"emby_url": "http://emby:8096", "emby_key": "cle"}')
+    (tmp_path / "session_secret").write_text("ancien-secret\n")
+    (tmp_path / "tpdb-last-page.html").write_text("<html>")
+    _db.init()
+    assert _config.load()["emby_key"] == "cle" and not (tmp_path / "settings.json").exists()
+    assert _auth._secret() == b"ancien-secret" and not (tmp_path / "session_secret").exists()
+    assert not (tmp_path / "tpdb-last-page.html").exists()
+    _config.save({"tmdb_key": "t"})
+    assert _config.load()["tmdb_key"] == "t" and _config.load()["emby_key"] == "cle"
+    assert _auth._secret() == b"ancien-secret"  # gardé : les sessions ouvertes restent valides
+    assert sorted(p.name for p in tmp_path.iterdir() if not p.name.startswith("app.db")) == []
+    assert (tmp_path / "app.db").stat().st_mode & 0o077 == 0  # la base garde les clés : lisible par Postero seul

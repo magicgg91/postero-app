@@ -206,17 +206,13 @@ def test_verification_coupee_ou_version_inconnue(github, monkeypatch):
 
 def test_a_propos(client, monkeypatch):
     monkeypatch.setattr(changelog, "installed_commit", lambda: SHA_A)
-    f = config.DATA_DIR / "settings.json"
-    before = f.read_text("utf-8") if f.exists() else None
+    before = config.stored()
     client.put("/api/settings", json={"tmdb_key": "cle-secrete-tmdb", "tmdb_enabled": True, "tpdb_enabled": False, "fanart_enabled": False})
     a = client.get("/api/about").json()
     assert a["commit"] == SHA_A and a["version"] == changelog.VERSION and a["repo"] == changelog.REPO
     assert a["sources"] == ["tmdb"] and a["check"] is True
     assert "tmdb_key" not in a and "cle-secrete-tmdb" not in json.dumps(a)  # aucun secret
-    if before is None:  # réglages remis comme avant, pour les autres tests
-        f.unlink()
-    else:
-        f.write_text(before, "utf-8")
+    config.restore(before)  # réglages remis comme avant, pour les autres tests
 
 
 def test_version_installee(monkeypatch, tmp_path):

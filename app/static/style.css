@@ -1448,9 +1448,11 @@ body.selecting .tile[aria-pressed="true"]::after { content:"✓"; position:absol
 #cx-last { display:grid; gap:2px; font-size:12.5px; } #cx-last:empty { display:none; }
 #cx-cancel { color:var(--muted); border:0; background:none; text-decoration:none; }
 .cx-name b small { font-weight:400; color:var(--muted); font-size:12.5px; display:inline; }
-.cx-more { width:34px; padding:0; font-size:17px; line-height:1; letter-spacing:1px; }
-.cx-edit { display:none; }  /* ordinateur : « ⋯ » (Modifier, Supprimer) ; un clic sur la ligne ouvre aussi le bloc */
-.cx-menu { top:calc(100% - 6px); bottom:auto; right:12px; }
+/* Chevron : déplie le bloc (un clic sur la ligne aussi) ; tourné quand le bloc est ouvert. */
+.cx-row .cx-edit { display:block; width:34px; padding:0; border:0; background:none; color:var(--muted); }
+.cx-row .cx-etx { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.cx-row .cx-edit svg { display:block; width:18px; height:18px; margin:auto; transition:transform .15s; }
+.cx-row .cx-edit[aria-expanded="true"] svg { transform:rotate(90deg); }
 .cx-add { display:none; justify-self:stretch; }
 .cx-add svg, #set-head-add svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; }
 #set-head-add { display:inline-flex; align-items:center; gap:6px; }
@@ -1471,14 +1473,11 @@ body.selecting .tile[aria-pressed="true"]::after { content:"✓"; position:absol
 .cx-pk.off { opacity:1; cursor:default; } .cx-pk.off b { color:var(--muted); font-weight:500; }
 /* Téléphone : chevron à la place des boutons, toute la ligne déplie le bloc. */
 @media (max-width:999px) {
-  .cx-row .cx-tbtn, .cx-row .cx-more { display:none; }
+  .cx-row .cx-tbtn { display:none; }
   .cx-add { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:46px; }
   .cx-pick { width:100%; max-width:none; height:100%; max-height:none; inset:0; margin:0; border:0; border-radius:0; padding:calc(10px + env(safe-area-inset-top)) 16px 16px; }
   .cx-pk { min-height:46px; font-size:16px; }
-  .cx-row .cx-edit { display:block; width:34px; padding:0; border:0; background:none; color:var(--muted); }
   .cx-row .cx-edit::after { content:""; position:absolute; inset:0; }
-  .cx-row .cx-etx { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-  .cx-row .cx-edit svg { display:block; width:18px; height:18px; margin:auto; }
   .cx-ed { padding:12px 12px 14px; }
   .cx-acts { display:grid; grid-template-columns:1fr 1fr; }
   #cx-forget { grid-column:1 / -1; margin:6px auto 0; }

@@ -96,8 +96,6 @@ def _cached_get(key: str, url: str, parse, cfg: dict, refresh: bool, transport) 
             return hit, True
     with _client(cfg, transport) as c:
         html = _get(c, url, float(cfg["tpdb_delay"])).text
-    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    (config.DATA_DIR / "tpdb-last-page.html").write_text(html, "utf-8")  # diagnostic si la structure change
     rows = parse(html)
     db.tpdb_cache_put(key, rows)
     return rows, False

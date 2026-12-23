@@ -4819,8 +4819,8 @@ function platformsPatch() {
 }
 
 // --- Réglages › Connexions (maquette cx2 validée le 22 décembre 2026) ---------------------------------------------
-// Les services ajoutés seulement, par groupe (un groupe vide n'est pas affiché) : état, « Tester », « ⋯ » (Modifier,
-// Supprimer). « Ajouter un service » ouvre la liste de tous les services ; Radarr et Sonarr peuvent avoir plusieurs
+// Les services ajoutés seulement, par groupe (un groupe vide n'est pas affiché) : état, « Tester » ; un clic sur la
+// ligne (ou son chevron, au clavier) déplie son bloc, qui a « Supprimer » (pas de menu « ⋯ » : demande du 23 décembre 2026). « Ajouter un service » ouvre la liste de tous les services ; Radarr et Sonarr peuvent avoir plusieurs
 // instances, chacune avec son nom (« Sonarr 4K »). Le bloc de configuration se déplie sous la ligne du service (une
 // page sur téléphone). TMDB, Fanart.tv, Seerr et ThePosterDB gardent leurs champs dans le formulaire des Réglages ;
 // une instance de Radarr ou de Sonarr s'enregistre à part (nom, adresse, clé). ThePosterDB n'est jamais testé (une
@@ -4902,8 +4902,6 @@ function cxGroups() {
 function cxRow(k) {
   const d = cxDef(k), c = CONN[k] || {}, st = cxState(k), set = c.set || !!c.last || k === "tpdb";
   const isNew = k.startsWith("new:");
-  const more = el("button", { type: "button", class: "small cx-more", "data-cx-more": k, "aria-haspopup": "menu", "aria-expanded": "false",
-    "aria-label": L`Autres actions pour ${d.name}`, title: L("Autres actions") }, "⋯");
   return el("div", { class: "cx-row" + (k === cxSvc ? " on" : ""), "data-k": k },
     el("span", { class: "cx-dot " + st.tone, "aria-hidden": "true" }),
     el("span", { class: "cx-name" }, el("b", {}, d.name, d.app && d.app !== d.name && !isNew ? el("small", {}, " · " + d.app) : "", isNew ? el("small", {}, " · " + L("nouveau")) : "")),
@@ -4911,7 +4909,6 @@ function cxRow(k) {
     el("span", { class: "cx-st " + st.tone }, cxMark(st) + st.text),
     el("span", { class: "cx-btns" },
       ...(d.test === false || !set || isNew ? [] : [el("button", { type: "button", class: "small cx-tbtn", "data-cx-test": k, "aria-label": L`Tester ${d.name}`, disabled: !!c.busy }, L("Tester"))]),
-      ...(isNew ? [] : [more]),
       el("button", { type: "button", class: "small cx-edit", "data-cx-toggle": k, "aria-expanded": String(k === cxSvc),
         "aria-controls": "cx-ed", "aria-label": `${L("Modifier")} ${d.name}` }, el("span", { class: "cx-etx" }, L("Modifier")), svgIcon("M9 6l6 6-6 6"))));
 }
@@ -4919,7 +4916,6 @@ function cxRow(k) {
 // page, même replié, pour que ses champs restent dans le formulaire des Réglages.
 const CX_ED = $("#cx-ed");
 function renderConn() {
-  closeCxMenu();
   $(".cx").append(CX_ED);
   const groups = cxGroups();
   $("#cx-list").replaceChildren(...groups.map(([g, ks]) => {
@@ -5063,32 +5059,6 @@ async function cxForget(k) {
   if (cxSvc === k) cxSvc = "";
   await loadSettings();
 }
-// Menu « ⋯ » d'une ligne : Modifier, Supprimer.
-let cxMenu = /** @type {{el: HTMLElement, btn: HTMLElement} | null} */ (null);
-function closeCxMenu(focus = false) {
-  if (!cxMenu) return;
-  cxMenu.btn.setAttribute("aria-expanded", "false");
-  cxMenu.el.remove();
-  if (focus) cxMenu.btn.focus();
-  cxMenu = null;
-}
-function toggleCxMenu(btn, k) {
-  const again = cxMenu?.btn === btn;
-  closeCxMenu();
-  if (again) return;
-  const d = cxDef(k);
-  const item = (label, fn, cls = "") => el("button", { type: "button", role: "menuitem", class: cls,
-    onclick: () => { closeCxMenu(); guard(fn)(); } }, label);
-  const m = el("div", { class: "md-menu cx-menu", role: "menu", "aria-label": d.name,
-    onkeydown: (e) => { if (e.key === "Escape") { e.stopPropagation(); closeCxMenu(true); } } },
-    item(L("Modifier"), () => { if (cxSvc !== k) toggleConn(k); }),
-    ...(d.forget && (CONN[k]?.set || CONN[k]?.enabled) ? [item(L("Supprimer"), () => cxForget(k), "danger")] : []));
-  btn.closest(".cx-row").append(m);
-  btn.setAttribute("aria-expanded", "true");
-  cxMenu = { el: m, btn };
-  /** @type {HTMLElement} */ (m.firstChild).focus();
-}
-document.addEventListener("pointerdown", (e) => { if (cxMenu && !e.target.closest(".cx-menu, .cx-more")) closeCxMenu(); });
 // Liste « Ajouter un service » : Radarr et Sonarr toujours (une instance de plus), les autres tant qu'ils ne sont pas
 // ajoutés ; la recherche filtre par nom.
 function renderCxPick() {
@@ -5137,16 +5107,15 @@ $("#cx-pick").addEventListener("click", (e) => {
 $("#set-head-add").addEventListener("click", openCxPick);
 $("#cx-add").addEventListener("click", openCxPick);
 document.addEventListener("click", (e) => {
-  const b = /** @type {HTMLElement} */ (e.target).closest?.("[data-cx], [data-cx-test], [data-cx-more]");
+  const b = /** @type {HTMLElement} */ (e.target).closest?.("[data-cx], [data-cx-test]");
   if (!(b instanceof HTMLElement)) return;
   if (b.dataset.cxTest) guard(cxTest)(b.dataset.cxTest);
-  else if (b.dataset.cxMore) toggleCxMenu(b, b.dataset.cxMore);
   else if (b.dataset.cx) guard(openConn)(b.dataset.cx);
 });
-// Un clic n'importe où sur la ligne d'un service (hors « Tester » et « ⋯ ») déplie ou replie son bloc.
+// Un clic n'importe où sur la ligne d'un service (hors « Tester ») déplie ou replie son bloc.
 $("#cx-list").addEventListener("click", (e) => {
   const row = e.target.closest(".cx-row");
-  if (!row || e.target.closest("button:not([data-cx-toggle]), a, .cx-menu")) return;
+  if (!row || e.target.closest("button:not([data-cx-toggle]), a")) return;
   toggleConn(row.dataset.k);
 });
 $("#cx-test").addEventListener("click", () => { if (cxSvc) guard(cxTest)(cxSvc); });
