@@ -6380,13 +6380,16 @@ async function loadHealth() {
   $("#hl-sub").textContent = ko ? nt(ko, "{n} service ne répond pas", "{n} services ne répondent pas") : warn ? nt(warn, "{n} alerte", "{n} alertes") : L("Tout répond");
   $('#nav [data-tab="health"] .n').textContent = ko + warn ? String(ko + warn) : "";
   const card = (id, title, ...kids) => el("section", { class: "st-card", "aria-labelledby": id }, el("div", { class: "st-card-head" }, el("h3", { id }, title)), ...kids);
-  $("#hl-body").replaceChildren(
+  // Alertes et Liste noire : plus larges, hauteur limitée avec défilement (retour du 23/12) ; zone atteignable au clavier
+  const scroll = (label, ul) => el("div", { class: "hl-scroll", tabindex: "0", role: "region", "aria-label": label }, ul);
+  const side = [], main = [];
+  const cards = [
     card("hl-svc", L("Services"), el("ul", { class: "ac-rows hl-svc" }, ...h.services.map((x) => el("li", { class: "ac-row" },
       el("span", { class: "cx-dot " + (x.ok ? "ok" : "ko"), "aria-hidden": "true" }), el("b", {}, x.name),
       el("span", { class: x.ok ? "muted" : "err" }, x.ok ? (x.version ? L`version ${x.version}` : L("répond")) : x.detail))))),
-    card("hl-al", L("Alertes"), h.alerts.length ? el("ul", { class: "ac-rows" }, ...h.alerts.map((a) => el("li", { class: "ac-row" },
+    card("hl-al", L("Alertes"), h.alerts.length ? scroll(L("Liste des alertes"), el("ul", { class: "ac-rows" }, ...h.alerts.map((a) => el("li", { class: "ac-row" },
       el("span", { class: "ac-ev " + (a.level === "error" ? "err" : a.level === "warning" ? "warn" : "muted") }, a.service),
-      el("span", { class: "ac-rt" }, a.message), a.url && /^https:\/\//.test(a.url) ? el("a", { href: a.url, target: "_blank", rel: "noopener noreferrer", class: "small btn" }, L("Aide")) : "")))
+      el("span", { class: "ac-rt" }, a.message), a.url && /^https:\/\//.test(a.url) ? el("a", { href: a.url, target: "_blank", rel: "noopener noreferrer", class: "small btn" }, L("Aide")) : ""))))
       : el("p", { class: "muted" }, L("Aucune alerte."))),
     h.disks.length ? card("hl-dk", L("Disques"), el("ul", { class: "ac-rows" }, ...h.disks.map((dk) => el("li", { class: "ac-row hl-disk" }, el("b", {}, dk.path),
       dk.total ? el("span", { class: "ac-bar " + (dk.free / dk.total < 0.1 ? "err" : "ok"), role: "img", "aria-label": L`${Math.round((1 - dk.free / dk.total) * 100)} % occupés` },
@@ -6401,14 +6404,21 @@ async function loadHealth() {
           try { const r = await api(`/api/activity/indexers/${i.id}/test`, { method: "POST" }); toast(r.ok ? L`${i.name} répond` : `${i.name} : ${r.detail}`, r.ok); } finally { btn.disabled = false; }
         }) }, L("Tester")));
     })) : el("p", { class: "muted" }, L("Aucun indexeur dans Prowlarr."))) : "",
-    acSvcs().arr.length ? card("hl-bl", L("Liste noire"), b.items.length ? el("ul", { class: "ac-rows" }, ...b.items.map((x) => el("li", { class: "ac-row" },
+    acSvcs().arr.length ? card("hl-bl", L("Liste noire"), b.items.length ? scroll(L("Sorties en liste noire"), el("ul", { class: "ac-rows" }, ...b.items.map((x) => el("li", { class: "ac-row" },
       el("span", { class: "ac-rt" }, el("b", {}, x.title), el("small", { class: "muted" }, [x.release, x.reason, x.by, acAgo(x.date)].filter(Boolean).join(" · "))),
       el("button", { type: "button", class: "small", onclick: guard(async () => {
         if (!await acConfirm(L`Retirer ${x.release || x.title} de la liste noire ?`, L("Cette sortie pourra être récupérée à nouveau."), L("Retirer"))) return;
         await api(`/api/activity/blocklist/${encodeURIComponent(x.id)}`, { method: "DELETE" });
         toast(L("Retirée de la liste noire"), true); await loadHealth();
-      }) }, L("Retirer")))))
-      : el("p", { class: "muted" }, L("Liste noire vide."))) : "");
+      }) }, L("Retirer"))))))
+      : el("p", { class: "muted" }, L("Liste noire vide."))) : ""];
+  for (const c of cards) {
+    if (!c) continue;
+    const id = c.getAttribute("aria-labelledby");
+    c.classList.add("hl-c-" + id.slice(3));
+    (id === "hl-al" || id === "hl-bl" ? main : side).push(c);
+  }
+  $("#hl-body").replaceChildren(el("div", { class: "hl-side" }, ...side), el("div", { class: "hl-main" }, ...main));
 }
 $("#hl-reload").addEventListener("click", guard(loadHealth));
 guard(loadAcServices)();

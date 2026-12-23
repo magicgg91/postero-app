@@ -1878,7 +1878,9 @@
   "Limites de partage de {0}": "Seeding limits for {0}",
   "Régler les limites de {0}": "Set limits for {0}",
   "limites réglées dans ruTorrent": "limits set in ruTorrent",
-  "{0} arrête de partager au premier seuil atteint. Un indexeur privé peut exiger un ratio ou une durée minimale.": "{0} stops seeding at the first limit reached. A private indexer may require a minimum ratio or seeding time."
+  "{0} arrête de partager au premier seuil atteint. Un indexeur privé peut exiger un ratio ou une durée minimale.": "{0} stops seeding at the first limit reached. A private indexer may require a minimum ratio or seeding time.",
+  "Liste des alertes": "List of alerts",
+  "Sorties en liste noire": "Blocklisted releases"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
@@ -2137,6 +2139,7 @@
   "Fichiers manquants": "Missing files",
   "Les limites de partage de rTorrent se règlent dans ruTorrent": "rTorrent seeding limits are set in ruTorrent",
   "{name} bloque cette adresse après trop d'échecs de connexion : réessayez plus tard": "{name} is blocking this address after too many failed logins: try again later",
-  "{name} demande un identifiant et un mot de passe": "{name} requires a username and password"
+  "{name} demande un identifiant et un mot de passe": "{name} requires a username and password",
+  "Détails illisibles : {detail}": "Details unreadable: {detail}"
  }
 }

@@ -397,21 +397,29 @@ def health(cfg: dict | None = None) -> dict:
     t0 = time.monotonic()
 
     def one(sid: str, name: str, make, extra=None):
+        """Une ligne par service ; ce qui suit la réponse (alertes, disques) en échec devient une alerte, jamais
+        une seconde ligne."""
         try:
             c = make()
             info = c.ping()
-            svcs.append({"id": sid, "name": name, "ok": True, "version": str(info.get("version") or info.get("Version") or "")})
-            if extra:
-                extra(c)
         except (ValueError, httpx.HTTPError) as e:
             svcs.append({"id": sid, "name": name, "ok": False, "detail": str(e) if isinstance(e, UserError) else _why(e)})
+            return
+        svcs.append({"id": sid, "name": name, "ok": True, "version": str(info.get("version") or info.get("Version") or "")})
+        if extra:
+            try:
+                extra(c)
+            except (ValueError, httpx.HTTPError) as e:
+                alerts.append({"level": "warning", "source": name, "service": name, "url": "",
+                               "message": tr("Détails illisibles : {detail}", detail=str(e) if isinstance(e, UserError) else _why(e))})
 
-    def arr_extra(name):
+    def arr_extra(name, disk=True):
         def f(c):
             for h in c.health():
                 alerts.append({**h, "service": name})
-            for d in c.diskspace():
-                disks.setdefault(d["path"], d)
+            if disk:  # Prowlarr n'a pas de disques
+                for d in c.diskspace():
+                    disks.setdefault(d["path"], d)
         return f
 
     if cfg.get("emby_url") and cfg.get("emby_key"):
@@ -420,7 +428,7 @@ def health(cfg: dict | None = None) -> dict:
         one(i["id"], i["name"], lambda i=i: deps.make_arr(i["id"], cfg), arr_extra(i["name"]))
     if _has(cfg, "prowlarr"):
         def prow(c):
-            arr_extra("Prowlarr")(c)
+            arr_extra("Prowlarr", disk=False)(c)
             for ix in c.indexers():
                 if ix["enabled"] and ix["disabled_till"]:
                     alerts.append({"level": "warning", "source": ix["name"], "service": "Prowlarr",

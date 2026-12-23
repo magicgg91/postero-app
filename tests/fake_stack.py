@@ -342,7 +342,7 @@ class Stack:
             if any(st["indexerId"] == body["id"] for st in s["status"]):
                 return httpx.Response(400, json=[{"errorMessage": "Délai dépassé"}])
             return httpx.Response(200, json={})
-        if path in ("/health", "/diskspace"):
+        if path == "/health":  # Prowlarr n'a pas /diskspace : 404, comme le vrai
             return httpx.Response(200, json=[])
         return httpx.Response(404)
 
