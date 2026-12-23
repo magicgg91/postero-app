@@ -107,8 +107,12 @@
       <div><h2 id="ac-title">Activité</h2><p id="ac-sub" class="muted" role="status"></p></div>
       <div id="ac-act" class="ac-act"></div>
     </div>
-    <div id="ac-tabs" class="seg ac-tabs" role="group" aria-label="Activité">
-      <button type="button" data-v="file" aria-pressed="true">File</button><button type="button" data-v="cal" aria-pressed="false">Calendrier</button><button type="button" data-v="missing" aria-pressed="false">Manquants</button><button type="button" data-v="requests" aria-pressed="false">Demandes</button>
+    <div class="ac-tabrow">
+      <div id="ac-tabs" class="seg ac-tabs" role="group" aria-label="Activité">
+        <button type="button" data-v="file" aria-pressed="true">File</button><button type="button" data-v="cal" aria-pressed="false">Calendrier</button><button type="button" data-v="missing" aria-pressed="false">Manquants</button><button type="button" data-v="requests" aria-pressed="false">Demandes</button>
+      </div>
+      <div id="ac-view" class="ac-view"></div>
+      <div id="ac-filt" class="ac-filt"></div>
     </div>
     <p id="ac-deg" class="ac-deg" role="alert" hidden></p>
     <div id="ac-body" class="ac-body"></div>
@@ -893,7 +897,7 @@
   </div>
   <!-- Fiche B (22 décembre 2026) : le fichier (ou le dossier d'une série) en pleine largeur, la fiche technique en tuiles. -->
   <div id="mf-pathbar" class="mf-pathbar" hidden><span id="mf-path-k" class="mf-path-k"></span><code id="mf-path" class="mf-path"></code>
-    <button type="button" id="mf-copy" class="mf-copy">Copier</button></div>
+    <button type="button" id="mf-copy" class="mf-copy">Copier</button><span id="mf-ids" class="mf-ids"></span></div>
   <div id="mf-tiles" class="mf-tiles" hidden></div>
   <div class="mf-blocks">
     <section class="mf-card" aria-labelledby="mf-score-h" id="mf-score" hidden><h3 id="mf-score-h">Score de qualité</h3><div id="mf-score-b"></div></section>

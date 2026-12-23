@@ -227,7 +227,7 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await menu("[data-tab=posters]");  // Remplir en lot : un outil de la page Affiches
     await page.click("#tab-posters [data-go-tab=lot]");
     await audit(page, `${tag}, Lot`);
-    // Activité (File, Calendrier en mois, Demandes), feuille « ⋯ » du téléphone, Santé
+    // Activité (File, Cartes, Calendrier en mois et en agenda, Manquants, Demandes), feuille « ⋯ » du téléphone, Santé
     await page.goto(BASE + "/");
     await menu("[data-tab=activity]");
     await page.waitForSelector("#ac-body .ac-qr");
@@ -237,11 +237,22 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
       await page.waitForSelector("#ac-dlg[open] .ac-act-b");
       await audit(page, `${tag}, Activité, actions`);
       await page.click("#ac-dlg-close");
+    } else {
+      await page.locator("#ac-view button").nth(1).click();  // vue Cartes, ordinateur seulement
+      await page.waitForSelector("#ac-body .ac-q.cards");
+      await audit(page, `${tag}, Activité, File en cartes`);
+      await page.locator("#ac-view button").nth(0).click();
     }
     await page.click('#ac-tabs [data-v="cal"]');
-    await page.locator("#ac-act .seg button").nth(1).click();
+    await page.locator("#ac-filt .ac-cview button").nth(2).click();
     await page.waitForSelector("#ac-body .ac-month");
     await audit(page, `${tag}, Activité, Calendrier`);
+    await page.locator("#ac-filt .ac-cview button").nth(0).click();
+    await page.waitForSelector("#ac-body .ac-agenda, #ac-body .ac-empty");
+    await audit(page, `${tag}, Activité, Agenda`);
+    await page.click('#ac-tabs [data-v="missing"]');
+    await page.waitForSelector("#ac-body .ac-mtab, #ac-body .ac-empty");
+    await audit(page, `${tag}, Activité, Manquants`);
     await page.click('#ac-tabs [data-v="requests"]');
     await page.waitForSelector("#ac-body .ac-row");
     await audit(page, `${tag}, Activité, Demandes`);

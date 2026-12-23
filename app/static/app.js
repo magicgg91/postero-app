@@ -214,7 +214,10 @@ const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", 
 // builtin : « Place récupérable » (mes plateformes, sans tag protégé), donné par le serveur, sans « Supprimer ».
 // Accueil personnalisable (plus bas) : déclaré ici, setTab le lit dès le chargement.
 // Activité (reprise d'arr-mcp) : déclarée tôt, loadConn et setTab la lisent (voir la fin du fichier).
-const AC = { sub: "file", svc: /** @type {any} */ (null), cal: { view: "week", at: new Date() }, timer: 0, q: /** @type {any} */ (null) };
+const AC = { sub: "file", svc: /** @type {any} */ (null), cal: { view: "week", at: new Date(), day: "", hide: false }, timer: 0, q: /** @type {any} */ (null),
+  kind: "all", qst: "", qview: (() => { try { return localStorage.getItem("postero.acview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
+  qextra: /** @type {any[]} */ ([]), calData: /** @type {any} */ (null), missData: /** @type {any} */ (null),
+  miss: { when: "aired", sort: "recent", page: 1, open: new Set(), sel: new Map() } };
 const HOME = { h: /** @type {any} */ (null), edit: false, draft: /** @type {any} */ (null), reset: false,
   filters: /** @type {Record<string, {n: number, size: number}>} */ ({}), stats: /** @type {any} */ (null), addOpen: false, q: "" };
 const SAVED = { list: /** @type {{id: number, name: string, query: string}[]} */ ([]), builtin: /** @type {{id: string, name: string, query: string}[]} */ ([]) };
@@ -4744,11 +4747,40 @@ function mfScore(d) {
   $("#mf-score-b").replaceChildren(
     el("p", { class: "qs-big lv" + sc.level }, el("b", {}, String(sc.score)), el("span", {}, L(" / 100"))),
     el("ul", { class: "qp" }, ...SCORE_PARTS.map(part)),
-    sc.seasons.length > 1 ? el("p", { class: "qs-seasons" }, ...sc.seasons.filter((s) => s.season != null).map((s) =>
-      el("span", {}, L`S${s.season}`, " ", scorePill(s.score)))) : "",
+    mfSeasonScores(d),
     sc.recs.length ? el("ul", { class: "qs-recs", "aria-label": L("Recommandations") }, ...sc.recs.map((r) =>
       el("li", {}, el("span", { class: "chip" }, RECO_NAMES[r.type] || r.type), el("span", {}, r.text))))
       : el("p", { class: "muted" }, L("Aucune recommandation.")));
+}
+// Score par saison (maquette D du 23 décembre 2026) : barres ou colonnes au choix (gardé sur l'appareil), la saison la
+// plus faible signalée ; le détail de chaque saison (parties du score) est dans « Saisons et épisodes ».
+const SC_VIEWS = [["bars", "Barres", "M4 6h12M4 12h16M4 18h9"], ["cols", "Colonnes", "M6 20v-8M12 20V5M18 20v-9"]];
+const scTech = (s) => [s.res, s.vcodec, s.ch, s.version ? stLabel(s.version) : ""].filter(Boolean).join(" · ");
+function mfSeasonScores(d) {
+  const sc = d.score, ss = sc.seasons.filter((s) => s.season != null);
+  if (ss.length < 2) return "";
+  const view = localStorage.getItem("postero.scview") === "cols" ? "cols" : "bars";
+  const min = Math.min(...ss.map((s) => s.score)), max = Math.max(...ss.map((s) => s.score));
+  const low = min < max ? ss.find((s) => s.score === min) : null;
+  const sw = el("span", { class: "qs-vsw", role: "group", "aria-label": L("Vue") }, ...SC_VIEWS.map(([k, t, ic]) =>
+    el("button", { type: "button", "aria-pressed": String(view === k), "aria-label": L(t), title: L(t),
+      onclick: () => { localStorage.setItem("postero.scview", k); mfScore(d); } }, svgIcon(ic))));
+  const body = view === "bars"
+    ? el("ul", { class: "qs-sbars" }, ...ss.map((s) => el("li", { class: "lv" + scoreLevel(s.score) + (s === low ? " low" : "") },
+      el("b", {}, L`S${s.season}`),
+      el("span", { class: "qs-track", "aria-hidden": "true" }, el("i", { style: `width:${s.score}%` })),
+      el("span", { class: "qs-sn", title: L`Score de qualité : ${s.score} sur 100` }, String(s.score)),
+      el("small", {}, scTech(s), s === low ? el("span", { class: "qs-low" }, L("la plus faible")) : ""))))
+    : el("div", { class: "qs-cols-w" },
+      el("div", { class: "qs-cols", role: "list" },
+        el("span", { class: "qs-avg", style: `bottom:${sc.score}%`, "aria-hidden": "true" }, el("span", {}, L`moyenne ${sc.score}`)),
+        ...ss.map((s) => el("span", { class: "qs-col lv" + scoreLevel(s.score), role: "listitem", title: scTech(s),
+          "aria-label": L`Saison ${s.season} : ${s.score} sur 100` },
+          el("b", {}, String(s.score)), el("i", { style: `height:${s.score}%` })))),
+      el("div", { class: "qs-cl", "aria-hidden": "true" }, ...ss.map((s) => el("span", {}, L`S${s.season}`))));
+  return el("div", { class: "qs-seasons" },
+    el("div", { class: "qs-sh" }, el("b", {}, L("Par saison")), el("span", {}, view === "bars" ? el("small", {}, L`moyenne ${sc.score}`) : "", sw)),
+    body);
 }
 // Saisons et épisodes (série) ou fichiers (film en plusieurs fichiers) : une ligne par saison, dépliable en épisodes.
 function mfFiles(d) {
@@ -4781,12 +4813,21 @@ function mfFiles(d) {
     const k = String(x.season), open = MF.open.has(k), id = "mf-s-" + (x.season ?? "x");
     const fit = x.over ? el("span", { class: "warn" }, nt(x.over, "{n} trop gros", "{n} trop gros")) : x.judged ? el("span", { class: "ok" }, L("Dans la cible")) : "";
     const cells = [x.res, x.vcodec, x.acodec, x.version ? stLabel(x.version) : ""];
+    // Score de la saison et ses parties (celles qui perdent beaucoup de points en orange)
+    const ssc = (d.score?.seasons || []).find((s) => s.season === x.season && s.season != null && s.parts);
+    const part = (/** @type {[string, string, any]} */ [pk, name]) => {
+      const [v, mx] = ssc.parts[pk];
+      return el("span", { class: "mf-spart" + (mx && v < mx * 0.6 ? " lost" : "") }, el("span", {}, L(name), " ", pts(v), "/", String(mx)),
+        el("span", { class: "qp-bar", "aria-hidden": "true" }, el("i", { style: `width:${mx ? Math.round(v / mx * 100) : 0}%` })));
+    };
+    const scored = ssc ? [el("span", { class: "mf-sscore" }, scorePill(ssc.score)), el("span", { class: "mf-sparts lv" + scoreLevel(ssc.score) }, ...SCORE_PARTS.map(part)),
+      el("span", { class: "mf-stech" }, cells.filter(Boolean).join(" · "))] : cells.map((c) => el("span", { class: "mf-ep-t" }, c || ""));
     return el("div", { class: "mf-season" },
-      el("button", { type: "button", class: "mf-srow", "aria-expanded": String(open), "aria-controls": id,
+      el("button", { type: "button", class: "mf-srow" + (ssc ? " sc" : ""), "aria-expanded": String(open), "aria-controls": id,
         onclick: () => { if (open) MF.open.delete(k); else MF.open.add(k); mfFiles(d); } },
         el("span", { class: "mf-chev", "aria-hidden": "true" }, open ? "▾" : "▸"),
         el("span", { class: "mf-sname" }, el("b", {}, mfSeason(x.season)), el("span", { class: "muted" }, " · " + nt(x.files, "{n} ép.", "{n} ép."))),
-        ...cells.map((c) => el("span", { class: "mf-ep-t" }, c || "")), el("span", { class: "mf-ep-s" }, size(x.size)), el("span", { class: "mf-sfit" }, fit),
+        ...scored, el("span", { class: "mf-ep-s" }, size(x.size)), el("span", { class: "mf-sfit" }, fit),
         el("span", { class: "mf-ep-m" }, cells.filter(Boolean).join(" · "), fit ? [" · ", fit.cloneNode(true)] : "")),
       open ? el("ul", { class: "mf-eps", id }, ...m.files.filter((f) => f.season === x.season).map(fileRow)) : "");
   }));
@@ -4836,6 +4877,9 @@ async function openMedia(id, push = true, nav = false) {
   const cut = path.lastIndexOf("/") + 1;
   $("#mf-path").replaceChildren(el("span", { class: "mf-dir" }, path.slice(0, cut)), el("b", {}, path.slice(cut)));
   MF.path = path;
+  // Identifiant du titre dans chaque serveur qui l'a (« ID Emby 391949 »), pour le retrouver dans le serveur
+  $("#mf-ids").replaceChildren(...(ln.ids || []).map((x) => el("span", { class: "mf-id" },
+    el("span", { class: "mf-path-k" }, L`ID ${x.name}`), " ", el("code", {}, x.id))));
   mfTiles(d);
   mfScore(d);
   $("#mf-state").replaceChildren(el("ul", { class: "mf-notes" }, ...[
@@ -6091,8 +6135,10 @@ async function acCount(q) {
   const n = q.items.filter((i) => ["downloading", "queued", "blocked", "failed", "importing"].includes(i.state)).length;
   $('#nav [data-tab="activity"] .n').textContent = n ? String(n) : "";
 }
-const acPoster = (it) => it.item ? el("img", { class: "ac-po", src: `/api/emby-image/${it.item}?w=80`, alt: "", loading: "lazy" })
-  : el("span", { class: "ac-po ac-po-none", "aria-hidden": "true" }, (it.title || "?").trim().charAt(0).toUpperCase());
+// Affiche : celle de la médiathèque, sinon celle que garde Radarr ou Sonarr (titre pas encore là), sinon l'initiale.
+const acLetter = (it) => el("span", { class: "ac-po ac-po-none", "aria-hidden": "true" }, (it.title || "?").trim().charAt(0).toUpperCase());
+const acPoster = (it) => it.item || it.poster ? el("img", { class: "ac-po", src: it.item ? `/api/emby-image/${it.item}?w=80` : it.poster, alt: "", loading: "lazy",
+  onerror: (e) => e.currentTarget.replaceWith(acLetter(it)) }) : acLetter(it);
 const acEta = (s) => s == null ? "—" : s < 60 ? L("< 1 min") : s < 3600 ? L`${Math.round(s / 60)} min` : s < 86400 * 2
   ? L`${Math.floor(s / 3600)} h ${String(Math.round((s % 3600) / 60)).padStart(2, "0")}` : L`${Math.round(s / 86400)} jours`;
 const acRate = (b) => (b ? size(b) + L("/s") : "");
@@ -6138,6 +6184,7 @@ function setAcSub(sub) {
   document.querySelectorAll("#ac-tabs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === sub)));
   $("#ac-body").replaceChildren(el("p", { class: "muted" }, L("Chargement…")));
   $("#ac-act").replaceChildren();
+  acBar([]);
   acDegraded([]);
   guard(loadActivity)();
 }
@@ -6162,7 +6209,25 @@ function acRefreshSoon() {
   }, 5000);
 }
 
+// Barre des filtres, sur la ligne des onglets : type (Tout, Films, Séries) puis les filtres de la vue.
+const AC_KINDS = [["all", "Tout"], ["movie", "Films"], ["series", "Séries"]];
+function acKindSeg(counts, onPick) {
+  return el("div", { class: "seg ac-kind", role: "group", "aria-label": L("Type") }, ...AC_KINDS.map(([k, t]) =>
+    el("button", { type: "button", "aria-pressed": String(AC.kind === k), onclick: () => { AC.kind = k; onPick(); } },
+      L(t), counts && counts[k] != null ? el("span", { class: "ac-n" }, fmtN(counts[k])) : "")));
+}
+const acBadge = (media) => el("span", { class: "ac-badge " + (media === "series" ? "s" : "f") }, media === "series" ? L("Série") : L("Film"));
+function acBar(filters, view = null) {
+  $("#ac-view").replaceChildren(...(view ? [view] : []));
+  $("#ac-filt").replaceChildren(...filters.filter(Boolean));
+}
+const acToggle = (label, on, onclick, cls = "") => el("button", { type: "button", class: "ac-fb " + cls, "aria-pressed": String(!!on), onclick }, label);
+
 // --- File -------------------------------------------------------------------------------------------------------
+// Maquette retenue le 23 décembre 2026 : tableau dense avec le type de chaque titre ; sur ordinateur, un
+// interrupteur passe aux cartes ; sur téléphone, liste. Filtres d'état : un clic choisit, un second l'enlève.
+const AC_QST = { active: ["Actifs", ["downloading", "queued", "importing"]], paused: ["En pause", ["paused"]],
+  blocked: ["Bloqués", ["blocked", "failed"]], seed: ["Partage", ["seeding", "done"]] };
 async function loadQueue() {
   const [q, h, sd] = await Promise.all([api("/api/activity/queue"), api("/api/activity/history?n=8"), api("/api/activity/seed")]);
   if (AC.sub !== "file") return;
@@ -6171,45 +6236,84 @@ async function loadQueue() {
   acDegraded([...q.degraded, ...h.degraded.filter((d) => !q.degraded.some((x) => x.service === d.service))]);
   const s = acSvcs();
   $("#ac-title").textContent = L("File de téléchargement");
-  $("#ac-sub").textContent = q.clients.length ? q.clients.map((c) => [c.name, c.free != null ? L`${size(c.free)} libres sur ${c.dir}` : ""].filter(Boolean).join(" · ")).join(" — ")
-    : nt(q.items.length, "{n} téléchargement", "{n} téléchargements");
+  const live = q.items.filter((i) => i.state === "downloading");
+  const rate = live.reduce((a, i) => a + (i.rate || 0), 0), left = Math.max(0, ...live.map((i) => i.eta || 0));
+  const free = q.clients.filter((c) => c.free != null);
+  const stat = (b, t) => el("span", {}, el("b", {}, b), " ", t);
+  $("#ac-sub").replaceChildren(el("span", { class: "ac-sum" },
+    q.items.length ? stat(fmtN(q.items.length), nt(q.items.length, "élément", "éléments")) : L("Aucun téléchargement"),
+    live.length ? stat(fmtN(live.length), nt(live.length, "actif", "actifs")) : "",
+    rate ? el("span", {}, "↓ ", el("b", {}, acRate(rate))) : "",
+    left ? el("span", {}, L("reste"), " ", el("b", {}, acEta(left))) : "",
+    free.length ? el("span", { title: free.map((c) => L`${c.name} : ${size(c.free)} libres sur ${c.dir}`).join("\n") }, L("libre"), " ",
+      el("b", {}, size(free.reduce((a, c) => a + c.free, 0)))) : ""));
   const paused = q.items.length && q.items.every((i) => !["downloading", "queued", "seeding"].includes(i.state));
   $("#ac-act").replaceChildren(
     s.arr.length ? el("button", { type: "button", class: "small", onclick: () => acAdd() }, L("Ajouter un titre")) : "",
+    el("button", { type: "button", class: "small", onclick: guard(acClean) }, L("Nettoyer")),
     s.clients.length ? el("button", { type: "button", class: "small", onclick: guard(async () => {
       await api("/api/activity/queue/pause", { json: { resume: paused } });
       toast(paused ? L("Téléchargements repris") : L("Téléchargements en pause"), true);
       await loadQueue();
-    }) }, paused ? L("Tout reprendre") : L("Tout mettre en pause")) : "",
-    el("button", { type: "button", class: "small", onclick: guard(acClean) }, L("Nettoyer")));
-  const rows = q.items.map(acQueueRow);
-  $("#ac-body").replaceChildren(
-    q.items.length ? el("div", { class: "ac-q", role: "table", "aria-label": L("File de téléchargement") },
-      el("div", { class: "ac-qh", role: "row" }, ...[L("Titre"), L("Par"), L("Qualité"), L("Avancement"), L("Reste"), L("État"), ""].map((t) => el("span", { role: "columnheader" }, t))),
-      ...rows) : el("p", { class: "ac-empty muted" }, L("Aucun téléchargement.")),
-    el("div", { class: "ac-cards" }, acHistCard(h.items), acSeedCard(sd)));
+    }) }, paused ? L("Tout reprendre") : L("Tout mettre en pause")) : "");
+  AC.qextra = [acHistCard(h.items), acSeedCard(sd)];
+  acDrawQueue();
   acRefreshSoon();
+}
+const AC_VIEWS = [["table", "Tableau", "M4 6h16M4 12h16M4 18h16"], ["cards", "Cartes", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"]];
+function acDrawQueue() {
+  const q = AC.q;
+  if (!q) return;
+  const kinds = { all: q.items.length, movie: q.items.filter((i) => i.media === "movie").length, series: q.items.filter((i) => i.media === "series").length };
+  const ofKind = q.items.filter((i) => AC.kind === "all" || i.media === AC.kind);
+  const view = el("div", { class: "seg ac-vsw", role: "group", "aria-label": L("Affichage") }, ...AC_VIEWS.map(([k, t, d]) =>
+    el("button", { type: "button", "aria-pressed": String(AC.qview === k), "aria-label": L(t), title: L(t), onclick: () => {
+      AC.qview = k; try { localStorage.setItem("postero.acview", k); } catch (_) { /* rien */ } acDrawQueue(); } }, svgIcon(d))));
+  acBar([acKindSeg(kinds, acDrawQueue), ...Object.entries(AC_QST).map(([k, [t, st]]) => {
+    const n = ofKind.filter((i) => st.includes(i.state)).length;
+    return n || AC.qst === k ? acToggle(el("span", {}, L(/** @type {string} */ (t)), " ", el("span", { class: "ac-n" }, fmtN(n))), AC.qst === k,
+      () => { AC.qst = AC.qst === k ? "" : k; acDrawQueue(); }, k === "blocked" ? "bad" : "") : "";
+  })], q.items.length ? view : null);
+  const items = ofKind.filter((i) => !AC.qst || AC_QST[AC.qst][1].includes(i.state));
+  const cards = AC.qview === "cards";
+  const body = !q.items.length ? el("p", { class: "ac-empty muted" }, L("Aucun téléchargement."))
+    : !items.length ? el("p", { class: "ac-empty muted" }, L("Aucun téléchargement pour ce filtre."))
+      : el("div", { class: "ac-q" + (cards ? " cards" : ""), role: "table", "aria-label": L("File de téléchargement") },
+        el("div", { class: "ac-qh", role: "row" }, ...["", L("Titre"), L("Type"), L("Par"), L("Qualité"), L("Taille"), L("Avancement"), L("Vitesse"), L("Reste"), L("État"), ""]
+          .map((t) => el("span", { role: "columnheader" }, t))), ...items.map(acQueueRow));
+  $("#ac-body").replaceChildren(body, el("div", { class: "ac-cards" }, ...(AC.qextra || [])));
 }
 function acQueueRow(it) {
   const [, tone] = AC_STATE[it.state] || ["", "muted"];
-  const live = it.state === "downloading" && it.rate;
+  const dl = it.state === "downloading";
+  const pct = Math.floor((it.progress || 0) * 100);
   const pause = it.client && it.state !== "done"
     ? el("button", { type: "button", class: "icon-btn", "aria-label": (it.state === "paused" ? L`Reprendre ${it.title}` : L`Mettre en pause ${it.title}`),
       title: it.state === "paused" ? L("Reprendre") : L("Mettre en pause"), onclick: guard(() => acPause(it)) },
     svgIcon(it.state === "paused" ? "M7 4l13 8-13 8z" : "M8 5v14M16 5v14")) : "";
+  const name = it.item ? el("button", { type: "button", class: "link ac-name", onclick: () => guard(openMedia)(it.item) }, it.title) : el("b", { class: "ac-name" }, it.title);
+  const short = (it.quality || "").replace(/^(WEBDL|WEBRip|Bluray|HDTV|Remux)-/i, "");
   return el("div", { class: "ac-qr", role: "row", "data-state": it.state },
-    el("span", { class: "ac-qt", role: "cell" }, acPoster(it), el("span", {},
-      it.item ? el("button", { type: "button", class: "link ac-name", onclick: () => guard(openMedia)(it.item) }, it.title) : el("b", { class: "ac-name" }, it.title),
-      el("small", { class: "ac-m muted" }, [it.by, it.quality, it.eta != null && it.state === "downloading" ? L`reste ${acEta(it.eta)}` : ""].filter(Boolean).join(" · ")))),
-    el("span", { role: "cell", class: "ac-c-by" }, it.by),
-    el("span", { role: "cell", class: "ac-c-q" }, it.quality || "—"),
+    el("span", { role: "cell", class: "ac-c-po" }, acPoster(it)),
+    el("span", { role: "cell", class: "ac-c-t" }, el("span", { class: "ac-tl" }, el("span", { class: "ac-c-b2" }, acBadge(it.media)), name,
+      el("span", { class: "ac-pct2 muted" }, it.progress ? pct + " %" : "")),
+    el("small", { class: "ac-m muted" }, el("span", { class: "ac-st " + tone }, acStateText(it)),
+      [dl && it.eta != null ? acEta(it.eta) : "", short, it.size ? size(it.size) : ""].filter(Boolean).map((x) => " · " + x).join("")),
+    el("small", { class: "ac-m2 muted" }, [it.by, it.quality, it.size ? size(it.size) : ""].filter(Boolean).join(" · "))),
+    el("span", { role: "cell", class: "ac-c-b" }, acBadge(it.media)),
+    el("span", { role: "cell", class: "ac-c-by muted" }, it.by),
+    el("span", { role: "cell", class: "ac-c-q muted" }, it.quality || "—"),
+    el("span", { role: "cell", class: "ac-c-sz" }, it.size ? size(it.size) : "—"),
     el("span", { role: "cell", class: "ac-c-p" }, el("span", { class: "ac-bar " + tone, role: "progressbar", "aria-label": L`Avancement de ${it.title}`,
-      "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.floor(it.progress * 100)) }, el("i", { style: `width:${Math.min(100, it.progress * 100)}%` })),
-      el("small", { class: "muted" }, [acPct(it.progress), live ? acRate(it.rate) : ""].filter(Boolean).join(" · "))),
-    el("span", { role: "cell", class: "ac-c-eta" }, it.state === "downloading" ? acEta(it.eta) : "—"),
-    el("span", { role: "cell", class: "ac-c-st " + tone }, acStateText(it)),
+      "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(pct) }, el("i", { style: `width:${Math.min(100, (it.progress || 0) * 100)}%` })),
+    el("small", { class: "ac-pct muted" }, pct + " %")),
+    el("span", { role: "cell", class: "ac-c-rate muted" }, it.state === "seeding" && it.rate ? "↑ " + acRate(it.rate) : dl && it.rate ? acRate(it.rate) : "—"),
+    el("span", { role: "cell", class: "ac-c-eta" }, dl && it.eta != null ? acEta(it.eta)
+      : it.state === "seeding" && it.ratio != null ? `${L("ratio")} ${it.ratio.toLocaleString(LOCALE, { maximumFractionDigits: 1 })}` : "—"),
+    el("span", { role: "cell", class: "ac-c-st " + tone, title: acStateText(it) }, el("span", { class: "ac-dot", "aria-hidden": "true" }), acStateText(it)),
     el("span", { role: "cell", class: "ac-c-x" },
-      it.state === "blocked" && it.tracked ? el("button", { type: "button", class: "small", onclick: guard(() => acImport(it)) }, L("Importer…")) : "",
+      it.state === "blocked" && it.tracked ? el("button", { type: "button", class: "icon-btn ac-imp-b", "aria-label": L`Importer ${it.title}`, title: L("Importer…"),
+        onclick: guard(() => acImport(it)) }, svgIcon("M12 4v11M7 10l5 5 5-5M5 20h14")) : "",
       pause,
       el("button", { type: "button", class: "icon-btn", "aria-label": L`Retirer ${it.title}`, title: L("Retirer"), onclick: guard(() => acRemove(it)) }, svgIcon("M6 6l12 12M18 6L6 18")),
       el("button", { type: "button", class: "icon-btn ac-more", "aria-label": L`Actions pour ${it.title}`, title: L("Actions"), onclick: () => acActions(it) }, svgIcon("M5 12h.01M12 12h.01M19 12h.01"))));
@@ -6315,10 +6419,24 @@ async function acImport(it) {
 }
 
 // --- Calendrier -------------------------------------------------------------------------------------------------
+// Trois vues (choix du 23 décembre 2026) : Agenda (30 jours, une ligne par sortie), Semaine (un jour par ligne,
+// sorties côte à côte), Mois (grille, détail du jour choisi). Les épisodes d'une série le même jour sont réunis.
 const acIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const acMonday = (d) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
 const acAdd1 = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
-const CAL_KIND = { cinema: "film · en salle", digital: "film · sortie numérique", physical: "film · sortie en disque" };
+const CAL_KIND = { cinema: "en salle", digital: "sortie numérique", physical: "sortie en disque" };
+const acEp = (s, e) => `S${String(s ?? 0).padStart(2, "0")}E${String(e ?? 0).padStart(2, "0")}`;
+/** Épisodes d'une même saison : « S04E01–E04 » s'ils se suivent, sinon « S02E05, E07 ». */
+function acEps(list) {
+  const bySeason = {};
+  for (const x of list) (bySeason[x.season ?? 0] ||= []).push(x.episode ?? 0);
+  return Object.entries(bySeason).map(([s, es]) => {
+    es.sort((a, b) => a - b);
+    const run = es.every((e, n) => !n || e === es[n - 1] + 1);
+    return es.length === 1 ? acEp(s, es[0]) : run ? `${acEp(s, es[0])}–E${String(es.at(-1)).padStart(2, "0")}`
+      : `${acEp(s, es[0])}, ${es.slice(1).map((e) => "E" + String(e).padStart(2, "0")).join(", ")}`;
+  }).join(" · ");
+}
 function acCalRange() {
   const v = AC.cal.view, at = AC.cal.at;
   if (v === "week") { const a = acMonday(at); return [a, acAdd1(a, 6)]; }
@@ -6326,73 +6444,208 @@ function acCalRange() {
     return [a, acAdd1(acMonday(end), 6)]; }
   const a = new Date(at.getFullYear(), at.getMonth(), at.getDate()); return [a, acAdd1(a, 30)];
 }
+/** Sorties d'un jour : un film par entrée, les épisodes d'une série réunis. */
+function acDayEntries(items) {
+  const out = [], series = {};
+  for (const it of items) {
+    if (it.kind !== "episode") { out.push({ ...it, sub: L(CAL_KIND[it.kind] || ""), all: it.has_file, some: it.has_file }); continue; }
+    const k = `${it.instance}:${it.arr_id}`;
+    if (!series[k]) out.push(series[k] = { ...it, title: it.series || it.title.replace(/ S\d+E\d+$/, ""), eps: [] });
+    series[k].eps.push(it);
+  }
+  for (const g of Object.values(series)) {
+    g.sub = acEps(g.eps); g.all = g.eps.every((e) => e.has_file); g.some = g.eps.some((e) => e.has_file);
+  }
+  return out;
+}
 async function loadCal() {
   const [a, b] = acCalRange();
   const d = await api(`/api/activity/calendar?start=${acIso(a)}&end=${acIso(b)}`);
   if (AC.sub !== "cal") return;
+  AC.calData = { d, a, b };
+  acDrawCal();
+}
+function acDrawCal() {
+  const { d, a, b } = AC.calData;
   acDegraded(d.degraded);
   const v = AC.cal.view;
-  $("#ac-title").textContent = L("Calendrier");
-  $("#ac-sub").textContent = v === "month" ? AC.cal.at.toLocaleDateString(LOCALE, { month: "long", year: "numeric" })
-    : v === "week" ? L`Semaine du ${a.toLocaleDateString(LOCALE, { day: "numeric", month: "long" })}` : L("30 prochains jours");
-  const seg = el("div", { class: "seg st-mini", role: "group", "aria-label": L("Affichage") }, ...[["week", L("Semaine")], ["month", L("Mois")], ["list", L("Liste")]].map(([k, t]) =>
-    el("button", { type: "button", "aria-pressed": String(v === k), onclick: () => { AC.cal.view = k; guard(loadCal)(); } }, t)));
-  const step = (n) => { const x = new Date(AC.cal.at); if (v === "month") x.setMonth(x.getMonth() + n); else x.setDate(x.getDate() + n * (v === "week" ? 7 : 30)); AC.cal.at = x; guard(loadCal)(); };
-  $("#ac-act").replaceChildren(el("div", { class: "ac-nav" },
-    el("button", { type: "button", class: "icon-btn", "aria-label": L("Période précédente"), onclick: () => step(-1) }, svgIcon("M15 6l-6 6 6 6")),
-    el("button", { type: "button", class: "small", onclick: () => { AC.cal.at = new Date(); guard(loadCal)(); } }, L("Aujourd'hui")),
-    el("button", { type: "button", class: "icon-btn", "aria-label": L("Période suivante"), onclick: () => step(1) }, svgIcon("M9 6l6 6-6 6"))), seg);
+  const now = new Date(), today = acIso(now);
+  const all = d.items.filter((it) => AC.kind === "all" || it.media === AC.kind);
+  const items = AC.cal.hide ? all.filter((it) => !it.has_file) : all;
   const byDay = {};
-  for (const it of d.items) (byDay[acIso(new Date(it.date))] ||= []).push(it);
-  const today = acIso(new Date());
+  for (const it of items) (byDay[acIso(new Date(it.date))] ||= []).push(it);
   const days = [];
   for (let x = a; x <= b; x = acAdd1(x, 1)) days.push(x);
-  const entry = (it, small = false) => {
-    const ep = /^(.*) (S\d+E\d+)$/.exec(it.title);
-    const head = ep ? ep[1] : it.title, sub = ep ? ep[2] : L(CAL_KIND[it.kind] || "");
-    const kids = [small ? "" : acPoster(it), el("span", { class: "ac-ce-t" }, el("b", {}, head), el("small", { class: "muted" }, sub),
-      it.has_file ? el("small", { class: "ok" }, "✓ " + L("téléchargé")) : "")];
-    const cls = "ac-ce" + (it.has_file ? " has" : it.kind !== "episode" ? " film" : "") + (small ? " sm" : "");
-    return it.item ? el("button", { type: "button", class: cls, onclick: () => guard(openMedia)(it.item) }, ...kids) : el("div", { class: cls }, ...kids);
+  const inRange = v === "month" ? all.filter((it) => new Date(it.date).getMonth() === AC.cal.at.getMonth()) : all;
+  const done = inRange.filter((it) => it.has_file).length;
+  $("#ac-title").textContent = L("Calendrier");
+  const span = v === "month" ? AC.cal.at.toLocaleDateString(LOCALE, { month: "long", year: "numeric" })
+    : v === "week" ? L`Semaine du ${a.toLocaleDateString(LOCALE, { day: "numeric", month: "long" })}` : L("30 prochains jours");
+  $("#ac-sub").textContent = [span, nt(inRange.length, "{n} sortie", "{n} sorties") + (done ? " · " + nt(done, "{n} téléchargée", "{n} téléchargées") : "")].join(" · ");
+  const step = (n) => { const x = new Date(AC.cal.at); if (v === "month") { x.setDate(1); x.setMonth(x.getMonth() + n); } else x.setDate(x.getDate() + n * (v === "week" ? 7 : 30));
+    AC.cal.at = x; AC.cal.day = ""; guard(loadCal)(); };
+  $("#ac-act").replaceChildren(el("div", { class: "ac-nav" },
+    el("button", { type: "button", class: "icon-btn", "aria-label": L("Période précédente"), onclick: () => step(-1) }, svgIcon("M15 6l-6 6 6 6")),
+    el("button", { type: "button", class: "small", onclick: () => { AC.cal.at = new Date(); AC.cal.day = ""; guard(loadCal)(); } }, L("Aujourd'hui")),
+    el("button", { type: "button", class: "icon-btn", "aria-label": L("Période suivante"), onclick: () => step(1) }, svgIcon("M9 6l6 6-6 6"))));
+  acBar([acKindSeg(null, acDrawCal),
+    el("div", { class: "seg ac-cview", role: "group", "aria-label": L("Affichage") }, ...[["agenda", L("Agenda")], ["week", L("Semaine")], ["month", L("Mois")]].map(([k, t]) =>
+      el("button", { type: "button", "aria-pressed": String(v === k), onclick: () => { AC.cal.view = k; AC.cal.day = ""; guard(loadCal)(); } }, t))),
+    acToggle(L("Masquer les téléchargés"), AC.cal.hide, () => { AC.cal.hide = !AC.cal.hide; acDrawCal(); })]);
+  const state = (e) => {
+    const past = new Date(e.date) < now;
+    return e.all ? el("span", { class: "ac-cs ok" }, el("span", { class: "ac-dot", "aria-hidden": "true" }), L("téléchargé"))
+      : past ? el("span", { class: "ac-cs err" }, el("span", { class: "ac-dot", "aria-hidden": "true" }), e.some ? L("en partie") : L("manquant"))
+        : el("span", { class: "ac-cs muted" }, el("span", { class: "ac-dot", "aria-hidden": "true" }), L("à venir"));
   };
-  const dayHead = (x) => el("h3", { class: "ac-dh" + (acIso(x) === today ? " today" : "") }, x.toLocaleDateString(LOCALE, { weekday: "short", day: "numeric" }));
+  const name = (e) => e.item ? el("button", { type: "button", class: "link ac-name", onclick: () => guard(openMedia)(e.item) }, e.title) : el("b", { class: "ac-name" }, e.title);
+  const row = (e) => el("div", { class: "ac-cr" + (e.all ? " has" : "") }, acPoster(e), acBadge(e.media), el("span", { class: "ac-cr-t" }, name(e), el("small", { class: "muted" }, e.sub)), state(e));
+  const chip = (e) => el("div", { class: "ac-chip" + (e.all ? " has" : "") }, acPoster(e), el("span", { class: "ac-cr-t" }, name(e),
+    el("small", { class: "muted" }, acBadge(e.media), " ", e.sub)), e.all ? el("span", { class: "ok", title: L("téléchargé") }, "✓") : "");
+  const dayName = (x) => x.toLocaleDateString(LOCALE, { weekday: "short", day: "numeric" });
   let body;
-  if (v === "month") {
-    const m = AC.cal.at.getMonth();
-    body = el("div", { class: "ac-month" }, ...days.slice(0, 7).map((x) => el("span", { class: "ac-wd", "aria-hidden": "true" }, x.toLocaleDateString(LOCALE, { weekday: "short" }))),
-      ...days.map((x) => { const its = byDay[acIso(x)] || [];
-        return el("div", { class: "ac-md" + (x.getMonth() !== m ? " out" : "") + (acIso(x) === today ? " today" : "") },
-          el("span", { class: "ac-mn" }, el("span", { class: "sr-only" }, x.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" })), el("span", { "aria-hidden": "true" }, String(x.getDate()))),
-          ...its.slice(0, 3).map((it) => entry(it, true)), its.length > 3 ? el("small", { class: "muted" }, L`+ ${its.length - 3}`) : ""); }));
-  } else if (v === "week") {
-    body = el("div", { class: "ac-week" }, ...days.map((x) => el("div", { class: "ac-wcol" + (acIso(x) === today ? " today" : "") }, dayHead(x), ...(byDay[acIso(x)] || []).map((it) => entry(it)))));
-  } else {
+  if (v === "agenda") {
     const full = days.filter((x) => byDay[acIso(x)]);
-    body = full.length ? el("div", { class: "ac-clist" }, ...full.map((x) => el("div", {}, dayHead(x), ...byDay[acIso(x)].map((it) => entry(it)))))
+    body = full.length ? el("div", { class: "ac-agenda" }, ...full.map((x) => el("section", { class: "ac-day" + (acIso(x) === today ? " today" : "") },
+      el("h3", { class: "ac-dh" }, dayName(x), acIso(x) === today ? el("span", { class: "muted" }, " · " + L("aujourd'hui")) : ""),
+      el("div", { class: "ac-dl" }, ...acDayEntries(byDay[acIso(x)]).map(row)))))
       : el("p", { class: "ac-empty muted" }, L("Aucune sortie suivie sur cette période."));
+  } else if (v === "week") {
+    body = el("div", { class: "ac-wk" }, ...days.map((x) => { const es = acDayEntries(byDay[acIso(x)] || []);
+      return el("section", { class: "ac-wrow" + (acIso(x) === today ? " today" : "") + (es.length ? "" : " empty") }, el("h3", { class: "ac-dh" }, dayName(x)),
+        el("div", { class: "ac-wl" }, ...(es.length ? es.map(chip) : [el("span", { class: "muted" }, "—")]))); }));
+  } else {
+    const m = AC.cal.at.getMonth();
+    const pick = AC.cal.day || (acIso(now).slice(0, 7) === acIso(AC.cal.at).slice(0, 7) ? today : (days.find((x) => x.getMonth() === m && byDay[acIso(x)]) ? acIso(days.find((x) => x.getMonth() === m && byDay[acIso(x)])) : acIso(new Date(AC.cal.at.getFullYear(), m, 1))));
+    const grid = el("div", { class: "ac-month" }, ...days.slice(0, 7).map((x) => el("span", { class: "ac-wd", "aria-hidden": "true" }, x.toLocaleDateString(LOCALE, { weekday: "short" }))),
+      ...days.map((x) => { const es = acDayEntries(byDay[acIso(x)] || []), iso = acIso(x);
+        return el("button", { type: "button", class: "ac-md" + (x.getMonth() !== m ? " out" : "") + (iso === today ? " today" : ""), "aria-pressed": String(iso === pick),
+          "aria-label": x.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" }) + (es.length ? " · " + nt(es.length, "{n} sortie", "{n} sorties") : ""),
+          onclick: () => { AC.cal.day = iso; acDrawCal(); } },
+        el("span", { class: "ac-mn", "aria-hidden": "true" }, String(x.getDate())),
+        el("span", { class: "ac-mdots", "aria-hidden": "true" }, ...es.map((e) => el("i", { class: e.all ? "ok" : new Date(e.date) < now ? "err" : "" }))),
+        ...es.slice(0, 3).map((e) => el("span", { class: "ac-mt", "aria-hidden": "true" }, el("i", { class: e.all ? "ok" : new Date(e.date) < now ? "err" : "" }),
+          e.kind === "episode" ? `${e.title} ${e.sub.split(" · ")[0]}` : e.title)),
+        es.length > 3 ? el("small", { class: "muted ac-mt", "aria-hidden": "true" }, L`+ ${es.length - 3}`) : ""); }));
+    const sel = new Date(pick + "T12:00:00"), es = acDayEntries(byDay[pick] || []);
+    const detail = el("section", { class: "ac-mdet", "aria-live": "polite" }, el("h3", { class: "ac-dh today" }, sel.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" })),
+      es.length ? el("div", { class: "ac-dl" }, ...es.map(row)) : el("p", { class: "muted" }, L("Aucune sortie ce jour-là.")),
+      el("p", { class: "ac-leg muted" }, el("span", { class: "ac-cs ok" }, el("span", { class: "ac-dot" }), L("téléchargé")),
+        el("span", { class: "ac-cs muted" }, el("span", { class: "ac-dot" }), L("à venir")), el("span", { class: "ac-cs err" }, el("span", { class: "ac-dot" }), L("manquant"))));
+    body = el("div", { class: "ac-mwrap" }, grid, detail);
   }
   $("#ac-body").replaceChildren(body);
 }
 
 // --- Manquants --------------------------------------------------------------------------------------------------
+// Maquette retenue le 23 décembre 2026 : tableau (ordinateur) ou liste (téléphone) où chaque série tient sur une
+// ligne avec ses épisodes manquants, dépliable ; « Chercher » sur chaque ligne et chaque épisode ; cases pour
+// chercher une sélection. Les films pas encore sortis, que Radarr compte aussi, sont à part.
+const AC_MSORT = [["recent", "Sortie récente"], ["old", "Sortie ancienne"], ["title", "Titre"]];
+const acMKey = (g) => `${g.instance}:${g.media}:${g.arr_id}`;
 async function loadMissing() {
-  const d = await api("/api/activity/missing");
+  const m = AC.miss;
+  const d = await api(`/api/activity/missing?kind=${AC.kind}&when=${m.when}&sort=${m.sort}&page=${m.page}&per=50`);
   if (AC.sub !== "missing") return;
+  AC.missData = d;
+  acDrawMissing();
+}
+/** Ce que « Chercher » lance pour une ligne : le film, ou les épisodes manquants de la série. */
+const acMWhat = (g) => g.media === "movie" ? { instance: g.instance, arr_id: g.arr_id, episode_ids: [] } : { instance: g.instance, arr_id: null, episode_ids: g.episode_ids };
+async function acMSearch(list, label) {
+  const per = {};
+  for (const x of list) {
+    if (x.episode_ids.length) (per[x.instance] ||= []).push(...x.episode_ids);
+    else await api("/api/activity/search", { json: x });
+  }
+  for (const [instance, ids] of Object.entries(per)) {
+    for (let n = 0; n < ids.length; n += 500) await api("/api/activity/search", { json: { instance, arr_id: null, episode_ids: ids.slice(n, n + 500) } });
+  }
+  toast(label, true);
+}
+function acDrawMissing() {
+  const d = AC.missData, m = AC.miss;
   acDegraded(d.degraded);
+  const c = d.counts, up = m.when === "upcoming";
   $("#ac-title").textContent = L("Manquants");
-  $("#ac-sub").textContent = nt(d.total, "{n} titre suivi sans fichier", "{n} titres suivis sans fichier");
-  $("#ac-act").replaceChildren(d.total ? el("button", { type: "button", class: "small", onclick: guard(async () => {
-    await api("/api/activity/search", { json: {} });
-    toast(L("Recherche lancée pour tous les manquants"), true);
-  }) }, L("Tout chercher")) : "");
-  $("#ac-body").replaceChildren(d.items.length ? el("ul", { class: "ac-rows" }, ...d.items.slice(0, 300).map((it) => el("li", { class: "ac-row" }, acPoster(it),
-    el("span", { class: "ac-rt" }, it.item ? el("button", { type: "button", class: "link ac-name", onclick: () => guard(openMedia)(it.item) }, it.title) : el("b", { class: "ac-name" }, it.title),
-      el("small", { class: "muted" }, [it.year, it.by, it.date ? L`sorti le ${new Date(it.date).toLocaleDateString(LOCALE, { dateStyle: "medium" })}` : ""].filter(Boolean).join(" · "))),
-    el("button", { type: "button", class: "small", onclick: guard(async (e) => {
-      await api("/api/activity/search", { json: { instance: it.instance, arr_id: it.episode_ids.length ? null : it.arr_id, episode_ids: it.episode_ids } });
-      /** @type {HTMLButtonElement} */ (e.target).disabled = true; toast(L`Recherche lancée : ${it.title}`, true);
-    }) }, L("Chercher")))))
-    : el("p", { class: "ac-empty muted" }, L("Rien ne manque.")));
+  $("#ac-sub").textContent = [up ? nt(c.movie + c.episodes, "{n} pas encore sorti", "{n} pas encore sortis") : nt(d.total, "{n} sorti sans fichier", "{n} sortis sans fichier"),
+    [c.series ? nt(c.series, "{n} série", "{n} séries") : "", c.movie ? nt(c.movie, "{n} film", "{n} films") : ""].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
+  const nsel = m.sel.size;
+  $("#ac-act").replaceChildren(
+    el("button", { type: "button", class: "small", disabled: !nsel, onclick: guard(async () => {
+      await acMSearch([...m.sel.values()], nt(nsel, "Recherche lancée : {n} élément", "Recherche lancée : {n} éléments"));
+      m.sel.clear(); acDrawMissing();
+    }) }, nsel ? L`Chercher la sélection (${nsel})` : L("Chercher la sélection")),
+    d.total && !up ? el("button", { type: "button", class: "small ac-hide-m", onclick: guard(async () => {
+      await api("/api/activity/search", { json: {} });
+      toast(L("Recherche lancée pour tous les manquants"), true);
+    }) }, L("Tout chercher")) : "");
+  const reload = () => { m.page = 1; m.sel.clear(); guard(loadMissing)(); };
+  acBar([acKindSeg({ all: c.movie + c.episodes, movie: c.movie, series: c.episodes }, reload),
+    acToggle(L("Sortis"), !up, () => { if (up) { m.when = "aired"; reload(); } }),
+    acToggle(el("span", {}, L("Pas encore sortis"), c.upcoming ? el("span", { class: "ac-n" }, " " + fmtN(c.upcoming)) : ""), up, () => { if (!up) { m.when = "upcoming"; reload(); } }),
+    el("label", { class: "ac-sort" }, el("span", { class: "sr-only" }, L("Trier")), el("select", { onchange: (e) => { m.sort = e.target.value; reload(); } },
+      ...AC_MSORT.map(([k, t]) => el("option", { value: k, selected: m.sort === k }, L(t)))))]);
+  if (!d.items.length) {
+    $("#ac-body").replaceChildren(el("p", { class: "ac-empty muted" }, up ? L("Aucun titre suivi à venir.") : L("Rien ne manque.")));
+    return;
+  }
+  const fmtD = (iso) => iso ? new Date(iso).toLocaleDateString(LOCALE, { day: "numeric", month: "short", ...(new Date(iso).getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) }) : "—";
+  const rel = (iso) => iso && new Date(iso) < new Date() ? acAgo(iso) : "";
+  const box = (key, what, label) => el("input", { type: "checkbox", class: "ac-ck", checked: m.sel.has(key), "aria-label": label,
+    onchange: (e) => { if (e.target.checked) m.sel.set(key, what); else m.sel.delete(key); acDrawMissing(); } });
+  const srch = (what, title, small = false) => el("button", { type: "button", class: "small ac-srch" + (small ? " sm" : ""), "aria-label": L`Chercher ${title}`,
+    onclick: guard(async (e) => { await acMSearch([what], L`Recherche lancée : ${title}`); /** @type {HTMLButtonElement} */ (e.currentTarget).disabled = true; }) },
+  svgIcon("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4"), el("span", {}, L("Chercher")));
+  const rows = [];
+  for (const g of d.items) {
+    const key = acMKey(g), many = g.media === "series" && g.count > 1, open = m.open.has(key);
+    const name = g.item ? el("button", { type: "button", class: "link ac-name", onclick: () => guard(openMedia)(g.item) }, g.title) : el("b", { class: "ac-name" }, g.title);
+    const what = g.media === "series" ? el("span", {}, el("b", {}, fmtN(g.count)), " ", nt(g.count, "épisode", "épisodes"),
+      el("span", { class: "muted" }, " · " + (g.count === 1 ? acEp(g.episodes[0].season, g.episodes[0].episode) : g.seasons.map((s) => "S" + String(s).padStart(2, "0")).join(", ")))) : el("span", { class: "muted" }, L("film"));
+    const chev = many ? el("button", { type: "button", class: "icon-btn ac-chev", "aria-expanded": String(open), "aria-label": open ? L`Replier ${g.title}` : L`Déplier ${g.title}`,
+      onclick: () => { if (open) m.open.delete(key); else m.open.add(key); acDrawMissing(); } }, svgIcon(open ? "M6 9l6 6 6-6" : "M9 6l6 6-6 6")) : el("span", {});
+    rows.push(el("div", { class: "ac-mr", role: "row" },
+      el("span", { role: "cell", class: "ac-m-ck" }, box(key, acMWhat(g), L`Choisir ${g.title}`)),
+      el("span", { role: "cell", class: "ac-m-chev" }, chev),
+      el("span", { role: "cell", class: "ac-m-po" }, acPoster(g)),
+      el("span", { role: "cell", class: "ac-m-t" }, el("span", { class: "ac-tl" }, el("span", { class: "ac-c-b2" }, acBadge(g.media)), name),
+        el("small", { class: "ac-m muted" }, g.media === "series" ? [nt(g.count, "{n} épisode", "{n} épisodes"), fmtD(g.date)].join(" · ") : [up ? L`sortie le ${fmtD(g.date)}` : L`sorti le ${fmtD(g.date)}`, rel(g.date)].filter(Boolean).join(" · "))),
+      el("span", { role: "cell", class: "ac-m-b" }, acBadge(g.media)),
+      el("span", { role: "cell", class: "ac-m-w" }, what),
+      el("span", { role: "cell", class: "ac-m-d" }, fmtD(g.date)),
+      el("span", { role: "cell", class: "ac-m-r muted" }, rel(g.date)),
+      el("span", { role: "cell", class: "ac-m-by muted" }, g.by),
+      el("span", { role: "cell", class: "ac-m-x" }, srch(acMWhat(g), g.title))));
+    if (open) {
+      for (const e of g.episodes) {
+        const t = `${g.title} ${acEp(e.season, e.episode)}`, w = { instance: g.instance, arr_id: null, episode_ids: [e.id] };
+        rows.push(el("div", { class: "ac-mr ep", role: "row" },
+          el("span", { role: "cell", class: "ac-m-ck" }, box(`${g.instance}:e:${e.id}`, w, L`Choisir ${t}`)),
+          el("span", { role: "cell", class: "ac-m-chev" }), el("span", { role: "cell", class: "ac-m-po" }),
+          el("span", { role: "cell", class: "ac-m-t" }, el("span", { class: "ac-tl" }, el("b", {}, acEp(e.season, e.episode)), " ", el("span", { class: "muted ac-epn" }, e.name)),
+            el("small", { class: "ac-m muted" }, fmtD(e.date))),
+          el("span", { role: "cell", class: "ac-m-b" }), el("span", { role: "cell", class: "ac-m-w" }),
+          el("span", { role: "cell", class: "ac-m-d" }, fmtD(e.date)), el("span", { role: "cell", class: "ac-m-r muted" }, rel(e.date)),
+          el("span", { role: "cell", class: "ac-m-by" }),
+          el("span", { role: "cell", class: "ac-m-x" }, srch(w, t, true))));
+      }
+    }
+  }
+  const pages = Math.max(1, Math.ceil(d.groups / d.per)), from = (d.page - 1) * d.per + 1;
+  const go = (p) => { m.page = p; guard(loadMissing)(); };
+  const allKeys = d.items.map((g) => [acMKey(g), acMWhat(g)]), allOn = allKeys.every(([k]) => m.sel.has(k));
+  $("#ac-body").replaceChildren(el("div", { class: "ac-mtab" + (up ? " up" : ""), role: "table", "aria-label": L("Manquants") },
+    el("div", { class: "ac-mh", role: "row" },
+      el("span", { role: "columnheader" }, el("input", { type: "checkbox", class: "ac-ck", checked: allOn, "aria-label": L("Choisir toute la page"),
+        onchange: (e) => { for (const [k, w] of allKeys) { if (e.target.checked) m.sel.set(k, w); else m.sel.delete(k); } acDrawMissing(); } })),
+      ...["", "", L("Titre"), L("Type"), L("Manquant"), L("Sortie"), "", L("Par"), ""].map((t) => el("span", { role: "columnheader" }, t))),
+    ...rows,
+    el("div", { class: "ac-mf" }, el("span", { class: "muted" }, L`${fmtN(from)}–${fmtN(from + d.items.length - 1)} sur ${fmtN(d.groups)}`),
+      pages > 1 ? el("span", { class: "ac-pg" },
+        el("button", { type: "button", class: "icon-btn", disabled: d.page <= 1, "aria-label": L("Page précédente"), onclick: () => go(d.page - 1) }, svgIcon("M15 6l-6 6 6 6")),
+        el("span", { class: "muted" }, L`Page ${d.page} sur ${pages}`),
+        el("button", { type: "button", class: "icon-btn", disabled: d.page >= pages, "aria-label": L("Page suivante"), onclick: () => go(d.page + 1) }, svgIcon("M9 6l6 6-6 6"))) : "")));
 }
 
 // --- Demandes Seerr ---------------------------------------------------------------------------------------------

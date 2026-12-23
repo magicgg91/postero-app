@@ -2599,10 +2599,11 @@ def test_statistiques_et_analyse_des_fichiers(env, monkeypatch):
     db.meta_set("server_id", None)
     config.save({**config.load(), "server_kind": "emby"})
     r_items._SID_TRY["at"] = 0
+    ids = {"ids": [{"name": "Emby", "id": "10"}]}  # l'identifiant du titre reste affiché, sans lien
     monkeypatch.setattr(Emby, "server_id", lambda self: None)  # serveur sans identifiant : pas de lien
-    assert client.get("/api/items/10").json()["links"] == {}
+    assert client.get("/api/items/10").json()["links"] == ids
     monkeypatch.setattr(Emby, "server_id", lambda self: "lu")  # pas encore de scan : lu par la fiche, après 10 min
-    assert client.get("/api/items/10").json()["links"] == {}
+    assert client.get("/api/items/10").json()["links"] == ids
     r_items._SID_TRY["at"] = 0
     assert "serverId=lu" in client.get("/api/items/10").json()["links"]["server"]["url"] and db.meta_get("server_id") == "lu"
     db.meta_set("server_id", "srv1")
@@ -2812,6 +2813,27 @@ def test_taille_attendue(env):
     assert config.size_targets({"movie": {"8K|H.264": 3, "4K|VP9": 3, "4K|H.264": 0, "SD|AV1": "x"}, "x": {}}) == {"movie": {}, "episode": {}}
     assert stats.fit([("1080p", "H.265", 3 * 10**9)], "episode", s) == ("over", 15 * 10**8)
     assert stats.fit([("1080p", "MPEG-4", 9 * 10**9)], "movie", s) == (None, 0)
+
+
+def test_doublon_du_serveur_meme_dossier(env):
+    """Deux entrées du serveur pour un même dossier (doublon, dossier vu par deux médiathèques) : l'analyse range
+    chaque fichier sous une seule ; l'autre reprend les fichiers du dossier (taille, fiche technique, fiche du titre)."""
+    from app import db
+    client, *_ = env
+    client.post("/api/scan")
+    with db.conn() as c:
+        c.execute("DELETE FROM media_files")
+        cols = [r[1] for r in c.execute("PRAGMA table_info(items)")]
+        c.execute(f"INSERT INTO items ({','.join(cols)}) SELECT {','.join('?' if k == 'id' else k for k in cols)} "
+                  "FROM items WHERE id='20'", ("99",))
+        c.execute("UPDATE items SET path = path || '/' WHERE id='99'")
+    db.file_put("/s/e1.mkv", "20", 2 * 10**9, 0, {"res": "1080p", "vcodec": "H.265"})
+    db.file_put("/s/e2.mkv", "20", 2 * 10**9, 0, {"res": "1080p", "vcodec": "H.265"})
+    items = {i["id"]: i for i in client.get("/api/items?status=all&type=Series").json()["items"]}
+    assert items["99"]["size"] == items["20"]["size"] == 4 * 10**9
+    m = client.get("/api/items/99").json()
+    assert len(m["media"]["files"]) == 2 and m["score"]
+    assert [x["id"] for x in m["links"]["ids"]] == ["99"]  # id dans le serveur, pour retrouver le doublon
 
 
 def test_mes_filtres(env):
@@ -3107,6 +3129,8 @@ def test_score_filtres_fiche_accueil_statistiques(env):
     assert ids("score=5") == ["10"] and ids("reco=languages") == ["20"] and ids("reco=none") == ["10"]
     d = client.get("/api/items/20").json()["score"]
     assert d["score"] == 23 and d["level"] == 2 and any("française" in r["text"] for r in d["recs"])
+    s1 = d["seasons"][0]  # chaque saison : son score, ses parties et sa fiche courte (fiche, « Saisons et épisodes »)
+    assert (s1["season"], s1["count"], s1["res"], s1["ch"]) == (1, 1, "SD", "2.0") and set(s1["parts"]) == set(d["parts"])
     h = client.get("/api/home").json()["score"]
     assert h["avg"] == round((100 + 23) / 2) and h["movies"] == 100 and h["series"] == 23
     assert [x["id"] for x in h["lowest"]] == ["20", "10"] and h["to_improve"] == 1 and h["reco"]["quality"] == 1

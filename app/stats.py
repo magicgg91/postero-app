@@ -79,10 +79,27 @@ def titles(cfg: dict | None = None) -> list[dict]:
     return out
 
 
+def shared_files(all_items: list[dict] | None = None) -> dict[str, list[dict]]:
+    """Fichiers analysés de chaque titre. Le serveur peut garder deux entrées pour un même dossier (dossier vu par deux
+    médiathèques, doublon) : l'analyse range chaque fichier sous une seule ; les autres entrées du dossier les reprennent."""
+    files = db.files_by_item()
+    groups: dict[tuple, list[str]] = {}
+    for it in all_items if all_items is not None else db.all_items():
+        if it["type"] in ("Movie", "Series") and it.get("path"):
+            groups.setdefault((it["type"], it["path"].rstrip("/\\")), []).append(it["id"])
+    for ids in groups.values():
+        if len(ids) > 1:
+            merged = list({f["path"]: f for i in ids for f in files.get(i, [])}.values())
+            if merged:
+                files.update(dict.fromkeys(ids, merged))
+    return files
+
+
 def _titles(cfg: dict) -> list[dict]:
     skip = set(cfg.get("skip_libraries") or [])
-    items = [i for i in db.all_items() if i["type"] in ("Movie", "Series") and i["library"] not in skip]
-    files = db.files_by_item()
+    every = db.all_items()
+    items = [i for i in every if i["type"] in ("Movie", "Series") and i["library"] not in skip]
+    files = shared_files(every)
     arr = tags.index({i["id"]: i for i in items})
     targets = cfg.get("size_targets") or {}
     kept = db.stream_all(OFFERS_MAX_AGE)
@@ -136,7 +153,7 @@ def file_index(by_id: dict) -> dict[str, dict]:
     key = (str(config.DATA_DIR), db.files_version(), db.meta_get("last_scan"), len(by_id))
     if _FILE_CACHE.get("key") == key:
         return _FILE_CACHE["idx"]
-    files = db.files_by_item()
+    files = shared_files()
     out: dict[str, dict] = {}
     for it in by_id.values():
         if it["type"] not in ("Movie", "Series"):
@@ -499,7 +516,8 @@ def title_score(it: dict, cfg: dict) -> dict | None:
         return None
     recs = [{"type": r["type"], "text": score.text(r), "seasons": r.get("seasons")} for r in sc["recs"]]
     return {k: sc[k] for k in ("score", "level", "parts", "detail", "size_status")} | {
-        "seasons": [{k: s[k] for k in ("season", "score", "level")} for s in sc["seasons"]], "recs": recs}
+        "seasons": [{k: s.get(k) for k in ("season", "score", "level", "parts", "res", "vcodec", "ch", "version", "count")}
+                    for s in sc["seasons"]], "recs": recs}
 
 
 def media_files(it: dict, cfg: dict) -> dict | None:
@@ -509,7 +527,7 @@ def media_files(it: dict, cfg: dict) -> dict | None:
         return None
     kind = "movie" if it["type"] == "Movie" else "episode"
     targets = cfg.get("size_targets") or {}
-    rows = db.files_by_item().get(it["id"], [])
+    rows = shared_files().get(it["id"], [])
     files = []
     for r in rows:
         t = r["tech"] or {}

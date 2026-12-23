@@ -270,8 +270,12 @@ class Stack:
                 for r in rows:
                     r.pop("episode", None)
             else:
-                rows = [x for x in s["items"] if not x["hasFile"] and x["isAvailable"]]
+                rows = [x for x in s["items"] if not x["hasFile"]]  # Radarr compte aussi les films pas encore sortis
             return httpx.Response(200, json={"totalRecords": len(rows), "records": rows})
+        m = re.fullmatch(r"/mediacover/(\d+)/poster-250\.jpg", path)
+        if m:
+            return httpx.Response(200, content=b"\xff\xd8poster" + m[1].encode(), headers={"content-type": "image/jpeg"}) \
+                if item(m[1]) else httpx.Response(404)
         if path == "/command" and req.method == "POST":
             st.setdefault("commands", []).append((kind, body))
             return httpx.Response(201, json={"id": 1, "name": body["name"]})

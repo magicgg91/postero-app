@@ -78,9 +78,32 @@ def _index() -> dict:
 
 
 def _link(row: dict, idx: dict) -> dict:
+    """Fiche du titre dans la Médiathèque (item) ; sinon, affiche gardée par Radarr ou Sonarr (poster)."""
     key = ("tmdb", row["tmdb"]) if row.get("tmdb") and not row.get("tvdb") else ("tvdb", row.get("tvdb"))
     row["item"] = idx.get(key) if key[1] else None
+    row["poster"] = (f"/api/activity/poster/{row['instance']}/{row['arr_id']}"
+                     if not row["item"] and row.get("instance") and row.get("arr_id") else "")
     return row
+
+
+def _media(inst: dict | None, title: str = "") -> str:
+    """movie ou series : d'après le service (Radarr, Sonarr), sinon d'après le nom (S01E02)."""
+    if inst:
+        return "movie" if inst["kind"] == "radarr" else "series"
+    return "series" if re.search(r"\bS\d{1,2}(E\d{1,3})?\b", title, re.I) else "movie"
+
+
+def _secs(left: str) -> int | None:
+    """Reste annoncé par Radarr ou Sonarr (« 01:02:03 », « 1.02:03:04 ») en secondes."""
+    m = re.fullmatch(r"(?:(\d+)\.)?(\d+):(\d\d):(\d\d)(?:\.\d+)?", left or "")
+    if not m:
+        return None
+    d, h, mi, se = (int(x or 0) for x in m.groups())
+    return ((d * 24 + h) * 60 + mi) * 60 + se
+
+
+def poster(instance: str, arr_id: int, cfg: dict | None = None) -> tuple[bytes, str]:
+    return _arr(instance, cfg).poster(int(arr_id))
 
 
 def services(cfg: dict | None = None) -> dict:
@@ -160,10 +183,13 @@ def queue(cfg: dict | None = None) -> dict:
         t = torrents.get(q["download_id"].lower())
         if t:
             seen.add(t["hash"])
-        it = {"id": f"{inst['id']}:{q['id']}", "instance": inst["id"], "by": inst["name"], "title": q["title"],
+        eta = t["eta"] if t and t["eta"] >= 0 else None
+        if eta is None and q["progress"] < 1:
+            eta = _secs(q["timeleft"])
+        it = {"id": f"{inst['id']}:{q['id']}", "instance": inst["id"], "by": inst["name"], "title": q["title"], "media": _media(inst),
               "release": q["release"], "quality": q["quality"], "size": q["size"],
               "progress": t["progress"] if t else q["progress"], "rate": t["rate"] if t else 0,
-              "eta": t["eta"] if t and t["eta"] >= 0 else None, "timeleft": q["timeleft"], "ratio": t["ratio"] if t else None,
+              "eta": eta, "timeleft": q["timeleft"], "ratio": t["ratio"] if t else None,
               "hash": t["hash"] if t else q["download_id"].lower(), "client": t["client"] if t else "", "state": _state(q, t),
               "messages": q["messages"] or ([q["error"]] if q["error"] else []) or ([t["error"]] if t and t["error"] else []),
               "arr_id": q["arr_id"], "tmdb": q["tmdb"], "tvdb": q["tvdb"], "download_id": q["download_id"],
@@ -172,7 +198,8 @@ def queue(cfg: dict | None = None) -> dict:
     for h, t in torrents.items():
         if h in seen:
             continue
-        out.append({"id": f"t:{h}", "instance": "", "by": CLIENTS[t["client"]], "client": t["client"], "title": _pretty(t["name"]), "release": t["name"],
+        out.append({"id": f"t:{h}", "instance": "", "by": CLIENTS[t["client"]], "client": t["client"], "title": _pretty(t["name"]),
+                    "release": t["name"], "media": _media(None, t["name"]), "poster": "",
                     "quality": "", "size": t["size"], "progress": t["progress"], "rate": t["rate"],
                     "eta": t["eta"] if t["eta"] >= 0 else None, "timeleft": "", "ratio": t["ratio"], "hash": h,
                     "state": _state(None, t), "messages": [t["error"]] if t["error"] else [], "arr_id": None,
@@ -314,28 +341,81 @@ def calendar(start: str, end: str, cfg: dict | None = None) -> dict:
     for i in _instances(cfg):
         try:
             for r in deps.make_arr(i["id"], cfg).calendar(a.isoformat(), b.isoformat()):
-                out.append(_link({**r, "instance": i["id"], "by": i["name"]}, idx))
+                out.append(_link({**r, "instance": i["id"], "by": i["name"], "media": _media(i)}, idx))
         except (ValueError, httpx.HTTPError) as e:
             _fail(degraded, i["name"], e)
     out.sort(key=lambda r: (r["date"], r["title"]))
     return {"items": out, "degraded": degraded}
 
 
-def missing(cfg: dict | None = None) -> dict:
-    """Suivis sans fichier, déjà sortis, toutes instances réunies (100 par instance) ; total : tous."""
+_MISS: dict[tuple[str, str], tuple[float, list, int]] = {}  # manquants par instance, gardés deux minutes
+MISS_TTL = 120
+
+
+def _missing_rows(i: dict, cfg: dict, fresh: bool = False) -> tuple[list, int]:
+    key = (i["id"], i["url"])
+    hit = _MISS.get(key)
+    if hit and not fresh and time.time() - hit[0] < MISS_TTL:
+        return hit[1], hit[2]
+    rows, n = deps.make_arr(i["id"], cfg).missing()
+    _MISS[key] = (time.time(), rows, n)
+    return rows, n
+
+
+def missing(kind: str = "all", when: str = "aired", sort: str = "recent", page: int = 1, per: int = 50,
+            fresh: bool = False, cfg: dict | None = None) -> dict:
+    """Suivis sans fichier, toutes instances réunies : un film par ligne, les épisodes d'une série réunis sur la
+    ligne de la série (episodes). kind : all, movie, series ; when : aired (déjà sortis) ou upcoming (pas encore
+    sortis, surtout des films que Radarr compte aussi) ; sort : recent, old, title ; per 0 : tout.
+    counts : films, épisodes, séries et à venir, pour les filtres."""
     cfg = _cfg(cfg)
     degraded: list = []
-    out, total = [], 0
     idx = _index()
+    groups: dict = {}
+    counts = {"movie": 0, "episodes": 0, "series": 0, "upcoming": 0}
     for i in _instances(cfg):
         try:
-            rows, n = deps.make_arr(i["id"], cfg).missing(100)
-            total += n
-            out += [_link({**r, "instance": i["id"], "by": i["name"]}, idx) for r in rows]
+            rows, _n = _missing_rows(i, cfg, fresh)
         except (ValueError, httpx.HTTPError) as e:
             _fail(degraded, i["name"], e)
-    out.sort(key=lambda r: r.get("date") or "", reverse=True)
-    return {"items": out, "total": total, "degraded": degraded}
+            continue
+        for r in rows:
+            up = not r.get("available", True)
+            counts["upcoming"] += up
+            if (when == "upcoming") != up:
+                continue
+            if i["kind"] == "radarr":
+                counts["movie"] += 1
+                groups[(i["id"], "m", r["arr_id"])] = _link({**r, "instance": i["id"], "by": i["name"], "media": "movie",
+                                                            "count": 1, "episodes": []}, idx)
+                continue
+            counts["episodes"] += 1
+            g = groups.get((i["id"], "s", r["arr_id"]))
+            if not g:
+                counts["series"] += 1
+                g = groups[(i["id"], "s", r["arr_id"])] = _link({
+                    "title": r.get("series") or r["title"], "year": r.get("year"), "date": r["date"], "first": r["date"],
+                    "instance": i["id"], "by": i["name"], "media": "series", "arr_id": r["arr_id"], "tmdb": r.get("tmdb"),
+                    "tvdb": r.get("tvdb"), "available": r.get("available", True), "count": 0, "episodes": [], "episode_ids": []}, idx)
+            g["count"] += 1
+            g["episode_ids"] += r["episode_ids"]
+            g["date"], g["first"] = max(g["date"], r["date"]), min(g["first"], r["date"])
+            g["episodes"].append({"id": r["episode_ids"][0], "season": r.get("season"), "episode": r.get("episode"),
+                                  "name": r.get("name") or "", "date": r["date"]})
+    items = [g for g in groups.values() if kind == "all" or g["media"] == kind]
+    for g in items:
+        g["episodes"].sort(key=lambda e: (e["season"] or 0, e["episode"] or 0), reverse=True)
+        g["seasons"] = sorted({e["season"] for e in g["episodes"] if e["season"] is not None})
+    if sort == "title":
+        items.sort(key=lambda g: g["title"].lower())
+    else:
+        items.sort(key=lambda g: g.get("date") or "", reverse=(sort == "recent") != (when == "upcoming"))
+    n = len(items)
+    page = max(1, int(page))
+    if per:
+        items = items[(page - 1) * per: page * per]
+    return {"items": items, "groups": n, "page": page, "per": per, "counts": counts,
+            "total": counts["movie"] + counts["episodes"], "degraded": degraded}
 
 
 def search(instance: str | None = None, arr_id: int | None = None, episode_ids: list[int] | None = None,

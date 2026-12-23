@@ -270,8 +270,11 @@ tool("get_seeding", "Limites de partage de chaque client de téléchargement (ed
      "pas celles de ruTorrent) et nombre d'indexeurs privés.")(lambda a: activity.seed())
 tool("get_calendar", "Sorties suivies entre deux dates (AAAA-MM-JJ, 62 jours au plus ; par défaut les 7 prochains jours).",
      {"start": S, "end": S, **WINDOW})(_calendar)
-tool("get_wanted", "Titres et épisodes suivis, déjà sortis, sans fichier.", {**WINDOW})(
-    lambda a: (lambda r: _window(r["items"], a, total=r["total"], degraded=r["degraded"]))(activity.missing()))
+tool("get_wanted", "Suivis sans fichier : un film par ligne, les épisodes d'une série réunis sur sa ligne (episodes, "
+     "episode_ids). kind : all, movie, series ; upcoming : true pour ceux pas encore sortis (par défaut, les sortis).",
+     {"kind": {"type": "string", "enum": ["all", "movie", "series"]}, "upcoming": {"type": "boolean"}, **WINDOW})(
+    lambda a: (lambda r: _window(r["items"], a, total=r["total"], counts=r["counts"], degraded=r["degraded"]))(
+        activity.missing(a.get("kind") or "all", "upcoming" if a.get("upcoming") else "aired", per=0)))
 tool("get_requests", "Demandes de Seerr (en attente, acceptées, disponibles…).", {**WINDOW})(
     lambda a: (lambda r: _window(r["items"], a, degraded=r["degraded"]))(activity.requests()))
 tool("get_indexers", "Indexeurs de Prowlarr : privé ou public, actif, en pause après des échecs.")(lambda a: activity.indexers())

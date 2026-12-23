@@ -403,7 +403,7 @@ def for_title(it: dict, files: list[dict], raw: dict | None, arr_size, points: d
                 ts = [f["tech"] for f, _ in g]
                 avg = average([s for _, s in g], points)
                 seasons.append({"season": sn, "score": avg["score"], "level": level(avg["score"]), "parts": avg["parts"],
-                                "size": sum(f.get("size") or 0 for f, _ in g),
+                                "size": sum(f.get("size") or 0 for f, _ in g), "count": len(g),
                                 **{k: analysis.dominant(x.get(k) for x in ts) for k in ("res", "vcodec", "ch")},
                                 "version": analysis.dominant(analysis.langs_simple(x.get("langs")) for x in ts)})
     elif raw:
