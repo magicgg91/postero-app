@@ -507,6 +507,7 @@ function audioLang(code) {
   return n.charAt(0).toLocaleUpperCase(LOCALE) + n.slice(1);
 }
 function fileValue(k, v) {
+  if (v === "?") return L("Inconnu");
   if (k === "lang" || k === "sub") return audioLang(v);
   if (k === "hdr" && v === "SDR") return L("SDR (sans HDR)");
   if (k === "gb") return GB_NAMES[v] || v;
@@ -5295,7 +5296,8 @@ function stLabel(k, key = "") {
   if (key === "tag" && k === NO_TAG) return L("sans tag");
   return ({ other: L("Autres"), none: L("Aucune"), VO: L("VO seule") })[k] ?? k;
 }
-const stVal = (v) => ST.by === "size" ? size(v) : nt(v, "{n} titre", "{n} titres");
+// Taille : 0 pour des titres de taille inconnue (ni fichiers analysés, ni Radarr ou Sonarr), pas « 1 ko »
+const stVal = (v) => ST.by === "size" ? (v ? size(v) : "—") : nt(v, "{n} titre", "{n} titres");
 const pctTxt = (p) => p > 0 && p < 0.005 ? "< 1 %" : (p * 100).toLocaleString(LOCALE, { maximumFractionDigits: 0 }) + " %";
 const stOn = (key, v) => (ST.f[key] || []).includes(v);
 function stToggle(key, v) {
@@ -5399,8 +5401,8 @@ function stGenres(o) {
   if (!ST.f.genre && bars.every((b) => b.label === "none")) return "";
   return stBars("genre", "Genres", bars.slice(0, 15), (t) => el("span", { class: "tb-lab" }, t.label));
 }
-// Une valeur se retrouve dans la Médiathèque ? Pas « Inconnu », ni « Autres » des plateformes.
-const stMappable = () => Object.entries(ST.f).every(([k, vals]) => vals.every((x) => x !== "?" && !(k === "platform" && x !== "none" && !ST.data.plat_keys[x])));
+// Une valeur se retrouve dans la Médiathèque ? Toutes, « Inconnu » compris, sauf « Autres » des plateformes.
+const stMappable = () => Object.entries(ST.f).every(([k, vals]) => vals.every((x) => !(k === "platform" && x !== "none" && !ST.data.plat_keys[x])));
 function stGoList() {
   const more = /** @type {Record<string, any>} */ ({ type: ST.kind === "all" ? "" : ST.kind });
   for (const [k, vals] of Object.entries(ST.f)) {

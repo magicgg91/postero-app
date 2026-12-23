@@ -2728,11 +2728,13 @@ def test_filtres_titre_et_gestion(env):
     fc = client.get("/api/items?status=all").json()["file_counts"]
     assert fc["year"] == {"2020": 2} and fc["note"] == {"8": 1, "7": 1}
     assert fc["genre"] == {"Aventure": 1, "Drame": 1, "Science Fiction": 1}
-    assert fc["gb"] == {"20-50": 1} and fc["plat"] == {"netflix": 1, "canal": 1}  # Severance : ni taille, ni offre lue
+    assert fc["gb"] == {"20-50": 1, "?": 1} and fc["plat"] == {"netflix": 1, "canal": 1}  # Severance : ni taille, ni offre lue
+    assert fc["res"] == {"4K": 1, "?": 1} and "?" not in fc["plat"] and "?" not in fc["year"]  # « Inconnu » des Statistiques
     ids = lambda q: sorted(i["id"] for i in client.get("/api/items?status=all&" + q).json()["items"])  # noqa: E731
     assert ids("genre=Drame") == ["20"] and ids("genre=Drame&genre=Aventure") == ["10", "20"]
     assert ids("note=8") == ["20"] and ids("year=2010") == [] and ids("gb=20-50") == ["10"] and ids("plat=netflix") == ["10"]
     assert ids("type=Season&genre=Drame") == ["21"]
+    assert ids("gb=%3F") == ["20"] and ids("res=%3F&res=4K") == ["10", "20"] and ids("plat=%3F") == []
     d = client.get("/api/items?status=all&genre=Drame").json()["file_counts"]
     assert d["genre"]["Aventure"] == 1 and d["note"] == {"8": 1}  # compté avec les autres filtres
     assert client.get("/api/items/20/neighbors?genre=Drame").json()["total"] == 1

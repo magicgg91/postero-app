@@ -472,6 +472,9 @@ class Filters(BaseModel):
 
 STATUSES = ("todo", "redhead", "done", "ignored")
 FILE_KEYS = ("res", "hdr", "vcodec", "acodec", "version", "lang", "sub", "gb", "year", "genre", "note", "plat", "fit")
+# Filtres Fichier qui ont aussi la valeur « ? » : inconnue (fichier non analysé, taille inconnue), comme « Inconnu »
+# dans les Statistiques
+UNKNOWN_KEYS = ("res", "hdr", "vcodec", "acodec", "version", "gb")
 
 
 def file_fails(it: dict, f: Filters, file_idx: dict | None) -> list[str]:
@@ -485,8 +488,8 @@ def file_fails(it: dict, f: Filters, file_idx: dict | None) -> list[str]:
         return keys
     out = []
     for k in keys:
-        v = t.get(k)
-        hit = bool(v) and (bool(v & set(getattr(f, k))) if isinstance(v, set) else v in getattr(f, k))
+        v, want = t.get(k), set(getattr(f, k))
+        hit = (not v and "?" in want and k in UNKNOWN_KEYS) or (bool(v) and (bool(v & want) if isinstance(v, set) else v in want))
         if not hit:
             out.append(k)
     return out

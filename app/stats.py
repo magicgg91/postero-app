@@ -254,7 +254,7 @@ def file_counts(counters: dict[str, Counter]) -> dict[str, dict[str, int]]:
     for k in FILE_KEYS:
         c = counters.get(k) or Counter()
         order = FILE_ORDER.get(k)
-        keys = sorted(c, key=lambda v: (v == "none", order.index(v) if order and v in order else len(order or []),
+        keys = sorted(c, key=lambda v: (v == "?", v == "none", order.index(v) if order and v in order else len(order or []),
                                         -c[v], str(v)))
         out[k] = {v: c[v] for v in keys}
     return out

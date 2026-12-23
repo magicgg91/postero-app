@@ -18,6 +18,7 @@ from ..catalog import (
     SCAN_LOCK,
     TYPES,
     FILE_KEYS,
+    UNKNOWN_KEYS,
     VIDEO_KINDS,
     Filters,
     _by_id,
@@ -137,7 +138,7 @@ def list_items(type: str = "", library: list[str] = Query([]), q: str = "", stat
                 if fails and fails != [k]:
                     continue
                 v = t.get(k)
-                file_c[k].update(v if isinstance(v, set) else [v] if v else [])
+                file_c[k].update(v if isinstance(v, set) else [v] if v else ["?"] if k in UNKNOWN_KEYS else [])
         if fails:
             continue
         if flags_ok and status_ok and idx and it["id"] in idx:
