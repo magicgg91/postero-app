@@ -561,11 +561,8 @@ def title_score(it: dict, cfg: dict) -> dict | None:
 
 
 def _own_files(it: dict) -> list[dict]:
-    """Fichiers d'un titre (ceux des autres entrées du même dossier compris) : ceux du cache s'il est à jour, sinon lus
-    pour ce titre seulement, sans relire tous les fichiers de la médiathèque."""
-    key = (str(config.DATA_DIR), db.files_version(), db.meta_get("last_scan"))
-    if _SHARED_CACHE.get("key") == key:  # la fiche, elle, montre toujours les fichiers à jour
-        return _SHARED_CACHE["files"].get(it["id"], [])
+    """Fichiers d'un titre (ceux des autres entrées du même dossier compris), lus pour ce titre seulement : la fiche
+    est toujours à jour, sans relire tous les fichiers de la médiathèque."""
     return db.files_of_folder(it["type"], it.get("path") or "", it["id"])
 
 
