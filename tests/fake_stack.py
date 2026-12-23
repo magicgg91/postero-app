@@ -93,7 +93,14 @@ def initial() -> dict:
             "health": [{"type": "warning", "source": "IndexerStatusCheck", "message": "Indexeurs indisponibles : Tracker C",
                         "wikiUrl": "https://wiki.servarr.com/sonarr/system#indexers-are-unavailable-due-to-failures"}],
             "lookup": [{"title": "Silo", "year": 2023, "tvdbId": 403245, "overview": "Un silo.", "images": [], "seasons": []}],
-            "releases": [],
+            "releases": [{"guid": "s-1", "indexerId": 1, "indexer": "Tracker A", "title": "Severance.S02.MULTi.1080p.WEB.H265",
+                          "size": 14 << 30, "seeders": 40, "age": 3, "protocol": "torrent", "rejected": False, "rejections": [],
+                          "languages": [{"id": 2, "name": "French"}, {"id": 1, "name": "English"}], "customFormatScore": 60,
+                          "releaseWeight": 2, **_q("WEBDL-1080p")},
+                         {"guid": "s-2", "indexerId": 1, "indexer": "Tracker A", "title": "Severance.S02.FRENCH.1080p.WEB",
+                          "size": 18 << 30, "seeders": 300, "age": 5, "protocol": "torrent", "rejected": False, "rejections": [],
+                          "languages": [{"id": 2, "name": "French"}], "customFormatScore": 120, "releaseWeight": 1,
+                          **_q("WEBDL-1080p")}],
             "manual": [{"path": "/downloads/Andor.2x03.1080p.WEB/Andor.2x03.1080p.WEB.mkv", "relativePath": "Andor.2x03.1080p.WEB.mkv",
                         "size": 3 << 30, "series": {"id": 11, "title": "Andor"}, "seasonNumber": 2, "episodes": [],
                         "quality": {"quality": {"id": 3, "name": "WEBDL-1080p"}},
@@ -296,6 +303,7 @@ class Stack:
         if path == "/episode":
             return httpx.Response(200, json=[e for e in s["episodes"] if e["seriesId"] == int(p["seriesId"])])
         if path == "/release" and req.method == "GET":
+            st.setdefault("release_q", []).append((kind, dict(p)))
             return httpx.Response(200, json=s["releases"])
         if path == "/release" and req.method == "POST":
             st.setdefault("grabbed", []).append((kind, body))

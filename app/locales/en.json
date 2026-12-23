@@ -2027,7 +2027,26 @@
   "en échec": "failed",
   "disponible": "available",
   " (dossier introuvable pour Postero)": " (folder not found by Postero)",
-  " — dossier introuvable pour Postero": " — folder not found by Postero"
+  " — dossier introuvable pour Postero": " — folder not found by Postero",
+  "Acceptées": "Accepted",
+  "Aucune sortie pour ce filtre.": "No releases for this filter.",
+  "Chercher une sortie pour l'épisode {0}": "Search for a release for episode {0}",
+  "Chercher une sortie pour la {0}": "Search for a release for {0}",
+  "Indexeur": "Indexer",
+  "Refusées": "Rejected",
+  "Sorties : {0}": "Releases: {0}",
+  "Sorties à montrer": "Releases to show",
+  "Sources": "Seeders",
+  "Toutes les qualités": "All qualities",
+  "Télécharger": "Download",
+  "Télécharger {0} ?": "Download {0}?",
+  "classées par {0} selon le profil": "ranked by {0} according to the profile",
+  "{0} j": "{0} d",
+  "{0} l'a refusée : {1}": "{0} rejected it: {1}",
+  "{n} an": "{n} year",
+  "{n} ans": "{n} years",
+  "Âge": "Age",
+  "épisode {0}": "episode {0}"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
@@ -2316,6 +2335,7 @@
   "en codec vidéo": "in video codec",
   "en canaux audio": "in audio channels",
   "en langues audio": "in audio languages",
-  "Titre introuvable (id de get_library)": "Title not found (id from get_library)"
+  "Titre introuvable (id de get_library)": "Title not found (id from get_library)",
+  "Épisode introuvable dans {name}": "Episode not found in {name}"
  }
 }

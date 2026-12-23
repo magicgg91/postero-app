@@ -2167,3 +2167,40 @@ button.ac-name:hover { text-decoration:underline; }
   .ac-mr .ac-srch > span { display:none; }
   .ac-mr .ac-srch { padding:0 10px; }
 }
+
+/* Sorties d'un film, d'une saison ou d'un épisode (maquette 1 du 23 décembre 2026) */
+.mf-shead { display:flex; align-items:center; gap:8px; }
+.mf-shead .mf-srow { flex:1; min-width:0; }
+.mf-find { flex:none; white-space:nowrap; padding:3px 10px; font-size:12.5px; height:auto; min-height:30px; display:inline-flex; align-items:center; gap:5px; }
+.mf-find .ico { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:2; }
+.mf-eps.dl .mf-ep { grid-template-columns:40px minmax(0, 1fr) 54px 64px 120px 58px 64px 72px 96px; }
+.mf-eps.dl .mf-find { justify-self:end; }
+.ac-dlg.ac-wide { width:min(1180px, calc(100vw - 24px)); }
+.ac-wide .ac-dlg-body { max-height:70vh; }
+.rel-bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.rel-bar .sp { flex:1; }
+.rel-bar select { height:38px; border-radius:10px; width:auto; }
+.rel-bar .seg button { white-space:nowrap; }
+.rel-t { width:100%; border-collapse:collapse; font-size:13.5px; }
+.rel-t th { font-weight:600; color:var(--muted); text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+.rel-t td { padding:9px 8px; border-bottom:1px solid var(--line); vertical-align:middle; }
+.rel-t .r { text-align:right; white-space:nowrap; }
+.rel-tt { font-weight:600; overflow-wrap:anywhere; }
+.rel-t tr.rej td > *:not(.rel-why), .rel-t tr.rej td { color:var(--muted); }
+.rel-why { color:color-mix(in srgb, var(--warn) 75%, var(--text)); font-size:12.5px; margin-top:3px; }
+.rel-sc { font-variant-numeric:tabular-nums; color:var(--ok); }
+.rel-m { display:none; font-size:12.5px; }
+@media (max-width:759px) {
+  .mf-eps.dl .mf-ep { grid-template-columns:36px minmax(0, 1fr) auto auto; grid-template-areas:"n m s b" "f f f b"; }
+  .mf-eps.dl .mf-find { grid-area:b; }
+  .mf-ep .mf-find-l { display:none; }
+  .mf-find { padding:3px 9px; }
+  .rel-t thead { display:none; }
+  .rel-t, .rel-t tbody, .rel-t tr { display:block; }
+  .rel-t tr { display:grid; grid-template-columns:minmax(0, 1fr) auto; align-items:end; gap:6px; padding:10px 0; border-bottom:1px solid var(--line); }
+  .rel-t td { display:none; padding:0; border:0; }
+  .rel-t td.rel-n, .rel-t td:last-child { display:block; }
+  .rel-m { display:block; }
+  .rel-bar .sp { display:none; }
+  .rel-bar select { flex:1 1 auto; min-width:0; padding-right:28px; }
+}

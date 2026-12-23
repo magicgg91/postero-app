@@ -188,6 +188,14 @@ def test_ajout_sorties_suivi_diagnostic(stack):
     assert client.post("/api/activity/add", json={**bad, "root": "/films"}).status_code == 400  # déjà dans Radarr
     rel = client.get("/api/activity/releases?instance=radarr&arr_id=1").json()
     assert [x["rejected"] for x in rel["items"]] == [False, True] and rel["items"][1]["reasons"] == ["Qualité non voulue"]
+    # Série : saison entière, ou un épisode par son numéro ; l'ordre du profil de Sonarr (poids), langues et score
+    rel = client.get("/api/activity/releases?instance=sonarr&arr_id=10&season=2").json()
+    assert [x["guid"] for x in rel["items"]] == ["s-2", "s-1"] and rel["accepted"] == 2 and rel["by"] == "Sonarr"
+    assert rel["items"][1]["languages"] == ["French", "English"] and rel["items"][0]["score"] == 120 and "rank" not in rel["items"][0]
+    assert s.state["release_q"][-1] == ("sonarr", {"seriesId": "10", "seasonNumber": "2"})
+    client.get("/api/activity/releases?instance=sonarr&arr_id=10&season=2&episode=5")
+    assert s.state["release_q"][-1] == ("sonarr", {"episodeId": "101"})
+    assert client.get("/api/activity/releases?instance=sonarr&arr_id=10&season=2&episode=9").status_code == 400
     client.post("/api/activity/grab", json={"instance": "radarr", "guid": "g-1", "indexer_id": 1, "title": rel["items"][0]["title"]})
     assert s.state["grabbed"] == [("radarr", {"guid": "g-1", "indexerId": 1})]
     client.post("/api/activity/monitor", json={"instance": "radarr", "arr_id": 3, "on": False})

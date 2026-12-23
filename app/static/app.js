@@ -4788,6 +4788,10 @@ function mfFiles(d) {
   if (!show) return $("#mf-files-body").replaceChildren();
   $("#mf-files-h").textContent = series ? L("Saisons et épisodes") : L("Fichiers");
   const fitCell = (f) => f.fit === "over" ? el("span", { class: "warn" }, L`+${size(f.excess)}`) : f.fit === "ok" ? el("span", { class: "ok" }, L("OK")) : "";
+  // Sorties par saison ou par épisode (maquette 1 du 23 décembre 2026), quand Radarr / Sonarr a le titre
+  const dl = series ? acTarget(d) : null;
+  const find = (label, text, scope) => el("button", { type: "button", class: "small mf-find", title: label, "aria-label": label,
+    onclick: guard(() => acReleases(dl[0], dl[1], d, scope)) }, strokeIcon("m20 20-4.5-4.5", [11, 11, 6.5]), el("span", { class: "mf-find-l" }, text));
   // Codec audio et canaux ensemble (« E-AC3 5.1 ») : les canaux comptent dans la note Audio (23 décembre 2026).
   const aud = (x) => [x.acodec, x.ch].filter(Boolean).join(" ");
   const fileRow = (f) => {
@@ -4798,7 +4802,8 @@ function mfFiles(d) {
       ...tech.map((t) => el("span", { class: "mf-ep-t" }, t || "")),
       el("span", { class: "mf-ep-s" }, f.size ? size(f.size) : ""), el("span", { class: "mf-ep-fit" }, fitCell(f)),
       el("span", { class: "mf-ep-m" }, (f.analysed ? [f.res, aud(f), f.duration ? mfDur(f.duration) : ""] : tech).filter(Boolean).join(" · "),
-        f.fit === "over" ? [" · ", fitCell(f)] : ""));
+        f.fit === "over" ? [" · ", fitCell(f)] : ""),
+      dl ? (f.season != null && f.episode != null ? find(L`Chercher une sortie pour l'épisode ${f.episode}`, L("Chercher"), { season: f.season, episode: f.episode }) : el("span", {})) : "");
   };
   if (!series) {
     $("#mf-unfold").hidden = true;
@@ -4822,14 +4827,15 @@ function mfFiles(d) {
     };
     const scored = ssc ? [el("span", { class: "mf-sscore" }, scorePill(ssc.score)), el("span", { class: "mf-sparts lv" + scoreLevel(ssc.score) }, ...SCORE_PARTS.map(part)),
       el("span", { class: "mf-stech" }, cells.filter(Boolean).join(" · "))] : cells.map((c) => el("span", { class: "mf-ep-t" }, c || ""));
-    return el("div", { class: "mf-season" },
-      el("button", { type: "button", class: "mf-srow" + (ssc ? " sc" : ""), "aria-expanded": String(open), "aria-controls": id,
+    const head = el("button", { type: "button", class: "mf-srow" + (ssc ? " sc" : ""), "aria-expanded": String(open), "aria-controls": id,
         onclick: () => { if (open) MF.open.delete(k); else MF.open.add(k); mfFiles(d); } },
         el("span", { class: "mf-chev", "aria-hidden": "true" }, open ? "▾" : "▸"),
         el("span", { class: "mf-sname" }, el("b", {}, mfSeason(x.season)), el("span", { class: "muted" }, " · " + nt(x.files, "{n} ép.", "{n} ép."))),
         ...scored, el("span", { class: "mf-ep-s" }, size(x.size)), el("span", { class: "mf-sfit" }, fit),
-        el("span", { class: "mf-ep-m" }, cells.filter(Boolean).join(" · "), fit ? [" · ", fit.cloneNode(true)] : "")),
-      open ? el("ul", { class: "mf-eps", id }, ...m.files.filter((f) => f.season === x.season).map(fileRow)) : "");
+        el("span", { class: "mf-ep-m" }, cells.filter(Boolean).join(" · "), fit ? [" · ", fit.cloneNode(true)] : ""));
+    return el("div", { class: "mf-season" },
+      dl && x.season != null ? el("div", { class: "mf-shead" }, head, find(L`Chercher une sortie pour la ${mfSeason(x.season).toLowerCase()}`, mfSeason(x.season), { season: x.season })) : head,
+      open ? el("ul", { class: "mf-eps" + (dl ? " dl" : ""), id }, ...m.files.filter((f) => f.season === x.season).map(fileRow)) : "");
   }));
 }
 $("#mf-copy").addEventListener("click", async () => {
@@ -6754,11 +6760,16 @@ function acAddPick(iid, m, opts) {
 }
 
 // --- Fiche d'un titre : chercher, sorties, suivi, diagnostic (dans le bandeau, avec les liens) ----------------------
+/** Instance Radarr / Sonarr branchée qui a ce titre : [instance, arr_id], ou null. */
+function acTarget(d) {
+  const a = d.arr && d.arr.all && d.arr.all[0];
+  return a && AC.svc?.arr.some((x) => x.id === a[0]) ? a : null;
+}
 function acFiche(d) {
   const box = $("#mf-dl");
-  const a = d.arr && d.arr.all && d.arr.all[0];
-  box.hidden = !a || !AC.svc?.arr.some((x) => x.id === a[0]);
-  if (box.hidden) return;
+  const a = acTarget(d);
+  box.hidden = !a;
+  if (!a) return;
   const [iid, aid] = a, series = d.type === "Series";
   box.replaceChildren(
     el("button", { type: "button", onclick: guard(async () => {
@@ -6773,28 +6784,69 @@ function acFiche(d) {
       toast(r.monitored ? L`${d.display} n'est plus suivi` : L`${d.display} est suivi`, true);
     }) }, L("Suivi oui / non")));
 }
-async function acReleases(iid, aid, d) {
+// Sorties d'un film, d'une saison ou d'un épisode (maquette 1 validée le 23 décembre 2026) : la liste de Radarr / Sonarr,
+// dans l'ordre de leur profil, les refusées à la fin avec leurs raisons ; filtre Acceptées / Refusées / Toutes,
+// qualités, tri ; « Télécharger » envoie la sortie au client par le service. Tableau sur ordinateur, cartes sur téléphone.
+// Langues des sorties : Radarr et Sonarr donnent leur nom anglais (« French ») ; on montre le nom de l'interface.
+const ARR_LANG = { French: "fr", English: "en", German: "de", Spanish: "es", Italian: "it", Portuguese: "pt", Dutch: "nl", Japanese: "ja",
+  Korean: "ko", Chinese: "zh", Russian: "ru", Polish: "pl", Swedish: "sv", Danish: "da", Norwegian: "no", Finnish: "fi", Turkish: "tr",
+  Czech: "cs", Hungarian: "hu" };
+const REL_SORT = [["profile", "Selon le profil"], ["size", "Taille"], ["seeders", "Sources"], ["age", "Plus récentes"]];
+/** @param {{season?: number|null, episode?: number|null}} [scope] */
+async function acReleases(iid, aid, d, scope = {}) {
   const series = d.type === "Series";
-  let season = null;
-  if (series) {
+  let season = scope.season ?? null;
+  const episode = scope.episode ?? null;
+  if (series && season == null) {
     const ss = (await api(`/api/items/${d.id}/seasons`)).map((x) => x.season).filter((x) => x != null && x > 0);
     season = ss.length ? Math.max(...ss) : 1;
   }
-  const load = guard(async () => {
-    acOpen(L`Sorties pour ${d.display}`, L("Recherche auprès des indexeurs… (jusqu'à une minute)"), null, []);
-    const r = await api(`/api/activity/releases?instance=${encodeURIComponent(iid)}&arr_id=${aid}${season != null ? "&season=" + season : ""}`);
-    const pick = series ? el("label", { class: "ac-in" }, L("Saison"), el("input", { type: "number", min: "0", max: "99", value: String(season), onchange: (e) => { season = Number(e.target.value); load(); } })) : "";
-    acOpen(L`Sorties pour ${d.display}`, nt(r.total, "{n} sortie trouvée", "{n} sorties trouvées"), [pick, r.items.length ? el("ul", { class: "ac-rel" }, ...r.items.map((x) => el("li", { class: x.rejected ? "rej" : "" },
-      el("span", { class: "ac-rt" }, el("b", { class: "ac-rel-t" }, x.title), el("small", { class: "muted" }, [x.quality, size(x.size), x.seeders != null ? L`${x.seeders} sources` : "", x.indexer,
-        x.age != null ? nt(x.age, "{n} jour", "{n} jours") : ""].filter(Boolean).join(" · ")),
-        x.rejected ? el("small", { class: "warn" }, x.reasons.join(" · ")) : ""),
-      el("button", { type: "button", class: "small" + (x.rejected ? "" : " primary"), onclick: guard(async () => {
-        await api("/api/activity/grab", { json: { instance: iid, guid: x.guid, indexer_id: x.indexer_id, title: x.title } });
-        acClose(); toast(L`Envoyé au téléchargement : ${x.title}`, true);
-      }) }, L("Récupérer"))))) : el("p", { class: "muted" }, L("Aucune sortie trouvée."))], [el("button", { type: "button", onclick: acClose }, L("Fermer"))]);
-  });
-  await load();
+  const what = !series ? d.display : episode != null ? `${d.display} · ${mfSeason(season)} · ${L`épisode ${episode}`}` : `${d.display} · ${mfSeason(season)}`;
+  const st = { show: "all", q: "", sort: "profile" };
+  acOpen(L`Sorties : ${what}`, L("Recherche auprès des indexeurs… (jusqu'à une minute)"), null, [el("button", { type: "button", onclick: acClose }, L("Fermer"))]);
+  acDlg.classList.add("ac-wide");
+  const q = series ? `&season=${season}${episode != null ? "&episode=" + episode : ""}` : "";
+  const r = await api(`/api/activity/releases?instance=${encodeURIComponent(iid)}&arr_id=${aid}${q}`);
+  if (!acDlg.open) return;
+  const rej = r.items.length - r.accepted;
+  const grab = (x) => el("button", { type: "button", class: "small" + (x.rejected ? "" : " primary"), onclick: guard(async () => {
+    if (x.rejected && !await acConfirm(L`Télécharger ${x.title} ?`, L`${r.by} l'a refusée : ${x.reasons.join(" · ")}`, L("Télécharger"))) return;
+    await api("/api/activity/grab", { json: { instance: iid, guid: x.guid, indexer_id: x.indexer_id, title: x.title } });
+    acClose(); toast(L`Envoyé au téléchargement : ${x.title}`, true);
+  }) }, L("Télécharger"));
+  const age = (x) => x.age == null ? "" : x.age < 1 ? L("aujourd'hui") : x.age < 365 ? L`${x.age} j` : nt(Math.floor(x.age / 365), "{n} an", "{n} ans");
+  const langs = (x) => x.languages.length ? x.languages.map((l) => (ARR_LANG[l] && LANG_NAMES[ARR_LANG[l]]) || l).join(", ") : "";
+  const score = (x) => x.score ? (x.score > 0 ? "+" : "") + fmtN(x.score) : "";
+  const why = (x) => x.rejected && x.reasons.length ? el("div", { class: "rel-why" }, x.reasons.join(" · ")) : "";
+  const draw = () => {
+    let items = r.items.filter((x) => (st.show === "all" || (st.show === "ok") !== x.rejected) && (!st.q || x.quality === st.q));
+    const by = { size: (x) => -x.size, seeders: (x) => -(x.seeders || 0), age: (x) => x.age ?? 1e9 }[st.sort];
+    if (by) items = [...items].sort((a, b) => by(a) - by(b));
+    const quals = [...new Set(r.items.map((x) => x.quality).filter(Boolean))];
+    const seg = el("div", { class: "seg", role: "group", "aria-label": L("Sorties à montrer") }, ...[["ok", L("Acceptées"), r.accepted], ["rej", L("Refusées"), rej], ["all", L("Toutes"), r.items.length]]
+      .map(([k, t, n]) => el("button", { type: "button", "aria-pressed": String(st.show === k), onclick: () => { st.show = k; draw(); } }, t, el("span", { class: "ac-n" }, fmtN(n)))));
+    const qsel = el("select", { "aria-label": L("Qualité"), onchange: (e) => { st.q = e.target.value; draw(); } },
+      el("option", { value: "" }, L("Toutes les qualités")), ...quals.map((x) => el("option", { value: x, selected: st.q === x }, x)));
+    const ssel = el("select", { "aria-label": L("Trier"), onchange: (e) => { st.sort = e.target.value; draw(); } },
+      ...REL_SORT.map(([k, t]) => el("option", { value: k, selected: st.sort === k }, L(t))));
+    const list = !items.length ? el("p", { class: "muted" }, r.items.length ? L("Aucune sortie pour ce filtre.") : L("Aucune sortie trouvée."))
+      : el("div", { class: "rel-wrap" }, el("table", { class: "rel-t" },
+        el("thead", {}, el("tr", {}, ...[[L("Sortie")], [L("Qualité")], [L("Langues")], [L("Taille"), "r"], [L("Sources"), "r"], [L("Âge"), "r"], [L("Indexeur")], [L("Score"), "r"], [el("span", { class: "sr-only" }, L("Télécharger")), "r"]]
+          .map(([t, c]) => el("th", { scope: "col", class: c || "" }, t)))),
+        el("tbody", {}, ...items.map((x) => el("tr", { class: x.rejected ? "rej" : "" },
+          el("td", { class: "rel-n" }, el("div", { class: "rel-tt" }, x.title), why(x),
+            el("div", { class: "rel-m muted" }, [x.quality, size(x.size), langs(x)].filter(Boolean).join(" · ")),
+            el("div", { class: "rel-m muted" }, [x.seeders != null ? `▲ ${fmtN(x.seeders)}` : "", age(x), x.indexer, score(x)].filter(Boolean).join(" · "))),
+          el("td", {}, x.quality), el("td", {}, langs(x)), el("td", { class: "r" }, size(x.size)),
+          el("td", { class: "r" }, x.seeders != null ? fmtN(x.seeders) : "", x.leechers != null ? el("span", { class: "muted" }, ` / ${fmtN(x.leechers)}`) : ""),
+          el("td", { class: "r" }, age(x)), el("td", {}, x.indexer), el("td", { class: "r rel-sc" }, score(x)), el("td", { class: "r" }, grab(x)))))));
+    $("#ac-dlg-sub").textContent = nt(r.total, "{n} sortie trouvée", "{n} sorties trouvées") + " · " + L`classées par ${r.by} selon le profil`;
+    $("#ac-dlg-sub").hidden = false;
+    $("#ac-dlg-body").replaceChildren(el("div", { class: "rel-bar" }, seg, el("span", { class: "sp" }), quals.length > 1 ? qsel : "", ssel), list);
+  };
+  draw();
 }
+acDlg.addEventListener("close", () => acDlg.classList.remove("ac-wide"));
 async function acDiagnose(iid, aid, title) {
   const r = await api(`/api/activity/diagnose?instance=${encodeURIComponent(iid)}&arr_id=${aid}`);
   acOpen(L`Diagnostic : ${title}`, r.by, [el("ul", { class: "ac-diag" }, ...r.findings.map((f) => el("li", { class: f.level }, el("span", { class: "cx-dot " + (f.level === "ok" ? "ok" : f.level === "info" ? "info" : "ko"), "aria-hidden": "true" }), f.text))),

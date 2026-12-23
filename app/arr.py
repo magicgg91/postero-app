@@ -353,11 +353,18 @@ class Arr:
         else:
             params = {"seriesId": int(arr_id or 0), "seasonNumber": int(season or 0)}
         out = []
-        for r in self._req("GET", "/release", params=params) or []:
+        for i, r in enumerate(self._req("GET", "/release", params=params) or []):
+            # rank : ordre de préférence du service (releaseWeight : rang de la sortie selon le profil, 0 = la meilleure ;
+            # sinon l'ordre de sa réponse)
+            w = r.get("releaseWeight")
             out.append({"guid": r.get("guid") or "", "indexer_id": int(r.get("indexerId") or 0), "indexer": r.get("indexer") or "",
                         "title": r.get("title") or "", "size": int(r.get("size") or 0), "seeders": r.get("seeders"),
+                        "leechers": r.get("leechers"),
                         "quality": ((r.get("quality") or {}).get("quality") or {}).get("name") or "", "age": r.get("age"),
+                        "languages": [str(x.get("name") or "") for x in r.get("languages") or [] if isinstance(x, dict) and x.get("name")][:6],
+                        "score": r.get("customFormatScore"),
                         "protocol": r.get("protocol") or "", "rejected": bool(r.get("rejected")),
+                        "rank": float(w) if isinstance(w, (int, float)) else float(i),
                         "reasons": [str(x) for x in r.get("rejections") or []][:4]})
         return out
 
