@@ -1874,7 +1874,7 @@ button.ac-ce { cursor:pointer; height:auto; }
 .ac-month { display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:6px; }
 .ac-wd { color:var(--muted); font-size:13px; padding:0 4px; }
 .ac-md { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:6px; min-height:96px; display:flex; flex-direction:column; gap:3px; min-width:0; }
-.ac-md.out { opacity:.5; } .ac-md.today { border-color:var(--accent); }
+.ac-md.out { background:transparent; } .ac-md.out .ac-mn { color:var(--muted); } .ac-md.today { border-color:var(--accent); }
 .ac-mn { font-size:13px; color:var(--muted); }
 .ac-md.today .ac-mn { color:var(--accent-txt); font-weight:700; }
 .ac-clist { display:flex; flex-direction:column; gap:14px; max-width:720px; }
