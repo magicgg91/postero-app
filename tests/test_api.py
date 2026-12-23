@@ -2568,6 +2568,12 @@ def test_statistiques_et_analyse_des_fichiers(env, monkeypatch):
     assert f["titles"] == 1 and "bad" not in f["filters"] and [r["key"] for r in f["rings"]["vcodec"]] == ["H.265", "?"]
     assert client.get("/api/stats?filters=pas-du-json").json()["titles"] == 2
     assert client.get('/api/stats?by=count&filters={"genre":["Drame-inconnu"]}').json()["titles"] == 0
+    # Tuiles (retour du 23/12) : calculées sur les titres retenus (type et filtres) ; titres sans fiche technique listés
+    t = o["tiles"]
+    assert t["types"] == {"Movie": 1, "Series": 1} and 1 <= t["todo"] <= 2 and t["size"]["total"] == 2, t  # affiches posées : selon les tests d'avant
+    assert client.get("/api/stats?kind=Series&by=count").json()["tiles"]["types"] == {"Movie": 0, "Series": 1}
+    assert f["tiles"]["types"] == {"Movie": 1, "Series": 0} and f["tiles"]["todo"] <= 1
+    assert [x["type"] for x in o["notech"]] == ["Series"] and f["notech"] == []
 
     # Analyse des fichiers (ffprobe simulé) : le film et deux épisodes de la série
     ep = tmp / "series" / "Severance" / "Season 1"

@@ -4647,34 +4647,29 @@ function renderHome() {
     el("button", { type: "button", onclick: () => { HOME.draft = homeDefault(); HOME.reset = true; renderHome(); } }, L("Revenir au défaut"))) : "");
   if (HOME.addOpen) homeAddPanel(true, false);
 }
-// Statistiques : les chiffres de l'Accueil en tête (retour du 23 décembre 2026 : « les infos de l'accueil sont des
-// stats »), dans une disposition fixe, sans les tuiles de mes filtres ni les anneaux déjà présents plus bas.
-/** @returns {[string, string[]][]} */
-const ST_HOME = () => [[L("Médiathèque"), ["movies", "series", "boxsets", "new"]], [L("Stockage"), ["size", "rec"]],
-  [L("Affiches"), ["posted", "cover", "todo", "missing"]], [L("Tags"), ["notag", "delete", "arr"]],
-  [L("Qualité"), ["score:avg", "score:types", "score:reco", "score:low", "score:high", "status"]]];
-function renderStatsHome() {
-  const box = $("#st-home");
-  if (!HOME.h) { box.replaceChildren(); return; }
-  const T = homeTiles();
-  box.replaceChildren(...ST_HOME().flatMap(([name, ids]) => {
-    const tiles = ids.flatMap((id) => {
-      const d = T[id];
-      if (!d || d.zero) return [];
-      const node = d.render();
-      if (!node) return [];
-      node.classList.add("h-n1");
-      return [node];
-    });
-    if (!tiles.length) return [];
-    const sec = (h, list, cls) => el("section", { class: "h-group" + cls, "aria-label": name }, h, el("div", { class: "h-tiles" }, ...list));
-    const cards = tiles.filter((t) => t.classList.contains("h-card")), nums = tiles.filter((t) => !cards.includes(t));
-    return [nums.length ? sec(el("h3", {}, name), nums, " h-nums") : "", cards.length ? sec(nums.length ? "" : el("h3", {}, name), cards, " h-cards") : ""]
-      .filter(Boolean);
-  }));
-  // les cartes de l'Accueil portent des identifiants : préfixés ici, pour qu'ils restent uniques dans la page
-  for (const x of box.querySelectorAll("[id]")) x.id = "st-" + x.id;
-  for (const x of box.querySelectorAll("[aria-labelledby]")) x.setAttribute("aria-labelledby", "st-" + x.getAttribute("aria-labelledby"));
+// Statistiques : tuiles de valeurs (retour du 23/12, choix « réduites et filtrées ») : seulement ce que les graphiques
+// ne montrent pas, calculées sur les titres retenus (type et filtres). Un clic filtre la page quand un filtre existe,
+// sinon ouvre la Médiathèque avec les mêmes filtres.
+function renderStatsTiles(o) {
+  const t = o.tiles, box = $("#st-home");
+  if (!t) { box.replaceChildren(); return; }
+  const kind = (k) => () => { ST.kind = k; guard(loadStats)(); };
+  const tiles = [
+    ST.kind !== "Series" && t.types.Movie ? homeTile({ label: L("Films"), n: t.types.Movie, go: kind("Movie") }) : "",
+    ST.kind !== "Movie" && t.types.Series ? homeTile({ label: L("Séries"), n: t.types.Series, go: kind("Series") }) : "",
+    t.size.known ? homeTile({ label: L("Taille totale"), n: 0, text: size(t.size.size),
+      detail: t.size.known < t.size.total ? L`taille connue pour ${fmt(t.size.known)} titres sur ${fmt(t.size.total)}` : nt(t.size.total, "{n} titre", "{n} titres"),
+      go: () => stGoList() }) : "",
+    t.rec ? homeTile({ label: L("Place récupérable"), n: 0, text: size(t.rec.size), tone: "accent", detail: nt(t.rec.n, "{n} titre", "{n} titres"),
+      go: () => stGoList("all", false, { plat: ST.f.platform ? undefined : t.rec.plat, notag: t.rec.notag }) }) : "",
+    homeTile({ label: L("À remplacer"), n: t.todo, tone: "accent", go: () => stGoList("todo") }),
+    t.missing ? homeTile({ label: L("Sans affiche"), n: t.missing, detail: L`Aucune affiche dans ${SRV}`, go: () => stGoList("all", true) }) : "",
+    t.notag ? homeTile({ label: L("Sans tag"), n: t.notag.count, detail: t.notag.count ? L`${size(t.notag.size)} sur le disque` : "",
+      go: () => stToggle("tag", NO_TAG) }) : "",
+    t.score ? homeTile({ label: L("Score moyen"), n: t.score.avg, text: L`${t.score.avg} / 100`,
+      detail: t.score.scored < t.score.total ? L`${fmt(t.score.scored)} titres notés sur ${fmt(t.score.total)}` : nt(t.score.scored, "{n} titre noté", "{n} titres notés"),
+      go: () => stGoList() }) : ""].filter(Boolean);
+  box.replaceChildren(el("div", { class: "h-tiles st-tiles" }, ...tiles));
 }
 // Tuile en modification : poignée (glisser, ou flèches du clavier), taille N / L, retrait. Sur téléphone, une ligne.
 function homeEdTile(d, t, gi, ti, node, rows) {
@@ -6087,13 +6082,13 @@ function stCard(key, title, vocab, o) {
 // Barres : un titre a plusieurs tags ou genres, donc des barres et pas un anneau. Un clic ajoute au filtre.
 function stBars(key, title, rows, chip) {
   if (!rows.length) return "";
-  const metric = stBy(key);
+  const metric = "count";  // titres et taille déjà affichés sur chaque ligne : pas de bascule (retour du 23/12)
   const last = (t) => t.label === NO_TAG || t.label === "none";
   rows = rows.slice().sort((a, b) => Number(last(a)) - Number(last(b)) || b[metric] - a[metric] || b.count - a.count);
   const max = Math.max(1, ...rows.map((t) => t[metric]));
   const row = (t) => {
     const none = t.label === NO_TAG || (key === "genre" && t.label === "none");
-    const txt = metric === "size" ? `${size(t.size)} · ${fmt(t.count)}` : [fmt(t.count), t.size ? size(t.size) : ""].filter(Boolean).join(" · ");
+    const txt = [fmt(t.count), t.size ? size(t.size) : ""].filter(Boolean).join(" · ");
     return el("li", {}, el("button", { type: "button", class: "tb-row" + (stOn(key, t.label) ? " on" : ""), disabled: !t.count,
       "aria-pressed": String(stOn(key, t.label)), title: stHint(), onclick: () => stToggle(key, t.label) },
       none ? el("span", { class: "tb-none" }, stLabel(t.label, key)) : chip(t),
@@ -6108,7 +6103,7 @@ function stBars(key, title, rows, chip) {
     onclick: () => { if (open) ST.more.delete(key); else ST.more.add(key); renderStats(); } },
   open ? L("Voir moins") : L`Voir plus (${extra})`) : "";
   return el("section", { class: `st-card st-${key}` + (ST.f[key] ? " st-on" : ""), "aria-labelledby": "st-h-" + key },
-    el("div", { class: "st-card-head" }, el("h3", { id: "st-h-" + key }, L(title)), stHeadChips(key), stBySw(key, L(title))), list, more);
+    el("div", { class: "st-card-head" }, el("h3", { id: "st-h-" + key }, L(title)), stHeadChips(key)), list, more);
 }
 function stTags(o) {
   const b = o.tags;
@@ -6122,13 +6117,14 @@ function stGenres(o) {
 }
 // Une valeur se retrouve dans la Médiathèque ? Toutes, « Inconnu » compris, sauf « Autres » des plateformes.
 const stMappable = () => Object.entries(ST.f).every(([k, vals]) => vals.every((x) => !(k === "platform" && x !== "none" && !ST.data.plat_keys[x])));
-function stGoList() {
+function stGoList(status = "all", missing = false, extra = /** @type {Record<string, any>} */ ({})) {
   const more = /** @type {Record<string, any>} */ ({ type: ST.kind === "all" ? "" : ST.kind });
   for (const [k, vals] of Object.entries(ST.f)) {
     if (k === "library") more.lib = vals;
     else more[ST_TO_LIST[k]] = k === "platform" ? vals.map((x) => (x === "none" ? "none" : ST.data.plat_keys[x])) : vals;
   }
-  goList("", "all", false, more);
+  for (const [k, v] of Object.entries(extra)) if (v !== undefined) more[k] = v;
+  goList("", status, missing, more);
 }
 function stFilterBar(o) {
   const bar = $("#st-fbar"), on = Object.keys(ST.f).length > 0;
@@ -6139,7 +6135,7 @@ function stFilterBar(o) {
     el("span", { class: "st-chip-k" }, L(ST_FNAMES[k]) + " : "), stLabel(v, k), el("span", { "aria-hidden": "true" }, " ×"))));
   bar.replaceChildren(el("div", { class: "st-chips" }, el("span", { class: "muted st-fl" }, L("Filtré sur")), ...chips,
     el("button", { type: "button", class: "link", onclick: () => { ST.f = {}; guard(loadStats)(); } }, L("Tout effacer"))),
-    stMappable() && o.titles ? el("button", { type: "button", class: "st-go", onclick: stGoList },
+    stMappable() && o.titles ? el("button", { type: "button", class: "st-go", onclick: () => stGoList() },
       el("span", { class: "st-go-l" }, nt(o.titles, "Voir ce titre dans la Médiathèque", "Voir ces {n} titres dans la Médiathèque")),
       el("span", { class: "st-go-s" }, L("Voir les titres")), " ›") : "");
 }
@@ -6212,10 +6208,10 @@ function stHistory(o) {
 // --- Statistiques, maquette 7 (validée le 23 décembre 2026) ----------------------------------------------------------
 // Barres verticales (décennie, ajouts par mois) : valeur sur la plus haute, chaque barre lisible (title, texte caché).
 function stVBars(bars, title) {
-  const max = Math.max(1, ...bars.map((b) => b.value)), top = bars.findIndex((b) => b.value === max);
+  const max = Math.max(1, ...bars.map((b) => b.value));
   const filtered = bars.some((b) => b.on);
   return el("div", { class: "st-vb", role: "group", "aria-label": title }, ...bars.map((b, i) => {
-    const body = [el("span", { class: "st-vb-v", "aria-hidden": "true" }, i === top && b.value ? b.short ?? b.text.split(" (")[0] : ""),
+    const body = [el("span", { class: "st-vb-v", "aria-hidden": "true" }, b.value ? b.short ?? b.text.split(" (")[0] : ""),
       el("span", { class: "st-vb-bar" + (filtered && !b.on ? " off" : ""), style: `height:${(b.value / max * 100).toFixed(1)}%;background:${b.color}` }),
       el("span", { class: "st-vb-l", "aria-hidden": b.full ? "true" : null }, b.label), el("span", { class: "sr-only" }, `${b.full ?? ""} : ${b.text}`)];
     return b.pick ? el("button", { type: "button", class: "st-vb-c", "aria-pressed": String(!!b.on), title: `${b.label} : ${b.text}\n${stHint()}`, onclick: b.pick }, ...body)
@@ -6227,14 +6223,18 @@ function stStack(parts, title) {
   const total = parts.reduce((a, p) => a + p.n, 0) || 1;
   return [el("div", { class: "st-stk", role: "img", "aria-label": title + " : " + parts.map((p) => `${p.label} ${fmt(p.n)}`).join(", ") },
     ...parts.filter((p) => p.n).map((p) => el("i", { style: `flex:${p.n / total};background:${p.color}` }))),
-  el("ul", { class: "st-lg" }, ...parts.map((p) => el("li", {}, el("i", { style: `background:${p.color}`, "aria-hidden": "true" }), p.label, " ", el("b", {}, fmt(p.n)))))];
+  el("ul", { class: "st-lg" }, ...parts.map((p) => {
+    const body = [el("i", { style: `background:${p.color}`, "aria-hidden": "true" }), p.label, " ", el("b", {}, fmt(p.n))];
+    return el("li", {}, p.go && p.n ? el("button", { type: "button", class: "st-lg-b", onclick: p.go }, ...body) : body);
+  }))];
 }
 // Barres horizontales (plus gros titres, débit par résolution)
-function stHBars(rows) {
+function stHBars(rows, bars = true) {
   const max = Math.max(1, ...rows.map((r) => r.value));
-  return el("ul", { class: "st-hb" }, ...rows.map((r) => el("li", {},
-    r.open ? el("button", { type: "button", class: "link st-hb-l", onclick: r.open }, r.label) : el("span", { class: "st-hb-l" }, r.label),
-    el("span", { class: "st-hb-t", "aria-hidden": "true" }, el("span", { style: `width:${(r.value / max * 100).toFixed(1)}%;background:${r.color}` })),
+  return el("ul", { class: "st-hb" + (bars ? "" : " nobar") }, ...rows.map((r) => el("li", { class: r.on ? "on" : "" },
+    r.open ? el("button", { type: "button", class: "link st-hb-l", onclick: r.open, "aria-pressed": r.on == null ? null : String(r.on), title: r.hint || null }, r.label)
+      : el("span", { class: "st-hb-l" }, r.label),
+    bars ? el("span", { class: "st-hb-t", "aria-hidden": "true" }, el("span", { style: `width:${(r.value / max * 100).toFixed(1)}%;background:${r.color}` })) : "",
     el("b", {}, r.text))));
 }
 function stMoreCard(cls, title, sub, ...body) {
@@ -6260,21 +6260,35 @@ function stMore(o) {
   if (m.added) {
     const lab = (ym) => new Date(`${ym}-15T12:00:00`).toLocaleDateString(LOCALE, { month: innerWidth < 600 ? "narrow" : "short" });
     out.push(stMoreCard("st-added st-w2", L("Ajouts par mois"), L("Titres ajoutés à la médiathèque, 12 derniers mois"),
-      stVBars(m.added.map((a) => ({ label: lab(a.month), full: new Date(`${a.month}-15T12:00:00`).toLocaleDateString(LOCALE, { month: "long", year: "numeric" }), value: a.n, text: nt(a.n, "{n} titre", "{n} titres"), short: fmt(a.n), color: "var(--s1)" })), L("Ajouts par mois"))));
+      stVBars(m.added.map((a) => ({ label: lab(a.month), full: new Date(`${a.month}-15T12:00:00`).toLocaleDateString(LOCALE, { month: "long", year: "numeric" }), value: a.n, text: nt(a.n, "{n} titre", "{n} titres"), short: innerWidth < 600 && a.n >= 1000 ? a.n.toLocaleString(LOCALE, { notation: "compact", maximumFractionDigits: 1 }) : fmt(a.n), color: "var(--s1)" })), L("Ajouts par mois"))));
   }
   if (m.biggest?.length) {
     out.push(stMoreCard("st-big", L("Plus gros titres"), L("Taille sur le disque"),
-      stHBars(m.biggest.map((b) => ({ label: b.name, value: b.size, text: size(b.size), color: "var(--s1)", open: () => openMedia(b.id) })))));
+      stHBars(m.biggest.map((b) => ({ label: b.name, value: b.size, text: size(b.size), color: "var(--s1)", open: () => openMedia(b.id) })), false)));
   }
   if (m.bitrate?.length) {
     out.push(stMoreCard("st-rate", L("Débit moyen par résolution"), L("Films analysés"),
-      stHBars(m.bitrate.map((b) => ({ label: b.res, value: b.kbps, text: L`${(b.kbps / 1000).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} Mb/s`, color: "var(--s3)" })))));
+      stHBars(m.bitrate.map((b) => ({ label: b.res, value: b.kbps, text: L`${(b.kbps / 1000).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} Mb/s`, color: "var(--s3)",
+        open: () => stToggle("res", b.res), on: stOn("res", b.res), hint: stHint() })))));
   }
   if (m.frsub) {
     out.push(stMoreCard("st-frsub", L("Sous-titres français"), L("Titres en VO, sous-titres des fichiers analysés"),
-      ...stStack([{ label: L("Avec"), n: m.frsub.with, color: "var(--s6)" }, { label: L("Sans"), n: m.frsub.without, color: "var(--s2)" }], L("Sous-titres français")),
-      m.frsub.without ? el("button", { type: "button", class: "link st-mgo", onclick: () => goList("", "all", false, { version: ["VO"], sub: ["nofr"] }) },
+      ...stStack([{ label: L("Avec"), n: m.frsub.with, color: "var(--s6)", go: () => stGoList("all", false, { version: ["VO"], sub: ["fr"] }) },
+        { label: L("Sans"), n: m.frsub.without, color: "var(--s2)", go: () => stGoList("all", false, { version: ["VO"], sub: ["nofr"] }) }], L("Sous-titres français")),
+      m.frsub.without ? el("button", { type: "button", class: "link st-mgo", onclick: () => stGoList("all", false, { version: ["VO"], sub: ["nofr"] }) },
         nt(m.frsub.without, "Voir le titre sans sous-titres français", "Voir les {n} titres sans sous-titres français")) : ""));
+  }
+  // Titres sans fiche technique (retour du 23/12) : la liste, chaque titre ouvre sa fiche
+  const nt_ = o.notech || [];
+  if (o.analysis_enabled && !o.analysis?.running && nt_.length) {
+    out.push(stMoreCard("st-notech", nt(nt_.length, "{n} titre sans fiche technique", "{n} titres sans fiche technique"), "",
+      el("p", { class: "muted st-msub" }, L("Fichiers introuvables par Postero : vérifiez la correspondance de chemins."), " ",
+        el("button", { type: "button", class: "linkish", onclick: () => { setTab("settings"); openSub("set-files"); } }, L("Fichiers et chemins"))),
+      el("ul", { class: "st-notech-l" }, ...nt_.slice(0, ST.more.has("notech") ? 200 : 8).map((r) => el("li", {},
+        el("button", { type: "button", class: "linkish", onclick: () => openMedia(r.id) }, r.name),
+        el("span", { class: "muted" }, [r.year, KIND[r.type] || ""].filter(Boolean).join(" · "))))),
+      nt_.length > 8 ? el("button", { type: "button", class: "link st-more", onclick: () => { if (ST.more.has("notech")) ST.more.delete("notech"); else ST.more.add("notech"); stMore(o); } },
+        ST.more.has("notech") ? L("Voir moins") : L`Voir plus (${nt_.length - 8})`) : ""));
   }
   $("#st-more").replaceChildren(...out);
 }
@@ -6294,7 +6308,6 @@ function renderStats() {
   else if (a.error) parts.push(el("span", { class: "err" }, L`Analyse des fichiers : ${a.error}`), " ");
   if (!o.analysis_enabled) parts.push(L("Sans analyse des fichiers, résolution, codecs et langues viennent {de}, pour les films seulement, et les tailles de Radarr et Sonarr."), " ",
     el("button", { type: "button", class: "link", onclick: () => { setTab("settings"); openSub("set-emby"); } }, L("Activer l'analyse")));
-  else if (!a.running && o.tech_known < o.titles) parts.push(L`${nt(o.titles - o.tech_known, "{n} titre", "{n} titres")} sans fiche technique (dossier introuvable : vérifiez la correspondance de chemins).`);
   note.replaceChildren(...parts);
   note.hidden = !parts.length;
   $("#st-rings").replaceChildren(...ST_RINGS.map(([k, t, v]) => stCard(k, t, v, o)));
@@ -6309,7 +6322,7 @@ async function loadStats() {
     api("/api/home").catch(() => null)]);
   if (h) HOME.h = h;
   ST.data = d;
-  renderStatsHome();
+  renderStatsTiles(d);
   renderStats();
 }
 // Tags en puces (Réglages › Suppression : tags protégés).
@@ -7369,7 +7382,7 @@ async function rqRun() {
   clearTimeout(RQ.timer);
   const tab = RQ.tab, q = RQ.q[tab] = /** @type {HTMLInputElement} */ ($("#rq-in")).value.trim(), seq = ++RQ.seq;
   if (q.length < 2) { RQ.res[tab] = null; rqDraw(); return; }
-  $("#rq-msg").textContent = tab === "trackers" ? L("Recherche sur les trackers…") : L("Recherche…");
+  $("#rq-msg").textContent = tab === "trackers" ? L("Recherche sur les indexeurs…") : L("Recherche…");
   $("#rq-body").setAttribute("aria-busy", "true");
   const p = new URLSearchParams({ q, kind: RQ.kind }), idx = /** @type {HTMLSelectElement} */ ($("#rq-idx")).value;
   if (tab === "trackers" && idx) p.set("indexer", idx);

@@ -37,14 +37,14 @@
     <button type="button" data-list="lib"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"></rect><rect x="14" y="3" width="7" height="9" rx="1"></rect><rect x="3" y="15" width="7" height="6" rx="1"></rect><rect x="14" y="15" width="7" height="6" rx="1"></rect></svg><span class="lbl">Médiathèque</span><span class="n"></span></button>
     <div id="nav-saved" class="nav-saved" hidden></div>
     <!-- Collections (maquette 8 du 23 décembre 2026) : sous-menu de Médiathèque, montré dès qu'il y a une collection. -->
-    <button type="button" data-tab="collections" class="nav-sub" hidden><span class="lbl">Collections</span></button>
+    <button type="button" data-tab="collections" class="nav-sub" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="13" rx="2"></rect><path d="M6 5h12M8 2h8"></path></svg><span class="lbl">Collections</span></button>
     <button type="button" data-tab="posters"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"></rect><path d="M5 16l4-4 3 3 3-3 4 4"></path><circle cx="10" cy="7.5" r="1.5"></circle></svg><span class="lbl">Affiches</span></button>
     <!-- Rechercher (maquette 2 du 23 décembre 2026) : montrée dès que Seerr ou Prowlarr est branché. -->
     <button type="button" data-tab="search" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><span class="lbl">Rechercher</span></button>
     <!-- Activité et Santé (reprise d'arr-mcp, décisions du 22 décembre 2026) : montrées dès qu'un service les sert. -->
     <button type="button" data-tab="activity" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"></path></svg><span class="lbl">Activité</span><span class="n"></span></button>
     <button type="button" data-tab="stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"></path></svg><span class="lbl">Statistiques</span></button>
-    <button type="button" data-tab="reco" class="nav-sub" hidden><span class="lbl">Recommandations</span></button>
+    <button type="button" data-tab="reco" class="nav-sub" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.9V16h5v-.2c0-.8.4-1.5 1-1.9A6 6 0 0 0 12 3z"></path></svg><span class="lbl">Recommandations</span></button>
     <button type="button" data-tab="history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg><span class="lbl">Journal</span></button>
     <hr class="nav-sep">
     <button type="button" data-tab="health" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"></path></svg><span class="lbl">Santé</span><span class="n"></span></button>
@@ -108,14 +108,15 @@
   </section>
 
   <!-- Activité (maquettes queue et cal du 22 décembre 2026) : file de téléchargement, calendrier, manquants, demandes. -->
-  <!-- Rechercher : Titres (TMDB, « Demander » par Seerr, puis Radarr ou Sonarr) et Trackers (Prowlarr, client par défaut). -->
+  <!-- Rechercher : Médias (TMDB, « Demander » par Seerr, puis Radarr ou Sonarr) et Indexeurs (Prowlarr, client par défaut ;
+       « tracker » n'apparaît plus, retour du 23/12). -->
   <section id="tab-collections" hidden><div id="cl-body"></div></section>
   <section id="tab-reco" hidden><div id="rc-body"></div></section>
   <section id="tab-search" hidden>
     <div class="home-head"><div><h2>Rechercher</h2></div></div>
     <form id="rq-form" class="rq-q" role="search">
       <div id="rq-tabs" class="seg rq-tabs" role="group" aria-label="Rechercher">
-        <button type="button" data-v="titles" aria-pressed="true">Titres</button><button type="button" data-v="trackers" aria-pressed="false">Trackers</button>
+        <button type="button" data-v="titles" aria-pressed="true">Médias</button><button type="button" data-v="trackers" aria-pressed="false">Indexeurs</button>
       </div>
       <label class="search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>

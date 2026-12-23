@@ -509,14 +509,14 @@
   "Rechercher": "Search",
   "Titre d'un film ou d'une série": "Title of a movie or series",
   "Tous les indexeurs": "All indexers",
-  "Trackers": "Trackers",
   "Trier": "Sort",
   "Badges (deux au plus)": "Badges (two at most)",
   "Genres": "Genres",
   "Catégorie": "Category",
   "Indexeur": "Indexer",
   "Sortie": "Release",
-  "Recommandations": "Recommendations"
+  "Recommandations": "Recommendations",
+  "Médias": "Media"
  },
  "same": [
   "1500 px",
@@ -2069,7 +2069,7 @@
   "Envoyé": "Sent",
   "Envoyé à {0} : {1}": "Sent to {0}: {1}",
   "Nom d'une sortie": "Release name",
-  "Recherche sur les trackers…": "Searching the trackers…",
+  "Recherche sur les indexeurs…": "Searching the indexers…",
   "Saisons à demander": "Seasons to request",
   "TMDB {0}": "TMDB {0}",
   "Titre d'un film ou d'une série": "Title of a movie or series",
@@ -2250,7 +2250,11 @@
   "**{0}** : recommandations reprises": "**{0}**: recommendations restored",
   "toutes": "all",
   "Mesure : {0}": "Measure: {0}",
-  "Historique": "History"
+  "Historique": "History",
+  "Fichiers et chemins": "Files and paths",
+  "Fichiers introuvables par Postero : vérifiez la correspondance de chemins.": "Files Postero cannot find: check the path mapping.",
+  "{n} titre sans fiche technique": "{n} title without technical details",
+  "{n} titres sans fiche technique": "{n} titles without technical details"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

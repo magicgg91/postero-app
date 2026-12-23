@@ -419,7 +419,36 @@ def overview(kind: str = "all", by: str = "size", filters: dict | None = None) -
             "plat_keys": {v[0]: k for k, v in streaming.PLATFORMS.items()},
             "analysis": analysis.status(), "analysis_enabled": bool(config.load().get("analysis_enabled")),
             "history": db.history_points(), "libraries": db.meta_get("libraries") or [],
-            "tags": tag_bars(_filtered(rows, flt, "tag"), by), "more": more(sel)}
+            "tags": tag_bars(_filtered(rows, flt, "tag"), by), "more": more(sel), "tiles": stat_tiles(sel),
+            "notech": [{"id": r["id"], "name": r["name"], "year": r["year"], "type": r["type"]}
+                       for r in sorted((r for r in sel if not r["res"]), key=lambda r: r["name"].casefold())][:200]}
+
+
+def stat_tiles(sel: list[dict]) -> dict:
+    """Tuiles des Statistiques (retour du 23/12 : réduites à ce que les graphiques ne montrent pas, et calculées sur
+    les titres retenus : type et filtres des graphiques)."""
+    from .catalog import _by_id, _status
+
+    cfg = config.load()
+    by_id = _by_id()
+    applied, decided = db.applied_item_ids(), db.decisions()
+    todo = missing = 0
+    for r in sel:
+        it = by_id.get(r["id"])
+        if it:
+            todo += _status(it, by_id, applied, decided)[0] in ("todo", "redhead")
+            missing += not it["has_primary"]
+    known = [r for r in sel if r["size"]]
+    scored = [r for r in sel if r.get("score") is not None]
+    notag = [r for r in sel if r.get("service") and not r["tags"]]
+    subs = [k for k in streaming.PLATFORMS if k in (cfg.get("streaming_tags") or {})]
+    return {"types": {t: sum(1 for r in sel if r["type"] == t) for t in ("Movie", "Series")},
+            "size": {"size": sum(r["size"] for r in known), "known": len(known), "total": len(sel)},
+            "rec": {**recoverable(sel, rules(cfg)), "plat": subs, "notag": cfg.get("protected_tags") or []} if subs else None,
+            "todo": todo, "missing": missing,
+            "notag": {"count": len(notag), "size": sum(r["size"] or 0 for r in notag)} if tags.configured() else None,
+            "score": {"avg": round(sum(r["score"] for r in scored) / len(scored)), "scored": len(scored), "total": len(sel)}
+            if scored and cfg.get("score_enabled", True) else None}
 
 
 def _months(n: int = 12) -> list[str]:
