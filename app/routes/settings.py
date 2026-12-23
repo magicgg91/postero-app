@@ -68,15 +68,15 @@ def put_settings(patch: dict):
 
 
 # Réglages › Connexions : un service par ligne, testé seul ; « Tout tester » passe sur ceux qui sont renseignés.
-CONN = ("emby", "radarr", "sonarr", "seerr", "prowlarr", "transmission", "tmdb", "fanart", "tpdb")
+DL = ("transmission", "qbittorrent", "rutorrent")  # clients de téléchargement : adresse, identifiant, mot de passe
+CONN = ("emby", "radarr", "sonarr", "seerr", "prowlarr", *DL, "tmdb", "fanart", "tpdb")
 FORGET = {"radarr": ("radarr_url", "radarr_key"), "sonarr": ("sonarr_url", "sonarr_key"), "seerr": ("seerr_url", "seerr_key"),
           "prowlarr": ("prowlarr_url", "prowlarr_key"),
-          "transmission": ("transmission_url", "transmission_user", "transmission_password"),
+          **{k: (k + "_url", k + "_user", k + "_password") for k in DL},
           "tmdb": ("tmdb_key",), "fanart": ("fanart_key",)}
 TYPED = ("emby_url", "emby_key", "tmdb_key", "fanart_key", "radarr_url", "radarr_key", "sonarr_url", "sonarr_key",
-         "seerr_url", "seerr_key", "prowlarr_url", "prowlarr_key", "transmission_url", "transmission_user",
-         "transmission_password")
-URLS = ("radarr_url", "sonarr_url", "seerr_url", "prowlarr_url", "transmission_url")
+         "seerr_url", "seerr_key", "prowlarr_url", "prowlarr_key", *(k + s for k in DL for s in ("_url", "_user", "_password")))
+URLS = ("radarr_url", "sonarr_url", "seerr_url", "prowlarr_url", *(k + "_url" for k in DL))
 
 
 def _typed(cfg: dict, typed: dict | None) -> dict:
@@ -162,11 +162,12 @@ def _test_server(kind: str, url: str, key: str) -> dict:
         return {"ok": False, "detail": _why(e)}
 
 
-def _test_transmission(cfg: dict) -> dict:
-    if not cfg["transmission_url"]:
+def _test_dl(kind: str, cfg: dict) -> dict:
+    """Client de téléchargement (Transmission, qBittorrent, ruTorrent)."""
+    if not cfg[kind + "_url"]:
         return {"ok": False, "detail": tr("adresse à renseigner")}
     try:
-        info = deps.make_transmission(cfg).ping()
+        info = deps.make_client(kind, cfg).ping()
         return {"ok": True, "detail": f"{info['name']} {info['version']}".strip()}
     except (ValueError, httpx.HTTPError) as e:
         return {"ok": False, "detail": _why(e)}
@@ -216,8 +217,9 @@ def test_settings(part: str = "", kind: str = "", typed: dict | None = Body(None
             out["fanart"] = _test_key(deps.make_fanart, cfg)
     if part == "tpdb":  # jamais par « Tout tester » : une requête sur clic seulement (accord du 23 décembre 2026)
         out["tpdb"] = _test_tpdb(cfg)
-    if part == "transmission" or (part == "" and cfg["transmission_url"]):
-        out["transmission"] = _test_transmission(cfg)
+    for k in DL:
+        if part == k or (part == "" and cfg[k + "_url"]):
+            out[k] = _test_dl(k, cfg)
     if part in ("", "arr", "seerr", "prowlarr", *SERVICES):
         for k in [part] if part in NAMES else [*SERVICES, "seerr", "prowlarr"] if part == "" else SERVICES:
             if not (cfg[k + "_url"] or cfg[k + "_key"]):
@@ -284,8 +286,8 @@ def connections():
                                "count": sc.get("count") or 0, "error": sc.get("error"), "last": last.get(i["id"])})
     out["seerr"] = {"set": bool(cfg["seerr_url"] and cfg["seerr_key"]), "url": cfg["seerr_url"]}
     out["prowlarr"] = {"set": bool(cfg["prowlarr_url"] and cfg["prowlarr_key"]), "url": cfg["prowlarr_url"]}
-    out["transmission"] = {"set": bool(cfg["transmission_url"]), "url": cfg["transmission_url"],
-                           "user": cfg["transmission_user"]}
+    for k in DL:
+        out[k] = {"set": bool(cfg[k + "_url"]), "url": cfg[k + "_url"], "user": cfg[k + "_user"]}
     for k in CONN:
         if k in out:
             out[k]["last"] = last.get(k)

@@ -22,7 +22,7 @@ from . import db
 from .gitversion import SHA as _SHA, git_commit
 from .errors import UserError
 
-VERSION = 97  # numéro de l'entrée la plus récente de changelog.json (le numéro de la PR qui l'apporte)
+VERSION = 98  # numéro de l'entrée la plus récente de changelog.json (le numéro de la PR qui l'apporte)
 FILE = Path(__file__).with_name("changelog.json")
 REPO = "magicgg91/postero-app"
 DEVELOPER = "magicgg91"

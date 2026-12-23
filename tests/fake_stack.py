@@ -1,10 +1,13 @@
 """Fausse pile de services pour les tests et les captures : Radarr, Sonarr (API v3), Seerr, Prowlarr (API v1) et
-Transmission (RPC), choisis par le nom d'hôte (http://radarr:7878, http://transmission:9091…). État modifiable :
+Transmission (RPC), qBittorrent (API v2), ruTorrent (XML-RPC de rTorrent), choisis par le nom d'hôte (http://radarr:7878, http://transmission:9091…). État modifiable :
 Stack().state ; chaque appel est noté dans state["calls"]."""
+import base64
 import copy
 import datetime as dt
 import json
 import re
+import urllib.parse
+import xmlrpc.client
 
 import httpx
 
@@ -142,6 +145,25 @@ def initial() -> dict:
                               "percentDone": 1.0, "rateDownload": 0, "rateUpload": 0, "eta": -1, "uploadRatio": 2.0,
                               "error": 0, "errorString": "", "totalSize": 60 << 30, "leftUntilDone": 0,
                               "downloadDir": "/downloads", "isFinished": True}]},
+        # qBittorrent (API v2, identifiant u / p) et ruTorrent (XML-RPC de rTorrent) : mêmes téléchargements, autres clients
+        "qbittorrent": {"version": "v5.0.3", "v4": False, "free": 500 << 30, "logins": 0,
+                        "prefs": {"max_ratio_enabled": False, "max_ratio": -1, "max_inactive_seeding_time_enabled": False,
+                                  "max_inactive_seeding_time": -1, "save_path": "/data/qbit"},
+                        "torrents": [
+                            {"hash": "aaaa1111", "name": "Dune.Part.Two.2024.2160p.WEB-DL.DV.HDR.H265-FLUX", "state": "downloading",
+                             "progress": 0.72, "dlspeed": 42 << 20, "upspeed": 0, "eta": 480, "ratio": 0.0, "size": 20 << 30,
+                             "amount_left": int((20 << 30) * 0.28), "save_path": "/data/qbit", "added_on": 1766400000},
+                            {"hash": "bbbb2222", "name": "Severance.S02E05.1080p.ATVP.WEB-DL", "state": "missingFiles",
+                             "progress": 0.31, "dlspeed": 0, "upspeed": 0, "eta": 8640000, "ratio": 0.0, "size": 3 << 30,
+                             "amount_left": int((3 << 30) * 0.69), "save_path": "/data/qbit", "added_on": 1766400000}],
+                        "posts": []},
+        "rutorrent": {"version": "0.9.8", "free": 100 << 30, "dir": "/data/rt", "diskspace": True,
+                      # hash, nom, state, is_active, complete, taille, reste, réception, envoi, ratio ‰, message, dossier, addtime, vérif
+                      "torrents": [["CCCC3333", "Andor.2x03.1080p.WEB", 1, 1, 1, 3 << 30, 0, 0, 1 << 20, 100, "", "/data/rt", "1766400000", 0],
+                                   ["DDDD4444", "Alien.Romulus.2024.2160p.UHD.BluRay", 1, 1, 1, 30 << 30, 0, 0, 2 << 20, 400,
+                                    "Tracker: [Timeout was reached]", "/data/rt", "1766400000", 0],
+                                   ["EEEE5555", "Heat.1995.2160p.UHD.BluRay.DV", 0, 0, 1, 60 << 30, 0, 0, 0, 2000, "", "/data/rt", "", 0]],
+                      "calls": []},
         "calls": [],
     }
 
@@ -160,6 +182,10 @@ class Stack:
         self.state["calls"].append((host, req.method, req.url.path))
         if host == "transmission":
             return self._transmission(req)
+        if host == "qbittorrent":
+            return self._qbit(req)
+        if host == "rutorrent":
+            return self._rtorrent(req)
         if req.headers.get("X-Api-Key") != KEY:
             return httpx.Response(401)
         if host in ("radarr", "sonarr"):
@@ -316,7 +342,7 @@ class Stack:
             if any(st["indexerId"] == body["id"] for st in s["status"]):
                 return httpx.Response(400, json=[{"errorMessage": "Délai dépassé"}])
             return httpx.Response(200, json={})
-        if path in ("/health", "/diskspace"):
+        if path == "/health":  # Prowlarr n'a pas /diskspace : 404, comme le vrai
             return httpx.Response(200, json=[])
         return httpx.Response(404)
 
@@ -349,3 +375,95 @@ class Stack:
         else:
             return httpx.Response(200, json={"result": "method name not recognized"})
         return httpx.Response(200, json={"result": "success", "arguments": out})
+
+    def _qbit(self, req: httpx.Request) -> httpx.Response:
+        s, path = self.state["qbittorrent"], req.url.path.removeprefix("/api/v2/")
+        if not req.headers.get("Referer", "").endswith(":8080/"):  # protection CSRF de la WebUI
+            return httpx.Response(401)
+        form = dict(urllib.parse.parse_qsl(req.content.decode())) if req.method == "POST" else {}
+        if path == "auth/login":
+            s["logins"] += 1
+            if (form.get("username"), form.get("password")) != ("u", "p"):
+                return httpx.Response(200, text="Fails.")
+            return httpx.Response(200, text="Ok.", headers={"Set-Cookie": "SID=abc; HttpOnly; path=/"})
+        if "SID=abc" not in req.headers.get("Cookie", ""):
+            return httpx.Response(403, text="Forbidden")
+        if req.method == "POST":
+            s["posts"].append((path, form))
+        hs = form.get("hashes", "")
+        sel = [t for t in s["torrents"] if hs == "all" or t["hash"] in hs.split("|")]
+        if path == "app/version":
+            return httpx.Response(200, text=s["version"])
+        if path == "torrents/info":
+            return httpx.Response(200, json=s["torrents"])
+        if path == "app/preferences":
+            return httpx.Response(200, json=s["prefs"])
+        if path == "app/setPreferences":
+            s["prefs"].update(json.loads(form["json"]))
+            return httpx.Response(200)
+        if path == "sync/maindata":
+            return httpx.Response(200, json={"rid": 1, "server_state": {"free_space_on_disk": s["free"]}})
+        if path in ("torrents/stop", "torrents/pause") and (path == "torrents/pause") == s["v4"]:
+            for t in sel:
+                t["state"] = "stoppedUP" if t["progress"] >= 1 else "stoppedDL"
+            return httpx.Response(200)
+        if path in ("torrents/start", "torrents/resume") and (path == "torrents/resume") == s["v4"]:
+            for t in sel:
+                t["state"] = "uploading" if t["progress"] >= 1 else "downloading"
+            return httpx.Response(200)
+        if path == "torrents/delete":
+            s["torrents"] = [t for t in s["torrents"] if t not in sel]
+            return httpx.Response(200)
+        return httpx.Response(404)
+
+    def _rtorrent(self, req: httpx.Request) -> httpx.Response:
+        s = self.state["rutorrent"]
+        if req.headers.get("Authorization") != "Basic " + base64.b64encode(b"u:p").decode():
+            return httpx.Response(401)
+        if req.url.path == "/plugins/diskspace/action.php":
+            return httpx.Response(200, json={"total": 1 << 40, "free": s["free"]}) if s["diskspace"] else httpx.Response(404)
+        if req.url.path != "/plugins/rpc/rpc.php":
+            return httpx.Response(404)
+        params, method = xmlrpc.client.loads(req.content, use_builtin_types=True)
+
+        def one(m, p):
+            s["calls"].append((m, list(p)))
+            if m == "system.client_version":
+                return s["version"]
+            if m == "directory.default":
+                return s["dir"]
+            if m == "d.multicall2":
+                return [[f"__i8__{v}" if isinstance(v, int) and abs(v) >= 1 << 31 else v for v in t[:14]] for t in s["torrents"]]
+            t = next((x for x in s["torrents"] if x[0] == (p[0] if p else "")), None)
+            if t is None:
+                raise xmlrpc.client.Fault(-501, "Could not find info-hash.")
+            if m == "d.stop":
+                t[2] = 0
+            elif m == "d.start":
+                t[2], t[3] = 1, 1
+            elif m == "d.resume":
+                t[3] = 1
+            elif m == "d.custom5.set":
+                t.append("erase")
+            elif m == "d.erase":
+                s["torrents"].remove(t)
+            elif m != "d.delete_tied":
+                raise xmlrpc.client.Fault(-506, "Method not defined")
+            return 0
+
+        try:
+            if method == "system.multicall":
+                out = []
+                for c in params[0]:
+                    try:
+                        out.append([one(c["methodName"], c["params"])])
+                    except xmlrpc.client.Fault as f:
+                        out.append({"faultCode": f.faultCode, "faultString": f.faultString})
+                body = xmlrpc.client.dumps((out,), methodresponse=True)
+            else:
+                body = xmlrpc.client.dumps((one(method, params),), methodresponse=True)
+        except xmlrpc.client.Fault as f:
+            body = xmlrpc.client.dumps(f, methodresponse=True)
+        # rTorrent écrit les grands nombres en <i8>, que xmlrpc.client lit mais n'écrit pas
+        body = re.sub(r"<string>__i8__(-?\d+)</string>", r"<i8>\1</i8>", body)
+        return httpx.Response(200, content=body.encode(), headers={"Content-Type": "text/xml"})

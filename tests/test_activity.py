@@ -38,7 +38,7 @@ def stack(monkeypatch):
 def test_file_reunit_arr_et_transmission(stack):
     client, s = stack
     d = client.get("/api/activity/queue").json()
-    assert d["degraded"] == [] and d["client"] == {"name": "Transmission", "dir": "/downloads", "free": 243 << 30}
+    assert d["degraded"] == [] and d["clients"] == [{"id": "transmission", "name": "Transmission", "dir": "/downloads", "free": 243 << 30}]
     by = {i["title"]: i for i in d["items"]}
     assert list(by)[0] == "Andor S02E03"  # import bloqué en tête
     andor = by["Andor S02E03"]
@@ -97,9 +97,10 @@ def test_historique_partage(stack):
     assert [(x["title"], x["event"]) for x in h] == [("Heat", "imported"), ("The Bear S03E10", "imported"), ("Drive", "failed")]
     assert h[2]["reason"] == "fichier corrompu"
     sd = client.get("/api/activity/seed").json()
-    assert sd["private"] == 3 and sd["limits"]["ratio_on"] is False and sd["limits"]["dir"] == "/downloads"
-    r = client.put("/api/activity/seed", json={"ratio": 2, "idle": None}).json()
-    assert r["limits"]["ratio_on"] and r["limits"]["ratio"] == 2 and not r["limits"]["idle_on"]
+    lim = sd["limits"][0]
+    assert sd["private"] == 3 and lim["client"] == "transmission" and lim["ratio_on"] is False and lim["dir"] == "/downloads"
+    r = client.put("/api/activity/seed", json={"ratio": 2, "idle": None}).json()["limits"][0]
+    assert r["ratio_on"] and r["ratio"] == 2 and not r["idle_on"]
     assert client.put("/api/activity/seed", json={"ratio": 0}).status_code == 400
 
 
@@ -140,6 +141,7 @@ def test_sante_liste_noire_indexeurs(stack):
     client, s = stack
     h = client.get("/api/activity/health").json()
     assert {x["name"]: x["ok"] for x in h["services"]} == {"Radarr": True, "Sonarr": True, "Prowlarr": True, "Seerr": True, "Transmission": True}
+    assert len(h["services"]) == 5  # une ligne par service (Prowlarr apparaissait deux fois, le 23/12)
     assert next(x for x in h["services"] if x["name"] == "Transmission")["version"] == "4.0.6"
     assert [a["message"] for a in h["alerts"]] == ["Indexeurs indisponibles : Tracker C", "Indexeur Tracker C en pause après des échecs"]
     assert [d["path"] for d in h["disks"]] == ["/downloads", "/media"]
@@ -210,3 +212,19 @@ def test_connexions_prowlarr_transmission(stack):
     assert client.post("/api/settings/test?part=transmission", json={}).json()["transmission"]["ok"]
     client.post("/api/connections/transmission/forget")
     assert config.load()["transmission_password"] == "" and not client.get("/api/connections").json()["transmission"]["set"]
+
+
+def test_sante_details_en_echec_deviennent_une_alerte(stack, monkeypatch):
+    """Service qui répond, mais dont les alertes ne se lisent pas : une alerte, pas une seconde ligne en échec."""
+    client, s = stack
+    real = s.handle
+
+    def broken(req):
+        if req.url.host == "sonarr" and req.url.path.endswith("/health"):
+            return httpx.Response(404)
+        return real(req)
+
+    monkeypatch.setattr(s, "handle", broken)
+    h = client.get("/api/activity/health").json()
+    assert [x["name"] for x in h["services"]].count("Sonarr") == 1 and all(x["ok"] for x in h["services"])
+    assert any(a["service"] == "Sonarr" and a["message"].startswith("Détails illisibles") for a in h["alerts"])

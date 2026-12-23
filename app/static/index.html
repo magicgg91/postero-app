@@ -426,6 +426,17 @@
           <label>Identifiant (facultatif)<input name="transmission_user" type="text" autocomplete="off"></label>
           <label>Mot de passe (facultatif)<input name="transmission_password" type="password" autocomplete="off"></label>
               </div>
+              <div class="cx-f" data-svc="qbittorrent">
+          <label>Adresse de qBittorrent<input name="qbittorrent_url" type="text" inputmode="url" placeholder="http://qbittorrent:8080" autocomplete="off"></label>
+          <label>Identifiant (facultatif)<input name="qbittorrent_user" type="text" autocomplete="off"></label>
+          <label>Mot de passe (facultatif)<input name="qbittorrent_password" type="password" autocomplete="off"></label>
+              </div>
+              <div class="cx-f" data-svc="rutorrent">
+          <label>Adresse de ruTorrent<input name="rutorrent_url" type="text" inputmode="url" placeholder="http://rutorrent:8080" autocomplete="off"></label>
+          <label>Identifiant (facultatif)<input name="rutorrent_user" type="text" autocomplete="off"></label>
+          <label>Mot de passe (facultatif)<input name="rutorrent_password" type="password" autocomplete="off"></label>
+          <p class="muted note-tight">Plugins rpc et diskspace de ruTorrent ; erasedata pour effacer les fichiers au retrait.</p>
+              </div>
               <div class="cx-f" data-svc="tmdb">
           <label class="check cx-use"><input type="checkbox" name="tmdb_enabled" class="sw" role="switch"> <span>Chercher des affiches sur TMDB (coupé : la clé reste pour le streaming, l'onglet TMDB disparaît de la fiche)</span></label>
           <label>Clé API TMDB (v3 ou jeton v4)<input name="tmdb_key" type="password" autocomplete="off"></label>

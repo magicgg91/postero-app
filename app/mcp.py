@@ -128,13 +128,16 @@ def _queue_title(qid: str) -> str:
 
 
 def _seed_preview(a: dict) -> tuple[str, list[str]]:
-    cur = activity.seed().get("limits") or {}
+    lims = [x for x in activity.seed().get("limits") or [] if x.get("editable")]
+    cur = next((x for x in lims if x["client"] == a.get("client")), lims[0] if len(lims) == 1 and not a.get("client") else None)
+    if not cur:
+        raise UserError(tr("Client de téléchargement à préciser : {list}", list=", ".join(x["client"] for x in lims) or "—"))
     new = {"ratio": a.get("ratio"), "idle": a.get("idle_minutes")}
     fx = [f"ratio : {cur.get('ratio') if cur.get('ratio') is not None else 'sans limite'} → "
           f"{new['ratio'] if new['ratio'] is not None else 'sans limite'}",
           f"inactivité : {cur.get('idle') if cur.get('idle') is not None else 'sans limite'} → "
           f"{str(new['idle']) + ' min' if new['idle'] is not None else 'sans limite'}"]
-    return "Changer les limites de partage de Transmission", fx
+    return f"Changer les limites de partage de {cur['name']}", fx
 
 
 def _req_title(rid: int) -> str:
@@ -191,12 +194,13 @@ def tool(name: str, desc: str, props: dict | None = None, required: tuple = (), 
 # Lecture
 tool("stack_health", "Services connectés (versions, réponse), alertes de Radarr, Sonarr et Prowlarr, disques. "
      "Donne aussi les identifiants d'instance (radarr, sonarr, sonarr-2…) attendus par les autres outils.")(lambda a: activity.health())
-tool("get_queue", "File de téléchargement : Radarr et Sonarr réunis avec Transmission (états downloading, queued, paused, "
-     "blocked, failed, importing, seeding, done), espace libre du client.", {**WINDOW})(
-    lambda a: (lambda r: _window(r["items"], a, client=r["client"], degraded=r["degraded"]))(activity.queue()))
+tool("get_queue", "File de téléchargement : Radarr et Sonarr réunis avec les clients (Transmission, qBittorrent, ruTorrent ; "
+     "états downloading, queued, paused, blocked, failed, importing, seeding, done), espace libre de chaque client.", {**WINDOW})(
+    lambda a: (lambda r: _window(r["items"], a, clients=r["clients"], degraded=r["degraded"]))(activity.queue()))
 tool("get_history", "Derniers événements : récupérés, importés, en échec.", {"limit": {**N, "description": "1 à 100 (20 par défaut)"}})(
     lambda a: activity.history(max(1, min(100, int(a.get("limit") or 20)))))
-tool("get_seeding", "Limites de partage de Transmission et nombre d'indexeurs privés.")(lambda a: activity.seed())
+tool("get_seeding", "Limites de partage de chaque client de téléchargement (editable : réglable par set_seed_limits ; "
+     "pas celles de ruTorrent) et nombre d'indexeurs privés.")(lambda a: activity.seed())
 tool("get_calendar", "Sorties suivies entre deux dates (AAAA-MM-JJ, 62 jours au plus ; par défaut les 7 prochains jours).",
      {"start": S, "end": S, **WINDOW})(_calendar)
 tool("get_wanted", "Titres et épisodes suivis, déjà sortis, sans fichier.", {**WINDOW})(
@@ -224,7 +228,8 @@ tool("test_indexer", "Teste un indexeur de Prowlarr (une requête de Prowlarr à
     lambda a: activity.test_indexer(a["indexer_id"]))
 
 # Écriture (deux appels)
-tool("pause_downloads", "Met en pause (ou reprend, resume) un téléchargement de Transmission ; sans queue_id, tous.",
+tool("pause_downloads", "Met en pause (ou reprend, resume) un téléchargement d'un client (Transmission, qBittorrent, "
+     "ruTorrent) ; sans queue_id, tous ceux de tous les clients.",
      {"queue_id": QUEUE_ID, "resume": B}, write=True,
      preview=lambda a: ((("Reprendre " if a.get("resume") else "Mettre en pause ") + (_queue_title(a["queue_id"]) if a.get("queue_id") else "tous les téléchargements")), []))(
     lambda a: activity.pause(a.get("queue_id"), bool(a.get("resume"))))
@@ -237,9 +242,11 @@ tool("clean_queue", "Retire les téléchargements en échec (liste noire, autre 
      "que personne ne suit plus.", write=True, destructive=True,
      preview=lambda a: ("Nettoyer la file", [f"{p['title']} ({p['by']}) : {'échec' if p['state'] == 'failed' else 'partage terminé'}"
                                              for p in activity.clean_plan()] or ["rien à nettoyer"]))(lambda a: activity.clean())
-tool("set_seed_limits", "Limites de partage de Transmission : ratio (0,1 à 100) et minutes sans envoi (1 à 525600) ; "
-     "null : sans limite. Les deux sont remplacés.", {"ratio": {"type": ["number", "null"]}, "idle_minutes": {"type": ["integer", "null"]}},
-     ("ratio", "idle_minutes"), write=True, preview=_seed_preview)(lambda a: activity.set_seed(a["ratio"], a["idle_minutes"]))
+tool("set_seed_limits", "Limites de partage d'un client (Transmission ou qBittorrent) : ratio (0,1 à 100) et minutes sans "
+     "envoi (1 à 525600) ; null : sans limite. Les deux sont remplacés. client : facultatif s'il n'y en a qu'un.",
+     {"ratio": {"type": ["number", "null"]}, "idle_minutes": {"type": ["integer", "null"]},
+      "client": {"type": "string", "enum": ["transmission", "qbittorrent"]}},
+     ("ratio", "idle_minutes"), write=True, preview=_seed_preview)(lambda a: activity.set_seed(a["ratio"], a["idle_minutes"], a.get("client") or ""))
 tool("trigger_search", "Lance une recherche : un titre (arr_id), des épisodes (episode_ids) ; sans arr_id, tous les manquants "
      "(d'une instance, ou de toutes).", {"service": SERVICE, "arr_id": N, "episode_ids": {"type": "array", "items": N}},
      write=True, preview=_search_preview)(lambda a: activity.search(a.get("service"), a.get("arr_id"), a.get("episode_ids")))
@@ -356,7 +363,8 @@ def call(name: str, a, can_write: bool) -> dict:
 
 
 INSTRUCTIONS = (
-    "Postero : médiathèque auto-hébergée (Emby, Jellyfin ou Plex) avec Radarr, Sonarr, Prowlarr, Seerr et Transmission.\n"
+    "Postero : médiathèque auto-hébergée (Emby, Jellyfin ou Plex) avec Radarr, Sonarr, Prowlarr, Seerr et un ou plusieurs "
+    "clients de téléchargement (Transmission, qBittorrent, ruTorrent).\n"
     "Lecture : stack_health d'abord (services, alertes, identifiants d'instance radarr, sonarr, sonarr-2…). get_library cherche "
     "dans la médiathèque et donne, par titre, les instances qui l'ont (service, arr_id). diagnose répond à « pourquoi ce titre "
     "n'est pas là ». Les listes sont des fenêtres : items, total, returned, offset, truncated ; total compte toute la liste. "

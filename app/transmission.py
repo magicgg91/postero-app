@@ -80,12 +80,12 @@ class Transmission:
                                              "idle-seeding-limit-enabled", "download-dir"])
         return {"ratio": float(s.get("seedRatioLimit") or 0), "ratio_on": bool(s.get("seedRatioLimited")),
                 "idle": int(s.get("idle-seeding-limit") or 0), "idle_on": bool(s.get("idle-seeding-limit-enabled")),
-                "dir": s.get("download-dir") or ""}
+                "dir": s.get("download-dir") or "", "editable": True, "idle_ok": True}
 
     def set_limits(self, ratio: float | None, idle: int | None) -> None:
         """Ratio maximal (None : pas de limite) et minutes d'inactivité avant l'arrêt du partage (None : pas de limite)."""
         self._rpc("session-set", **{"seedRatioLimited": ratio is not None, "seedRatioLimit": float(ratio or 0),
                                     "idle-seeding-limit-enabled": idle is not None, "idle-seeding-limit": int(idle or 0)})
 
-    def free_space(self, path: str) -> int:
+    def free_space(self, path: str) -> int | None:
         return int(self._rpc("free-space", path=path).get("size-bytes") or 0)
