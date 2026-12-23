@@ -2012,7 +2012,13 @@
   "Saison {0} : {1} sur 100": "Season {0}: {1} out of 100",
   "Vue": "View",
   "la plus faible": "lowest",
-  "moyenne {0}": "average {0}"
+  "moyenne {0}": "average {0}",
+  "Aucune demande pour ce filtre.": "No requests for this filter.",
+  "en attente": "pending",
+  "acceptée": "approved",
+  "refusée": "declined",
+  "en échec": "failed",
+  "disponible": "available"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

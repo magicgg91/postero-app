@@ -215,7 +215,7 @@ const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", 
 // Accueil personnalisable (plus bas) : déclaré ici, setTab le lit dès le chargement.
 // Activité (reprise d'arr-mcp) : déclarée tôt, loadConn et setTab la lisent (voir la fin du fichier).
 const AC = { sub: "file", svc: /** @type {any} */ (null), cal: { view: "week", at: new Date(), day: "", hide: false }, timer: 0, q: /** @type {any} */ (null),
-  kind: "all", qst: "", qview: (() => { try { return localStorage.getItem("postero.acview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
+  kind: "all", qst: "", rby: "", rst: "", req: /** @type {any[]} */ ([]), qview: (() => { try { return localStorage.getItem("postero.acview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
   qextra: /** @type {any[]} */ ([]), calData: /** @type {any} */ (null), missData: /** @type {any} */ (null),
   miss: { when: "aired", sort: "recent", page: 1, open: new Set(), sel: new Map() } };
 const HOME = { h: /** @type {any} */ (null), edit: false, draft: /** @type {any} */ (null), reset: false,
@@ -6667,25 +6667,51 @@ async function loadRequests() {
   const d = await api("/api/activity/requests");
   if (AC.sub !== "requests") return;
   acDegraded(d.degraded);
+  AC.req = d.items;
   const pend = d.items.filter((r) => r.status === "pending").length;
   $("#ac-title").textContent = L("Demandes");
   $("#ac-sub").textContent = nt(pend, "{n} en attente", "{n} en attente");
+  acDrawRequests();
+}
+// Filtres (demande du 23 décembre 2026) : type, demandé par, statut ; un clic choisit, un second l'enlève.
+const reqMedia = (r) => (r.kind === "tv" ? "series" : "movie");
+function acDrawRequests() {
+  const all = AC.req || [];
   const act = (r, action, label, cls = "small") => el("button", { type: "button", class: cls, onclick: guard(async () => {
     if (action === "delete" && !await acConfirm(L`Supprimer la demande de ${r.title} ?`, L("La demande est retirée de Seerr ; rien n'est supprimé de la médiathèque."), L("Supprimer"))) return;
     await api(`/api/activity/requests/${r.id}`, { json: { action } });
     toast({ approve: L`${r.title} : demande acceptée`, decline: L`${r.title} : demande refusée`, delete: L`${r.title} : demande supprimée` }[action], true);
     await loadRequests();
   }) }, label);
-  $("#ac-body").replaceChildren(d.items.length ? el("ul", { class: "ac-rows" }, ...d.items.map((r) => {
-    const [st, tone] = REQ_STATUS[r.status] || [r.status, "muted"];
-    return el("li", { class: "ac-row" }, acPoster(r), el("span", { class: "ac-rt" },
-      r.item ? el("button", { type: "button", class: "link ac-name", onclick: () => guard(openMedia)(r.item) }, r.title) : el("b", { class: "ac-name" }, r.title),
-      el("small", { class: "muted" }, [r.year, r.kind === "tv" ? (r.seasons.length ? nt(r.seasons.length, "{n} saison", "{n} saisons") : L("série")) : L("film"), r.is4k ? "4K" : "",
-        r.by ? L`par ${r.by}` : "", acAgo(r.date)].filter(Boolean).join(" · "))),
-      el("span", { class: "ac-c-st " + tone }, L(st)),
-      el("span", { class: "ac-rb" }, ...(r.status === "pending" ? [act(r, "approve", L("Accepter"), "small primary"), act(r, "decline", L("Refuser"))] : []),
-        el("button", { type: "button", class: "icon-btn", "aria-label": L`Supprimer la demande de ${r.title}`, title: L("Supprimer"), onclick: () => act(r, "delete", "").click() }, svgIcon("M6 6l12 12M18 6L6 18"))));
-  })) : el("p", { class: "ac-empty muted" }, L("Aucune demande.")));
+  const ofKind = all.filter((r) => AC.kind === "all" || reqMedia(r) === AC.kind);
+  const byOk = (r) => !AC.rby || (r.by || "") === AC.rby, stOk = (r) => !AC.rst || r.status === AC.rst;
+  const kinds = { all: all.length, movie: all.filter((r) => reqMedia(r) === "movie").length, series: all.filter((r) => reqMedia(r) === "series").length };
+  const people = [...new Set(all.map((r) => r.by).filter(Boolean))].sort((a, b) => a.localeCompare(b, LOCALE));
+  const n = (x) => el("span", { class: "ac-n" }, fmtN(x));
+  const byBtns = people.length > 1 || AC.rby ? people.map((p) => acToggle(el("span", {}, p, " ", n(ofKind.filter((r) => r.by === p && stOk(r)).length)), AC.rby === p,
+    () => { AC.rby = AC.rby === p ? "" : p; acDrawRequests(); })) : [];
+  const stBtns = Object.keys(REQ_STATUS).map((k) => {
+    const c = ofKind.filter((r) => r.status === k && byOk(r)).length;
+    return c || AC.rst === k ? acToggle(el("span", {}, L(REQ_STATUS[k][0]).replace(/^./, (x) => x.toUpperCase()), " ", n(c)), AC.rst === k,
+      () => { AC.rst = AC.rst === k ? "" : k; acDrawRequests(); }, REQ_STATUS[k][1] === "err" ? "bad" : "") : "";
+  });
+  const on = AC.kind !== "all" || AC.rby || AC.rst;
+  acBar([acKindSeg(kinds, acDrawRequests), byBtns.length ? el("span", { class: "ac-sep", "aria-hidden": "true" }) : "", ...byBtns,
+    el("span", { class: "ac-sep", "aria-hidden": "true" }), ...stBtns,
+    on ? el("button", { type: "button", class: "fx-reset", onclick: () => { AC.kind = "all"; AC.rby = ""; AC.rst = ""; acDrawRequests(); } }, L("Tout effacer")) : ""]);
+  const items = ofKind.filter((r) => byOk(r) && stOk(r));
+  $("#ac-body").replaceChildren(!all.length ? el("p", { class: "ac-empty muted" }, L("Aucune demande."))
+    : !items.length ? el("p", { class: "ac-empty muted" }, L("Aucune demande pour ce filtre."))
+      : el("ul", { class: "ac-rows" }, ...items.map((r) => {
+        const [st, tone] = REQ_STATUS[r.status] || [r.status, "muted"];
+        return el("li", { class: "ac-row" }, acPoster(r), el("span", { class: "ac-rt" },
+          r.item ? el("button", { type: "button", class: "link ac-name", onclick: () => guard(openMedia)(r.item) }, r.title) : el("b", { class: "ac-name" }, r.title),
+          el("small", { class: "muted" }, [r.year, r.kind === "tv" ? (r.seasons.length ? nt(r.seasons.length, "{n} saison", "{n} saisons") : L("série")) : L("film"), r.is4k ? "4K" : "",
+            r.by ? L`par ${r.by}` : "", acAgo(r.date)].filter(Boolean).join(" · "))),
+          el("span", { class: "ac-c-st " + tone }, L(st)),
+          el("span", { class: "ac-rb" }, ...(r.status === "pending" ? [act(r, "approve", L("Accepter"), "small primary"), act(r, "decline", L("Refuser"))] : []),
+            el("button", { type: "button", class: "icon-btn", "aria-label": L`Supprimer la demande de ${r.title}`, title: L("Supprimer"), onclick: () => act(r, "delete", "").click() }, svgIcon("M6 6l12 12M18 6L6 18"))));
+      })));
 }
 
 // --- Ajouter un titre -------------------------------------------------------------------------------------------

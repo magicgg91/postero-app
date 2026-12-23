@@ -1993,6 +1993,7 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-fb { height:38px; padding:0 10px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--muted); font-weight:600; white-space:nowrap; }
 .ac-fb[aria-pressed="true"] { border-color:color-mix(in srgb, var(--accent) 60%, var(--line)); color:var(--accent-txt); background:color-mix(in srgb, var(--accent) 10%, var(--card)); }
 .ac-fb.bad { color:var(--err); }
+.ac-sep { width:1px; align-self:stretch; margin:4px 2px; background:var(--line); flex:none; }
 .ac-vsw button { display:grid; place-items:center; padding:6px 9px; }
 .ac-vsw svg { width:17px; height:17px; }
 .ac-sort select { height:38px; border-radius:10px; }

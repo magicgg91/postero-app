@@ -256,6 +256,13 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.click('#ac-tabs [data-v="requests"]');
     await page.waitForSelector("#ac-body .ac-row");
     await audit(page, `${tag}, Activité, Demandes`);
+    // Filtres des demandes : demandé par, puis Tout effacer
+    const nReq = await page.locator("#ac-body .ac-row").count();
+    await page.locator("#ac-filt .ac-fb", { hasText: "Léo" }).click();
+    if (await page.locator("#ac-body .ac-row").count() !== 1) throw new Error("filtre « demandé par » sans effet");
+    await audit(page, `${tag}, Activité, Demandes filtrées`);
+    await page.locator("#ac-filt .fx-reset").click();
+    if (await page.locator("#ac-body .ac-row").count() !== nReq) throw new Error("« Tout effacer » ne remet pas toutes les demandes");
     await page.goto(BASE + "/");
     await menu("[data-tab=health]");
     await page.waitForSelector("#hl-body .st-card");
