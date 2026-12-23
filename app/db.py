@@ -598,6 +598,18 @@ def files_by_item() -> dict[str, list[dict]]:
     return out
 
 
+def files_of_folder(kind: str, path: str, item_id: str) -> list[dict]:
+    """Fichiers d'un titre et des autres entrées du même type sur le même dossier (doublon du serveur multimédia)."""
+    base = path.rstrip("/\\")
+    with conn() as c:
+        ids = {item_id} | ({r[0] for r in c.execute("SELECT id FROM items WHERE type=? AND path IN (?,?,?)",
+                                                     (kind, base, base + "/", base + "\\"))} if base else set())
+        q = ",".join("?" * len(ids))
+        rows = c.execute(f"SELECT path, item_id, size, mtime, tech FROM media_files WHERE item_id IN ({q})", tuple(ids)).fetchall()
+    return list({r[0]: {"item_id": r[1], "size": r[2], "mtime": r[3], "tech": json.loads(r[4]) if r[4] else None,
+                        "path": r[0]} for r in rows}.values())
+
+
 def file_put(path: str, item_id: str, size: int, mtime: float, tech: dict | None) -> None:
     _FILES_VERSION[0] += 1
     with conn() as c:

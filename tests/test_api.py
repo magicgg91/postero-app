@@ -2846,6 +2846,27 @@ def test_doublon_du_serveur_ecarte_au_scan(env):
     assert ids == ["20"]
 
 
+def test_caches_pendant_une_longue_analyse(env, monkeypatch):
+    """Pendant une longue analyse, chaque fichier lu change la base : les titres ne sont refaits qu'une fois par 30 s ;
+    l'analyse finie, le prochain appel les refait. La fiche lit seulement les fichiers de son titre."""
+    import time
+    from app import analysis, db, stats
+    client, *_ = env
+    client.post("/api/scan")
+    cfg = client.get("/api/settings").json()
+    first = stats.titles()
+    monkeypatch.setitem(analysis.STATE, "running", True)
+    monkeypatch.setitem(analysis.STATE, "phase", "probe")
+    monkeypatch.setitem(analysis.STATE, "started", time.time() - 60)
+    db.file_put("/s/e1.mkv", "20", 3 * 10**9, 0, {"res": "1080p"})
+    assert stats.titles() is first  # gardés malgré le fichier ajouté
+    m = client.get("/api/items/20").json()
+    assert "/s/e1.mkv" in [f["path"] for f in m["media"]["files"]]  # la fiche, elle, est à jour
+    monkeypatch.setitem(analysis.STATE, "running", False)
+    assert stats.titles() is not first
+    assert cfg  # réglages lus : le score compte
+
+
 def test_mes_filtres(env):
     """Mes filtres : enregistrés dans la base (nom unique : réenregistrer remplace), triés par nom, supprimables."""
     from app import plex

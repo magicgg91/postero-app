@@ -3,6 +3,7 @@ en taille ou en nombre, et historique relevé à chaque scan. Données : analysi
 (taille quand les fichiers ne sont pas analysés), offres de streaming gardées par la synchronisation des tags."""
 import json
 import re
+import threading
 import time
 from urllib.parse import urlencode
 from collections import Counter
@@ -71,17 +72,49 @@ def titles(cfg: dict | None = None) -> list[dict]:
     La liste rendue est partagée : ne pas la modifier."""
     cfg = cfg or config.load()
     key = _titles_key(cfg)
-    hit = _TITLES_CACHE.get("key") == key and time.time() - _TITLES_CACHE["ts"] < TITLES_TTL
-    if hit:
-        return _TITLES_CACHE["rows"]
-    out = _titles(cfg)
-    _TITLES_CACHE.update(key=key, ts=time.time(), rows=out)
-    return out
+    with _TITLES_LOCK:
+        hit = _fresh(_TITLES_CACHE, key) and time.time() - _TITLES_CACHE["ts"] < TITLES_TTL
+        if hit:
+            return _TITLES_CACHE["rows"]
+        out = _titles(cfg)
+        _TITLES_CACHE.update(key=key, ts=time.time(), at=time.time(), rows=out)
+        return out
+
+
+_SHARED_CACHE: dict = {}
+ANALYSIS_STALE = 30  # analyse en cours : chaque fichier lu change la base ; les caches ne sont refaits qu'une fois par 30 s
+
+
+def _fresh(cache: dict, key) -> bool:
+    """Cache utilisable : même clé ; ou, pendant une longue analyse des fichiers (lecture commencée il y a plus de 30 s),
+    calculé il y a moins de 30 s : sinon chaque fichier analysé ferait tout recalculer à chaque clic, et la navigation
+    ralentirait le temps de l'analyse."""
+    if "key" not in cache:
+        return False
+    if cache["key"] == key:
+        return True
+    st, now = analysis.STATE, time.time()
+    long_run = st["running"] and st.get("phase") == "probe" and now - (st.get("started") or now) > ANALYSIS_STALE
+    return long_run and now - cache.get("at", 0) < ANALYSIS_STALE
+# Un seul calcul à la fois pour chaque cache : des requêtes simultanées (Médiathèque, couverture, fiche) attendent le
+# premier au lieu de refaire chacune le même travail, ce qui ralentissait tout le serveur.
+_SHARED_LOCK, _FILE_LOCK, _TITLES_LOCK = threading.Lock(), threading.Lock(), threading.Lock()
 
 
 def shared_files(all_items: list[dict] | None = None) -> dict[str, list[dict]]:
     """Fichiers analysés de chaque titre. Le serveur peut garder deux entrées pour un même dossier (dossier vu par deux
-    médiathèques, doublon) : l'analyse range chaque fichier sous une seule ; les autres entrées du dossier les reprennent."""
+    médiathèques, doublon) : l'analyse range chaque fichier sous une seule ; les autres entrées du dossier les reprennent.
+    Gardés tant que fichiers et scan n'ont pas changé. Le dictionnaire rendu est partagé : ne pas le modifier."""
+    key = (str(config.DATA_DIR), db.files_version(), db.meta_get("last_scan"))
+    with _SHARED_LOCK:
+        if _fresh(_SHARED_CACHE, key):
+            return _SHARED_CACHE["files"]
+        files = _shared_files(all_items)
+        _SHARED_CACHE.update(key=key, files=files, at=time.time())
+        return files
+
+
+def _shared_files(all_items: list[dict] | None) -> dict[str, list[dict]]:
     files = db.files_by_item()
     groups: dict[tuple, list[str]] = {}
     for it in all_items if all_items is not None else db.all_items():
@@ -151,8 +184,13 @@ def file_index(by_id: dict) -> dict[str, dict]:
     fichiers, comme les Statistiques ; langues audio et sous-titres : toutes celles des fichiers (« none » : aucun
     sous-titre ; None : sous-titres inconnus, fichier non analysé). Gardée tant que fichiers et scan n'ont pas changé."""
     key = (str(config.DATA_DIR), db.files_version(), db.meta_get("last_scan"), len(by_id))
-    if _FILE_CACHE.get("key") == key:
+    with _FILE_LOCK:
+        if not _fresh(_FILE_CACHE, key) or _FILE_CACHE["key"][3] != key[3]:  # pas d'autres titres
+            _FILE_CACHE.update(key=key, idx=_file_index(by_id), at=time.time())
         return _FILE_CACHE["idx"]
+
+
+def _file_index(by_id: dict) -> dict[str, dict]:
     files = shared_files()
     out: dict[str, dict] = {}
     for it in by_id.values():
@@ -180,7 +218,6 @@ def file_index(by_id: dict) -> dict[str, dict]:
         if t.get("res") and not t.get("hdr"):
             t["hdr"] = "SDR"
         out[it["id"]] = t
-    _FILE_CACHE.update(key=key, idx=out)
     return out
 
 
@@ -446,6 +483,9 @@ def warm() -> None:
     """Prépare les titres des Statistiques en tâche de fond (au démarrage) : la page s'ouvre tout de suite."""
     try:
         titles()
+        from .catalog import _by_id  # import tardif : catalog importe ce module
+
+        file_index(_by_id())  # filtres Fichier de la Médiathèque, avec les mêmes titres que ses requêtes
     except Exception:  # noqa: BLE001 : seulement une avance ; la page refera le calcul
         pass
 
@@ -520,6 +560,15 @@ def title_score(it: dict, cfg: dict) -> dict | None:
                     for s in sc["seasons"]], "recs": recs}
 
 
+def _own_files(it: dict) -> list[dict]:
+    """Fichiers d'un titre (ceux des autres entrées du même dossier compris) : ceux du cache s'il est à jour, sinon lus
+    pour ce titre seulement, sans relire tous les fichiers de la médiathèque."""
+    key = (str(config.DATA_DIR), db.files_version(), db.meta_get("last_scan"))
+    if _SHARED_CACHE.get("key") == key:  # la fiche, elle, montre toujours les fichiers à jour
+        return _SHARED_CACHE["files"].get(it["id"], [])
+    return db.files_of_folder(it["type"], it.get("path") or "", it["id"])
+
+
 def media_files(it: dict, cfg: dict) -> dict | None:
     """Fichiers d'un film ou d'une série avec leur fiche technique (analyse des fichiers), triés par saison et épisode ;
     le résumé de tout le titre et de chaque saison. Sans analyse : la fiche lue par le serveur multimédia (films)."""
@@ -527,7 +576,7 @@ def media_files(it: dict, cfg: dict) -> dict | None:
         return None
     kind = "movie" if it["type"] == "Movie" else "episode"
     targets = cfg.get("size_targets") or {}
-    rows = shared_files().get(it["id"], [])
+    rows = _own_files(it)
     files = []
     for r in rows:
         t = r["tech"] or {}
