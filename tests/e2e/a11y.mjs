@@ -270,6 +270,22 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await audit(page, `${tag}, Activité, Demandes filtrées`);
     await page.locator("#ac-filt .fx-reset").click();
     if (await page.locator("#ac-body .ac-row").count() !== nReq) throw new Error("« Tout effacer » ne remet pas toutes les demandes");
+    // Rechercher : Titres (par Seerr), fiche de découverte, Trackers (Prowlarr)
+    await page.goto(BASE + "/");
+    await menu("[data-tab=search]");
+    await page.fill("#rq-in", "squid");
+    await page.press("#rq-in", "Enter");
+    await page.waitForSelector("#rq-body .rq-c");
+    await audit(page, `${tag}, Rechercher, Titres`);
+    await page.locator("#rq-body .rq-open").first().click();
+    await page.waitForSelector("#ac-dlg[open] .rq-dlg");
+    await audit(page, `${tag}, Rechercher, détail`);
+    await page.click("#ac-dlg-close");
+    await page.click('#rq-tabs [data-v="trackers"]');
+    await page.fill("#rq-in", "squid game");
+    await page.press("#rq-in", "Enter");
+    await page.waitForSelector("#rq-body .rq-t tbody tr");
+    await audit(page, `${tag}, Rechercher, Trackers`);
     await page.goto(BASE + "/");
     await menu("[data-tab=health]");
     await page.waitForSelector("#hl-body .st-card");

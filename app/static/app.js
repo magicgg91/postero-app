@@ -124,6 +124,7 @@ function setTab(tab) {
   if (tab === "home") guard(loadHome)();
   if (tab === "history") guard(loadJournal)();
   if (tab === "activity") setAcSub(AC.sub);
+  if (tab === "search") rqShow();
   if (tab === "health") guard(loadHealth)();
   if (tab === "settings") { openSub(wide.matches ? pcPart : null, false); guard(loadSettings)(); guard(loadAbout)(); }
   if (tab === "import") guard(loadImportInfo)();
@@ -2562,6 +2563,8 @@ function jgText(e) {
       request: () => ({ title: { approve: L("Demande acceptée"), decline: L("Demande refusée") }[d.answer] || L("Demande supprimée"), sub: "Seerr" }),
       unblock: () => ({ title: L("Retirée de la liste noire"), sub: jgSvc(d.instance) }),
       add: () => ({ title: L`**${d.title}** ajouté`, sub: [jgSvc(d.instance), d.search ? L("recherche lancée") : ""].filter(Boolean).join(" · ") }),
+      ask: () => ({ title: L`**${d.title || "TMDB " + d.tmdb}** demandé`, sub: ["Seerr", d.seasons === "all" ? L("toutes les saisons")
+        : Array.isArray(d.seasons) ? seasonsText(d.seasons) : ""].filter(Boolean).join(" · ") }),
       grab: () => ({ title: L("Sortie envoyée au téléchargement"), sub: [jgSvc(d.instance), d.release].filter(Boolean).join(" · ") }),
       monitor: () => ({ title: d.on ? L("Suivi activé") : L("Suivi désactivé"), sub: jgSvc(d.instance) }),
       import: () => ({ title: L`**${d.title}** importé à la main`, sub: [d.by, nt(d.files || 0, "{n} fichier", "{n} fichiers")].filter(Boolean).join(" · ") }),
@@ -6146,6 +6149,7 @@ async function loadAcServices() {
   const s = acSvcs(), act = !!(s.arr.length || s.clients.length);
   /** @type {HTMLElement} */ ($('#nav [data-tab="activity"]')).hidden = !act;
   /** @type {HTMLElement} */ ($('#nav [data-tab="health"]')).hidden = !(act || s.prowlarr || s.seerr);
+  /** @type {HTMLElement} */ ($('#nav [data-tab="search"]')).hidden = !(s.seerr || s.prowlarr);
   /** @type {HTMLElement} */ ($('#ac-tabs [data-v="requests"]')).hidden = !s.seerr;
   /** @type {HTMLElement} */ ($('#ac-tabs [data-v="cal"]')).hidden = !s.arr.length;
   /** @type {HTMLElement} */ ($('#ac-tabs [data-v="missing"]')).hidden = !s.arr.length;
@@ -6758,6 +6762,162 @@ function acAddPick(iid, m, opts) {
     if (document.body.dataset.tab === "activity") guard(loadActivity)();
   }) }, L("Ajouter"))]);
 }
+
+// --- Rechercher (maquette 2 validée le 23 décembre 2026) ------------------------------------------------------------
+// Titres : TMDB (par Seerr sans clé TMDB) ; « Demander » passe par Seerr, puis Radarr ou Sonarr selon leurs profils.
+// Trackers : recherche libre de Prowlarr ; « Télécharger » envoie la sortie au client par défaut de Prowlarr.
+const RQ = { tab: "titles", kind: "all", sort: "seeders", seq: 0, timer: 0, idx: false,
+  q: { titles: "", trackers: "" }, res: { titles: null, trackers: null } };
+const rqWhat = (r) => [r.kind === "movie" ? L("Film") : L("Série"), r.year].filter(Boolean).join(" · ");
+const RQ_STATE = { in: ["Dans la médiathèque", "in"], requested: ["Demandé", "req"], partial: ["En partie là", "part"] };
+const rqAge = (a) => a == null ? "—" : a < 1 ? L("aujourd'hui") : a < 365 ? L`${a} j` : nt(Math.floor(a / 365), "{n} an", "{n} ans");
+function rqPress(box, v) {
+  box.querySelectorAll("button[data-v]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
+}
+function rqShow() {
+  const s = acSvcs(), on = { titles: s.seerr, trackers: s.prowlarr };
+  if (!on[RQ.tab]) RQ.tab = on.titles ? "titles" : "trackers";
+  const trk = RQ.tab === "trackers", inp = /** @type {HTMLInputElement} */ ($("#rq-in"));
+  $("#rq-tabs").hidden = !(on.titles && on.trackers);
+  rqPress($("#rq-tabs"), RQ.tab);
+  rqPress($("#rq-kind"), RQ.kind);
+  $("#rq-sub").textContent = trk ? L("Chercher directement sur vos trackers, comme dans Prowlarr")
+    : L("Ajouter un film ou une série : la demande passe par Seerr, puis Radarr ou Sonarr");
+  inp.value = RQ.q[RQ.tab];
+  inp.placeholder = trk ? L("Nom d'une sortie") : L("Titre d'un film ou d'une série");
+  inp.setAttribute("aria-label", inp.placeholder);
+  $("#rq-idx").hidden = $("#rq-sort").hidden = !trk;
+  if (trk && !RQ.idx) { RQ.idx = true; rqIndexers().catch(() => (RQ.idx = false)); }
+  rqDraw();
+}
+async function rqIndexers() {
+  const d = await api("/api/activity/indexers");
+  $("#rq-idx").replaceChildren(el("option", { value: "" }, L("Tous les indexeurs")),
+    ...d.items.filter((i) => i.enabled).map((i) => el("option", { value: String(i.id) }, i.name)));
+}
+async function rqRun() {
+  clearTimeout(RQ.timer);
+  const tab = RQ.tab, q = RQ.q[tab] = /** @type {HTMLInputElement} */ ($("#rq-in")).value.trim(), seq = ++RQ.seq;
+  if (q.length < 2) { RQ.res[tab] = null; rqDraw(); return; }
+  $("#rq-msg").textContent = tab === "trackers" ? L("Recherche sur les trackers…") : L("Recherche…");
+  $("#rq-body").setAttribute("aria-busy", "true");
+  const p = new URLSearchParams({ q, kind: RQ.kind }), idx = /** @type {HTMLSelectElement} */ ($("#rq-idx")).value;
+  if (tab === "trackers" && idx) p.set("indexer", idx);
+  let d;
+  try { d = await api(`/api/discover/${tab}?${p}`); } catch (e) { d = { error: e.message }; }
+  if (seq !== RQ.seq) return;
+  $("#rq-body").removeAttribute("aria-busy");
+  RQ.res[tab] = d;
+  if (RQ.tab === tab) rqDraw();
+}
+function rqDraw() {
+  const d = RQ.res[RQ.tab];
+  if (!d || d.error) { $("#rq-msg").textContent = d ? d.error : ""; $("#rq-body").replaceChildren(); return; }
+  if (RQ.tab === "titles") rqTitles(d); else rqTrackers(d);
+}
+function rqPoster(r) {
+  const st = RQ_STATE[r.state];
+  return el("span", { class: "rq-p" }, el("span", { class: "rq-l", "aria-hidden": "true" }, (r.title || "?").charAt(0).toUpperCase()),
+    r.poster ? el("img", { src: r.poster, alt: "", loading: "lazy", onerror: (e) => e.currentTarget.remove() }) : "",
+    st ? el("span", { class: "rq-st " + st[1] }, L(st[0])) : "");
+}
+function rqTitles(d) {
+  $("#rq-msg").textContent = d.items.length ? `${nt(d.items.length, "{n} titre trouvé", "{n} titres trouvés")} · ${d.source}` : L("Aucun résultat.");
+  $("#rq-body").replaceChildren(el("div", { class: "rq-grid" }, ...d.items.map((r) => {
+    const open = guard(() => rqDetail(r));
+    const act = r.state === "in" && r.item ? el("button", { type: "button", class: "small", onclick: () => openMedia(r.item) }, L("Voir la fiche"))
+      : r.state === "in" || r.state === "requested" ? el("button", { type: "button", class: "small", disabled: true }, L(RQ_STATE[r.state][0]))
+        : el("button", { type: "button", class: "small primary", onclick: open, "aria-label": L`Demander ${r.title}` }, L("Demander"));
+    return el("div", { class: "rq-c" },
+      el("button", { type: "button", class: "rq-open", onclick: open }, rqPoster(r), el("b", {}, r.title)),
+      el("small", {}, rqWhat(r)), act);
+  })));
+}
+async function rqDetail(r) {
+  const f = await api(`/api/discover/title/${r.kind}/${r.tmdb}`), tv = f.kind === "tv";
+  const boxes = (f.seasons || []).map((x) => el("label", { class: "rq-se-i" + (x.state ? " off" : "") },
+    el("input", { type: "checkbox", value: String(x.n), checked: !x.state || x.state === "in", disabled: !!x.state }), " ", L`Saison ${x.n}`,
+    el("span", { class: "muted" }, " · " + (x.state === "in" ? L("là") : x.state === "requested" ? L("demandée") : x.state === "partial" ? L("en partie là") : L`${x.episodes} ép.`))));
+  const picked = () => boxes.map((b) => /** @type {HTMLInputElement} */ (b.querySelector("input"))).filter((c) => c.checked && !c.disabled).map((c) => Number(c.value));
+  const can = tv ? boxes.some((b) => !b.classList.contains("off")) : !f.state;
+  const go = el("button", { type: "button", class: "primary" });
+  const label = () => {
+    const n = picked();
+    go.textContent = !tv ? L("Demander") : n.length === 1 ? L`Demander la saison ${n[0]}` : n.length ? L`Demander ${n.length} saisons` : L("Demander");
+    go.disabled = tv && !n.length;
+  };
+  go.addEventListener("click", guard(async () => {
+    go.disabled = true;
+    try { await api("/api/discover/request", { json: { kind: f.kind, tmdb: f.tmdb, seasons: tv ? picked() : null, title: f.title } }); }
+    finally { go.disabled = false; }
+    acClose(); toast(L`${f.title} demandé : Seerr le transmet à ${f.server.name || (tv ? "Sonarr" : "Radarr")}`, true);
+    r.state = "requested"; rqDraw();
+  }));
+  boxes.forEach((b) => b.addEventListener("change", label));
+  label();
+  const meta = [f.genres.join(" · "), f.rating ? L`TMDB ${f.rating.toLocaleString(LOCALE)}` : "", f.runtime ? L`${f.runtime} min` : ""].filter(Boolean).join(" · ");
+  const srv = f.server && f.server.name ? [f.server.name, f.server.profile ? L`profil « ${f.server.profile} »` : "", f.server.folder ? L`dossier ${f.server.folder}` : ""].filter(Boolean).join(" · ") : "";
+  const st = RQ_STATE[f.state];
+  acOpen(f.title, [rqWhat(f), f.network, tv ? nt(f.seasons.length, "{n} saison", "{n} saisons") : ""].filter(Boolean).join(" · "),
+    el("div", { class: "rq-dlg" }, rqPoster(f), el("div", {},
+      f.overview ? el("p", { class: "rq-ov" }, f.overview) : "", meta ? el("p", { class: "muted" }, meta) : "",
+      boxes.length ? el("div", { class: "rq-se", role: "group", "aria-label": L("Saisons à demander") }, ...boxes) : "",
+      st && !tv ? el("p", {}, el("span", { class: "rq-st " + st[1] }, L(st[0]))) : "",
+      can && srv ? el("p", { class: "muted" }, srv) : "")),
+    [el("button", { type: "button", onclick: acClose }, can ? L("Annuler") : L("Fermer")),
+      f.item ? el("button", { type: "button", class: can ? "" : "primary", onclick: () => { acClose(); openMedia(f.item); } }, L("Voir la fiche")) : "",
+      can ? go : ""].filter(Boolean));
+}
+const RQ_SORT = { seeders: (a, b) => (b.seeders || 0) - (a.seeders || 0), size: (a, b) => b.size - a.size,
+  age: (a, b) => (a.age ?? 1e9) - (b.age ?? 1e9) };
+function rqTrackers(d) {
+  $("#rq-msg").textContent = d.items.length ? [nt(d.total, "{n} sortie trouvée", "{n} sorties trouvées"), nt(d.indexers, "sur {n} indexeur", "sur {n} indexeurs"),
+    d.client ? L`« Télécharger » envoie à ${d.client}` : ""].filter(Boolean).join(" · ") : L("Aucune sortie trouvée.");
+  if (!d.items.length) { $("#rq-body").replaceChildren(); return; }
+  const rows = [...d.items].sort(RQ_SORT[RQ.sort] || RQ_SORT.seeders);
+  const src = (x) => [String(x.seeders ?? "—"), el("span", { class: "muted" }, ` / ${x.leechers ?? "—"}`)];
+  $("#rq-body").replaceChildren(el("div", { class: "card rel-wrap rq-wrap" }, el("table", { class: "rel-t rq-t" },
+    el("thead", {}, el("tr", {}, ...[L("Sortie"), L("Catégorie"), L("Taille"), L("Sources"), L("Âge"), L("Indexeur"), ""].map((h, i) =>
+      el("th", { scope: "col", class: [2, 3, 4].includes(i) ? "r" : "" }, h)))),
+    el("tbody", {}, ...rows.map((x) => {
+      const b = el("button", { type: "button", class: "small primary", "aria-label": L`Télécharger ${x.title}` }, L("Télécharger"));
+      b.addEventListener("click", guard(async () => {
+        b.disabled = true;
+        try { await api("/api/discover/trackers/grab", { json: { guid: x.guid, indexer_id: x.indexer_id, title: x.title } }); }
+        catch (e) { b.disabled = false; throw e; }
+        b.textContent = L("Envoyé"); b.classList.remove("primary");
+        toast(L`Envoyé à ${d.client || "Prowlarr"} : ${x.title}`, true);
+      }));
+      return el("tr", {},
+        el("td", { class: "rel-n" }, el("div", { class: "rel-tt" }, x.title),
+          el("div", { class: "rel-m muted" }, [x.category, size(x.size), `▲ ${x.seeders ?? "—"}`].filter(Boolean).join(" · ")),
+          el("div", { class: "rel-m muted" }, [rqAge(x.age), x.indexer].filter(Boolean).join(" · "))),
+        el("td", {}, x.category ? el("span", { class: "rq-k" }, x.category) : ""), el("td", { class: "r" }, size(x.size)),
+        el("td", { class: "r" }, ...src(x)), el("td", { class: "r" }, rqAge(x.age)), el("td", {}, x.indexer), el("td", { class: "r" }, b));
+    })))));
+}
+$("#rq-tabs").addEventListener("click", (e) => {
+  const b = /** @type {HTMLElement} */ (e.target).closest("button[data-v]");
+  if (!b) return;
+  RQ.q[RQ.tab] = /** @type {HTMLInputElement} */ ($("#rq-in")).value.trim();
+  RQ.tab = b.dataset.v; rqShow();
+});
+$("#rq-kind").addEventListener("click", (e) => {
+  const b = /** @type {HTMLElement} */ (e.target).closest("button[data-v]");
+  if (!b) return;
+  RQ.kind = b.dataset.v; rqPress($("#rq-kind"), RQ.kind);
+  RQ.res.titles = RQ.res.trackers = null;
+  rqRun();
+});
+$("#rq-form").addEventListener("submit", (e) => { e.preventDefault(); rqRun(); });
+$("#rq-in").addEventListener("input", (e) => {
+  clearTimeout(RQ.timer);
+  const v = /** @type {HTMLInputElement} */ (e.target).value.trim();
+  if (!v) { RQ.q[RQ.tab] = ""; RQ.res[RQ.tab] = null; rqDraw(); return; }
+  if (RQ.tab === "titles") RQ.timer = setTimeout(rqRun, 450);  // titres : au fil de la frappe ; trackers : Entrée seulement
+});
+$("#rq-sort").addEventListener("change", (e) => { RQ.sort = /** @type {HTMLSelectElement} */ (e.target).value; rqDraw(); });
+$("#rq-idx").addEventListener("change", () => { if (RQ.q.trackers) rqRun(); });
 
 // --- Fiche d'un titre : chercher, sorties, suivi, diagnostic (dans le bandeau, avec les liens) ----------------------
 /** Instance Radarr / Sonarr branchée qui a ce titre : [instance, arr_id], ou null. */

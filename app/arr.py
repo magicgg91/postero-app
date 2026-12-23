@@ -6,6 +6,7 @@ seconde source après TMDB, et demandes. Prowlarr (API v1) : indexeurs et santé
 Radarr range les films, Sonarr les séries ; les deux ont la même API pour les tags. La clé part dans l'en-tête
 X-Api-Key (Seerr aussi), jamais dans l'adresse (elle finirait dans les journaux d'un proxy)."""
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 import httpx
 
@@ -465,6 +466,31 @@ class Seerr(Arr):
         return {"title": d.get("title") or d.get("name") or "", "year": int(date[:4]) if date[:4].isdigit() else None,
                 "poster": d.get("posterPath") or ""}
 
+    def search(self, query: str) -> list[dict]:
+        """Recherche de titres (films, séries) chez TMDB par Seerr, avec leur état dans Seerr (mediaInfo).
+        La requête est encodée à la main : Seerr refuse une espace encodée « + »."""
+        d = self._req("GET", f"/search?query={quote(query, safe='')}&page=1&language=fr") or {}
+        return [r for r in d.get("results") or [] if r.get("mediaType") in ("movie", "tv")]
+
+    def detail(self, kind: str, tmdb_id: int) -> dict:
+        """Fiche d'un titre (kind : movie ou tv) : résumé, genres, saisons, et mediaInfo (état, saisons là ou demandées)."""
+        return self._req("GET", f"/{'movie' if kind == 'movie' else 'tv'}/{int(tmdb_id)}", params={"language": "fr"}) or {}
+
+    def request(self, kind: str, tmdb_id: int, seasons: list[int] | None = None) -> dict:
+        """Demande d'un film, ou de saisons d'une série (seasons None : toutes). Seerr la transmet à Radarr ou Sonarr
+        selon ses réglages (accord automatique, profil, dossier)."""
+        body: dict = {"mediaType": "movie" if kind == "movie" else "tv", "mediaId": int(tmdb_id)}
+        if kind != "movie":
+            body["seasons"] = [int(n) for n in seasons] if seasons else "all"
+        return self._req("POST", "/request", json=body) or {}
+
+    def default_server(self, kind: str) -> dict:
+        """Radarr ou Sonarr par défaut de Seerr (hors 4K) : nom, profil, dossier. {} si Seerr n'en a pas."""
+        rows = self._req("GET", f"/settings/{'radarr' if kind == 'movie' else 'sonarr'}") or []
+        r = next((x for x in rows if x.get("isDefault") and not x.get("is4k")), None) or next(iter(rows), None) or {}
+        return {"name": r.get("name") or "", "profile": r.get("activeProfileName") or "",
+                "folder": r.get("activeDirectory") or ""} if r else {}
+
     def request_action(self, rid: int, action: str) -> None:
         """approve, decline (refuser) ou delete (supprimer la demande)."""
         if action == "delete":
@@ -490,6 +516,25 @@ class Prowlarr(Arr):
                         "protocol": i.get("protocol") or "", "privacy": i.get("privacy") or "",
                         "disabled_till": s.get("disabledTill") or "", "failure": s.get("mostRecentFailure") or ""})
         return out
+
+    def search(self, query: str, categories: list[int] | None = None, indexer_ids: list[int] | None = None) -> list[dict]:
+        """Recherche libre sur les indexeurs (comme la page Recherche de Prowlarr)."""
+        params: dict = {"query": query, "type": "search", "limit": 100, "offset": 0}
+        if categories:
+            params["categories"] = [int(c) for c in categories]
+        if indexer_ids:
+            params["indexerIds"] = [int(i) for i in indexer_ids]
+        return self._req("GET", "/search", params=params, timeout=90) or []
+
+    def grab(self, guid: str, indexer_id: int) -> None:
+        """Envoie une sortie trouvée par search() au client de téléchargement par défaut de Prowlarr."""
+        self._req("POST", "/search", json={"guid": guid, "indexerId": int(indexer_id)}, timeout=60)
+
+    def default_client(self) -> str:
+        """Nom du client de téléchargement que Prowlarr utilise par défaut (actif, priorité la plus forte)."""
+        rows = [c for c in self._req("GET", "/downloadclient") or [] if c.get("enable")]
+        rows.sort(key=lambda c: (c.get("protocol") != "torrent", c.get("priority") or 1))
+        return rows[0].get("name") or "" if rows else ""
 
     def test_indexer(self, iid: int) -> None:
         """Teste un indexeur : une erreur (HTTP 400) dit pourquoi il ne répond pas."""

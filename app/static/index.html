@@ -37,6 +37,8 @@
     <button type="button" data-list="lib"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"></rect><rect x="14" y="3" width="7" height="9" rx="1"></rect><rect x="3" y="15" width="7" height="6" rx="1"></rect><rect x="14" y="15" width="7" height="6" rx="1"></rect></svg><span class="lbl">Médiathèque</span><span class="n"></span></button>
     <div id="nav-saved" class="nav-saved" hidden></div>
     <button type="button" data-tab="posters"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"></rect><path d="M5 16l4-4 3 3 3-3 4 4"></path><circle cx="10" cy="7.5" r="1.5"></circle></svg><span class="lbl">Affiches</span></button>
+    <!-- Rechercher (maquette 2 du 23 décembre 2026) : montrée dès que Seerr ou Prowlarr est branché. -->
+    <button type="button" data-tab="search" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><span class="lbl">Rechercher</span></button>
     <!-- Activité et Santé (reprise d'arr-mcp, décisions du 22 décembre 2026) : montrées dès qu'un service les sert. -->
     <button type="button" data-tab="activity" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"></path></svg><span class="lbl">Activité</span><span class="n"></span></button>
     <button type="button" data-tab="stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"></path></svg><span class="lbl">Statistiques</span></button>
@@ -102,6 +104,27 @@
   </section>
 
   <!-- Activité (maquettes queue et cal du 22 décembre 2026) : file de téléchargement, calendrier, manquants, demandes. -->
+  <!-- Rechercher : Titres (TMDB, « Demander » par Seerr, puis Radarr ou Sonarr) et Trackers (Prowlarr, client par défaut). -->
+  <section id="tab-search" hidden>
+    <div class="home-head"><div><h2>Rechercher</h2><p id="rq-sub" class="muted"></p></div></div>
+    <div id="rq-tabs" class="seg rq-tabs" role="group" aria-label="Rechercher">
+      <button type="button" data-v="titles" aria-pressed="true">Titres</button><button type="button" data-v="trackers" aria-pressed="false">Trackers</button>
+    </div>
+    <form id="rq-form" class="rq-q" role="search">
+      <label class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <input id="rq-in" type="search" enterkeyhint="search" autocomplete="off" placeholder="Titre d'un film ou d'une série" aria-label="Titre d'un film ou d'une série">
+      </label>
+      <div id="rq-kind" class="seg" role="group" aria-label="Type">
+        <button type="button" data-v="all" aria-pressed="true">Tout</button><button type="button" data-v="movie" aria-pressed="false">Films</button><button type="button" data-v="tv" aria-pressed="false">Séries</button>
+      </div>
+      <select id="rq-idx" aria-label="Indexeurs" hidden><option value="">Tous les indexeurs</option></select>
+      <select id="rq-sort" aria-label="Trier" hidden><option value="seeders">Sources</option><option value="size">Taille</option><option value="age">Plus récentes</option></select>
+    </form>
+    <p id="rq-msg" class="muted rq-msg" role="status"></p>
+    <div id="rq-body"></div>
+  </section>
+
   <section id="tab-activity" hidden>
     <div class="home-head ac-head">
       <div><h2 id="ac-title">Activité</h2><p id="ac-sub" class="muted" role="status"></p></div>
