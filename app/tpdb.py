@@ -9,6 +9,8 @@ Aucune synchronisation en continu : l'outil ne contacte ThePosterDB que lorsque 
   gardée 30 jours elle aussi (accord de Guillaume du 8 décembre 2026) ;
 - les vignettes viennent du serveur d'images du site (fichiers réduits) et sont chargées par le navigateur ;
 - l'image en pleine résolution n'est téléchargée que lorsqu'une affiche est choisie, puis cache disque.
+- « Tester » (Réglages › Connexions, clic de la personne seulement) : la page d'accueil du site, une requête par clic,
+  jamais par « Tout tester » (accord de Guillaume du 23 décembre 2026).
 Une seule requête à la fois, avec un délai. Sur 403/429 le connecteur se met en pause une heure.
 
 ATTENTION : les conditions de ThePosterDB interdisent le scraping et l'accès automatisé hors de leurs interfaces
@@ -86,6 +88,14 @@ def _get(c: httpx.Client, url: str, delay: float) -> httpx.Response:
 def _ensure_enabled(cfg: dict) -> None:
     if not cfg.get("tpdb_enabled"):
         raise UserError(tr("Le connecteur ThePosterDB est désactivé (Réglages)."))
+
+
+def ping(cfg: dict, transport=None) -> int:
+    """Test sur clic : une requête légère (la page d'accueil), avec le même délai et la même pause sur 403/429.
+    Retourne le code HTTP."""
+    _ensure_enabled(cfg)
+    with _client(cfg, transport) as c:
+        return _get(c, BASE + "/", float(cfg["tpdb_delay"])).status_code
 
 
 def _cached_get(key: str, url: str, parse, cfg: dict, refresh: bool, transport) -> tuple[list[dict], bool]:

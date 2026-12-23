@@ -68,7 +68,7 @@ def put_settings(patch: dict):
 
 
 # Réglages › Connexions : un service par ligne, testé seul ; « Tout tester » passe sur ceux qui sont renseignés.
-CONN = ("emby", "radarr", "sonarr", "seerr", "tmdb", "fanart")
+CONN = ("emby", "radarr", "sonarr", "seerr", "tmdb", "fanart", "tpdb")
 FORGET = {"radarr": ("radarr_url", "radarr_key"), "sonarr": ("sonarr_url", "sonarr_key"), "seerr": ("seerr_url", "seerr_key"),
           "tmdb": ("tmdb_key",), "fanart": ("fanart_key",)}
 TYPED = ("emby_url", "emby_key", "tmdb_key", "fanart_key", "radarr_url", "radarr_key", "sonarr_url", "sonarr_key",
@@ -157,6 +157,17 @@ def _test_server(kind: str, url: str, key: str) -> dict:
         return {"ok": False, "detail": _why(e)}
 
 
+def _test_tpdb(cfg: dict) -> dict:
+    """ThePosterDB, sur clic de « Tester » seulement : une requête légère (tpdb.ping)."""
+    if not cfg["tpdb_enabled"]:
+        return {"ok": False, "detail": tr("source coupée")}
+    try:
+        tpdb.ping(cfg)
+        return {"ok": True, "detail": tr("site joignable, avec cookie") if cfg["tpdb_cookie"] else tr("site joignable, sans cookie")}
+    except (ValueError, httpx.HTTPError) as e:
+        return {"ok": False, "detail": _why(e)}
+
+
 def _test_instance(i: dict) -> dict:
     """Test d'une instance de Radarr ou de Sonarr, avec son adresse et sa clé (peut-être pas encore enregistrées)."""
     if not (i.get("url") and i.get("key")):
@@ -188,6 +199,8 @@ def test_settings(part: str = "", kind: str = "", typed: dict | None = Body(None
             out["fanart"] = {"ok": False, "detail": tr("clé à renseigner")}
         elif cfg["fanart_key"] and (cfg["fanart_enabled"] or one):
             out["fanart"] = _test_key(deps.make_fanart, cfg)
+    if part == "tpdb":  # jamais par « Tout tester » : une requête sur clic seulement (accord du 23 décembre 2026)
+        out["tpdb"] = _test_tpdb(cfg)
     if part in ("", "arr", "seerr", *SERVICES):
         for k in [part] if part in NAMES else [*SERVICES, "seerr"] if part == "" else SERVICES:
             if not (cfg[k + "_url"] or cfg[k + "_key"]):
@@ -218,8 +231,8 @@ def test_settings(part: str = "", kind: str = "", typed: dict | None = Body(None
 @router.get("/api/connections")
 def connections():
     """État de chaque service pour Réglages › Connexions : renseigné ou non, dernier test, dernière lecture
-    réussie (scan pour le serveur, tags pour Radarr et Sonarr). ThePosterDB n'est jamais interrogé pour un test
-    (accord du 8 décembre 2026 : une recherche à l'ouverture d'un titre, rien d'autre) : son état est lu ici."""
+    réussie (scan pour le serveur, tags pour Radarr et Sonarr). ThePosterDB n'est testé que sur clic de son bouton
+    « Tester » (accord du 23 décembre 2026) ; son état (activé, cookie, pause) est lu ici."""
     cfg = config.load()
     last = db.meta_get("conn_tests") or {}
     sync = db.meta_get("tags_sync") or {}

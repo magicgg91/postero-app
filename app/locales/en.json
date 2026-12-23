@@ -1863,6 +1863,9 @@
   "Rien à supprimer": "Nothing to delete",
   "demande Seerr gardée (Seerr n'a pas répondu)": "Seerr request kept (Seerr did not answer)",
   "{name} n'a pas répondu": "{name} did not answer",
-  "Place récupérable": "Reclaimable space"
+  "Place récupérable": "Reclaimable space",
+  "site joignable, avec cookie": "site reachable, with cookie",
+  "site joignable, sans cookie": "site reachable, without cookie",
+  "source coupée": "source turned off"
  }
 }

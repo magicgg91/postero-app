@@ -5236,8 +5236,8 @@ function platformsPatch() {
 // ligne (ou son chevron, au clavier) déplie son bloc, qui a « Supprimer » (pas de menu « ⋯ » : demande du 23 décembre 2026). « Ajouter un service » ouvre la liste de tous les services ; Radarr et Sonarr peuvent avoir plusieurs
 // instances, chacune avec son nom (« Sonarr 4K »). Le bloc de configuration se déplie sous la ligne du service (une
 // page sur téléphone). TMDB, Fanart.tv, Seerr et ThePosterDB gardent leurs champs dans le formulaire des Réglages ;
-// une instance de Radarr ou de Sonarr s'enregistre à part (nom, adresse, clé). ThePosterDB n'est jamais testé (une
-// recherche à l'ouverture d'un titre, rien d'autre : accord du 8 décembre 2026).
+// une instance de Radarr ou de Sonarr s'enregistre à part (nom, adresse, clé). ThePosterDB n'est testé que sur clic
+// de son « Tester » (une requête légère, jamais par « Tout tester » : accord du 23 décembre 2026).
 const ARR_KINDS = { radarr: "Radarr", sonarr: "Sonarr" };
 // Serveurs multimédia ajoutés à côté du principal (« emby ») : leurs titres sont lus au scan, rapprochés de ceux
 // déjà connus ; une affiche posée l'est sur chaque serveur qui a le titre.
@@ -5249,7 +5249,7 @@ const CX = {
   seerr: { name: "Seerr", use: L("Dispo en streaming, après TMDB"), keys: ["seerr_url", "seerr_key"], forget: true, tag: L("streaming") },
   tmdb: { name: "TMDB", use: L("Affiches, dispo en streaming"), keys: ["tmdb_key"], forget: true, tag: L("affiches, streaming") },
   fanart: { name: "Fanart.tv", use: L("Affiches"), keys: ["fanart_key"], forget: true, tag: L("affiches") },
-  tpdb: { name: "ThePosterDB", use: L("Affiches, à l'ouverture d'un titre"), test: false, forget: true, tag: L("affiches") },
+  tpdb: { name: "ThePosterDB", use: L("Affiches, à l'ouverture d'un titre"), forget: true, tag: L("affiches") },
 };
 // Liste « Ajouter un service » : par groupe ; soon : pas encore branché.
 const CX_PICK = /** @type {[string, [string, string, boolean?][]][]} */ ([
@@ -5286,6 +5286,7 @@ function cxState(k) {
   if (k === "tpdb") {
     if (!c.enabled) return { tone: "off", text: L("Source coupée") };
     if (c.paused) return { tone: "ko", text: L`En pause jusqu'à ${hm(c.paused)}`, mark: true };
+    if (c.last) return { tone: c.last.ok ? "ok" : "ko", text: c.last.detail, mark: true };
     return { tone: "ok", text: c.cookie ? L("Activée, avec cookie") : L("Activée, sans cookie") };
   }
   const off = (k === "tmdb" || k === "fanart") && c.set && !c.enabled ? L(" · source coupée") : "";
@@ -5539,9 +5540,9 @@ $(".cx-f[data-svc=arr]").addEventListener("keydown", (e) => {  // Entrée dans u
   if (e.key === "Enter") { e.preventDefault(); guard(cxArrSave)(); }
 });
 $("#cxa-name").addEventListener("input", () => { if (cxSvc.startsWith("new:")) $(`.cx-row[data-k="${cxSvc}"] .cx-name b`).firstChild.textContent = cxDef(cxSvc).name; });
-// Tout tester : les services renseignés, avec les valeurs enregistrées.
+// Tout tester : les services renseignés, avec les valeurs enregistrées (sauf ThePosterDB, testé sur son seul clic).
 $("#cx-all").addEventListener("click", guard(async () => {
-  const ks = cxGroups().flatMap(([, ks]) => ks).filter((k) => !k.startsWith("new:") && cxDef(k).test !== false && CONN[k]?.set);
+  const ks = cxGroups().flatMap(([, ks]) => ks).filter((k) => !k.startsWith("new:") && k !== "tpdb" && CONN[k]?.set);  // ThePosterDB : sur son seul clic
   ks.forEach((k) => (CONN[k] = { ...CONN[k], busy: true }));
   renderConn();
   try { await api("/api/settings/test", { method: "POST" }); }

@@ -155,10 +155,12 @@ TITLE_PAGE = """
 def test_tpdb_on_demand_search_cache_and_pause(env, monkeypatch):
     client, tmp, imp, calls = env
     client.post("/api/scan")
-    seen = []
+    seen, home = [], []  # home : la page d'accueil répond (test de connexion), sinon 429
 
     def handler(req):
         seen.append(str(req.url))
+        if req.url.path == "/" and home:
+            return httpx.Response(200, text="<html></html>")
         if req.url.path == "/search":
             return httpx.Response(200, text=SEARCH_PAGE)
         if req.url.path == "/posters/42710":
@@ -193,6 +195,22 @@ def test_tpdb_on_demand_search_cache_and_pause(env, monkeypatch):
     n = len(seen)
     assert "pause" in client.get("/api/items/10/tpdb?refresh=true").json()["error"] and len(seen) == n
     tpdb.PAUSE["until"] = 0
+
+    # « Tester » (Connexions) : sur clic seulement, une requête (la page d'accueil) ; jamais par « Tout tester »
+    n = len(seen)
+    client.post("/api/settings/test")
+    assert len(seen) == n and "tpdb" not in (client.get("/api/connections").json()["tpdb"]["last"] or {})
+    r = client.post("/api/settings/test?part=tpdb").json()["tpdb"]
+    assert not r["ok"] and "pause" in r["detail"] and len(seen) == n + 1 and seen[-1] == "https://theposterdb.com/"  # 429
+    r = client.post("/api/settings/test?part=tpdb").json()["tpdb"]
+    assert not r["ok"] and len(seen) == n + 1  # en pause : aucune requête
+    tpdb.PAUSE["until"] = 0
+    home.append(1)
+    assert client.post("/api/settings/test?part=tpdb").json()["tpdb"] == {"ok": True, "detail": "site joignable, sans cookie"}
+    assert client.get("/api/connections").json()["tpdb"]["last"]["ok"]
+    client.put("/api/settings", json={"tpdb_enabled": False})
+    n = len(seen)
+    assert client.post("/api/settings/test?part=tpdb").json()["tpdb"] == {"ok": False, "detail": "source coupée"} and len(seen) == n
 
 
 def test_tpdb_more_fetches_next_page_on_click_only(env, monkeypatch):
