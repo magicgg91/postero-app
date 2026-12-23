@@ -1465,7 +1465,23 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
 .mf-actions [hidden] { display:none; }
 .mf-blocks { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); grid-auto-flow:row dense; align-items:start; gap:12px; padding:18px 28px 28px; }
 /* Chaque bloc garde sa hauteur ; le score, plus haut, prend deux lignes et l'historique remonte à côté */
-.mf-blocks > #mf-score { grid-row:span 2; }
+/* Score en bandeau sur toute la largeur (maquette B, 23 décembre 2026) : total sur toute la hauteur, parties, puis
+   recommandations, les plus larges ; Affiche et Historique dessous, côte à côte. */
+.mf-blocks { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+.mf-blocks > #mf-score { grid-column:1 / -1; }
+#mf-score-b { display:grid; grid-template-columns:auto minmax(0, 1fr) minmax(0, 1.25fr); gap:12px 28px; align-items:start; }
+#mf-score .qs-main { align-self:stretch; display:flex; align-items:center; justify-content:center; padding:0 18px 0 4px; border-right:1px solid var(--line); }
+#mf-score .qs-main .qs-big { flex-direction:column; align-items:center; gap:6px; margin:0; }
+#mf-score .qs-main .qs-big b { font-size:56px; display:flex; align-items:center; }
+#mf-score .qs-main .qs-big b::before { width:14px; height:14px; }
+#mf-score .qs-parts .qp { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px 24px; margin:0; }
+#mf-score .qs-parts .qp li { align-content:start; }
+#mf-score .qs-parts .qs-seasons { margin:12px 0 0; }
+#mf-score .qs-side { border-left:1px solid var(--line); padding-left:24px; min-width:0; }
+@media (max-width:1199px) {
+  #mf-score-b { grid-template-columns:auto minmax(0, 1fr); }
+  #mf-score .qs-side { grid-column:1 / -1; border-left:0; padding-left:0; border-top:1px solid var(--line); padding-top:12px; }
+}
 .mf-card { padding:14px 16px; border-radius:14px; background:var(--card2); border:1px solid var(--line); min-width:0; }
 .mf-card h3 { margin:0 0 10px; font-size:12px; text-transform:uppercase; letter-spacing:1px; color:var(--muted); font-weight:600; }
 .mf-card h4 { margin:14px 0 6px; font-size:13px; }
@@ -1491,6 +1507,12 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
   .mf-dl-acts { flex:1 1 100%; } .mf-dl-acts button { flex:1 1 40%; }
   .mf-dl { grid-template-columns:minmax(0, 1fr); gap:2px; } .mf-dl dt { font-size:12.5px; margin-top:6px; }
   .mf-blocks { padding:14px 16px 24px; grid-template-columns:minmax(0, 1fr); }
+  #mf-score-b { display:block; }
+  #mf-score .qs-main { display:block; padding:0; border:0; }
+  #mf-score .qs-main .qs-big { flex-direction:row; align-items:baseline; margin:0 0 10px; }
+  #mf-score .qs-main .qs-big b { font-size:32px; display:inline; }
+  #mf-score .qs-parts .qp { grid-template-columns:minmax(0, 1fr); margin:0 0 10px; }
+  #mf-score .qs-side { border:0; padding:0; }
   .mf-head { grid-template-areas:"poster id" "act act" "chips chips"; }
   .mf-chips { margin-top:0; }
   .mf-pathbar { margin:14px 16px 0; flex-wrap:wrap; gap:6px 12px; }

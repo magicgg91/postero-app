@@ -5001,14 +5001,16 @@ function mfScore(d) {
       el("span", { class: "qp-bar", "aria-hidden": "true" }, el("i", { style: `width:${max ? Math.round(v / max * 100) : 0}%` })),
       det ? el("small", { class: "qp-d" }, det) : "");
   };
+  // Bandeau (maquette B du 23 décembre 2026, retouchée) : le total sur toute la hauteur, les parties, puis les
+  // recommandations, les plus larges ; empilés sur téléphone.
   $("#mf-score-b").replaceChildren(
-    el("p", { class: "qs-big lv" + sc.level }, el("b", {}, String(sc.score)), el("span", {}, L(" / 100"))),
-    el("ul", { class: "qp" }, ...SCORE_PARTS.map(part)),
-    mfSeasonScores(d),
-    sc.recs.length ? el("ul", { class: "qs-recs", "aria-label": L("Recommandations") }, ...sc.recs.map((r) => mfReco(d, r, true)))
-      : el("p", { class: "muted" }, L("Aucune recommandation.")),
-    (sc.ignored || []).length ? el("details", { class: "qs-ign" }, el("summary", {}, nt(sc.ignored.length, "{n} recommandation ignorée", "{n} recommandations ignorées")),
-      el("ul", { class: "qs-recs" }, ...sc.ignored.map((r) => mfReco(d, r, false)))) : "");
+    el("div", { class: "qs-main" }, el("p", { class: "qs-big lv" + sc.level }, el("b", {}, String(sc.score)), el("span", {}, L(" / 100")))),
+    el("div", { class: "qs-parts" }, el("ul", { class: "qp" }, ...SCORE_PARTS.map(part)), mfSeasonScores(d)),
+    el("div", { class: "qs-side" },
+      sc.recs.length ? el("ul", { class: "qs-recs", "aria-label": L("Recommandations") }, ...sc.recs.map((r) => mfReco(d, r, true)))
+        : el("p", { class: "muted" }, L("Aucune recommandation.")),
+      (sc.ignored || []).length ? el("details", { class: "qs-ign" }, el("summary", {}, nt(sc.ignored.length, "{n} recommandation ignorée", "{n} recommandations ignorées")),
+        el("ul", { class: "qs-recs" }, ...sc.ignored.map((r) => mfReco(d, r, false)))) : ""));
 }
 // « Je suis au courant, j'ignore » (retour du 23/12) : la recommandation sort des comptes, se reprend ici ou dans
 // Recommandations › Ignorées.
