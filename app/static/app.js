@@ -569,6 +569,7 @@ function audioLang(code) {
 }
 function fileValue(k, v) {
   if (v === "?") return L("Inconnu");
+  if (k === "sub" && v === "nofr") return L("Sans français");
   if (k === "lang" || k === "sub") return audioLang(v);
   if (k === "hdr" && v === "SDR") return L("SDR (sans HDR)");
   if (k === "gb") return GB_NAMES[v] || v;
@@ -5954,6 +5955,11 @@ function stCard(key, title, vocab, o) {
     return card;
   }
   const slices = stSlices(list, key === "library" ? o.libraries : vocab, ST_ORDINAL.has(key));
+  if (key === "decade") {  // maquette 7 : la décennie en barres verticales, de la plus ancienne à la plus récente
+    card.append(stVBars(slices.slice().reverse().map((s) => ({ label: stLabel(s.key, key), value: s.value, text: `${stVal(s.value)} (${pctTxt(s.pct)})`,
+      color: s.color, on: stOn(key, s.key), pick: s.group ? null : () => stToggle(key, s.key) })), L(title)));
+    return card;
+  }
   card.append(el("div", { class: "st-body" }, donut(slices, L(title), key),
     el("table", { class: "st-leg" }, el("caption", { class: "sr-only" }, L(title)),
       el("tbody", {}, ...slices.map((s) => {
@@ -6088,6 +6094,75 @@ function stHistory(o) {
   const legend = hasRec ? el("p", { class: "st-legend" }, el("span", { class: "st-key" }), L("Médiathèque"), el("span", { class: "st-key rec" }), L("Récupérable")) : "";
   body.replaceChildren(el("p", { class: "muted st-trend" }, L`${val(first)} le ${fmtDay(t0)} → ${val(last)} le ${fmtDay(t1)}`), legend, plot, axis, table);
 }
+// --- Statistiques, maquette 7 (validée le 23 décembre 2026) ----------------------------------------------------------
+// Barres verticales (décennie, ajouts par mois) : valeur sur la plus haute, chaque barre lisible (title, texte caché).
+function stVBars(bars, title) {
+  const max = Math.max(1, ...bars.map((b) => b.value)), top = bars.findIndex((b) => b.value === max);
+  const filtered = bars.some((b) => b.on);
+  return el("div", { class: "st-vb", role: "group", "aria-label": title }, ...bars.map((b, i) => {
+    const body = [el("span", { class: "st-vb-v", "aria-hidden": "true" }, i === top && b.value ? b.short ?? b.text.split(" (")[0] : ""),
+      el("span", { class: "st-vb-bar" + (filtered && !b.on ? " off" : ""), style: `height:${(b.value / max * 100).toFixed(1)}%;background:${b.color}` }),
+      el("span", { class: "st-vb-l", "aria-hidden": b.full ? "true" : null }, b.label), el("span", { class: "sr-only" }, `${b.full ?? ""} : ${b.text}`)];
+    return b.pick ? el("button", { type: "button", class: "st-vb-c", "aria-pressed": String(!!b.on), title: `${b.label} : ${b.text}\n${stHint()}`, onclick: b.pick }, ...body)
+      : el("div", { class: "st-vb-c", title: `${b.label} : ${b.text}` }, ...body);
+  }));
+}
+// Barre empilée et sa légende (séries complètes, profil atteint, sous-titres)
+function stStack(parts, title) {
+  const total = parts.reduce((a, p) => a + p.n, 0) || 1;
+  return [el("div", { class: "st-stk", role: "img", "aria-label": title + " : " + parts.map((p) => `${p.label} ${fmt(p.n)}`).join(", ") },
+    ...parts.filter((p) => p.n).map((p) => el("i", { style: `flex:${p.n / total};background:${p.color}` }))),
+  el("ul", { class: "st-lg" }, ...parts.map((p) => el("li", {}, el("i", { style: `background:${p.color}`, "aria-hidden": "true" }), p.label, " ", el("b", {}, fmt(p.n)))))];
+}
+// Barres horizontales (plus gros titres, débit par résolution)
+function stHBars(rows) {
+  const max = Math.max(1, ...rows.map((r) => r.value));
+  return el("ul", { class: "st-hb" }, ...rows.map((r) => el("li", {},
+    r.open ? el("button", { type: "button", class: "link st-hb-l", onclick: r.open }, r.label) : el("span", { class: "st-hb-l" }, r.label),
+    el("span", { class: "st-hb-t", "aria-hidden": "true" }, el("span", { style: `width:${(r.value / max * 100).toFixed(1)}%;background:${r.color}` })),
+    el("b", {}, r.text))));
+}
+function stMoreCard(cls, title, sub, ...body) {
+  const id = "st-h-" + cls;
+  return el("section", { class: "st-card st-m " + cls, "aria-labelledby": id }, el("div", { class: "st-card-head" }, el("h3", { id }, title)),
+    sub ? el("p", { class: "muted st-msub" }, sub) : "", ...body);
+}
+function stMore(o) {
+  const m = o.more || {}, out = [];
+  if (m.series) {
+    const s = m.series;
+    out.push(stMoreCard("st-series", L("Séries"), L("Selon Sonarr : épisodes sortis présents"),
+      ...stStack([{ label: L("Complètes"), n: s.full || 0, color: "var(--s6)" }, { label: L("Incomplètes"), n: s.some || 0, color: "var(--s4)" },
+        { label: L("Partielles"), n: s.gone || 0, color: "var(--s2)" }], L("Séries")),
+      el("p", { class: "muted st-msub" }, L("Incomplètes : des épisodes manquent. Partielles : des saisons entières manquent."))));
+  }
+  if (m.profile) {
+    const pr = m.profile, part = (label, x) => x ? [el("p", { class: "st-mlab" }, label),
+      ...stStack([{ label: L("Atteint"), n: x.met || 0, color: "var(--s6)" }, { label: L("En dessous"), n: x.below || 0, color: "var(--s2)" }], label)] : [];
+    out.push(stMoreCard("st-profile", L("Profil de qualité atteint"), L("Radarr et Sonarr : qualité voulue par le profil"),
+      ...part(L("Films"), pr.films), ...part(L("Séries (épisodes, toute l'instance)"), pr.episodes)));
+  }
+  if (m.added) {
+    const lab = (ym) => new Date(`${ym}-15T12:00:00`).toLocaleDateString(LOCALE, { month: innerWidth < 600 ? "narrow" : "short" });
+    out.push(stMoreCard("st-added st-w2", L("Ajouts par mois"), L("Titres ajoutés à la médiathèque, 12 derniers mois"),
+      stVBars(m.added.map((a) => ({ label: lab(a.month), full: new Date(`${a.month}-15T12:00:00`).toLocaleDateString(LOCALE, { month: "long", year: "numeric" }), value: a.n, text: nt(a.n, "{n} titre", "{n} titres"), short: fmt(a.n), color: "var(--s1)" })), L("Ajouts par mois"))));
+  }
+  if (m.biggest?.length) {
+    out.push(stMoreCard("st-big", L("Plus gros titres"), L("Taille sur le disque"),
+      stHBars(m.biggest.map((b) => ({ label: b.name, value: b.size, text: size(b.size), color: "var(--s1)", open: () => openMedia(b.id) })))));
+  }
+  if (m.bitrate?.length) {
+    out.push(stMoreCard("st-rate", L("Débit moyen par résolution"), L("Films analysés"),
+      stHBars(m.bitrate.map((b) => ({ label: b.res, value: b.kbps, text: L`${(b.kbps / 1000).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} Mb/s`, color: "var(--s3)" })))));
+  }
+  if (m.frsub) {
+    out.push(stMoreCard("st-frsub", L("Sous-titres français"), L("Titres en VO, sous-titres des fichiers analysés"),
+      ...stStack([{ label: L("Avec"), n: m.frsub.with, color: "var(--s6)" }, { label: L("Sans"), n: m.frsub.without, color: "var(--s2)" }], L("Sous-titres français")),
+      m.frsub.without ? el("button", { type: "button", class: "link st-mgo", onclick: () => goList("", "all", false, { version: ["VO"], sub: ["nofr"] }) },
+        nt(m.frsub.without, "Voir le titre sans sous-titres français", "Voir les {n} titres sans sous-titres français")) : ""));
+  }
+  $("#st-more").replaceChildren(...out);
+}
 function renderStats() {
   const o = ST.data;
   if (!o) return;
@@ -6110,6 +6185,7 @@ function renderStats() {
   note.hidden = !parts.length;
   $("#st-rings").replaceChildren(...ST_RINGS.map(([k, t, v]) => stCard(k, t, v, o)));
   $("#st-bars").replaceChildren(stTags(o), stGenres(o));
+  stMore(o);
   stHistory(o);
   clearTimeout(ST.timer);
   if (a.running) ST.timer = setTimeout(() => { if (document.body.dataset.tab === "stats") guard(loadStats)(); }, 4000);

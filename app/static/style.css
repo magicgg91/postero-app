@@ -2338,3 +2338,32 @@ p > .rq-st { position:static; display:inline-block; }
   .gn-c > .gn-row:not(.gn-all) button { flex:1; }
   .gn-list { grid-template-columns:1fr; }
 }
+
+/* Statistiques, maquette 7 : séries, profil atteint, ajouts par mois, plus gros titres, débit, sous-titres ; décennie en barres */
+.st-more:not(:empty) { margin-top:14px; align-items:start; display:grid; grid-template-columns:repeat(auto-fill, minmax(330px, 1fr)); gap:14px; }
+@media (min-width:1100px) { .st-more .st-w2 { grid-column:span 2; } }
+.st-m .st-card-head { margin-bottom:2px; }
+.st-msub { margin:0 0 10px; font-size:13px; }
+.st-mlab { margin:10px 0 0; font-size:14px; }
+.st-stk { display:flex; gap:2px; height:14px; border-radius:4px; overflow:hidden; margin:6px 0 8px; background:var(--line); }
+.st-stk i { display:block; height:100%; }
+.st-lg { list-style:none; margin:0 0 4px; padding:0; display:flex; flex-wrap:wrap; gap:6px 14px; font-size:14px; }
+.st-lg li { display:inline-flex; align-items:center; gap:6px; }
+.st-lg i { width:10px; height:10px; border-radius:3px; display:inline-block; }
+.st-lg b { font-variant-numeric:tabular-nums; }
+.st-mgo { margin-top:8px; }
+.st-vb { display:flex; align-items:stretch; gap:6px; height:190px; padding-top:4px; }
+.st-vb-c { flex:1; min-width:0; display:flex; flex-direction:column; align-items:stretch; justify-content:flex-end; gap:4px; padding:0; border:0; background:none; color:inherit; font:inherit; min-height:44px; }
+button.st-vb-c { cursor:pointer; border-radius:6px; }
+button.st-vb-c[aria-pressed="true"] .st-vb-l { color:var(--text); font-weight:700; }
+.st-vb-v { font-size:12px; font-weight:600; text-align:center; min-height:16px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.st-vb-bar { display:block; min-height:2px; border-radius:4px 4px 0 0; transition:opacity .15s; }
+.st-vb-bar.off { opacity:.35; }
+.st-vb-l { font-size:11.5px; color:var(--muted); text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; border-top:1px solid var(--line); padding-top:4px; }
+.st-hb { list-style:none; margin:0; padding:0; }
+.st-hb li { display:grid; grid-template-columns:minmax(0, 1fr) 38% 5.5em; gap:10px; align-items:center; font-size:14px; min-height:32px; }
+.st-hb-l { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; }
+button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-radius:4px; }
+.st-hb-t span { display:block; height:8px; border-radius:0 4px 4px 0; }
+.st-hb b { font-variant-numeric:tabular-nums; white-space:nowrap; text-align:right; }
+@media (max-width:600px) { .st-vb { gap:3px; height:170px; } .st-vb-l { font-size:10.5px; } }
