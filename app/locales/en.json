@@ -510,7 +510,8 @@
   "Titre d'un film ou d'une série": "Title of a movie or series",
   "Tous les indexeurs": "All indexers",
   "Trackers": "Trackers",
-  "Trier": "Sort"
+  "Trier": "Sort",
+  "Badges (deux au plus)": "Badges (two at most)"
  },
  "same": [
   "1500 px",
@@ -2087,7 +2088,13 @@
   "« Télécharger » envoie à {0}": "“Download” sends to {0}",
   "Dans la médiathèque": "In the library",
   "Demandé": "Requested",
-  "En partie là": "Partly here"
+  "En partie là": "Partly here",
+  "Détails": "Details",
+  "HDR, Dolby Vision": "HDR, Dolby Vision",
+  "Langues (VF, VO, MULTI)": "Languages (VF, VO, MULTI)",
+  "Codec": "Codec",
+  "Audio (Atmos, DTS)": "Audio (Atmos, DTS)",
+  "Badges (deux au plus)": "Badges (two at most)"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

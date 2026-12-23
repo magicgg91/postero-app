@@ -758,6 +758,38 @@ function renderTable(items) {
     el("tbody", {}, ...items.map(tableRow))));
 }
 
+// Badges des vignettes : deux au plus, en haut à gauche (maquette 5 validée le 23 décembre 2026). Par défaut
+// la résolution et le HDR ; les autres au choix dans Affichage (sur téléphone, dans la feuille des filtres).
+// Le score garde sa pastille en haut à droite.
+const BADGES = [
+  { k: "res", name: () => L("Résolution"), f: (it) => it.res && it.res !== "?" ? [it.res, it.res === "4K" ? "uhd" : ""] : null },
+  { k: "hdr", name: () => L("HDR, Dolby Vision"), f: (it) => it.hdr === "Dolby Vision" ? ["DV", "dv"] : it.hdr === "HDR10+" ? ["HDR10+", "hdr"]
+    : it.hdr && it.hdr !== "SDR" ? ["HDR", "hdr"] : null },
+  { k: "lang", name: () => L("Langues (VF, VO, MULTI)"), f: (it) => it.version ? [it.version, ""] : null },
+  { k: "over", name: () => L("Trop gros"), f: (it) => it.over ? [L("Trop gros"), "warn"] : null },
+  { k: "codec", name: () => L("Codec"), f: (it) => it.vcodec ? [it.vcodec, ""] : null },
+  { k: "audio", name: () => L("Audio (Atmos, DTS)"), f: (it) => it.atmos ? ["Atmos", ""] : /^(DTS|TrueHD)/.test(it.acodec || "") ? [it.acodec, ""] : null },
+];
+let BADGE_ON = ["res", "hdr"];
+try { const b = JSON.parse(localStorage.getItem("postero.badges") || "null"); if (Array.isArray(b)) BADGE_ON = b.filter((k) => BADGES.some((x) => x.k === k)).slice(0, 2); } catch { /* stockage indisponible */ }
+function tileBadges(it) {
+  const out = BADGES.filter((b) => BADGE_ON.includes(b.k)).map((b) => b.f(it)).filter(Boolean);
+  return out.map(([t, c]) => el("span", { class: "tb" + (c ? " " + c : "") }, t));
+}
+// Choix des badges : un bouton par badge ; un troisième remplace le plus ancien des deux.
+function badgePick() {
+  return el("div", { class: "badge-pick", role: "group", "aria-label": L("Badges") },
+    ...BADGES.map(({ k, name }) => el("button", { type: "button", "aria-pressed": String(BADGE_ON.includes(k)),
+      onclick: (e) => {
+        BADGE_ON = BADGE_ON.includes(k) ? BADGE_ON.filter((x) => x !== k) : [...BADGE_ON, k].slice(-2);
+        try { localStorage.setItem("postero.badges", JSON.stringify(BADGE_ON)); } catch { /* stockage indisponible */ }
+        const box = e.currentTarget.parentElement, i = [...box.children].indexOf(e.currentTarget), nb = badgePick();
+        box.replaceWith(nb);
+        /** @type {HTMLElement} */ (nb.children[i]).focus();  // le choix redessiné garde le focus
+        if (!$("#tab-items").hidden) guard(loadItems)();
+      } }, name())));
+}
+
 function tile(it) {
   const kind = KIND[it.type] || "";
   const label = STATUS[it.status] + (it.status === "redhead" && it.redhead > 1 ? ` (${it.redhead})` : "");
@@ -777,12 +809,15 @@ function tile(it) {
     el("span", { class: "over" },
       el("span", { class: "t" }, it.display), sep(),
       el("span", { class: "m" }, [kind && kind[0].toUpperCase() + kind.slice(1), it.year].filter(Boolean).join(" · "))),
-    it.new ? [sep(), el("span", { class: "new-badge" }, L("Nouveau"))] : "",
-    // Série : ses saisons qui restent à traiter (elles ne sont plus dans la grille, choix du 9 décembre 2026).
-    // « 2 à traiter », « ✓ à jour » ; le mot « saisons » s'ajoute en grandes vignettes sur ordinateur.
-    it.seasons ? [sep(), el("span", { class: "sbadge" + (it.seasons_todo ? "" : " ok") },
-      ...(it.seasons_todo ? [`${it.seasons_todo}`, el("span", { class: "w" }, nt(it.seasons_todo, " saison", " saisons")), L(" à traiter")]
-        : [el("span", { "aria-hidden": "true" }, "✓"), el("span", { class: "w" }, nt(it.seasons, " saison", " saisons")), L(" à jour")]))] : "",
+    // Coin haut gauche, en colonne : badges choisis, « Nouveau », puis les saisons d'une série.
+    el("span", { class: "tl" },
+      ...tileBadges(it).flatMap((b) => [sep(), b]),
+      it.new ? [sep(), el("span", { class: "new-badge" }, L("Nouveau"))] : "",
+      // Série : ses saisons qui restent à traiter (elles ne sont plus dans la grille, choix du 9 décembre 2026).
+      // « 2 à traiter », « ✓ à jour » ; le mot « saisons » s'ajoute en grandes vignettes sur ordinateur.
+      it.seasons ? [sep(), el("span", { class: "sbadge" + (it.seasons_todo ? "" : " ok") },
+        ...(it.seasons_todo ? [`${it.seasons_todo}`, el("span", { class: "w" }, nt(it.seasons_todo, " saison", " saisons")), L(" à traiter")]
+          : [el("span", { "aria-hidden": "true" }, "✓"), el("span", { class: "w" }, nt(it.seasons, " saison", " saisons")), L(" à jour")]))] : ""),
     el("span", { class: "sr-only" }, `, ${label}`));
   return t;
 }
@@ -3368,7 +3403,8 @@ function renderViewPop() {
     el("b", {}, L("Par page")),
     seg($("#f-limit"), L("Titres par page"), (o) => fmt(Number(o.value) * F.cols), (o) => L`${o.value} lignes de ${F.cols} vignettes`),
     el("b", {}, L("Vignettes")),
-    seg($("#f-tiles"), L("Taille des vignettes"), (o) => o.textContent, () => ""));
+    seg($("#f-tiles"), L("Taille des vignettes"), (o) => o.textContent, () => ""),
+    el("b", {}, L("Badges (deux au plus)")), badgePick());
   if (had >= 0) pop.querySelectorAll("button")[had]?.focus();  // le choix redessiné garde le focus
 }
 function openViewPop() {
@@ -3505,6 +3541,7 @@ function placeListControls() {
     closeSheet();
   }
 }
+$("#slot-badges").append(badgePick());
 small.addEventListener("change", () => { placeListControls(); if (!$("#tab-items").hidden) guard(loadItems)(); });  // pages : en ligne ou en bas
 placeListControls();
 
@@ -4355,8 +4392,8 @@ const homeDefault = () => ({ groups: /** @type {[string, string[]][]} */ ([
   [L("À faire"), ["todo", "repose", "badges", "missing"]],
   [L("Affiches"), ["posted", "cover", "ignored"]],
   [L("Tags"), ["notag", "delete", "arr"]],
-  [L("Qualité"), ["score:avg", "score:types", "score:reco", "score:low", "score:high"]],
-  ["", ["status", "libs", "recent"]],
+  [L("Qualité"), ["score:avg"]],
+  [L("Détails"), ["score:types", "score:reco", "score:low", "score:high", "status", "libs", "recent"]],
 ]).map(([name, ids]) => ({ name, tiles: ids.map((id) => ({ id, size: id === "recent" ? "l" : "n" })) })) });
 const homeLayout = () => HOME.edit ? HOME.draft : (HOME.h?.layout || homeDefault());
 // Catalogue : kind (num : chiffres, chart : graphiques, filter : mes filtres, list : listes), libellé, rendu
@@ -4532,9 +4569,16 @@ function renderHome() {
     });
     if (!edit && !tiles.length) return "";
     const head = edit ? homeGroupHead(g, gi) : g.name ? el("h3", {}, g.name) : "";
-    return el("section", { class: "h-group", "data-g": String(gi), "aria-label": g.name || L("Sans titre") }, head,
-      el("div", { class: "h-tiles" + (rows ? " h-rows" : "") }, ...tiles));
-  });
+    const sec = (h, list, cls = "") => el("section", { class: "h-group" + cls, "data-g": String(gi), "aria-label": g.name || L("Sans titre") }, h,
+      el("div", { class: "h-tiles" + (rows ? " h-rows" : "") }, ...list));
+    // Accueil B (maquette 6 validée le 23 décembre 2026) : un groupe qui mêle chiffres et cartes montre ses chiffres
+    // avec les autres groupes de chiffres, puis ses cartes dans la grille des cartes.
+    if (edit) return sec(head, tiles);
+    const cards = tiles.filter((t) => t.classList.contains("h-card")), nums = tiles.filter((t) => !cards.includes(t));
+    if (!cards.length) return sec(head, tiles, " h-nums");
+    if (!nums.length) return sec(head, tiles, " h-cards");
+    return [sec(head, nums, " h-nums"), sec("", cards, " h-cards")];
+  }).flat();
   $("#home-groups").replaceChildren(...groups, edit ? el("div", { class: "h-ed-foot" },
     el("button", { type: "button", class: "h-add-tile", onclick: () => homeAddPanel(true) }, "+ " + L("Ajouter une tuile")),
     el("button", { type: "button", onclick: () => { HOME.draft.groups.push({ name: L("Nouveau groupe"), tiles: [] }); renderHome(); } }, L("Ajouter un groupe")),

@@ -82,6 +82,13 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await audit(page, `${tag}, filtres`);
     await page.keyboard.press("Escape");
     if (dev !== "ordinateur") { await page.keyboard.press("Escape"); await page.waitForSelector("body:not(.sheet-open)"); }
+    // Affichage (ordinateur) : nombre par page, taille des vignettes, badges (deux au plus) ; sur téléphone, dans la feuille.
+    if (dev === "ordinateur") {
+      await page.click("#view-btn");
+      await page.waitForSelector("#view-pop .badge-pick");
+      await audit(page, `${tag}, affichage`);
+      await page.keyboard.press("Escape");
+    }
     // Vue Tableau (maquette lib2) puis sélection : deux titres cochés, barre du bas.
     await page.click("#f-view [data-v=table]");
     await page.waitForSelector("#ltable tbody tr");

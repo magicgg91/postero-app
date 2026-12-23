@@ -203,6 +203,7 @@ def _file_index(by_id: dict) -> dict[str, dict]:
             t["version"] = analysis.dominant(analysis.langs_simple(x.get("langs")) for x in techs)
             t["lang"] = set().union(*(analysis.lang_codes(x.get("langs")) for x in techs))
             t["sub"] = set().union(*(analysis.lang_codes(x.get("subs")) for x in techs)) or {"none"}
+            t["atmos"] = any(x.get("atmos") for x in techs)
             t["files"] = [(f["tech"].get("res"), f["tech"].get("vcodec"), f["size"] or 0)
                           for f in files.get(it["id"], []) if f["tech"] and "error" not in f["tech"]]
         else:
@@ -215,6 +216,7 @@ def _file_index(by_id: dict) -> dict[str, dict]:
             t = {k: raw.get(k) for k in ("res", "vcodec", "acodec", "hdr")}
             t["version"] = analysis.langs_simple(raw.get("langs"))
             t["lang"], t["sub"], t["size"] = analysis.lang_codes(raw.get("langs")), None, None
+            t["atmos"] = bool(raw.get("atmos"))
         if t.get("res") and not t.get("hdr"):
             t["hdr"] = "SDR"
         out[it["id"]] = t
@@ -293,6 +295,9 @@ def page_extra(page: list[dict], fidx: dict, tag_idx: dict | None, cfg: dict) ->
         t, a = fidx.get(it["parent_id"] if it["type"] == "Season" else it["id"]) or {}, (tag_idx or {}).get(it["id"])
         it["res"] = t.get("res")
         it["score"] = t.get("score_n")  # score de qualité (Médiathèque : pastille de l'affiche, colonne du tableau)
+        # Badges des vignettes (choix dans Affichage, deux au plus) : HDR, version, codecs, Atmos, taille hors cible.
+        it["hdr"], it["version"], it["vcodec"], it["acodec"] = t.get("hdr"), t.get("version"), t.get("vcodec"), t.get("acodec")
+        it["atmos"], it["over"] = bool(t.get("atmos")), t.get("fit") == "over"
         it["size"] = t.get("size") or (a["size"] if a and a.get("size") else None)
         it["tags"] = a["tags"] if a else None
         it["platforms"] = None
