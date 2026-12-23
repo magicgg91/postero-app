@@ -2656,7 +2656,10 @@ function jgText(e) {
   if (e.kind === "genres" && e.action === "ignore") return { title: L`Doublon **${d.src}** → **${d.dst}** ignoré`, sub: L("Réglages › Genres") };
   if (e.kind === "genres") {
     const f = d.failed || [];
-    return { title: L`Genre **${d.src}** fusionné dans **${d.dst}**`, sub: [nt(d.count || 0, "{n} titre", "{n} titres"), f.length ? nt(f.length, "{n} erreur", "{n} erreurs") : ""].filter(Boolean).join(" · ") };
+    // Erreurs : le titre et le message du serveur, dépliables (retour du 23/12 : « 1 erreur… je ne peux pas voir lequel »)
+    return { title: L`Genre **${d.src}** fusionné dans **${d.dst}**`, sub: [nt(d.count || 0, "{n} titre", "{n} titres"), f.length ? nt(f.length, "{n} erreur", "{n} erreurs") : ""].filter(Boolean).join(" · "),
+      more: f.length ? () => el("table", { class: "jg-tab" }, el("tbody", {}, ...f.slice(0, 50).map(([name, err]) => el("tr", {},
+        el("th", { scope: "row" }, name), el("td", { class: "jg-st" }, err))))) : undefined };
   }
   if (e.kind === "collections") {
     const add = d.added || [], rm = d.removed || [];
