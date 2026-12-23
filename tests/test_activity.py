@@ -259,3 +259,16 @@ def test_sante_details_en_echec_deviennent_une_alerte(stack, monkeypatch):
     h = client.get("/api/activity/health").json()
     assert [x["name"] for x in h["services"]].count("Sonarr") == 1 and all(x["ok"] for x in h["services"])
     assert any(a["service"] == "Sonarr" and a["message"].startswith("Détails illisibles") for a in h["alerts"])
+
+
+def test_diagnostic_alertes_du_titre_seulement():
+    """Diagnostic d'un titre : pas d'alerte de Radarr sur d'autres titres (retour du 23 décembre 2026)."""
+    from app.activity import _health_for
+    other = {"level": "error", "source": "RemovedMovieCheck",
+             "message": "Movies Most Dangerous Game (tmdbid 1179931), Le nounou (tmdbid 988757) were removed from TMDb"}
+    mine = {"level": "warning", "source": "RemovedMovieCheck", "message": "Murder Party (tmdbid 777) was removed from TMDb"}
+    idx = {"level": "warning", "source": "IndexerStatusCheck", "message": "Indexers unavailable due to failures: Tracker C"}
+    info = {"level": "notice", "source": "UpdateCheck", "message": "New update"}
+    m = {"title": "Murder Party", "tmdbId": 777}
+    assert _health_for([other, mine, idx, info], m, has_file=True) == [mine]
+    assert _health_for([other, idx], m, has_file=False) == [idx]
