@@ -59,17 +59,25 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.click("#login-pw button[type=submit]");
     await page.waitForSelector("#tab-home .h-tile");  // « / » : l'accueil
     await audit(page, `${tag}, accueil`);
-    const menu = async (sel) => {  // téléphone : le menu s'ouvre par ☰
-      if (dev !== "ordinateur") { await page.click("#menu-open"); await page.waitForSelector("body.menu-open"); }
-      await visible(page, sel).click();
+    const menu = async (sel) => {  // téléphone : la barre du bas, sinon la feuille « Plus »
+      if (dev === "ordinateur") return visible(page, sel).click();
+      const key = sel.match(/=(\w+)/)[1];
+      if (await page.locator(`#tabbar [data-key=${key}]`).count()) return page.click(`#tabbar [data-key=${key}]`);
+      await page.click("#tb-more-open");
+      await page.waitForSelector("#tb-more[open]");
+      await page.click(`#tb-grid [data-key=${key}]`);
     };
-    if (dev !== "ordinateur") {
-      await page.click("#menu-open");
-      await page.waitForSelector("body.menu-open");
+    if (dev !== "ordinateur") {  // barre du bas : « Plus », puis « Modifier la barre »
+      await audit(page, `${tag}, barre du bas`);
+      await page.click("#tb-more-open");
+      await page.waitForSelector("#tb-more[open]");
       await page.waitForTimeout(300);
-      await audit(page, `${tag}, menu`);
+      await audit(page, `${tag}, Plus`);
+      await page.click("#tb-edit");
+      await page.waitForSelector("#tb-editor:not([hidden])");
+      await audit(page, `${tag}, Modifier la barre`);
       await page.keyboard.press("Escape");
-      if ((await focused(page)).id !== "menu-open") problems.push(`${tag} : Échap ne rend pas le focus au bouton du menu`);
+      if ((await focused(page)).id !== "tb-more-open") problems.push(`${tag} : Échap ne rend pas le focus au bouton « Plus »`);
     }
     await menu("[data-list=lib]");
     await page.waitForSelector("#grid .tile:not(.skel)");

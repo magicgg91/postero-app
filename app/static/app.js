@@ -117,7 +117,7 @@ function setTab(tab) {
   // Hors des Réglages, le serveur affiché redevient celui qui est enregistré (choix non enregistré abandonné).
   if (tab !== "settings") { try { setServer(localStorage.getItem("postero.srv")); } catch (_) { /* rien */ } }
   document.body.dataset.tab = tab;
-  closeMenu();
+  closeTbMore();
   markMenu();
   document.querySelectorAll("main > section").forEach((s) => (s.hidden = s.id !== "tab-" + tab));
   if (HOME.edit && tab !== "home") homeEdit(false);  // changer d'écran abandonne la modification de l'accueil
@@ -155,26 +155,134 @@ function markMenu() {
     if (on) x.setAttribute("aria-current", "page"); else x.removeAttribute("aria-current");
   });
   renderNavSaved();
+  hqSync();
 }
-// Téléphone : le menu glisse depuis la gauche (bouton ☰), fermé par un choix, Échap, le fond ou la croix.
-function openMenu() {
-  document.body.classList.add("menu-open");
-  $("#menu-bg").hidden = false;
-  $("#menu-open").setAttribute("aria-expanded", "true");
-  ($("#nav button.on") || $("#nav button[data-tab]")).focus();
+// Téléphone et tablette (retour du 23 décembre 2026) : la recherche de la page en cours est dans la barre du haut, à
+// côté du thème ; elle écrit dans le champ de la page, caché, qui garde sa logique. Ouverte tant qu'il y a un texte ;
+// « Annuler » vide la recherche et remet la barre.
+const HQ_FIELDS = { items: "#f-q", history: "#jg-q", reco: "#rc-q", collections: "#cl-q" };
+const hqIn = /** @type {HTMLInputElement} */ ($("#hq-in"));
+const hqTarget = () => /** @type {HTMLInputElement | null} */ (HQ_FIELDS[document.body.dataset.tab || ""] ? $(HQ_FIELDS[document.body.dataset.tab || ""]) : null);
+/** @param {boolean} [open] */
+function hqSync(open = false) {
+  const t = hqTarget(), typing = document.activeElement === hqIn;
+  $("#hq-open").hidden = !t;
+  const on = !!t && (open || typing || !!t.value);
+  document.body.classList.toggle("hq-on", on);
+  $("#hq").hidden = !on;
+  if (!t) return;
+  const label = t.getAttribute("aria-label") || L("Rechercher");
+  $("#hq-open").setAttribute("aria-label", label);
+  hqIn.setAttribute("aria-label", label);
+  hqIn.placeholder = t.placeholder;
+  if (!typing) hqIn.value = t.value;
+  $("#hq-clear").hidden = !hqIn.value;
 }
-function closeMenu(focus = false) {
-  if (!document.body.classList.contains("menu-open")) return;
-  document.body.classList.remove("menu-open");
-  $("#menu-bg").hidden = true;
-  $("#menu-open").setAttribute("aria-expanded", "false");
-  if (focus) $("#menu-open").focus();
+const hqPush = () => {
+  const t = hqTarget();
+  $("#hq-clear").hidden = !hqIn.value;
+  if (t && t.value !== hqIn.value) { t.value = hqIn.value; t.dispatchEvent(new Event("input", { bubbles: true })); }
+};
+$("#hq-open").addEventListener("click", () => { hqSync(true); hqIn.focus(); });
+hqIn.addEventListener("input", hqPush);
+$("#hq-clear").addEventListener("click", () => { hqIn.value = ""; hqPush(); hqIn.focus(); });
+$("#hq-cancel").addEventListener("click", () => {
+  hqIn.value = "";
+  hqPush();
+  hqIn.blur();
+  hqSync();
+  /** @type {HTMLElement} */ ($("#hq-open")).focus({ preventScroll: true });
+});
+hqIn.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); $("#hq-cancel").click(); } });
+hqIn.addEventListener("blur", () => setTimeout(() => hqSync(), 150));  // champ vide quitté : la barre revient
+// Téléphone et tablette : barre du bas (maquette du 23 décembre 2026, choix de Guillaume) : 5 pages choisies, puis
+// « Plus », une feuille avec les autres pages et « Modifier la barre ». Le menu, caché, reste la source : entrées
+// montrées, page en cours et nombres ; un clic sur la barre est un clic sur son entrée du menu.
+const TB = { pages: /** @type {string[] | null} */ (null), edit: false, raf: 0, went: false };
+const TB_MAX = 5;
+const TB_DEFAULT = ["home", "lib", "posters", "activity", "search", "stats", "reco", "collections", "history", "health", "settings"];
+const TB_BADGE = new Set(["activity", "health"]);  // pastilles : ce qui demande de l'attention, pas le nombre de titres
+const TB_SHORT = { reco: () => L("Recos") };  // libellé court (retour du 23 décembre 2026)
+/** @param {HTMLElement} b */
+const tbKey = (b) => b.dataset.list || b.dataset.tab || "";
+const tbLabel = (/** @type {HTMLElement} */ b) => TB_SHORT[tbKey(b)]?.() || b.querySelector(".lbl")?.textContent || "";
+/** @returns {HTMLElement[]} */
+const tbShown = () => [.../** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("#nav > button[data-tab], #nav > button[data-list]"))].filter((b) => !b.hidden);
+function tbBar() {
+  const shown = tbShown(), by = (/** @type {string} */ k) => shown.find((b) => tbKey(b) === k);
+  if (TB.pages) return /** @type {HTMLElement[]} */ (TB.pages.map(by).filter(Boolean));
+  return /** @type {HTMLElement[]} */ (TB_DEFAULT.map(by).filter(Boolean)).slice(0, TB_MAX);
 }
-$("#menu-open").addEventListener("click", openMenu);
-$("#menu-close").addEventListener("click", () => closeMenu(true));
-$("#menu-bg").addEventListener("click", () => closeMenu(true));
-$("#nav").addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("menu-open")) { e.stopPropagation(); closeMenu(true); } });
-matchMedia("(min-width:1000px)").addEventListener("change", () => closeMenu());
+const tbIcon = (/** @type {HTMLElement} */ b) => b.querySelector("svg")?.cloneNode(true) || "";
+/** @param {HTMLElement} b @param {string} cls */
+function tbItem(b, cls) {
+  const n = TB_BADGE.has(tbKey(b)) && b.querySelector(".n")?.textContent || "";
+  return el("button", { type: "button", class: cls, "data-key": tbKey(b), "aria-current": b.getAttribute("aria-current") ? "page" : false,
+    onclick: () => { TB.went = true; closeTbMore(); b.click(); } },
+  tbIcon(b), n ? el("span", { class: "tb-n" }, n) : "", el("span", { class: "tb-l" }, tbLabel(b)));
+}
+function renderTabbar() {
+  const bar = tbBar(), keys = new Set(bar.map(tbKey));
+  const more = tbShown().filter((b) => !keys.has(tbKey(b)));
+  const dots = svgPath("M5 12h.01M12 12h.01M19 12h.01");
+  $("#tabbar").replaceChildren(...bar.map((b) => tbItem(b, "tb-b")),
+    el("button", { type: "button", id: "tb-more-open", class: "tb-b" + (more.some((b) => b.getAttribute("aria-current")) ? " on" : ""),
+      "aria-haspopup": "dialog", onclick: openTbMore }, dots, el("span", { class: "tb-l" }, L("Plus"))));
+  if ($("#tb-more").open) renderTbMore();
+}
+new MutationObserver(() => { cancelAnimationFrame(TB.raf); TB.raf = requestAnimationFrame(renderTabbar); })
+  .observe($("#nav"), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "aria-current"] });
+function openTbMore() {
+  TB.edit = false;
+  renderTbMore();
+  /** @type {HTMLDialogElement} */ ($("#tb-more")).showModal();
+}
+function closeTbMore() { const d = /** @type {HTMLDialogElement} */ ($("#tb-more")); if (d.open) d.close(); }
+/** @param {string[]} pages */
+async function tbSave(pages) {
+  const r = await api("/api/home/tabbar", { method: "PUT", json: { pages } });
+  TB.pages = r.tabbar;
+  renderTabbar();
+}
+// « Modifier la barre » : cocher les pages de la barre (5 au plus), les ranger par ↑ ↓ ; chaque changement est enregistré.
+function renderTbMore() {
+  const edit = TB.edit, bar = tbBar(), keys = bar.map(tbKey);
+  $("#tb-more-title").textContent = edit ? L("Barre du bas") : L("Plus");
+  $("#tb-grid").hidden = edit;
+  $("#tb-edit").hidden = edit;
+  $("#tb-editor").hidden = !edit;
+  if (!edit) {
+    $("#tb-grid").replaceChildren(...tbShown().filter((b) => !keys.includes(tbKey(b))).map((b) => tbItem(b, "tb-g")));
+    return;
+  }
+  const focus = /** @type {HTMLElement | null} */ (document.activeElement)?.closest?.("[data-f]")?.getAttribute("data-f");
+  const full = keys.length >= TB_MAX;
+  const row = (/** @type {HTMLElement} */ b, /** @type {number} */ i) => {
+    const k = tbKey(b), on = i >= 0, name = tbLabel(b);
+    const move = (/** @type {number} */ d) => { const p = [...keys]; [p[i], p[i + d]] = [p[i + d], p[i]]; guard(tbSave)(p); };
+    return el("li", {},
+      el("label", {}, tbIcon(b), el("span", {}, name),
+        el("input", { type: "checkbox", checked: on, disabled: !on && full, "data-f": "c" + k,
+          onchange: () => guard(tbSave)(on ? keys.filter((x) => x !== k) : [...keys, k]) })),
+      on ? el("button", { type: "button", class: "tb-mv", "data-f": "u" + k, disabled: i === 0, "aria-label": L`Monter ${name}`, title: L("Monter"), onclick: () => move(-1) },
+        svgPath("M12 19V5M6 11l6-6 6 6")) : "",
+      on ? el("button", { type: "button", class: "tb-mv", "data-f": "d" + k, disabled: i === keys.length - 1, "aria-label": L`Descendre ${name}`, title: L("Descendre"), onclick: () => move(1) },
+        svgPath("M12 5v14M6 13l6 6 6-6")) : "");
+  };
+  $("#tb-in").replaceChildren(...bar.map(row));
+  $("#tb-out").replaceChildren(...tbShown().filter((b) => !keys.includes(tbKey(b))).map((b) => row(b, -1)));
+  if (focus) /** @type {HTMLElement | null} */ ($(`#tb-editor [data-f="${focus}"]`))?.focus();
+}
+$("#tb-close").addEventListener("click", closeTbMore);
+// Fermée sans choisir de page (Échap, croix, fond, OK) : le focus revient sur « Plus », la barre ayant été redessinée.
+$("#tb-more").addEventListener("close", () => { if (!TB.went) /** @type {HTMLElement | null} */ ($("#tb-more-open"))?.focus(); TB.went = false; });
+$("#tb-more").addEventListener("click", (e) => { if (e.target === e.currentTarget) closeTbMore(); });  // le fond
+$("#tb-edit").addEventListener("click", () => { TB.edit = true; renderTbMore(); /** @type {HTMLElement} */ ($("#tb-in input"))?.focus(); });
+$("#tb-done").addEventListener("click", closeTbMore);
+$("#tb-reset").addEventListener("click", guard(async () => {
+  TB.pages = (await api("/api/home/tabbar", { method: "DELETE" })).tabbar;
+  renderTabbar();
+}));
 // Logo : retour à l'accueil (adresse « / »), fiche fermée.
 function goHome() {
   if (document.body.classList.contains("sheet-open")) closeSheet();
@@ -503,7 +611,7 @@ function applySaved(f) {
   history.pushState(null, "", "/?" + (f.query || "status=all"));
   listSearch = listPart(location.search);
   FX.open = ""; FX.added.clear();
-  closeMenu();
+  closeTbMore();
   if (small.matches && document.body.classList.contains("sheet-open")) closeSheet();
   showRoute();
 }
@@ -684,7 +792,7 @@ function resetFilters() {
   Object.assign(F, { type: "", q: "", status: [], xstatus: false, lib: [], tag: [], notag: [], missing: false, new: false, badges: false, notmdb: false, repose: false, page: 1, ...noFile() });
   FX.open = ""; FX.added.clear();
   document.querySelectorAll("#f-type button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === "")));
-  syncSearch(false);
+  hqSync();
   writeUrl(true);
   guard(loadItems)();
 }
@@ -838,7 +946,7 @@ async function loadItems() {
   $("#list-title").replaceChildren(L("Médiathèque"), " ", el("span", { class: "n" }, fmt(d.total)), d.size ? el("span", { class: "n lt-size" }, " · " + size(d.size)) : "");
   lastScan = d.last_scan || 0;
   showScanAgo();
-  syncSearch(document.activeElement === $("#f-q"));
+  hqSync();
   syncView();
   $("#grid").hidden = VIEW === "table";
   $("#ltable").hidden = VIEW !== "table";
@@ -898,22 +1006,6 @@ $("#f-q").addEventListener("input", (e) => {
   clearTimeout(qTimer);
   qTimer = setTimeout(() => setFilter("q", e.target.value.trim(), false), 300);
 });
-// Téléphone : la loupe remplace la ligne du haut par le champ ; « Annuler » vide la recherche et remet la ligne.
-// Le champ reste ouvert tant qu'une recherche est en cours, pour qu'on la voie.
-function syncSearch(open) {
-  $(".tools").classList.toggle("searching", !!open || !!F.q || !!$("#f-q").value);
-}
-$("#search-open").addEventListener("click", () => { syncSearch(true); $("#f-q").focus(); });
-$("#search-cancel").addEventListener("click", () => {
-  clearTimeout(qTimer);
-  $("#f-q").value = "";
-  $("#f-q-clear").hidden = true;
-  if (F.q) setFilter("q", "", false);
-  syncSearch(false);
-  $("#search-open").focus({ preventScroll: true });
-});
-$("#f-q").addEventListener("keydown", (e) => { if (e.key === "Escape" && small.matches) $("#search-cancel").click(); });
-$("#f-q").addEventListener("blur", () => setTimeout(() => syncSearch(false), 150));  // champ vide quitté : la ligne revient
 // Croix de la recherche : vide le champ tout de suite et garde le curseur dedans pour une nouvelle saisie.
 $("#f-q-clear").addEventListener("click", () => {
   clearTimeout(qTimer);
@@ -3594,7 +3686,6 @@ function placeListControls() {
     // En tête : « Médiathèque » et la recherche ; dessous, le type et les filtres sur une ligne.
     $(".tools").prepend($("#list-title"));
     $(".fline").append($("#f-type"), $("#fbar"));
-    $(".tools").classList.remove("searching");
     limitLabels();
     $("#scan-ago").before($("#scan"));
     // Une ligne : Scanner, « il y a 2 h », tri, Affichage (nombre par page et taille des vignettes), pages.
@@ -3782,6 +3873,27 @@ function aboutChip({ update, news, version }) {
 const longDate = (iso) => new Date(iso + "T12:00:00").toLocaleDateString(LOCALE, { day: "numeric", month: "long", year: "numeric" });
 const svgPath = (d) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true");
   const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", d); s.append(p); return s; };
+// Téléphone, écrans compacts (maquette du 23 décembre 2026, choix de Guillaume) : une action en icône seule, ou en icône
+// avec un libellé court dessous (short) ; le libellé entier reste le nom du bouton, et le texte affiché sur ordinateur.
+const IC = {
+  add: "M12 5v14M5 12h14", clean: "M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14", pause: "M8 5v14M16 5v14", play: "M7 4l13 8-13 8z",
+  search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4", list: "M4 6h16M4 12h16M4 18h10", pulse: "M3 12h4l3-8 4 16 3-8h4",
+  eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+  eyeOff: "M3 3l18 18M10.6 5.1A10 10 0 0 1 22 12a17 17 0 0 1-3 3.6M6.6 6.6A17 17 0 0 0 2 12s4 7 10 7a9.7 9.7 0 0 0 5.4-1.6",
+};
+/** @param {string} label @param {string} d @param {(e: Event) => any} onclick @param {{ short?: string, cls?: string, attrs?: object }} [o] */
+function icAct(label, d, onclick, { short = "", cls = "small", attrs = {} } = {}) {
+  return el("button", { type: "button", class: (cls ? cls + " " : "") + (short ? "ic-cap" : "ic-m"), onclick, ...attrs },
+    svgPath(d), el("span", { class: "ic-l" }, label), short ? el("span", { class: "ic-s", "aria-hidden": "true" }, short) : "");
+}
+// Téléphone : une rangée de filtres tient sur une ligne qui défile ; un fondu à droite dit qu'il en reste.
+/** @param {Element} x */
+const hsEdge = (x) => x.classList.toggle("hs-more", x.scrollWidth - x.clientWidth - x.scrollLeft > 2);
+const hsAll = () => { document.querySelectorAll("main .hscroll").forEach(hsEdge); hqSync(); };
+document.addEventListener("scroll", (e) => { if (e.target instanceof Element && e.target.classList.contains("hscroll")) hsEdge(e.target); }, true);
+let hsRaf = 0;
+new MutationObserver(() => { cancelAnimationFrame(hsRaf); hsRaf = requestAnimationFrame(hsAll); }).observe($("main"), { childList: true, subtree: true });
+addEventListener("resize", hsAll);
 document.querySelectorAll('button[data-tab="settings"]').forEach((b) => b.append(el("span", { class: "nav-dot", hidden: true })));
 
 function refreshNews() {
@@ -4423,6 +4535,7 @@ function renderMenuCounts(h) {
   $('#nav [data-list="lib"] .n').textContent = total ? fmt(total) : "";
   $('#nav [data-tab="collections"]').hidden = !h.types.BoxSet;
   $('#nav [data-tab="reco"]').hidden = !h.score;
+  if ("tabbar" in h) { TB.pages = h.tabbar; renderTabbar(); }
   // Tags : l'entrée n'apparaît qu'avec Radarr ou Sonarr ; le nombre est celui des titres sans aucun tag.
 }
 async function refreshMenuCounts() { renderMenuCounts(await api("/api/home")); }
@@ -6540,13 +6653,13 @@ async function loadQueue() {
       el("b", {}, size(free.reduce((a, c) => a + c.free, 0)))) : ""));
   const paused = q.items.length && q.items.every((i) => !["downloading", "queued", "seeding"].includes(i.state));
   $("#ac-act").replaceChildren(
-    s.arr.length ? el("button", { type: "button", class: "small", onclick: () => acAdd() }, L("Ajouter un titre")) : "",
-    el("button", { type: "button", class: "small", onclick: guard(acClean) }, L("Nettoyer")),
-    s.clients.length ? el("button", { type: "button", class: "small", onclick: guard(async () => {
+    s.arr.length ? icAct(L("Ajouter un titre"), IC.add, () => acAdd()) : "",
+    icAct(L("Nettoyer"), IC.clean, guard(acClean)),
+    s.clients.length ? icAct(paused ? L("Tout reprendre") : L("Tout mettre en pause"), paused ? IC.play : IC.pause, guard(async () => {
       await api("/api/activity/queue/pause", { json: { resume: paused } });
       toast(paused ? L("Téléchargements repris") : L("Téléchargements en pause"), true);
       await loadQueue();
-    }) }, paused ? L("Tout reprendre") : L("Tout mettre en pause")) : "");
+    })) : "");
   AC.qextra = [acHistCard(h.items), acSeedCard(sd)];
   acDrawQueue();
   acRefreshSoon();
@@ -7082,8 +7195,8 @@ function rcDraw() {
         [i.year, KIND[i.type] ? KIND[i.type][0].toUpperCase() + KIND[i.type].slice(1) : "", i.size ? size(i.size) : ""].filter(Boolean).join(" · "))),
       el("ul", { class: "rc-recs" }, ...(RC.ign ? i.ignored : i.recs).map((r) => el("li", { class: r.sev > 1 && !RC.ign ? "hi" : "" },
         el("span", { class: "rc-k" }, RECO_NAMES[r.type] || r.type), el("span", { class: "rc-tx" }, r.text),
-        el("button", { type: "button", class: "rc-x", "aria-label": (RC.ign ? L("Reprendre") : L("Ignorer")) + " : " + r.text,
-          onclick: set(i, r.rule, !RC.ign) }, RC.ign ? L("Reprendre") : L("Ignorer")))))),
+        RC.ign ? el("button", { type: "button", class: "rc-x", "aria-label": L("Reprendre") + " : " + r.text, onclick: set(i, r.rule, false) }, L("Reprendre"))
+          : icAct(L("Ignorer"), IC.eyeOff, set(i, r.rule, true), { cls: "rc-x", attrs: { "aria-label": L("Ignorer") + " : " + r.text } }))))),
     el("div", { class: "rc-side" }, i.score != null ? scorePill(i.score, "qs-t") : "",
       !RC.ign && i.recs.length > 1 ? el("button", { type: "button", class: "rc-x", onclick: set(i, null, true) }, L("Tout ignorer")) : "")))),
     rows.length > shown.length ? el("p", { class: "muted rc-more" }, L`${fmt(shown.length)} premiers titres sur ${fmt(rows.length)} : affinez avec la recherche ou les filtres.`) : "");
@@ -7110,13 +7223,13 @@ async function rcShow() {
     RECO_NAMES[k] || k, " ", el("span", { class: "n" }, fmt(n)))),
     el("button", { id: "rc-ign", type: "button", class: "ac-fb", "aria-pressed": String(RC.ign), hidden: !d.ignored && !RC.ign,
       onclick: () => { RC.ign = !RC.ign; RC.type = ""; rcDraw(); } }, L("Ignorées"), " ", el("span", { class: "n" }, fmt(d.ignored))));
-  body.replaceChildren(
-    el("div", { class: "cl-top" },
-      el("h2", {}, L("Recommandations"), " ", el("span", { class: "n" }, fmt(d.total))),
-      el("label", { class: "search" }, el("span", { class: "rc-ico", "aria-hidden": "true" }),
-        el("input", { id: "rc-q", type: "search", placeholder: L("Rechercher un titre"), "aria-label": L("Rechercher un titre"), value: RC.q,
-          oninput: (e) => { RC.q = e.target.value; rcDraw(); } }))),
-    el("div", { class: "cl-bar" }, kinds, types,
+  const q = /** @type {HTMLInputElement} */ (el("input", { id: "rc-q", type: "search", placeholder: L("Rechercher un titre"), "aria-label": L("Rechercher un titre"), value: RC.q,
+    oninput: (e) => { RC.q = e.target.value; rcDraw(); } }));
+  const top = el("div", { class: "cl-top" },
+    el("h2", {}, L("Recommandations"), " ", el("span", { class: "n" }, fmt(d.total))),
+    el("label", { class: "search" }, el("span", { class: "rc-ico", "aria-hidden": "true" }), q));
+  body.replaceChildren(top,
+    el("div", { class: "cl-bar hscroll" }, kinds, types,
       el("select", { id: "rc-sort", "aria-label": L("Trier"), onchange: (e) => { RC.sort = e.target.value; rcDraw(); } },
         ...RC_SORTS.map(([v, t]) => el("option", { value: v, selected: v === RC.sort }, L(t)))),
       el("span", { id: "rc-count", class: "muted" })),
@@ -7202,14 +7315,14 @@ async function clList() {
     ...CL_SORTS.map(([v, t]) => el("option", { value: v, selected: v === CL.sort }, L(t))));
   const bare = el("button", { type: "button", class: "ac-fb", "aria-pressed": String(CL.bare),
     onclick: (e) => { CL.bare = !CL.bare; e.currentTarget.setAttribute("aria-pressed", String(CL.bare)); clDraw(); } }, L("Sans affiche"));
-  $("#cl-body").replaceChildren(
-    el("div", { class: "cl-top" },
-      el("h2", {}, L("Collections"), " ", el("span", { class: "n" }, fmt(CL.data.total))),
-      el("label", { class: "search" }, ico('<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>')(), inp),
-      seg("cl-view", L("Vue"), CL.view, [["grid", L("Grille"), ico('<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"></rect></svg>')],
-        ["table", L("Tableau"), ico('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>')]],
-      (v) => { CL.view = v; localStorage.setItem("postero.cl-view", v); })),
-    el("div", { class: "cl-bar" },
+  const top = el("div", { class: "cl-top" },
+    el("h2", {}, L("Collections"), " ", el("span", { class: "n" }, fmt(CL.data.total))),
+    el("label", { class: "search" }, ico('<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>')(), inp));
+  top.append(seg("cl-view", L("Vue"), CL.view, [["grid", L("Grille"), ico('<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"></rect></svg>')],
+    ["table", L("Tableau"), ico('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>')]],
+  (v) => { CL.view = v; localStorage.setItem("postero.cl-view", v); }));
+  $("#cl-body").replaceChildren(top,
+    el("div", { class: "cl-bar hscroll" },
       seg("cl-kind", L("Type"), CL.kind, [["all", L("Tout")], ["Movie", L("Films")], ["Series", L("Séries")], ["mixed", L("Films et séries")]], (v) => { CL.kind = v; }),
       bare, sort, el("span", { id: "cl-count", class: "muted" })),
     el("div", { id: "cl-list" }));
@@ -7532,17 +7645,17 @@ function acFiche(d) {
   if (!a) return;
   const [iid, aid] = a, series = d.type === "Series";
   box.replaceChildren(
-    el("button", { type: "button", onclick: guard(async () => {
+    icAct(L("Chercher"), IC.search, guard(async () => {
       await api("/api/activity/search", { json: { instance: iid, arr_id: aid } });
       toast(series ? L("Recherche lancée pour les épisodes manquants") : L("Recherche lancée"), true);
-    }) }, L("Chercher")),
-    el("button", { type: "button", onclick: guard(() => acReleases(iid, aid, d)) }, L("Recherche manuelle")),
-    el("button", { type: "button", onclick: guard(() => acDiagnose(iid, aid, d.display)) }, L("Diagnostic")),
-    el("button", { type: "button", onclick: guard(async () => {
+    }), { cls: "", short: L("Chercher") }),
+    icAct(L("Recherche manuelle"), IC.list, guard(() => acReleases(iid, aid, d)), { cls: "", short: L("Manuelle") }),
+    icAct(L("Diagnostic"), IC.pulse, guard(() => acDiagnose(iid, aid, d.display)), { cls: "", short: L("Diagnostic") }),
+    icAct(L("Suivi oui / non"), IC.eye, guard(async () => {
       const r = await api(`/api/activity/diagnose?instance=${encodeURIComponent(iid)}&arr_id=${aid}`);
       await api("/api/activity/monitor", { json: { instance: iid, arr_id: aid, on: !r.monitored } });
       toast(r.monitored ? L`${d.display} n'est plus suivi` : L`${d.display} est suivi`, true);
-    }) }, L("Suivi oui / non")));
+    }), { cls: "", short: L("Suivi") }));
 }
 // Sorties d'un film, d'une saison ou d'un épisode (maquette 1 validée le 23 décembre 2026) : la liste de Radarr / Sonarr,
 // dans l'ordre de leur profil, les refusées à la fin avec leurs raisons ; filtre Acceptées / Refusées / Toutes,

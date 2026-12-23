@@ -28,11 +28,8 @@
   <h1 class="brand"><a href="/" id="home" title="Accueil" aria-label="Postero, accueil"><span class="b-p"></span><span class="b-rest"></span><span class="b-dot"></span></a></h1>
   <!-- Menu (refonte du 22 décembre 2026, maquette lib2) : Accueil, Médiathèque (Films, Séries, Collections, état des
        affiches et tags y sont des filtres), Affiches, Tags, Statistiques, Streaming, Journal ; Réglages. Ordinateur : barre latérale ;
-       téléphone : menu qui glisse depuis la gauche (bouton ☰). Les entrées sans contenu restent cachées. -->
-  <button type="button" id="menu-open" class="icon-btn" aria-label="Menu" aria-expanded="false" aria-controls="nav"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg></button>
-  <div id="menu-bg" hidden></div>
+       téléphone et tablette : la barre du bas (#tabbar) reprend ces entrées. Les entrées sans contenu restent cachées. -->
   <nav id="nav" aria-label="Menu">
-    <div class="nav-top"><span class="brand" aria-hidden="true"><span>postero</span><span>.</span></span><button type="button" id="menu-close" class="icon-btn" aria-label="Fermer le menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
     <button type="button" data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"></path></svg><span class="lbl">Accueil</span></button>
     <button type="button" data-list="lib"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"></rect><rect x="14" y="3" width="7" height="9" rx="1"></rect><rect x="3" y="15" width="7" height="6" rx="1"></rect><rect x="14" y="15" width="7" height="6" rx="1"></rect></svg><span class="lbl">Médiathèque</span><span class="n"></span></button>
     <div id="nav-saved" class="nav-saved" hidden></div>
@@ -50,6 +47,14 @@
     <button type="button" data-tab="health" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"></path></svg><span class="lbl">Santé</span><span class="n"></span></button>
     <button type="button" data-tab="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg><span class="lbl">Réglages</span></button>
   </nav>
+  <!-- Téléphone et tablette (retour du 23 décembre 2026) : la recherche de la page en cours, à côté du thème ;
+       montrée seulement sur les pages qui ont une recherche. -->
+  <button type="button" id="hq-open" class="icon-btn hq-open" aria-label="Rechercher" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></button>
+  <div id="hq" class="hq" hidden>
+    <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><input id="hq-in" type="search" autocomplete="off" aria-label="Rechercher">
+      <button id="hq-clear" type="button" class="clear" aria-label="Vider la recherche" title="Vider la recherche" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></label>
+    <button id="hq-cancel" type="button" class="link">Annuler</button>
+  </div>
   <button type="button" class="icon theme-toggle theme-m"><svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"></path></svg><svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></button>
 </header>
 <!-- Bas du menu et, sur téléphone, feuille des filtres : un repère pour les lecteurs d'écran. -->
@@ -85,6 +90,21 @@
 </div>
 </div>
 <div id="toast" hidden></div>
+<!-- Téléphone et tablette : barre du bas (maquette du 23 décembre 2026, choix de Guillaume) : 5 pages choisies,
+     puis « Plus », une feuille avec les autres pages et « Modifier la barre ». -->
+<nav id="tabbar" class="tabbar" aria-label="Navigation"></nav>
+<dialog id="tb-more" class="tb-more" aria-labelledby="tb-more-title">
+  <div class="tb-grip" aria-hidden="true"></div>
+  <div class="tb-head"><h3 id="tb-more-title">Plus</h3>
+    <button type="button" class="icon-btn" id="tb-close" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+  <div id="tb-grid" class="tb-grid"></div>
+  <button type="button" id="tb-edit" class="tb-edit">Modifier la barre</button>
+  <div id="tb-editor" hidden>
+    <p class="tb-sep" id="tb-in-h">Dans la barre (5 au plus)</p><ul id="tb-in" class="tb-list" aria-labelledby="tb-in-h"></ul>
+    <p class="tb-sep" id="tb-out-h">Dans « Plus »</p><ul id="tb-out" class="tb-list" aria-labelledby="tb-out-h"></ul>
+    <div class="tb-foot"><button type="button" id="tb-reset" class="link">Revenir au défaut</button><button type="button" id="tb-done" class="primary">OK</button></div>
+  </div>
+</dialog>
 <div id="sheet-bg" hidden></div>
 <!-- Téléphone : page en cours et flèches, toujours sous le pouce. -->
 
@@ -143,7 +163,7 @@
         <button type="button" data-v="file" aria-pressed="true">File</button><button type="button" data-v="cal" aria-pressed="false">Calendrier</button><button type="button" data-v="missing" aria-pressed="false">Manquants</button><button type="button" data-v="requests" aria-pressed="false">Demandes</button>
       </div>
       <div id="ac-view" class="ac-view"></div>
-      <div id="ac-filt" class="ac-filt"></div>
+      <div id="ac-filt" class="ac-filt hscroll"></div>
     </div>
     <p id="ac-deg" class="ac-deg" role="alert" hidden></p>
     <div id="ac-body" class="ac-body"></div>
@@ -214,8 +234,6 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
         </button>
       </label>
-      <button id="search-cancel" type="button" class="link">Annuler</button>
-      <button id="search-open" type="button" class="icon-btn" aria-label="Rechercher un titre"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></button>
       <!-- Vue (maquette lib2, 22 décembre 2026) : Grille ou Tableau (liste sur téléphone), gardée d'une visite à l'autre. -->
       <div id="f-view" class="seg view-seg" role="group" aria-label="Vue">
         <button type="button" data-v="grid" aria-pressed="true" aria-label="Grille"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"></rect></svg><span class="lbl">Grille</span></button>
@@ -365,7 +383,7 @@
         <input id="jg-q" type="search" placeholder="Chercher un titre" aria-label="Chercher un titre dans le journal">
       </label>
     </div>
-    <div class="jg-bar">
+    <div class="jg-bar hscroll">
       <div id="jg-kind" class="seg" role="group" aria-label="Type"><button type="button" data-v="" aria-pressed="true">Tout</button><button type="button" data-v="poster" aria-pressed="false">Affiches</button><button type="button" data-v="tags" aria-pressed="false">Tags</button><button type="button" data-v="action" aria-pressed="false">Actions</button><button type="button" data-v="scan" aria-pressed="false">Scans</button><button type="button" data-v="activity" aria-pressed="false">Activité</button><button type="button" data-v="settings" aria-pressed="false">Réglages</button><button type="button" data-v="title" aria-pressed="false">Médiathèque</button><button type="button" data-v="account" aria-pressed="false">Compte</button></div>
       <select id="jg-by" aria-label="Par"><option value="">Par : tous</option><option value="user">Par : vous</option><option value="scan">Par : scan auto</option><option value="api">Par : API</option><option value="mcp">Par : Claude (MCP)</option></select>
       <select id="jg-days" aria-label="Période"><option value="7">7 jours</option><option value="30" selected>30 jours</option><option value="365">1 an</option></select>

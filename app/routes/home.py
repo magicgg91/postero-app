@@ -92,6 +92,7 @@ def home():
         "tags": _tags(),
         **_storage(),
         "layout": _layout(),
+        "tabbar": db.meta_get("tabbar"),
     }
 
 
@@ -165,6 +166,31 @@ def home_layout_reset():
     """« Revenir au défaut » : la disposition enregistrée est oubliée."""
     db.meta_set("home_layout", None)
     return {"layout": None}
+
+
+# Barre du bas sur téléphone (maquette du 23 décembre 2026, choix de Guillaume) : 5 pages au plus, puis « Plus ».
+# Gardée dans la base ; sans choix enregistré, l'interface prend les premières pages montrées.
+TAB_PAGES = ("home", "lib", "collections", "posters", "search", "activity", "stats", "reco", "history", "health", "settings")
+TAB_MAX = 5
+
+
+class TabbarIn(BaseModel):
+    pages: list[str] = Field(max_length=len(TAB_PAGES))
+
+
+@router.put("/api/home/tabbar")
+def tabbar_put(body: TabbarIn):
+    """Enregistre les pages de la barre du bas, dans l'ordre : pages inconnues et doublons écartés, 5 au plus."""
+    pages = list(dict.fromkeys(p for p in body.pages if p in TAB_PAGES))[:TAB_MAX]
+    db.meta_set("tabbar", pages)
+    return {"tabbar": pages}
+
+
+@router.delete("/api/home/tabbar")
+def tabbar_reset():
+    """« Revenir au défaut » : le choix enregistré est oublié."""
+    db.meta_set("tabbar", None)
+    return {"tabbar": None}
 
 
 def _tags() -> dict | None:
