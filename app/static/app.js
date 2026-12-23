@@ -107,6 +107,10 @@ const UPDATE = {
 };
 const AFTER_UPDATE = "postero.tab-after-update";
 function setTab(tab) {
+  if (tab === "stream") {  // ancienne page Streaming : le filtre « Place récupérable » de la Médiathèque
+    if (SAVED.builtin[0]) { applySaved(SAVED.builtin[0]); return; }
+    tab = "items";
+  }
   if (S.model && !$("#drawer").hidden && modelDirty() && !confirm(MODEL_LEAVE)) return;
   if (UPDATE.ready) { reloadForUpdate(tab); return; }  // nouvelle version : on change d'écran en rechargeant
   if (!$("#drawer").hidden) closeDrawer(false);
@@ -124,7 +128,6 @@ function setTab(tab) {
   if (tab === "tags") { setTab("settings"); openSub("set-tags"); return; }  // ancienne page Tags (liens gardés)
   if (tab === "posters") guard(loadPosters)();
   if (tab === "stats") { guard(loadStats)(); guard(loadCoverage)(); }
-  if (tab === "stream") guard(loadStream)();
   if (tab !== "items" && SEL.on) setSel(false);
   if (tab !== "lot" && SEL.lot) lqDropSel();
 }
@@ -192,10 +195,10 @@ const STATUS = { todo: L("à traiter"), redhead: L("importée"), done: L("rempla
 const KIND = { Movie: L("film"), Series: L("série"), Season: L("saison"), BoxSet: L("collection") };
 // Libellés des types et catégories de médiathèques ; les types affichés sont ceux qu'Emby renvoie.
 const KINDS = { Movie: L("Films"), Series: L("Séries"), Season: L("Saisons"), BoxSet: L("Collections") };
-// Filtres de la Médiathèque (refonte du 22 décembre 2026) : état d'affiche, médiathèques et tags en listes
-// (vide : tout), xstatus et xtag pour exclure les valeurs cochées ; les autres filtres sont des cases.
+// Filtres de la Médiathèque (refonte du 22 décembre 2026) : état d'affiche et médiathèques en listes (vide : tout),
+// xstatus pour exclure les états cochés ; tags : avec (tag) et sans (notag) ; les autres filtres sont des cases.
 const F = { type: "", lib: /** @type {string[]} */ ([]), status: /** @type {string[]} */ ([]), xstatus: false, q: "", page: 1, rows: 10, cols: 6, n: 60,
-  sort: "alpha", missing: false, new: false, badges: false, notmdb: false, repose: false, tag: /** @type {string[]} */ ([]), xtag: false,
+  sort: "alpha", missing: false, new: false, badges: false, notmdb: false, repose: false, tag: /** @type {string[]} */ ([]), notag: /** @type {string[]} */ ([]),
   res: /** @type {string[]} */ ([]), hdr: /** @type {string[]} */ ([]), vcodec: /** @type {string[]} */ ([]), acodec: /** @type {string[]} */ ([]),
   version: /** @type {string[]} */ ([]), lang: /** @type {string[]} */ ([]), sub: /** @type {string[]} */ ([]) };
 const FLAGS = ["missing", "new", "badges", "notmdb", "repose"];
@@ -205,7 +208,13 @@ const FILE_KEYS = ["res", "hdr", "vcodec", "acodec", "version", "lang", "sub", "
 const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", "hdr", "vcodec", "acodec", "lang", "sub", "version", "gb"]], [L("Titre"), ["year", "genre", "note"]],
   [L("Gestion"), ["fit", "plat"]]]);
 // Mes filtres : filtres de la Médiathèque enregistrés dans la base (nom et adresse de la liste).
-const SAVED = { list: /** @type {{id: number, name: string, query: string}[]} */ ([]) };
+// builtin : « Place récupérable » (mes plateformes, sans tag protégé), donné par le serveur, sans « Supprimer ».
+const SAVED = { list: /** @type {{id: number, name: string, query: string}[]} */ ([]), builtin: /** @type {{id: string, name: string, query: string}[]} */ ([]) };
+// Même filtre, quel que soit l'ordre des paramètres de l'adresse.
+const sameQuery = (a, b) => {
+  const n = (q) => [...new URLSearchParams(q)].map(([k, v]) => k + "=" + v).sort().join("&");
+  return n(a) === n(b);
+};
 const noFile = () => Object.fromEntries(FILE_KEYS.map((k) => [k, []]));
 const ST_KEYS = ["todo", "redhead", "done", "ignored"];
 // Mode « affiches » : un état d'affiche choisi (Inclure) ; un clic sur une vignette ouvre alors l'éditeur d'affiche.
@@ -219,9 +228,9 @@ function listParams(extra = {}) {
   for (const v of F.lib) p.append("library", v);
   for (const v of F.status) p.append("status", v);
   for (const v of F.tag) p.append("tag", v);
+  for (const v of F.notag) p.append("notag", v);
   for (const k of FILE_KEYS) for (const v of F[k]) p.append(k, v);
   if (F.xstatus && F.status.length) p.set("xstatus", "true");
-  if (F.xtag && F.tag.length) p.set("xtag", "true");
   return p;
 }
 // Sélection de la Médiathèque (tags en lot, plus bas) : déclarée ici, setTab la lit dès le démarrage.
@@ -246,7 +255,8 @@ function readUrl() {
   F.notmdb = u.get("notmdb") === "1";
   F.repose = u.get("repose") === "1";
   F.tag = u.getAll("tag").filter(Boolean);
-  F.xtag = u.get("xtag") === "1";
+  F.notag = u.getAll("notag").filter(Boolean);
+  if (u.get("xtag") === "1") { F.notag = [...new Set([...F.notag, ...F.tag])]; F.tag = []; }  // ancien « Exclure »
   for (const k of FILE_KEYS) F[k] = u.getAll(k).filter(Boolean);
   $("#f-sort").value = F.sort;
   F.page = Math.max(1, parseInt(u.get("page"), 10) || 1);
@@ -306,7 +316,7 @@ function writeUrl(push) {
   if (F.notmdb) u.set("notmdb", "1");
   if (F.repose) u.set("repose", "1");
   for (const v of F.tag) u.append("tag", v);
-  if (F.xtag && F.tag.length) u.set("xtag", "1");
+  for (const v of F.notag) u.append("notag", v);
   for (const k of FILE_KEYS) for (const v of F[k]) u.append(k, v);
   if (F.sort !== "alpha") u.set("sort", F.sort);
   if (F.page > 1) u.set("page", String(F.page));
@@ -417,6 +427,31 @@ function fxGroup({ key, label, opts, on, toggle, excl = null, extra = [], xon = 
     extra.length ? el("div", { class: "fx-list fx-extra" }, ...extra.map(row(xon, xtoggle))) : "");
   return el("div", { class: "fx", "data-k": key }, btn, pop);
 }
+// Filtre Tag : une ligne par tag, avec trois choix (indifférent, avec, sans) ; « avec » : l'un des tags cochés,
+// « sans » : aucun d'eux.
+function tagGroup(all, counts) {
+  const key = "tag", id = "fx-tag", open = FX.open === key;
+  const summary = [F.tag.length ? L`avec ${F.tag.map(tagName).join(", ")}` : "", F.notag.length ? L`sans ${F.notag.map(tagName).join(", ")}` : ""]
+    .filter(Boolean).join(" · ");
+  const btn = el("button", { type: "button", class: "fx-btn" + (summary ? " on" : ""), "aria-expanded": String(open), "aria-controls": id,
+    onclick: () => openFx(FX.open === key ? "" : key) }, el("span", { class: "fx-l" }, L("Tag")), summary ? el("span", { class: "fx-v" }, summary) : "", chev());
+  const put = (t, mode) => {
+    F.tag = F.tag.filter((x) => x !== t); F.notag = F.notag.filter((x) => x !== t);
+    if (mode === "with") F.tag.push(t);
+    if (mode === "without") F.notag.push(t);
+    setFilter("tag", F.tag);
+  };
+  const rows = all.map((t) => {
+    const mode = F.tag.includes(t) ? "with" : F.notag.includes(t) ? "without" : "";
+    return el("div", { class: "fx-tri" }, el("span", { class: "lbl" }, tagName(t)), el("span", { class: "n" }, fmt(counts[t] || 0)),
+      el("span", { class: "seg fx-tri-seg", role: "group", "aria-label": tagName(t) },
+        ...[["", "—", L("Indifférent")], ["with", L("avec"), ""], ["without", L("sans"), ""]].map(([m, txt, aria]) =>
+          el("button", { type: "button", class: m === "without" ? "no" : "", "aria-pressed": String(mode === m), "aria-label": aria || null,
+            onclick: () => put(t, m) }, txt))));
+  });
+  const pop = el("div", { class: "fx-pop", id, role: "group", "aria-label": L("Tag"), hidden: !open }, el("div", { class: "fx-list" }, ...rows));
+  return el("div", { class: "fx", "data-k": key }, btn, pop);
+}
 // Mes filtres : la liste (un clic l'applique, ✕ la supprime) et, avec des filtres en cours, de quoi les enregistrer.
 function savedQuery() {
   const u = new URLSearchParams(location.search);
@@ -427,8 +462,11 @@ function savedGroup() {
   const key = "saved", id = "fx-saved", open = FX.open === key, cur = savedQuery();
   const btn = el("button", { type: "button", class: "fx-btn", "aria-expanded": String(open), "aria-controls": id,
     onclick: () => openFx(FX.open === key ? "" : key) }, el("span", { class: "fx-l" }, L("Mes filtres")), chev());
+  const builtin = SAVED.builtin.map((f) => el("div", { class: "fx-saved" },
+    el("button", { type: "button", class: "fx-opt fx-pick", "aria-current": sameQuery(f.query, cur) ? "true" : false, onclick: () => applySaved(f) },
+      el("span", { class: "lbl" }, f.name))));
   const rows = SAVED.list.map((f) => el("div", { class: "fx-saved" },
-    el("button", { type: "button", class: "fx-opt fx-pick", "aria-current": f.query === cur ? "true" : false, onclick: () => applySaved(f) },
+    el("button", { type: "button", class: "fx-opt fx-pick", "aria-current": sameQuery(f.query, cur) ? "true" : false, onclick: () => applySaved(f) },
       el("span", { class: "lbl" }, f.name)),
     el("button", { type: "button", class: "icon-btn fx-del", "aria-label": L`Supprimer le filtre ${f.name}`, title: L`Supprimer le filtre ${f.name}`,
       onclick: guard(async () => { SAVED.list = (await api("/api/filters/" + f.id, { method: "DELETE" })).filters; renderSaved(); }) })));
@@ -443,8 +481,8 @@ function savedGroup() {
   }) }, el("input", { id: "fx-save-name", "aria-label": L("Nom du filtre"), placeholder: L("Nom du filtre"), maxlength: "60", autocomplete: "off" }),
   el("button", { type: "submit", class: "primary" }, L("Enregistrer"))) : "";
   const pop = el("div", { class: "fx-pop", id, role: "group", "aria-label": L("Mes filtres"), hidden: !open },
-    rows.length ? el("div", { class: "fx-list" }, ...rows) : "", form,
-    !rows.length && !form ? el("p", { class: "muted fx-empty" }, L("Aucun filtre enregistré.")) : "");
+    rows.length || builtin.length ? el("div", { class: "fx-list" }, ...builtin, ...rows) : "", form,
+    !rows.length && !builtin.length && !form ? el("p", { class: "muted fx-empty" }, L("Aucun filtre enregistré.")) : "");
   return el("div", { class: "fx", "data-k": key }, btn, pop);
 }
 function applySaved(f) {
@@ -456,7 +494,9 @@ function applySaved(f) {
   showRoute();
 }
 async function loadSaved() {
-  SAVED.list = (await api("/api/filters")).filters;
+  const r = await api("/api/filters");
+  SAVED.list = r.filters;
+  SAVED.builtin = r.builtin || [];
   renderSaved();
 }
 // Le menu (sous Médiathèque) et la liste « Mes filtres » de la barre.
@@ -466,9 +506,10 @@ function renderSaved() {
 }
 function renderNavSaved() {
   const cur = document.body.dataset.tab === "items" ? savedQuery() : null;
-  $("#nav-saved").hidden = !SAVED.list.length;
-  $("#nav-saved").replaceChildren(...SAVED.list.map((f) => el("button", { type: "button", class: "nav-sub" + (f.query === cur ? " on" : ""),
-    "aria-current": f.query === cur ? "page" : false, onclick: () => applySaved(f) }, el("span", { class: "lbl" }, f.name))));
+  const all = [...SAVED.builtin, ...SAVED.list];
+  $("#nav-saved").hidden = !all.length;
+  $("#nav-saved").replaceChildren(...all.map((f) => el("button", { type: "button", class: "nav-sub" + (cur != null && sameQuery(f.query, cur) ? " on" : ""),
+    "aria-current": cur != null && sameQuery(f.query, cur) ? "page" : false, onclick: () => applySaved(f) }, el("span", { class: "lbl" }, f.name))));
 }
 
 function openFx(key) {
@@ -550,13 +591,13 @@ function renderFilters(d) {
     fx.push(fxGroup({ key: "lib", label: L("Médiathèque"), opts: libOpts,
       on: (v) => F.lib.includes(v), toggle: (v) => setFilter("lib", toggleIn(F.lib, v)), summary: sumOf(F.lib, false) }));
   }
-  // Tags Radarr et Sonarr : seulement avec un service ; « aucun tag » en tête.
+  // Tags Radarr et Sonarr : seulement avec un service ; « aucun tag » en tête. Pour chaque tag : —, avec, sans
+  // (maquette streaming du 22 décembre 2026).
   const names = d.tags || [];
-  if (names.length || F.tag.length) {
-    const all = [NO_TAG, ...names, ...F.tag.filter((t) => t !== NO_TAG && !names.includes(t))];
-    fx.push(fxGroup({ key: "tag", label: L("Tag"), opts: all.map((t) => [t, tagName(t), fmt(d.tag_counts?.[t] || 0)]),
-      on: (v) => F.tag.includes(v), toggle: (v) => setFilter("tag", toggleIn(F.tag, v)),
-      excl: { value: F.xtag, set: (x) => setFilter("xtag", x) }, summary: sumOf(F.tag.map(tagName), F.xtag) }));
+  if (names.length || F.tag.length || F.notag.length) {
+    const picked = [...F.tag, ...F.notag];
+    const all = [NO_TAG, ...names, ...picked.filter((t, i) => t !== NO_TAG && !names.includes(t) && picked.indexOf(t) === i)];
+    fx.push(tagGroup(all, d.tag_counts || {}));
   }
   // Fichier : un bouton par critère choisi (« + filtre ») ou en cours ; valeurs lues dans les fiches techniques.
   FX.last = d;
@@ -567,7 +608,8 @@ function renderFilters(d) {
     if (!avail.includes(k) || !(F[k].length || FX.added.has(k))) continue;
     const vals = [...Object.keys(fc[k] || {}), ...F[k].filter((v) => !(v in (fc[k] || {})))];
     fx.push(fxGroup({ key: k, label: FILE_NAMES[k], opts: vals.map((v) => [v, fileValue(k, v), fmt(fc[k]?.[v] || 0)]),
-      on: (v) => F[k].includes(v), toggle: (v) => { FX.added.add(k); setFilter(k, toggleIn(F[k], v)); }, summary: sumOf(F[k].map((v) => fileValue(k, v)), false) }));
+      on: (v) => F[k].includes(v), toggle: (v) => { FX.added.add(k); setFilter(k, toggleIn(F[k], v)); }, summary: k === "plat" && d.subs?.length && F.plat.length === d.subs.length && d.subs.every((x) => F.plat.includes(x))
+        ? nt(d.subs.length, "mon abonnement", "mes {n} abonnements") : sumOf(F[k].map((v) => fileValue(k, v)), false) }));
   }
   // Autres filtres : une case chacun ; « badges », « à reposer » et « sans TMDB » n'apparaissent que s'il y en a.
   const more = [["new", L`Ajoutés depuis ${d.new_days} jours`], ...(d.counts.badges || F.badges ? [["badges", L("Badges à refaire")]] : []),
@@ -595,7 +637,7 @@ function renderFilters(d) {
   const all = () => [...$("#fbar").querySelectorAll("button")];
   const foc = document.activeElement?.closest?.("#fbar") ? all().indexOf(/** @type {any} */ (document.activeElement)) : -1;
   fx.push(savedGroup());
-  const known = SAVED.list.some((x) => x.query === savedQuery());
+  const known = [...SAVED.builtin, ...SAVED.list].some((x) => sameQuery(x.query, savedQuery()));
   $("#fbar").replaceChildren(...fx,
     el("button", { type: "button", class: "link fx-reset", hidden: !activeFilters(), onclick: resetFilters }, L("Tout effacer")),
     el("button", { type: "button", class: "link fx-star", hidden: !activeFilters() || known, onclick: (e) => {
@@ -608,10 +650,10 @@ function renderFilters(d) {
 }
 // Nombre de filtres actifs (le type a ses onglets, il n'est pas compté).
 function activeFilters() {
-  return [F.status.length, F.lib.length, F.tag.length, ...FLAGS.map((k) => F[k]), ...FILE_KEYS.map((k) => F[k].length)].filter(Boolean).length;
+  return [F.status.length, F.lib.length, F.tag.length + F.notag.length, ...FLAGS.map((k) => F[k]), ...FILE_KEYS.map((k) => F[k].length)].filter(Boolean).length;
 }
 function resetFilters() {
-  Object.assign(F, { status: [], xstatus: false, lib: [], tag: [], xtag: false, missing: false, new: false, badges: false, notmdb: false, repose: false, page: 1, ...noFile() });
+  Object.assign(F, { status: [], xstatus: false, lib: [], tag: [], notag: [], missing: false, new: false, badges: false, notmdb: false, repose: false, page: 1, ...noFile() });
   FX.open = ""; FX.added.clear();
   writeUrl(true);
   guard(loadItems)();
@@ -723,7 +765,7 @@ async function loadItems() {
   lastTotal = d.total;
   renderFilters(d);
   markMenu();
-  $("#list-title").replaceChildren(L("Médiathèque"), " ", el("span", { class: "n" }, fmt(d.total)));
+  $("#list-title").replaceChildren(L("Médiathèque"), " ", el("span", { class: "n" }, fmt(d.total)), d.size ? el("span", { class: "n lt-size" }, " · " + size(d.size)) : "");
   lastScan = d.last_scan || 0;
   showScanAgo();
   syncSearch(document.activeElement === $("#f-q"));
@@ -2343,7 +2385,7 @@ function goList(lib = "", status = "", missing = false, more = {}) {
   if (document.body.classList.contains("sheet-open")) closeSheet();
   if (typeof more.tag === "string") more = { ...more, tag: [more.tag] };
   Object.assign(F, { lib: lib ? [lib] : [], status: status && status !== "all" ? [status] : [], xstatus: false, missing, new: false, badges: false,
-    notmdb: false, repose: false, tag: [], xtag: false, q: "", type: "", page: 1, ...noFile() }, more);
+    notmdb: false, repose: false, tag: [], notag: [], q: "", type: "", page: 1, ...noFile() }, more);
   FX.open = ""; FX.added.clear();
   writeUrl(true);  // avant l'onglet : une mise à jour en attente recharge la page sur cette adresse
   setTab("items");
@@ -4539,7 +4581,7 @@ $("#media").addEventListener("close", () => {
 // --- Tags Radarr et Sonarr (étape 2, cadrage du 22 décembre 2026) ------------------------------------------
 const TAGS = { names: /** @type {string[]} */ ([]) };
 const NO_TAG = "__none__";
-const size = (b) => b >= 1e12 ? (b / 1e12).toLocaleString(LOCALE, { maximumFractionDigits: 1 }) + L(" To")
+const size = (b) => !b ? L("0 Go") : b >= 1e12 ? (b / 1e12).toLocaleString(LOCALE, { maximumFractionDigits: 1 }) + L(" To")
   : b >= 1e9 ? (b / 1e9).toLocaleString(LOCALE, { maximumFractionDigits: 1 }) + L(" Go") : mo(b);
 // Noms des tags proposés à la saisie (fiche, sélection) ; le menu et le filtre n'apparaissent qu'avec un service.
 function setTagNames(names) {
@@ -4827,9 +4869,9 @@ function strokeIcon(d, circle) {
 const ICO_STREAM = () => strokeIcon("M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5", [12, 12, 2]);
 const ICO_EDIT = () => strokeIcon("M17 3a2.85 2.85 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z");
 const ICO_DEL = () => strokeIcon("M18 6 6 18M6 6l12 12");
-// Puce d'un tag : rouge s'il compte dans la place récupérable, vert s'il l'exclut (Réglages › Streaming).
+// Puce d'un tag : marquée s'il est protégé (Réglages › Suppression).
 function tagChip(label, o) {
-  const cls = o.include?.includes(label) ? " t-inc" : o.exclude?.includes(label) ? " t-exc" : "";
+  const cls = o.protected?.includes(label) ? " t-exc" : "";
   return el("span", { class: "tchip" + cls }, label);
 }
 const autoChip = (name) => el("span", { class: "tchip auto", title: L("Tag de plateforme : posé et retiré par le scan d'après la dispo en streaming") }, ICO_STREAM(), name);
@@ -5265,7 +5307,10 @@ $("#cx-forget").addEventListener("click", () => { if (cxSvc) guard(cxForget)(cxS
 // Filtres croisés (maquette statx du 22 décembre 2026) : un clic sur une part, une ligne de légende ou une barre
 // ajoute la valeur au filtre (un second clic la retire) ; les autres graphiques sont recalculés sur les titres
 // filtrés, le graphique filtré garde toutes ses valeurs, la choisie en avant. L'historique reste sur tout.
-const ST = { kind: "all", by: "size", range: 365, data: /** @type {any} */ (null), timer: 0, f: /** @type {Record<string, string[]>} */ ({}) };
+// more : cartes en barres (Genres, Tags) dépliées par « Voir plus ».
+const ST = { kind: "all", by: "size", range: 365, data: /** @type {any} */ (null), timer: 0, f: /** @type {Record<string, string[]>} */ ({}),
+  more: /** @type {Set<string>} */ (new Set()) };
+const ST_BARS_MAX = 6;  // lignes d'une carte en barres avant « Voir plus » (demande de Guillaume du 23 décembre 2026)
 const ST_RINGS = /** @type {[string, string, string[]][]} */ ([
   ["library", "Médiathèques", []],
   ["res", "Résolution", ["4K", "1080p", "720p", "SD"]],
@@ -5387,9 +5432,15 @@ function stBars(key, title, rows, chip) {
       el("span", { class: "tb-track", "aria-hidden": "true" }, el("span", { class: "tb-fill" + (none ? " none" : ""), style: `width:${(t[metric] / max * 100).toFixed(1)}%` })),
       el("span", { class: "tb-v" }, txt, el("span", { class: "sr-only" }, " ", t.count > 1 ? L("titres") : L("titre")))));
   };
+  // 6 lignes, plus celles qui sont dans le filtre ; « Voir plus » montre le reste
+  const open = ST.more.has(key), extra = rows.length - ST_BARS_MAX;
+  const shown = open || extra <= 0 ? rows : rows.filter((t, i) => i < ST_BARS_MAX || stOn(key, t.label));
+  const list = el("ul", { class: "tb-list", id: "st-list-" + key }, ...shown.map(row));
+  const more = extra > 0 ? el("button", { type: "button", class: "link st-more", "aria-expanded": String(open), "aria-controls": "st-list-" + key,
+    onclick: () => { if (open) ST.more.delete(key); else ST.more.add(key); renderStats(); } },
+  open ? L("Voir moins") : L`Voir plus (${extra})`) : "";
   return el("section", { class: `st-card st-${key}` + (ST.f[key] ? " st-on" : ""), "aria-labelledby": "st-h-" + key },
-    el("div", { class: "st-card-head" }, el("h3", { id: "st-h-" + key }, L(title)), stHeadChips(key)),
-    el("ul", { class: "tb-list" }, ...rows.map(row)));
+    el("div", { class: "st-card-head" }, el("h3", { id: "st-h-" + key }, L(title)), stHeadChips(key)), list, more);
 }
 function stTags(o) {
   const b = o.tags;
@@ -5399,7 +5450,7 @@ function stTags(o) {
 function stGenres(o) {
   const bars = o.genres?.bars || [];
   if (!ST.f.genre && bars.every((b) => b.label === "none")) return "";
-  return stBars("genre", "Genres", bars.slice(0, 15), (t) => el("span", { class: "tb-lab" }, t.label));
+  return stBars("genre", "Genres", bars, (t) => el("span", { class: "tb-lab" }, t.label));
 }
 // Une valeur se retrouve dans la Médiathèque ? Toutes, « Inconnu » compris, sauf « Autres » des plateformes.
 const stMappable = () => Object.entries(ST.f).every(([k, vals]) => vals.every((x) => !(k === "platform" && x !== "none" && !ST.data.plat_keys[x])));
@@ -5519,67 +5570,7 @@ async function loadStats() {
   ST.data = await api(`/api/stats?kind=${ST.kind}&by=${ST.by}&filters=${encodeURIComponent(JSON.stringify(ST.f))}`);
   renderStats();
 }
-// --- Streaming (étape 3b, maquette du 22 décembre 2026) ---------------------------------------------------------
-// Titres dispo sur les abonnements (Réglages › Streaming) ou récupérables, du plus gros au plus petit ; une puce par
-// plateforme filtre la liste. La place récupérable suit les règles de tags des Réglages.
-const SM = { platform: "", data: null };
-async function loadStream() {
-  SM.data = await api(`/api/streaming?platform=${encodeURIComponent(SM.platform)}`);
-  renderStream();
-}
-function renderStream() {
-  const o = SM.data, body = $("#sm-body");
-  if (!o) return;
-  const subs = o.platforms;
-  $("#sm-sub").textContent = subs.length ? L`${nt(o.count, "{n} titre", "{n} titres")} · ${size(o.size)} · offres ${o.country}` : "";
-  if (!subs.length) {
-    body.replaceChildren(el("p", { class: "muted st-empty" }, L("Aucun abonnement coché."), " ",
-      el("button", { type: "button", class: "link", onclick: () => openStreamSettings() }, L("Choisir mes abonnements"))));
-    return;
-  }
-  const notes = [];
-  if (!o.sources.length) notes.push(L("Ni TMDB ni Seerr ne sont connectés : les offres ne sont pas lues (Réglages › Connexions)."));
-  else if (!o.arr) notes.push(L("Radarr et Sonarr ne sont pas connectés : les offres sont lues pour leurs titres seulement."));
-  else if (o.offers_read < o.total) notes.push(L`Offres connues pour ${o.offers_read} titre(s) sur ${o.total} : celles des titres de Radarr et Sonarr, relues à chaque scan.`);
-  if (o.sync?.error) notes.push(o.sync.error);
-  const rec = o.recoverable;
-  const rules = el("p", { class: "muted" }, ...(o.include.length ? [L("Inclus : "), ...o.include.map((t) => el("span", { class: "chip inc" }, t)), " "] : []),
-    ...(o.exclude.length ? [L("Exclus : "), ...o.exclude.map((t) => el("span", { class: "chip exc" }, t))] : []));
-  const head = el("div", { class: "sm-top" },
-    el("section", { class: "sm-rec", "aria-labelledby": "sm-rec-h" }, el("h3", { id: "sm-rec-h" }, L("Place récupérable")),
-      el("p", { class: "sm-big" }, size(rec.size)), el("p", { class: "muted" }, nt(rec.n, "{n} titre", "{n} titres")), rules),
-    el("div", { class: "sm-plats", role: "group", "aria-label": L("Plateforme") },
-      el("button", { type: "button", "aria-pressed": String(!SM.platform), "data-p": "" }, el("b", {}, L("Toutes")), el("span", {}, nt(o.count, "{n} titre", "{n} titres"))),
-      ...subs.map((p) => el("button", { type: "button", "aria-pressed": String(SM.platform === p.key), "data-p": p.key },
-        el("b", {}, p.label), el("span", {}, `${nt(p.n, "{n} titre", "{n} titres")} · ${size(p.size)}`)))));
-  const label = (k) => PLATFORMS[k] || k;
-  const rows = o.titles.map((t) => el("tr", { class: t.recoverable ? "" : "sm-keep" },
-    el("th", { scope: "row" }, el("button", { type: "button", class: "link", onclick: () => guard(openDrawer)(t.id) }, t.name), t.year ? el("span", { class: "muted" }, ` ${t.year}`) : ""),
-    el("td", {}, t.type === "Series" ? L("Série") : L("Film")),
-    el("td", {}, t.platforms.map(label).join(", ")),
-    el("td", {}, ...t.tags.map((g) => el("span", { class: "chip" + (o.exclude.includes(g) ? " exc" : o.include.includes(g) ? " inc" : "") }, g))),
-    el("td", { class: "num" }, t.size ? size(t.size) : "—"),
-    el("td", { class: "sm-r" }, t.recoverable ? el("span", { class: "chip inc", title: L("Compté dans la place récupérable") }, "✓", el("span", { class: "sr-only" }, L(" récupérable"))) : el("span", { class: "muted", title: L("Tag exclu : pas compté") }, L("exclu")))));
-  const table = o.titles.length ? el("div", { class: "tags-wrap" }, el("table", { class: "tags-table sm-table" },
-    el("caption", { class: "sr-only" }, L("Titres dispo sur les abonnements ou récupérables, du plus gros au plus petit")),
-    el("thead", {}, el("tr", {}, ...[L("Titre"), L("Type"), L("Plateformes"), L("Tags"), L("Taille"), L("Récupérable")].map((h, i) => el("th", { scope: "col", class: i === 4 ? "num" : "" }, h)))),
-    el("tbody", {}, ...rows))) : el("p", { class: "muted st-empty" }, L("Aucun titre dispo sur ces abonnements pour l'instant."));
-  body.replaceChildren(...notes.map((n) => el("p", { class: "muted note-tight" }, n)), head, table,
-    o.count > o.titles.length ? el("p", { class: "muted" }, L`Les ${o.titles.length} plus gros affichés.`) : "");
-}
-$("#sm-body").addEventListener("click", (e) => {
-  const b = e.target.closest("button[data-p]");
-  if (!b) return;
-  SM.platform = b.dataset.p;
-  guard(loadStream)();
-});
-function openStreamSettings() {
-  if (document.body.dataset.tab !== "settings") setTab("settings");
-  openSub("set-stream");
-}
-$("#sm-set").addEventListener("click", () => openStreamSettings());
-
-// Réglages › Streaming : tags inclus et exclus de la place récupérable, en puces ; un aperçu suit chaque changement.
+// Tags en puces (Réglages › Suppression : tags protégés).
 function renderTagsets() {
   for (const box of document.querySelectorAll(".tagset")) {
     const input = form.elements[box.dataset.for];
@@ -5592,20 +5583,19 @@ function renderTagsets() {
       else add.value = "";
     };
     add.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); push(); } });
-    const tone = box.dataset.for.endsWith("include") || box.dataset.for === "protected_tags" ? "inc" : "exc";
+    const tone = "inc";
     box.replaceChildren(...vals.map((v) => el("span", { class: "chip " + tone }, v,
       el("button", { type: "button", class: "chip-x", "aria-label": L`Retirer ${v}`, title: L`Retirer ${v}`, onclick: () => set(vals.filter((x) => x !== v)) }, "×"))),
       el("span", { class: "tag-add" }, add, el("button", { type: "button", onclick: push }, L("Ajouter"))));
   }
 }
+// Réglages › Streaming : sources des offres ; tags connus pour la saisie des tags protégés.
 let recTimer = 0;
 function recPreview() {
   clearTimeout(recTimer);
   recTimer = setTimeout(guard(async () => {
-    const q = new URLSearchParams({ include: form.elements.recoverable_include.value, exclude: form.elements.recoverable_exclude.value });
-    const o = await api("/api/streaming?" + q);
+    const o = await api("/api/streaming");
     $("#arr-tags").replaceChildren(...o.tags.map((t) => el("option", { value: t })));
-    $("#rec-preview").replaceChildren(el("b", {}, size(o.recoverable.size)), " ", L`· ${nt(o.recoverable.n, "{n} titre", "{n} titres")}, aperçu avec ces règles`);
     const src = o.sources;
     $("#stream-src").replaceChildren(L("Sources connectées : "), src.length ? src.join(", ") : L("aucune"), " · ",
       el("button", { type: "button", class: "link", "data-cx": src.includes("TMDB") ? "seerr" : "tmdb" }, L("Connexions")));

@@ -199,10 +199,13 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.waitForSelector("#jg-list .jg-more");
     await audit(page, `${tag}, Journal`);
 
-    await page.goto(BASE + "/");
-    await menu("[data-tab=stream]");
-    await page.waitForSelector("#sm-body > *");
-    await audit(page, `${tag}, Streaming`);
+    // Filtre Tag de la Médiathèque (—, avec, sans), qui remplace la page Streaming
+    await page.goto(BASE + "/?status=all&notag=keep");
+    await page.waitForSelector('#fbar .fx[data-k="tag"]', { state: "attached" });
+    if (dev !== "ordinateur") { await page.click("#filters-open"); await page.waitForSelector("body.sheet-open"); }
+    await visible(page, '#fbar .fx[data-k="tag"] .fx-btn').click();
+    await page.waitForSelector("#fx-tag .fx-tri");
+    await audit(page, `${tag}, Filtre Tag`);
 
     await page.goto(BASE + "/");
     await menu("[data-tab=posters]");  // Remplir en lot : un outil de la page Affiches

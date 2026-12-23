@@ -1609,7 +1609,17 @@
   "Supprimer {n} saison": "Delete {n} season",
   "Supprimer {n} saisons": "Delete {n} seasons",
   "Supprimer la série · {0}": "Delete the series · {0}",
-  "Suppression en échec": "Deletion failed"
+  "Suppression en échec": "Deletion failed",
+  "Indifférent": "Any",
+  "avec": "with",
+  "avec {0}": "with {0}",
+  "sans": "without",
+  "sans {0}": "without {0}",
+  "mes {n} abonnements": "my {n} subscriptions",
+  "mon abonnement": "my subscription",
+  "Voir moins": "See less",
+  "Voir plus ({0})": "See more ({0})",
+  "0 Go": "0 GB"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
@@ -1823,6 +1833,7 @@
   "Titre de {name} seulement : l'affiche est envoyée par son API (pas de fichier), avec une sauvegarde de l'affiche actuelle.": "Title on {name} only: the poster is sent through its API (no file), with a backup of the current poster.",
   "Rien à supprimer": "Nothing to delete",
   "demande Seerr gardée (Seerr n'a pas répondu)": "Seerr request kept (Seerr did not answer)",
-  "{name} n'a pas répondu": "{name} did not answer"
+  "{name} n'a pas répondu": "{name} did not answer",
+  "Place récupérable": "Reclaimable space"
  }
 }

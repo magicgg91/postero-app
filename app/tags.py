@@ -117,7 +117,7 @@ def overview() -> dict:
     out.sort(key=lambda r: (r["auto"] is None, -r["count"], r["label"]))
     on = {conns.kind_of(i) for i in configured(cfg)}
     return {"services": {k: k in on for k in SERVICES}, "tags": out, "none": none, "total": total,
-            "include": cfg.get("recoverable_include") or [], "exclude": cfg.get("recoverable_exclude") or [],
+            "protected": cfg.get("protected_tags") or [],
             "sync": db.meta_get("tags_sync") or {}, "running": LOCK.locked()}
 
 
@@ -346,15 +346,14 @@ def _find(label: str) -> list[tuple[str, Arr, int]]:
 
 
 def _relabel_settings(old: str, new: str | None) -> None:
-    """Un tag renommé suit dans les réglages : tag posé pour une plateforme, tags de la place récupérable."""
+    """Un tag renommé suit dans les réglages : tag posé pour une plateforme, tags protégés."""
     cfg = config.load()
     patch = {}
     plat = cfg.get("streaming_tags") or {}
     if new and old in plat.values():
         patch["streaming_tags"] = {k: (new if v == old else v) for k, v in plat.items()}
-    for k in ("recoverable_include", "recoverable_exclude"):
-        if old in (cfg.get(k) or []) and new:
-            patch[k] = [new if t == old else t for t in cfg[k]]
+    if old in (cfg.get("protected_tags") or []) and new:
+        patch["protected_tags"] = [new if t == old else t for t in cfg["protected_tags"]]
     if patch:
         config.save(patch)
 

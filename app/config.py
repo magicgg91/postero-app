@@ -155,12 +155,8 @@ def defaults() -> dict:
         # Seerr : seconde source de la dispo en streaming, après TMDB (Réglages › Connexions)
         "seerr_url": os.environ.get("SEERR_URL", ""),
         "seerr_key": os.environ.get("SEERR_API_KEY", ""),
-        # « Place récupérable » (page Streaming) : titres dispo sur un abonnement ou portant un tag inclus, sauf ceux
-        # qui portent un tag exclu
-        "recoverable_include": ["delete"],
-        "recoverable_exclude": ["keep"],
         # Suppression de médias (Réglages › Suppression, choix de Guillaume du 22 décembre 2026) : un titre qui porte
-        # un tag protégé n'est jamais supprimé ; seules les instances cochées suppriment (« radarr », « sonarr-2 »,
+        # un tag protégé n'est jamais supprimé, ni compté dans la place récupérable (mes plateformes, sans tag protégé) ; seules les instances cochées suppriment (« radarr », « sonarr-2 »,
         # « seerr ») : aucune par défaut.
         "protected_tags": ["keep"],
         "delete_allowed": [],
@@ -214,7 +210,14 @@ def exclude_rules(cfg: dict | None = None) -> list[str]:
 
 def load() -> dict:
     d = defaults()
-    d.update(stored() or {})
+    s = stored() or {}
+    d.update(s)
+    # Ancienne place récupérable (page Streaming, avant la PR 96) : ses tags exclus deviennent les tags protégés ;
+    # « Inclure » disparaît (les filtres se cumulent : mes plateformes et sans tag protégé).
+    if "protected_tags" not in s and s.get("recoverable_exclude"):
+        d["protected_tags"] = s["recoverable_exclude"]
+    for k in ("recoverable_include", "recoverable_exclude"):
+        d.pop(k, None)
     # Enregistrée avant que l'ordre compte, l'ancienne valeur par défaut suit la nouvelle (sans texte d'abord).
     if d.get("tmdb_languages") == OLD_TMDB_LANGUAGES:
         d["tmdb_languages"] = TMDB_LANGUAGES
@@ -296,7 +299,7 @@ def _clean(key, value):
     if key == "delete_allowed":
         vals = value if isinstance(value, list) else str(value or "").split(",")
         return list(dict.fromkeys(v for v in (str(x).strip() for x in vals) if re.fullmatch(r"(radarr|sonarr)(-\d+)?|seerr", v)))
-    if key in ("recoverable_include", "recoverable_exclude", "protected_tags"):
+    if key == "protected_tags":
         vals = value if isinstance(value, list) else str(value or "").split(",")
         return list(dict.fromkeys(t for t in (tag_label(v) for v in vals) if t))[:20]
     if key == "streaming_country":

@@ -2259,10 +2259,13 @@ def test_radarr_sonarr_tags_and_platform_tags(env, monkeypatch):
         pv = client.post("/api/tags/preview", json={"items": ["10"], "label": "keep", "add": False}).json()
         assert (pv["change"], pv["same"], pv["platform"]) == ({"radarr": 1}, 0, False)
         assert client.get("/api/items?status=all&tag=__none__").json()["total"] == 0  # « Autre » n'est pas dans Emby
-        # plusieurs tags : l'un ou l'autre ; Exclure : aucun d'eux (seuls les titres de Radarr et Sonarr passent)
+        # plusieurs tags : l'un ou l'autre ; sans (notag, ou l'ancien xtag) : aucun d'eux (seuls les titres de Radarr
+        # et Sonarr passent) ; avec et sans se cumulent
         ids = lambda qs: [i["id"] for i in client.get("/api/items?" + qs).json()["items"]]
         assert ids("tag=netflix&tag=apple") == ["10", "20"] and ids("tag=netflix&xtag=true") == ["20"]
         assert ids("tag=keep&tag=apple&xtag=true") == [] and ids("xtag=true") == ["10", "20"]  # xtag seul : sans effet
+        assert ids("notag=netflix") == ["20"] and ids("notag=keep&notag=apple") == [] and ids("tag=apple&notag=apple") == []
+        assert ids("tag=netflix&tag=apple&notag=netflix") == ["20"]
         assert client.get("/api/items?tag=apple").json()["tag_counts"] == {"keep": 1, "netflix": 1, "apple": 1}
         n = client.get("/api/items/20/neighbors?tag=netflix&xtag=true").json()
         assert n["total"] == 1 and n["prev"] is None
@@ -2294,9 +2297,9 @@ def test_radarr_sonarr_tags_and_platform_tags(env, monkeypatch):
         assert "a-voir" in [x["label"] for x in st["radarr"]["tags"]]
 
         # Page Tags : renommer (ses titres le gardent ; un tag de plateforme suit dans les réglages), supprimer
-        config.save({"recoverable_exclude": ["keep"]})
+        config.save({"protected_tags": ["keep"]})
         o = client.put("/api/tags/keep", json={"label": "garder"}).json()
-        assert o["label"] == "garder" and "garder" in {t["label"] for t in o["tags"]} and o["exclude"] == ["garder"]
+        assert o["label"] == "garder" and "garder" in {t["label"] for t in o["tags"]} and o["protected"] == ["garder"]
         assert client.get("/api/items/10").json()["arr"]["tags"] == ["garder"]
         assert client.put("/api/tags/garder", json={"label": "a-voir"}).status_code == 400  # existe déjà
         assert client.put("/api/tags/inconnu", json={"label": "x"}).status_code == 400
@@ -2340,8 +2343,7 @@ def test_radarr_sonarr_tags_and_platform_tags(env, monkeypatch):
         assert scan["actor"] == "user" and scan["detail"]["total"] == 3 and not scan["can_undo"]
         assert client.post("/api/journal/999999/undo").status_code == 400
     finally:
-        config.save({"radarr_url": "", "sonarr_url": "", "streaming_tags": {},
-                     "recoverable_include": ["delete"], "recoverable_exclude": ["keep"]})
+        config.save({"radarr_url": "", "sonarr_url": "", "streaming_tags": {}, "protected_tags": ["keep"]})
         tags.sync()
     assert db.arr_media() == [] and client.get("/api/home").json()["tags"] is None
 
@@ -2673,26 +2675,26 @@ def test_seerr_streaming_et_place_recuperable(env, monkeypatch):
         assert state["error"] is None and {(c["tag"], c["op"]) for c in state["changes"]} == {("netflix", "+"), ("apple", "+")}
         assert "/api/v1/movie/438631" in seen
 
+        # Place récupérable : mes plateformes et sans tag protégé. Dune porte « keep » : sur Netflix, pas récupérable.
         o = client.get("/api/streaming").json()
-        assert [(p["key"], p["n"]) for p in o["platforms"]] == [("netflix", 1), ("apple", 1)]
-        sz = {p["key"]: p["size"] for p in o["platforms"]}  # taille : Radarr / Sonarr, ou les fichiers analysés
-        # Dune porte « keep » (exclu par défaut) : dispo sur Netflix, mais pas récupérable
-        rows = {t["id"]: t for t in o["titles"]}
-        assert rows["10"]["platforms"] == ["netflix"] and not rows["10"]["recoverable"] and rows["10"]["excluded"]
-        assert o["recoverable"] == {"n": 1, "size": sz["apple"]} and o["sources"] == ["TMDB", "Seerr"]
-        assert [t["size"] for t in o["titles"]] == sorted(sz.values(), reverse=True)  # du plus gros au plus petit
-        assert [t["id"] for t in client.get("/api/streaming?platform=apple").json()["titles"]] == ["20"]
-        # Aperçu : sans exclusion, Dune compte ; un tag inclus ajoute un titre hors streaming
-        assert client.get("/api/streaming?exclude=").json()["recoverable"] == {"n": 2, "size": sum(sz.values())}
-        db.stream_put("movie:438631:FR", [])  # Dune n'est plus sur Netflix : récupérable par son tag seulement
-        o = client.get("/api/streaming?include=keep&exclude=").json()
-        assert o["recoverable"]["n"] == 2 and {t["id"] for t in o["titles"] if t["recoverable"]} == {"20", "10"}
+        sev = client.get("/api/items?status=all&type=Series").json()["size"]  # taille : Radarr / Sonarr, ou les fichiers
+        assert o["recoverable"] == {"n": 1, "size": sev} and o["sources"] == ["TMDB", "Seerr"] and "keep" in o["tags"]
+        assert stats.snapshot()["all"]["rec"] == {"n": 1, "size": sev}
+        # Le même, en filtre prêt de la Médiathèque (« Mes filtres ») : mêmes titres, même taille
+        b = client.get("/api/filters").json()["builtin"]
+        assert b == [{"id": "rec", "name": "Place récupérable", "query": "status=all&plat=netflix&plat=apple&notag=keep"}]
+        d = client.get("/api/items?" + b[0]["query"]).json()
+        assert [i["id"] for i in d["items"]] == ["20"] and d["size"] == sev and d["subs"] == ["netflix", "apple"]
+        # Sans tag protégé, Dune compte ; l'ancien « Inclure » a disparu (les filtres se cumulent)
+        config.save({"protected_tags": []})
+        assert client.get("/api/streaming").json()["recoverable"]["n"] == 2
+        assert client.get("/api/filters").json()["builtin"][0]["query"] == "status=all&plat=netflix&plat=apple"
+        db.stream_put("movie:438631:FR", [])  # Dune n'est plus sur Netflix
         assert client.get("/api/streaming").json()["recoverable"]["n"] == 1
-        assert client.put("/api/settings", json={"recoverable_include": "Delete, a voir,!!"}).json()["recoverable_include"] == ["delete", "a-voir"]
-        assert stats.snapshot()["all"]["rec"] == {"n": 1, "size": sz["apple"]}
+        config.save({"streaming_tags": {}})  # aucun abonnement : pas de filtre prêt
+        assert client.get("/api/filters").json()["builtin"] == []
     finally:
-        config.save({"radarr_url": "", "sonarr_url": "", "seerr_url": "", "streaming_tags": {},
-                     "recoverable_include": ["delete"], "recoverable_exclude": ["keep"]})
+        config.save({"radarr_url": "", "sonarr_url": "", "seerr_url": "", "streaming_tags": {}, "protected_tags": ["keep"]})
         config.forget(["seerr_key"])
         tags.sync()
 
@@ -2775,7 +2777,7 @@ def test_mes_filtres(env):
     """Mes filtres : enregistrés dans la base (nom unique : réenregistrer remplace), triés par nom, supprimables."""
     from app import plex
     client, *_ = env
-    assert client.get("/api/filters").json() == {"filters": []}
+    assert client.get("/api/filters").json() == {"filters": [], "builtin": []}  # aucun abonnement : pas de filtre prêt
     r = client.post("/api/filters", json={"name": " 4K  sans keep ", "query": "?res=4K&tag=keep&xtag=1"}).json()
     assert r["filters"] == [{"id": r["id"], "name": "4K sans keep", "query": "res=4K&tag=keep&xtag=1"}]
     client.post("/api/filters", json={"name": "4K sans keep", "query": "res=4K"})

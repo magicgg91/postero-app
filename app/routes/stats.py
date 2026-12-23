@@ -32,7 +32,7 @@ def analysis_run():
 
 
 @router.get("/api/streaming")
-def streaming_page(platform: str = "", include: str | None = None, exclude: str | None = None):
-    """Page Streaming. platform : une plateforme abonnée seulement. include, exclude : tags séparés par des virgules,
-    pour un aperçu de la place récupérable avant d'enregistrer (Réglages › Streaming)."""
-    return stats.streaming_page(platform, include, exclude)
+def streaming_info():
+    """Réglages › Streaming : place récupérable, sources des offres, tags connus. (La page Streaming est devenue
+    le filtre « Place récupérable » de la Médiathèque, PR 96.)"""
+    return stats.streaming_info()
