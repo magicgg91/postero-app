@@ -6886,10 +6886,10 @@ function acDrawMissing() {
     onclick: guard(async (e) => { await acMSearch([what], L`Recherche lancée : ${title}`); /** @type {HTMLButtonElement} */ (e.currentTarget).disabled = true; }) },
   svgIcon("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4"), el("span", {}, L("Chercher")));
   // Recherche manuelle (demande du 23 décembre 2026) : la fenêtre « Sorties » pour ce film, cette saison ou cet épisode
-  const pick = (g, title, scope, small = false) => el("button", { type: "button", class: "small ac-srch" + (small ? " sm" : ""), "aria-label": L`Choisir une sortie pour ${title}`,
-    title: L("Recherche manuelle : choisir une sortie"),
+  const pick = (g, title, scope, small = false) => el("button", { type: "button", class: "small ac-srch" + (small ? " sm" : ""), "aria-label": L`Recherche manuelle : ${title}`,
+    title: L("Recherche manuelle"),
     onclick: () => guard(acReleases)(g.instance, g.arr_id, { type: g.media === "movie" ? "Movie" : "Series", display: g.title, id: g.item }, scope) },
-  svgIcon("M4 6h16M4 12h16M4 18h10"), el("span", {}, L("Choisir…")));
+  svgIcon("M4 6h16M4 12h16M4 18h10"), el("span", {}, L("Manuelle")));
   const scopeOf = (g) => g.media === "movie" ? {} : g.count === 1 ? { season: g.episodes[0].season, episode: g.episodes[0].episode }
     : { season: g.seasons.length === 1 ? g.seasons[0] : Math.max(...g.seasons) };
   const rows = [];
@@ -7533,7 +7533,7 @@ function acFiche(d) {
       await api("/api/activity/search", { json: { instance: iid, arr_id: aid } });
       toast(series ? L("Recherche lancée pour les épisodes manquants") : L("Recherche lancée"), true);
     }) }, L("Chercher")),
-    el("button", { type: "button", onclick: guard(() => acReleases(iid, aid, d)) }, L("Choisir une sortie…")),
+    el("button", { type: "button", onclick: guard(() => acReleases(iid, aid, d)) }, L("Recherche manuelle")),
     el("button", { type: "button", onclick: guard(() => acDiagnose(iid, aid, d.display)) }, L("Diagnostic")),
     el("button", { type: "button", onclick: guard(async () => {
       const r = await api(`/api/activity/diagnose?instance=${encodeURIComponent(iid)}&arr_id=${aid}`);

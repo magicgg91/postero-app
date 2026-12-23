@@ -268,7 +268,7 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.waitForSelector("#ac-body .ac-mtab, #ac-body .ac-empty");
     await audit(page, `${tag}, Activité, Manquants`);
     // Recherche manuelle d'une ligne des Manquants : la fenêtre « Sorties » (sans rien télécharger)
-    const pick = page.locator('#ac-body .ac-m-x button[aria-label^="Choisir une sortie"], #ac-body .ac-m-x button[aria-label^="Choose a release"]');
+    const pick = page.locator('#ac-body .ac-m-x button[aria-label^="Recherche manuelle"], #ac-body .ac-m-x button[aria-label^="Manual search"]');
     if (!(await pick.count())) problems.push(`${tag} : pas de bouton de recherche manuelle dans les Manquants`);
     else {
       await pick.first().click();
