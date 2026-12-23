@@ -38,7 +38,7 @@ services:
       # TMDB_API_KEY: ""
       # FANART_API_KEY: ""   # clé personnelle Fanart.tv (facultative)
       # NOTIFY_URL: ""       # adresse Apprise (ntfy, Telegram, Discord…), facultative
-      # RADARR_URL: ""       # Radarr et Sonarr (tags), facultatifs : adresses et clés API
+      # RADARR_URL: ""       # première instance de Radarr et de Sonarr, facultatives (les autres s'ajoutent dans l'interface)
       # RADARR_API_KEY: ""
       # SONARR_URL: ""
       # SONARR_API_KEY: ""
@@ -50,7 +50,7 @@ services:
       # Optionnel : « off » coupe la recherche d'une nouvelle version sur GitHub (une demande par heure au plus).
       # POSTERO_UPDATE_CHECK: "off"
     volumes:
-      - ./data:/data        # réglages, base SQLite, sauvegardes des anciennes affiches, polices (./data/fonts)
+      - ./data:/data        # base SQLite (réglages et clés compris), sauvegardes des anciennes affiches, polices (./data/fonts)
       - ./import:/import    # affiches téléchargées à la main (ThePosterDB, etc.)
       # Médiathèque, en lecture et écriture. Le plus simple : monter aux mêmes chemins que dans Emby,
       # ainsi aucune correspondance de chemins n'est nécessaire.

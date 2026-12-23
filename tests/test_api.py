@@ -199,7 +199,7 @@ def test_tpdb_on_demand_search_cache_and_pause(env, monkeypatch):
     # « Tester » (Connexions) : sur clic seulement, une requête (la page d'accueil) ; jamais par « Tout tester »
     n = len(seen)
     client.post("/api/settings/test")
-    assert len(seen) == n and "tpdb" not in (client.get("/api/connections").json()["tpdb"]["last"] or {})
+    assert len(seen) == n
     r = client.post("/api/settings/test?part=tpdb").json()["tpdb"]
     assert not r["ok"] and "pause" in r["detail"] and len(seen) == n + 1 and seen[-1] == "https://theposterdb.com/"  # 429
     r = client.post("/api/settings/test?part=tpdb").json()["tpdb"]
@@ -2460,7 +2460,7 @@ def test_connexions_un_service_a_la_fois(env, monkeypatch):
     assert c["tmdb"]["last"]["ok"] is False and c["tmdb"]["set"] is False and c["fanart"]["last"]["detail"] == "clé valide"
     assert c["emby"]["last"]["detail"] == "S 1" and "at" in c["emby"]["last"]
     assert c["arr"] == []  # ni Radarr ni Sonarr : aucune ligne
-    assert "last" not in c["tpdb"] and c["tpdb"]["paused"] is None
+    assert c["tpdb"]["last"] is None and c["tpdb"]["paused"] is None  # testé sur son seul clic
     monkeypatch.setitem(tpdb.PAUSE, "until", time.time() + 600)
     assert client.get("/api/connections").json()["tpdb"]["paused"] > time.time()
     assert "tpdb" not in client.post("/api/settings/test").json()  # jamais testé : une requête de plus au site
