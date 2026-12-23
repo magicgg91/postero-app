@@ -20,6 +20,19 @@ PORTS = {"radarr": 7878, "sonarr": 8989, "seerr": 5055, "prowlarr": 9696}  # por
 _MEDIA = {"radarr": ("movie", "movieIds"), "sonarr": ("series", "seriesIds")}
 
 
+def _health(kind: str, m: dict) -> dict:
+    """Statistiques (maquette 7) : film présent et qualité voulue atteinte (Radarr) ; épisodes sortis, présents et
+    saisons entières absentes (Sonarr)."""
+    if kind == "radarr":
+        f = m.get("movieFile") or {}
+        return {"file": bool(m.get("hasFile")), "cutoff": bool(f.get("qualityCutoffNotMet"))}
+    st = m.get("statistics") or {}
+    gone = sum(1 for x in m.get("seasons") or [] if int(x.get("seasonNumber") or 0) > 0
+               and int((x.get("statistics") or {}).get("episodeCount") or 0) > 0
+               and not int((x.get("statistics") or {}).get("episodeFileCount") or 0))
+    return {"aired": int(st.get("episodeCount") or 0), "have": int(st.get("episodeFileCount") or 0), "gone": gone}
+
+
 class Arr:
     def __init__(self, kind: str, url: str, key: str, transport=None, name: str = ""):
         if kind not in NAMES:
@@ -90,8 +103,17 @@ class Arr:
             out.append({"id": int(m["id"]), "title": m.get("title") or "", "year": m.get("year") or None,
                         "tmdb": m.get("tmdbId") or None, "tvdb": m.get("tvdbId") or None,
                         "tags": [int(t) for t in m.get("tags") or []], "size": int(size or 0),
-                        "path": m.get("path") or "", "slug": slug})
+                        "path": m.get("path") or "", "slug": slug, "health": _health(self.kind, m)})
         return out
+
+    def cutoff_unmet(self) -> int | None:
+        """Nombre de titres (Radarr) ou d'épisodes (Sonarr) sous la qualité voulue par leur profil (Wanted › Cutoff
+        Unmet). None : le service ne répond pas à cette question."""
+        try:
+            r = self._req("GET", "/wanted/cutoff", params={"page": 1, "pageSize": 1})
+            return int(r["totalRecords"]) if isinstance(r, dict) and "totalRecords" in r else None
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return None
 
     def page(self, slug: str) -> str:
         """Adresse de la page d'un titre dans l'interface du service."""

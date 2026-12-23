@@ -130,6 +130,10 @@ def list_items(type: str = "", library: list[str] = Query([]), q: str = "", stat
     bare = f.model_copy(update={"tags": [], "notags": [], **{k: [] for k in FILE_KEYS}})
     sizes = _order_sizes(f.sort, by_id, fidx, idx)
     for it, s, matches, lib_ok, flags_ok, status_ok in _walk(by_id, bare, redo=redo, replaced=replaced, sizes=sizes):
+        # Les collections ont leur page (sous-menu de Médiathèque, maquette 8 du 23 décembre 2026) : la grille ne
+        # montre que les films et les séries ; type=BoxSet les liste encore (ancien lien, API).
+        if it["type"] == "BoxSet" and type != "BoxSet":
+            continue
         tag_ok = _tag_ok(it, f, idx, tags.NONE)
         fails = file_fails(it, f, fidx)
         base_ok, flags_ok = flags_ok, flags_ok and not fails
@@ -172,7 +176,7 @@ def list_items(type: str = "", library: list[str] = Query([]), q: str = "", stat
     page = out[offset: offset + limit]
     _season_badges(page, by_id)
     stats.page_extra(page, fidx, idx, config.load())
-    return {"total": len(out), "size": total_size, "items": page, **_libraries(by_id), "counts": counts, "lib_counts": lib_counts,
+    return {"total": len(out), "size": total_size, "items": page, **_libraries(by_id if type == "BoxSet" else {k: v for k, v in by_id.items() if v["type"] != "BoxSet"}), "counts": counts, "lib_counts": lib_counts,
             "lib_seasons": lib_seasons, "tag_counts": tag_counts, "new_days": NEW_DAYS,
             "file_counts": stats.file_counts(file_c) if fidx else {},
             "last_scan": db.meta_get("last_scan"),
@@ -366,7 +370,8 @@ def item_neighbors(item_id: str, type: str = "", library: list[str] = Query([]),
     # Comme la grille : sans les saisons (sauf type=Season), mais la saison ouverte depuis sa série y reste.
     seq = [it for it, _s, _m, lib_ok, flags_ok, status_ok in _walk(by_id, f, keep_id=item_id, tag_idx=idx, none=tags.NONE,
                                                                     file_idx=fidx, sizes=_order_sizes(sort, by_id, fidx, idx))
-           if lib_ok and flags_ok and status_ok and (it["type"] != "Season" or type == "Season" or it["id"] == item_id)]
+           if lib_ok and flags_ok and status_ok and (it["type"] != "Season" or type == "Season" or it["id"] == item_id)
+           and (it["type"] != "BoxSet" or type == "BoxSet" or it["id"] == item_id)]
     i = next(n for n, it in enumerate(seq) if it["id"] == item_id)
 
     def pack(j: int):

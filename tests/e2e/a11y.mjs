@@ -293,6 +293,18 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.press("#rq-in", "Enter");
     await page.waitForSelector("#rq-body .rq-t tbody tr");
     await audit(page, `${tag}, Rechercher, Trackers`);
+    // Collections (maquette 8) : la liste, une collection et ses titres, la fenêtre « Ajouter un titre » (sans écrire)
+    await page.goto(BASE + "/");
+    await menu("[data-tab=collections]");
+    await page.waitForSelector("#cl-body .cl-open");
+    await audit(page, `${tag}, Collections`);
+    await page.locator("#cl-body .cl-open").first().click();
+    await page.waitForSelector("#cl-body .cl-x");
+    await audit(page, `${tag}, Collection`);
+    await page.click("#cl-body .cl-acts .primary");
+    await page.waitForSelector("#ac-dlg[open] .cl-add label");
+    await audit(page, `${tag}, Collection, ajouter`);
+    await page.click("#ac-dlg-close");
     await page.goto(BASE + "/");
     await menu("[data-tab=health]");
     await page.waitForSelector("#hl-body .st-card");
@@ -304,6 +316,21 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
       await visible(page, `[data-go=${part}]`).click();
       await audit(page, `${tag}, Réglages ${part}`);
     }
+    // Genres (maquette 3) : doublons probables, la confirmation d'une fusion (sans écrire), « Fusionner dans… »
+    await page.goto(BASE + "/");
+    await menu("[data-tab=settings]");
+    await page.waitForTimeout(200);
+    await visible(page, "[data-go=set-genres]").click();
+    await page.waitForSelector("#gn-body .gn-c .primary");
+    await audit(page, `${tag}, Réglages, Genres`);
+    await page.locator("#gn-body .gn-c .primary").first().click();
+    await page.waitForSelector("#ac-dlg[open] .gn-ul");
+    await audit(page, `${tag}, Genres, fusion`);
+    await page.click("#ac-dlg-close");
+    await page.locator("#gn-body .gn-list button").first().click();
+    await page.waitForSelector("#ac-dlg[open] .gn-pick select");
+    await audit(page, `${tag}, Genres, fusionner dans`);
+    await page.click("#ac-dlg-close");
     // Connexions : « Ajouter un service » (liste, recherche), puis le bloc d'un nouveau Sonarr
     await page.goto(BASE + "/");
     await menu("[data-tab=settings]");

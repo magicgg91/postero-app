@@ -125,6 +125,7 @@ function setTab(tab) {
   if (tab === "history") guard(loadJournal)();
   if (tab === "activity") setAcSub(AC.sub);
   if (tab === "search") rqShow();
+  if (tab === "collections") guard(clShow)(null);
   if (tab === "health") guard(loadHealth)();
   if (tab === "settings") { openSub(wide.matches ? pcPart : null, false); guard(loadSettings)(); guard(loadAbout)(); }
   if (tab === "import") guard(loadImportInfo)();
@@ -2606,6 +2607,14 @@ function jgText(e) {
     }[e.action];
     if (T) return T();
   }
+  if (e.kind === "genres") {
+    const f = d.failed || [];
+    return { title: L`Genre **${d.src}** fusionné dans **${d.dst}**`, sub: [nt(d.count || 0, "{n} titre", "{n} titres"), f.length ? nt(f.length, "{n} erreur", "{n} erreurs") : ""].filter(Boolean).join(" · ") };
+  }
+  if (e.kind === "collections") {
+    const add = d.added || [], rm = d.removed || [];
+    return { title: L`Collection **${d.title}** modifiée`, sub: [add.length ? L`+ ${listOf(add, 3)}` : "", rm.length ? L`− ${listOf(rm, 3)}` : ""].filter(Boolean).join(" · ") };
+  }
   if (e.action === "restore_all") return { title: L("Affiches d'origine remises"), sub: [d.library || L("Toutes les médiathèques"), nt(d.count || 0, "{n} titre", "{n} titres")].join(" · ") };
   if (e.action === "delete_media") {
     const items = d.items || [], fail = d.failed || [];
@@ -3840,6 +3849,7 @@ function onSubOpen(id) {
   if (id === "set-about") renderAbout();
   if (id === "set-models") guard(renderModels)();
   if (id === "set-tags") guard(loadTags)();
+  if (id === "set-genres") guard(loadGenres)();
   if (id === "set-mcp") guard(loadMcp)();
   if (id === "set-news" && NEWS) {
     renderNews();
@@ -4356,8 +4366,9 @@ function homeTile({ label, n, text = "", detail = "", values = null, go, tone = 
     values && values.some((v) => v !== values[0]) ? spark(values) : "");
 }
 function renderMenuCounts(h) {
-  const total = (h.types.Movie || 0) + (h.types.Series || 0) + (h.types.BoxSet || 0);
+  const total = (h.types.Movie || 0) + (h.types.Series || 0);
   $('#nav [data-list="lib"] .n').textContent = total ? fmt(total) : "";
+  $('#nav [data-tab="collections"]').hidden = !h.types.BoxSet;
   // Tags : l'entrée n'apparaît qu'avec Radarr ou Sonarr ; le nombre est celui des titres sans aucun tag.
 }
 async function refreshMenuCounts() { renderMenuCounts(await api("/api/home")); }
@@ -4409,7 +4420,7 @@ function homeTiles() {
     series: { kind: "num", label: L("Séries"), render: () => homeTile({ label: L("Séries"), n: h.types.Series, detail: nt(h.types.Season, "{n} saison", "{n} saisons"),
       values: h.added.Series.spark, go: () => goList("", "all", false, { type: "Series" }) }) },
     boxsets: { kind: "num", label: L("Collections"), zero: !h.types.BoxSet, render: () => homeTile({ label: L("Collections"), n: h.types.BoxSet,
-      go: () => goList("", "all", false, { type: "BoxSet" }) }) },
+      go: () => setTab("collections") }) },
     new: { kind: "num", label: L("Nouveaux"), zero: !h.new, render: () => homeTile({ label: L("Nouveaux"), n: h.new,
       detail: nt(h.new_days, "ajoutés depuis {n} jour", "ajoutés depuis {n} jours"), go: () => goList("", "all", false, { new: true }) }) },
     size: { kind: "num", label: L("Taille totale"), render: () => homeTile({ label: L("Taille totale"), n: 0, text: size(h.size.size),
@@ -6818,6 +6829,168 @@ const rqAge = (a) => a == null ? "—" : a < 1 ? L("aujourd'hui") : a < 365 ? L`
 function rqPress(box, v) {
   box.querySelectorAll("button[data-v]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
 }
+// --- Collections (maquette 8 validée le 23 décembre 2026) ---------------------------------------------------------
+// Sous-menu de Médiathèque : la liste des collections, puis une collection avec ses titres par année (comme Emby ou
+// Seerr), « × » pour en retirer un, « Ajouter un titre ». Chaque changement passe par l'API du serveur, la liste d'avant
+// est gardée au Journal, d'où « Annuler ». Avec TMDB, les films de la saga qui manquent, à demander par Seerr.
+const CL = { cur: null };
+async function clShow(id) {
+  CL.cur = id;
+  const body = $("#cl-body");
+  body.setAttribute("aria-busy", "true");
+  try { if (id) await clOne(id); else await clList(); } finally { body.removeAttribute("aria-busy"); }
+}
+function clPoster(src, letter, extra = null) {
+  return el("span", { class: "cl-p" }, el("span", { class: "cl-l", "aria-hidden": "true" }, (letter || "?").charAt(0).toUpperCase()),
+    src ? el("img", { src, alt: "", loading: "lazy", onerror: (e) => e.currentTarget.remove() }) : "", extra || "");
+}
+const kindYear = (it) => [KIND[it.type] ? KIND[it.type][0].toUpperCase() + KIND[it.type].slice(1) : "", it.year].filter(Boolean).join(" · ");
+const clKinds = (k) => k.length === 2 ? L("Films et séries") : k[0] === "Series" ? L("Séries") : k[0] === "Movie" ? L("Films") : "";
+async function clList() {
+  const d = await api("/api/collections");
+  $("#cl-body").replaceChildren(
+    el("div", { class: "home-head cl-h" }, el("div", {}, el("h2", {}, L("Collections"), " ", el("span", { class: "n" }, fmt(d.total))),
+      el("p", { class: "muted" }, L`Films et séries rassemblés, comme dans ${SRV}`))),
+    d.items.length ? el("div", { class: "cl-grid" }, ...d.items.map((c) => el("div", { class: "cl-t" },
+      el("button", { type: "button", class: "cl-open", onclick: () => guard(clShow)(c.id) },
+        clPoster(`/api/emby-image/${c.id}?w=300`, c.title, c.count != null ? el("span", { class: "cl-n" }, fmt(c.count)) : ""), el("b", {}, c.title)),
+      el("small", {}, c.count == null ? L`${SRV} ne répond pas` : clKinds(c.kinds) || L("Vide")))))
+      : el("p", { class: "muted" }, L("Aucune collection.")));
+}
+async function clOne(id) {
+  const d = await api(`/api/collections/${encodeURIComponent(id)}`);
+  const soon = d.missing.filter((m) => !m.released).length, lack = d.missing.length - soon;
+  const sub = [nt(d.items.length, "{n} titre dans la médiathèque", "{n} titres dans la médiathèque"),
+    lack ? nt(lack, "{n} manquant", "{n} manquants") : "", soon ? L`${soon} à venir` : ""].filter(Boolean).join(" · ");
+  const remove = (it) => guard(async () => {
+    await api(`/api/collections/${encodeURIComponent(id)}/items`, { json: { remove: [it.id] } });
+    toast(L`${it.title} retiré de ${d.title} · Annuler dans le Journal`, true);
+    await clOne(id);
+    /** @type {HTMLElement | null} */ ($("#cl-body .cl-acts button"))?.focus();
+  });
+  const ask = (m, b) => guard(async () => {
+    b.disabled = true;
+    await api("/api/discover/request", { json: { kind: "movie", tmdb: m.tmdb, seasons: null, title: m.title } }).finally(() => (b.disabled = false));
+    b.replaceWith(L("demandé"));
+    toast(L`${m.title} demandé : Seerr le transmet à Radarr`, true);
+  });
+  $("#cl-body").replaceChildren(
+    el("div", { class: "cl-hero" }, el("span", { class: "cl-bg", style: `background-image:url(/api/emby-image/${encodeURIComponent(id)}?w=400)` }),
+      el("div", { class: "cl-in" }, clPoster(`/api/emby-image/${encodeURIComponent(id)}?w=300`, d.title),
+        el("div", {},
+          el("button", { type: "button", class: "cl-back", onclick: () => guard(clShow)(null) }, "‹ " + L("Collections")),
+          el("h2", {}, d.title), el("p", {}, sub),
+          el("div", { class: "cl-acts" },
+            d.editable ? el("button", { type: "button", class: "primary", onclick: () => guard(clAdd)(d) }, L("Ajouter un titre")) : "",
+            el("button", { type: "button", onclick: () => openMedia(id) }, L("Changer l'affiche")))))),
+    el("div", { class: "cl-grid" },
+      ...d.items.map((it) => el("div", { class: "cl-t" },
+        el("button", { type: "button", class: "cl-open", onclick: () => openMedia(it.id) }, clPoster(`/api/emby-image/${it.id}?w=300`, it.title), el("b", {}, it.title)),
+        el("small", {}, kindYear(it)),
+        d.editable ? el("button", { type: "button", class: "cl-x", "aria-label": L`Retirer ${it.title} de la collection`, title: L`Retirer ${it.title} de la collection`,
+          onclick: remove(it) }, "×") : "")),
+      ...d.missing.map((m) => {
+        const b = el("button", { type: "button", class: "link", "aria-label": L`Demander ${m.title}` }, L("Demander"));
+        b.addEventListener("click", ask(m, b));
+        return el("div", { class: "cl-t miss" },
+          clPoster(m.poster, m.title, el("span", { class: "cl-st" }, m.released ? L("Manquant") : L("Pas encore sorti"))), el("b", {}, m.title),
+          el("small", {}, m.year ? String(m.year) : "", d.seerr ? [m.year ? " · " : "", b] : ""));
+      })),
+    !d.items.length && !d.missing.length ? el("p", { class: "muted" }, L("Aucun titre dans cette collection.")) : "");
+}
+async function clAdd(d) {
+  const inp = el("input", { type: "search", autocomplete: "off", placeholder: L("Titre d'un film ou d'une série"), "aria-label": L("Titre d'un film ou d'une série") });
+  const list = el("div", { class: "cl-add" }), picked = new Set(), go = el("button", { type: "button", class: "primary" });
+  const label = () => { go.textContent = picked.size ? nt(picked.size, "Ajouter {n} titre", "Ajouter {n} titres") : L("Ajouter"); go.disabled = !picked.size; };
+  let seq = 0, timer;
+  const load = async () => {
+    const n = ++seq, r = await api(`/api/collections/${encodeURIComponent(d.id)}/candidates?q=${encodeURIComponent(inp.value.trim())}`);
+    if (n !== seq) return;
+    list.replaceChildren(...r.items.map((it) => el("label", {},
+      el("input", { type: "checkbox", checked: picked.has(it.id), onchange: (e) => { if (e.currentTarget.checked) picked.add(it.id); else picked.delete(it.id); label(); } }),
+      el("img", { src: `/api/emby-image/${it.id}?w=80`, alt: "", loading: "lazy", onerror: (e) => e.currentTarget.remove() }),
+      el("span", {}, el("b", {}, it.title), el("small", { class: "muted" }, kindYear(it))))),
+    r.items.length ? "" : el("p", { class: "muted" }, L("Aucun titre.")));
+  };
+  inp.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(guard(load), 250); });
+  go.addEventListener("click", guard(async () => {
+    go.disabled = true;
+    const n = picked.size;
+    try { await api(`/api/collections/${encodeURIComponent(d.id)}/items`, { json: { add: [...picked] } }); } finally { label(); }
+    acClose();
+    toast(nt(n, "{n} titre ajouté · Annuler dans le Journal", "{n} titres ajoutés · Annuler dans le Journal"), true);
+    await clOne(d.id);
+  }));
+  label();
+  acOpen(L`Ajouter à « ${d.title} »`, L`Titres de la médiathèque · le changement est écrit dans ${SRV}, gardé au Journal, annulable`,
+    [el("label", { class: "search cl-q" }, strokeIcon("m20 20-3.5-3.5", [11, 11, 7]), inp), list],
+    [el("button", { type: "button", onclick: acClose }, L("Annuler")), go]);
+  await load();
+  inp.focus();
+}
+
+// --- Réglages › Genres (maquette 3 validée le 23 décembre 2026) -----------------------------------------------------
+// Doublons probables (anglais et français, ou écrits autrement) : « Fusionner », « Ignorer », « Tout fusionner ».
+// Tous les genres : « Fusionner dans… ». Chaque fusion est confirmée, écrite par l'API du serveur, annulable au Journal.
+async function loadGenres() {
+  const d = await api("/api/genres"), body = $("#gn-body");
+  $("#gn-sub").textContent = L`Genres de vos titres dans ${SRV}` + " · " + nt(d.genres.length, "{n} genre", "{n} genres") + " · " + nt(d.titles, "{n} titre", "{n} titres");
+  const num = (n) => el("span", { class: "gn-n" }, fmt(n));
+  const pair = (p) => [el("span", { class: "gn-g" }, p.src), num(p.src_n), el("span", { class: "gn-ar", "aria-label": L("dans") }, "→"), el("span", { class: "gn-g" }, p.dst), num(p.dst_n)];
+  body.replaceChildren(
+    d.pairs.length ? el("section", { class: "gn-c", "aria-labelledby": "gn-h1" }, el("h4", { id: "gn-h1" }, L("Doublons probables")),
+      el("p", { class: "muted" }, L`Même genre en anglais et en français, ou écrit autrement. La fusion remplace le premier par le second sur tous les titres et le verrouille dans ${SRV} : une actualisation des métadonnées ne le remet pas.`),
+      ...d.pairs.map((p) => el("div", { class: "gn-row" }, ...pair(p), el("span", { class: "gn-sp" }),
+        el("button", { type: "button", class: "small primary", "aria-label": L`Fusionner ${p.src} dans ${p.dst}`, onclick: () => gnConfirm([p]) }, L("Fusionner")),
+        el("button", { type: "button", class: "small", "aria-label": L`Ignorer ${p.src} et ${p.dst}`, onclick: guard(async () => {
+          await api("/api/genres/ignore", { json: { src: p.src, dst: p.dst } }); await loadGenres(); }) }, L("Ignorer")))),
+      d.pairs.length > 1 ? el("div", { class: "gn-row gn-all" }, el("span", { class: "gn-sp" }),
+        el("button", { type: "button", class: "small primary", onclick: () => gnConfirm(d.pairs) }, L`Tout fusionner (${d.pairs.length})`)) : "") : "",
+    el("section", { class: "gn-c", "aria-labelledby": "gn-h2" }, el("h4", { id: "gn-h2" }, L("Tous les genres")),
+      d.genres.length ? el("div", { class: "gn-list" }, ...d.genres.map((g) => el("div", { class: "gn-row" },
+        el("span", { class: "gn-g" }, g.name), g.dup ? el("span", { class: "gn-dup" }, L("doublon")) : "", el("span", { class: "gn-sp" }), num(g.count),
+        el("button", { type: "button", class: "small", "aria-label": `${L("Fusionner dans…")} ${g.name}`, onclick: () => gnPick(g, d.genres) }, L("Fusionner dans…")))))
+        : el("p", { class: "muted" }, L("Aucun genre : lancez un scan."))));
+}
+// « Fusionner dans… » : le genre cible au choix, puis la même confirmation.
+function gnPick(g, all) {
+  const sel = el("select", { "aria-label": L("Genre cible") }, ...all.filter((x) => x.name !== g.name).map((x) => el("option", { value: x.name }, `${x.name} (${fmt(x.count)})`)));
+  const go = el("button", { type: "button", class: "primary" }, L("Suivant"));
+  go.addEventListener("click", () => {
+    const dst = all.find((x) => x.name === sel.value);
+    if (dst) gnConfirm([{ src: g.name, src_n: g.count, dst: dst.name, dst_n: dst.count }]);
+  });
+  acOpen(L`Fusionner « ${g.name} » dans…`, nt(g.count, "{n} titre", "{n} titres"), [el("label", { class: "gn-pick" }, L("Genre cible"), sel)],
+    [el("button", { type: "button", onclick: acClose }, L("Annuler")), go]);
+  sel.focus();
+}
+function gnConfirm(pairs) {
+  const one = pairs.length === 1, n = pairs.reduce((a, p) => a + p.src_n, 0);
+  const go = el("button", { type: "button", class: "primary" }, L("Fusionner"));
+  go.addEventListener("click", guard(async () => {
+    go.disabled = true;
+    let done = 0, failed = 0;
+    try {
+      for (const p of pairs) {
+        go.textContent = pairs.length > 1 ? L`Fusion de ${p.src}…` : L("Fusion…");
+        const r = await api("/api/genres/merge", { json: { src: p.src, dst: p.dst } });
+        done += r.changed; failed += r.failed.length;
+      }
+    } finally { go.disabled = false; }
+    acClose();
+    toast(nt(done, "{n} titre modifié · Annuler dans le Journal", "{n} titres modifiés · Annuler dans le Journal") + (failed ? " · " + nt(failed, "{n} erreur", "{n} erreurs") : ""), !failed);
+    await loadGenres();
+  }));
+  acOpen(one ? L`Fusionner « ${pairs[0].src} » dans « ${pairs[0].dst} » ?` : nt(pairs.length, "Fusionner {n} genre ?", "Fusionner {n} genres ?"),
+    nt(n, "{n} titre modifié dans {srv}", "{n} titres modifiés dans {srv}").replace("{srv}", SRV),
+    [one ? "" : el("ul", { class: "gn-ul" }, ...pairs.map((p) => el("li", {}, `${p.src} → ${p.dst}`))),
+      el("ul", { class: "gn-ul" },
+        el("li", {}, one ? L`« ${pairs[0].src} » est retiré et « ${pairs[0].dst} » ajouté là où il manque.` : L("Chaque premier genre est retiré et le second ajouté là où il manque.")),
+        el("li", {}, L("Les genres de chaque titre sont sauvegardés avant l'écriture : « Annuler » dans le Journal les remet tels quels.")),
+        el("li", {}, L`Les genres sont verrouillés dans ${SRV} : une actualisation des métadonnées ne les change plus.`))],
+    [el("button", { type: "button", onclick: acClose }, L("Annuler")), go]);
+}
+
 function rqShow() {
   const s = acSvcs(), on = { titles: s.seerr, trackers: s.prowlarr };
   if (!on[RQ.tab]) RQ.tab = on.titles ? "titles" : "trackers";

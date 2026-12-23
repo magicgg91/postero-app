@@ -147,7 +147,11 @@ def _titles(cfg: dict) -> list[dict]:
             tech = {k: analysis.dominant(t.get(k) for t in techs) for k in ("res", "vcodec", "acodec", "hdr")}
             tech["langs"] = analysis.dominant(analysis.langs_simple(t.get("langs")) for t in techs)
             size, nfiles = sum(f["size"] or 0 for f in files.get(it["id"], [])), len(files.get(it["id"], []))
+            rates = [t["bitrate"] for t in techs if t.get("bitrate")]
+            kbps = round(sum(rates) / len(rates) / 1000) if rates else None
+            frsub = any("fr" in analysis.lang_codes(t.get("subs")) for t in techs)
         else:
+            kbps = frsub = None
             raw = json.loads(it.get("tech") or "{}") if it.get("tech") else {}
             tech = {**raw, "langs": analysis.langs_simple(raw.get("langs"))} if raw else {}
             size, nfiles = (a["size"] or None) if a else None, None
@@ -164,7 +168,8 @@ def _titles(cfg: dict) -> list[dict]:
                     "genre": sorted(set((it.get("genres") or "").split("|")) - {""}),
                     "platforms": [k for k in streaming.PLATFORMS if k in found], "offers_read": names is not None,
                     "name": it.get("name") or "", "year": it.get("year"), "tags": a["tags"] if a else [],
-                    "service": a["service"] if a else None,
+                    "service": a["service"] if a else None, "arr": [a["service"], a["arr_id"]] if a else None,
+                    "added": (it.get("added") or "")[:7], "kbps": kbps, "frsub": frsub,
                     "score": sc["score"] if sc else None, "level": str(sc["level"]) if sc else "none",
                     "reco": sorted({r["type"] for r in sc["recs"]}) if sc else [],
                     "quality": sc})
@@ -203,6 +208,8 @@ def _file_index(by_id: dict) -> dict[str, dict]:
             t["version"] = analysis.dominant(analysis.langs_simple(x.get("langs")) for x in techs)
             t["lang"] = set().union(*(analysis.lang_codes(x.get("langs")) for x in techs))
             t["sub"] = set().union(*(analysis.lang_codes(x.get("subs")) for x in techs)) or {"none"}
+            if "fr" not in t["sub"]:
+                t["sub"].add("nofr")  # « Sans français » : la carte Sous-titres français des Statistiques y mène
             t["atmos"] = any(x.get("atmos") for x in techs)
             t["files"] = [(f["tech"].get("res"), f["tech"].get("vcodec"), f["size"] or 0)
                           for f in files.get(it["id"], []) if f["tech"] and "error" not in f["tech"]]
@@ -402,7 +409,56 @@ def overview(kind: str = "all", by: str = "size", filters: dict | None = None) -
             "plat_keys": {v[0]: k for k, v in streaming.PLATFORMS.items()},
             "analysis": analysis.status(), "analysis_enabled": bool(config.load().get("analysis_enabled")),
             "history": db.history_points(), "libraries": db.meta_get("libraries") or [],
-            "tags": tag_bars(_filtered(rows, flt, "tag"), by)}
+            "tags": tag_bars(_filtered(rows, flt, "tag"), by), "more": more(sel)}
+
+
+def _months(n: int = 12) -> list[str]:
+    y, m = time.localtime().tm_year, time.localtime().tm_mon
+    out = []
+    for _ in range(n):
+        out.append(f"{y:04d}-{m:02d}")
+        y, m = (y - 1, 12) if m == 1 else (y, m - 1)
+    return out[::-1]
+
+
+def more(rows: list[dict]) -> dict:
+    """Cartes de la maquette 7 (validée le 23 décembre 2026), pour les titres retenus (type, filtres) : séries
+    complètes, incomplètes ou partielles (Sonarr), profil de qualité atteint (Radarr, Sonarr), ajouts par mois, plus
+    gros titres, débit moyen par résolution (films analysés), sous-titres français des titres en VO."""
+    health = db.meta_get("arr_health") or {}
+
+    def h(r):
+        return ((health.get(r["arr"][0]) or {}).get("items") or {}).get(str(r["arr"][1])) if r.get("arr") else None
+
+    series = Counter()
+    for r in rows:
+        x = h(r) if r["type"] == "Series" else None
+        if x and "aired" in x:
+            series["gone" if x["gone"] else "full" if x["have"] >= x["aired"] else "some"] += 1
+    films = Counter()
+    for r in rows:
+        x = h(r) if r["type"] == "Movie" else None
+        if x and x.get("file"):
+            films["below" if x.get("cutoff") else "met"] += 1
+    # Épisodes : Sonarr ne dit « sous la qualité voulue » que pour toute l'instance (Wanted › Cutoff Unmet)
+    have = sum(int(x.get("have") or 0) for sv in health.values() for x in (sv.get("items") or {}).values() if x and "have" in x)
+    unmet = [sv["cutoff"] for sv in health.values() if sv.get("cutoff") is not None
+             and any(x and "have" in x for x in (sv.get("items") or {}).values())]
+    episodes = {"met": max(0, have - sum(unmet)), "below": sum(unmet)} if unmet else None
+    months = _months()
+    added = Counter(r["added"] for r in rows if r.get("added") in months)
+    biggest = sorted((r for r in rows if r["size"]), key=lambda r: -r["size"])[:8]
+    rate: dict[str, list[int]] = {}
+    for r in rows:
+        if r["type"] == "Movie" and r.get("kbps") and r.get("res"):
+            rate.setdefault(r["res"], []).append(r["kbps"])
+    vo = [r for r in rows if r.get("langs") == "VO" and r.get("frsub") is not None]
+    return {"series": dict(series) if series else None,
+            "profile": {"films": dict(films) if films else None, "episodes": episodes} if films or episodes else None,
+            "added": [{"month": m, "n": added.get(m, 0)} for m in months] if added else None,
+            "biggest": [{"id": r["id"], "name": r["name"], "year": r["year"], "size": r["size"]} for r in biggest],
+            "bitrate": [{"res": k, "kbps": round(sum(rate[k]) / len(rate[k])), "n": len(rate[k])} for k in ORDER["res"] if k in rate],
+            "frsub": {"with": sum(1 for r in vo if r["frsub"]), "without": sum(1 for r in vo if not r["frsub"])} if vo else None}
 
 
 def tag_bars(rows: list[dict], by: str) -> dict | None:

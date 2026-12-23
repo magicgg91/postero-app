@@ -183,6 +183,20 @@ class Plex:
                        "ProviderIds": _ids(c), "ImageTags": {"Primary": c["thumb"]} if c.get("thumb") else {},
                        "DateCreated": _date(c.get("addedAt"))}
 
+    def children(self, parent_id: str) -> list[str]:
+        """Titres d'une collection de Plex (lecture seule : l'ajout et le retrait passent par Plex)."""
+        mc = self._mc(f"/library/collections/{parent_id}/children")
+        return [str(m["ratingKey"]) for m in mc.get("Metadata") or [] if m.get("type") in ("movie", "show")]
+
+    def item_full(self, item_id: str) -> dict:
+        raise UserError(tr("Plex : modifiez les genres dans Plex"))
+
+    def update_item(self, item_id: str, dto: dict) -> None:
+        raise UserError(tr("Plex : modifiez les genres dans Plex"))
+
+    def collection_edit(self, cid: str, ids: list[str], add: bool) -> None:
+        raise UserError(tr("Plex : ajoutez ou retirez les titres d'une collection dans Plex"))
+
     def _movie(self, m: dict) -> dict:
         return {"Id": str(m["ratingKey"]), "Type": "Movie", "Name": m.get("title") or "", "OriginalTitle": m.get("originalTitle") or "",
                 "ProductionYear": m.get("year"), "Path": _file(m), "ProviderIds": _ids(m),

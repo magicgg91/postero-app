@@ -190,6 +190,12 @@ def set_quality(item_id: str, quality: str, qdone: str) -> None:
         c.execute("UPDATE items SET quality=?, qdone=? WHERE id=?", (quality, qdone, item_id))
 
 
+def set_genres(item_id: str, genres: list[str]) -> None:
+    """Genres d'un titre après une fusion (Réglages › Genres) : à jour sans attendre le scan suivant."""
+    with conn() as c:
+        c.execute("UPDATE items SET genres=? WHERE id=?", ("|".join(genres), item_id))
+
+
 def set_has_primary(item_id: str, value: int) -> None:
     with conn() as c:
         c.execute("UPDATE items SET has_primary=? WHERE id=?", (int(bool(value)), item_id))

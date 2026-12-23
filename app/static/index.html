@@ -36,6 +36,8 @@
     <button type="button" data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"></path></svg><span class="lbl">Accueil</span></button>
     <button type="button" data-list="lib"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"></rect><rect x="14" y="3" width="7" height="9" rx="1"></rect><rect x="3" y="15" width="7" height="6" rx="1"></rect><rect x="14" y="15" width="7" height="6" rx="1"></rect></svg><span class="lbl">Médiathèque</span><span class="n"></span></button>
     <div id="nav-saved" class="nav-saved" hidden></div>
+    <!-- Collections (maquette 8 du 23 décembre 2026) : sous-menu de Médiathèque, montré dès qu'il y a une collection. -->
+    <button type="button" data-tab="collections" class="nav-sub" hidden><span class="lbl">Collections</span></button>
     <button type="button" data-tab="posters"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"></rect><path d="M5 16l4-4 3 3 3-3 4 4"></path><circle cx="10" cy="7.5" r="1.5"></circle></svg><span class="lbl">Affiches</span></button>
     <!-- Rechercher (maquette 2 du 23 décembre 2026) : montrée dès que Seerr ou Prowlarr est branché. -->
     <button type="button" data-tab="search" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><span class="lbl">Rechercher</span></button>
@@ -106,6 +108,7 @@
 
   <!-- Activité (maquettes queue et cal du 22 décembre 2026) : file de téléchargement, calendrier, manquants, demandes. -->
   <!-- Rechercher : Titres (TMDB, « Demander » par Seerr, puis Radarr ou Sonarr) et Trackers (Prowlarr, client par défaut). -->
+  <section id="tab-collections" hidden><div id="cl-body"></div></section>
   <section id="tab-search" hidden>
     <div class="home-head"><div><h2>Rechercher</h2><p id="rq-sub" class="muted"></p></div></div>
     <div id="rq-tabs" class="seg rq-tabs" role="group" aria-label="Rechercher">
@@ -375,6 +378,7 @@
         <button type="button" data-go="set-score"><span class="sm-ic" style="background:#16a34a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path></svg></span><span class="sm-tx"><b>Score de qualité</b><i id="sum-score"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-stream"><span class="sm-ic" style="background:#6366f1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"></circle><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"></path></svg></span><span class="sm-tx"><b>Streaming</b><i id="sum-stream"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-tags"><span class="sm-ic" style="background:#d97706"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path><circle cx="7.5" cy="7.5" r="1.5"></circle></svg></span><span class="sm-tx"><b>Tags</b></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <button type="button" data-go="set-genres"><span class="sm-ic" style="background:#7c3aed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h6"></path><path d="m16 15 3 3-3 3"></path></svg></span><span class="sm-tx"><b>Genres</b></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-delete"><span class="sm-ic" style="background:#dc2626"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg></span><span class="sm-tx"><b>Suppression</b><i id="sum-delete"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-files"><span class="sm-ic" style="background:#f59e0b"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg></span><span class="sm-tx"><b>Fichiers et chemins</b><i id="sum-files"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-write"><span class="sm-ic" style="background:#ef4444"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path><path d="M13 7l4 4"></path></svg></span><span class="sm-tx"><b>Écriture</b><i id="sum-write"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
@@ -397,6 +401,7 @@
         <button type="button" data-go="set-score">Score de qualité</button>
         <button type="button" data-go="set-stream">Streaming</button>
         <button type="button" data-go="set-tags">Tags</button>
+        <button type="button" data-go="set-genres">Genres</button>
         <button type="button" data-go="set-delete">Suppression</button>
         <button type="button" data-go="set-files">Fichiers et chemins</button>
         <button type="button" data-go="set-write">Écriture</button>
@@ -604,6 +609,13 @@
       <!-- Tags de Radarr et Sonarr (22 décembre 2026 : la page Tags quitte le menu). Poser ou retirer un tag : Médiathèque
            (sélection) ou fiche d'un titre, un nom nouveau crée le tag ; ici, renommer et supprimer pour tous les titres.
            Relus à chaque scan ; « Relire » force. -->
+      <!-- Genres (maquette 3 du 23 décembre 2026) : doublons probables, fusion d'un genre dans un autre par l'API du serveur,
+           genres verrouillés, sauvegarde au Journal (Annuler). -->
+      <section class="set-card" id="set-genres">
+        <h3>Genres</h3>
+        <p id="gn-sub" class="muted set-desc"></p>
+        <div id="gn-body" class="gn-body"></div>
+      </section>
       <section class="set-card" id="set-tags">
         <h3>Tags</h3>
         <div class="tags-head"><p id="tags-sub" class="muted"></p><button type="button" id="tags-sync">Relire</button></div>

@@ -45,6 +45,10 @@ class Tmdb:
         """Nom et année d'un numéro TMDB (film, série ou saga), en français."""
         return brief(self._get(f"/{kind}/{int(tmdb_id)}", language="fr-FR"))
 
+    def collection_parts(self, tmdb_id: int) -> list[dict]:
+        """Films d'une saga TMDB (page Collections : ceux qui manquent à la médiathèque)."""
+        return self._get(f"/collection/{int(tmdb_id)}", language="fr-FR").get("parts") or []
+
     def images(self, kind: str, tmdb_id: int, season: int | None = None, languages: str = "null,fr,en") -> dict:
         """Réponse brute de TMDB : affiches, et logos pour un film ou une série (pas pour une saison).
         kind « collection » : affiches d'une saga TMDB (collection Emby)."""

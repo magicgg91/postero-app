@@ -14,6 +14,8 @@ MOVIES = [{"Id": str(100 + i), "Type": "Movie", "Name": n, "ProductionYear": 199
            "DateCreated": f"2026-{1 + i % 12:02d}-{1 + i % 27:02d}T10:00:00Z", "ImageTags": {"Primary": "t"} if i % 7 else {},
            "ProviderIds": {"Tmdb": str(1000 + i)}}
           for i, n in enumerate(NAMES)]
+for i, m in enumerate(MOVIES):  # genres en double, anglais et français (Réglages › Genres)
+    m["Genres"] = [["Drama", "Thriller"], ["Drame"], ["Science Fiction", "Action"], ["Science-Fiction"], ["Comédie"]][i % 5]
 MOVIES[0]["MediaStreams"] = [{"Type": "Video", "Width": 3840, "Height": 2160, "VideoRange": "HDR", "DisplayTitle": "4K HDR"}]
 SHOWS = []
 for i, n in enumerate(["Andor", "Dark", "Severance"]):
@@ -27,6 +29,7 @@ BOXSETS = [{"Id": "900", "Type": "BoxSet", "Name": "Alien Collection", "Path": "
             "ImageTags": {}}]
 LIBS = [("L1", "Films", "movies"), ("L2", "Séries", "tvshows"), ("L9", "Collections", "boxsets")]
 ROWS = {"L1": MOVIES, "L2": SHOWS, "L9": BOXSETS}
+COLL = {"900": [MOVIES[1]["Id"], MOVIES[2]["Id"]]}  # titres de la collection (page Collections)
 
 
 @app.get("/emby/System/Info")
@@ -41,8 +44,37 @@ def libraries():
 
 @app.get("/emby/Items")
 def items(ParentId: str = "", IncludeItemTypes: str = "", StartIndex: int = 0, Limit: int = 1000):
-    rows = ROWS.get(ParentId) or (BOXSETS if IncludeItemTypes == "BoxSet" else [])
+    every = {r["Id"]: r for r in MOVIES + SHOWS}
+    rows = [every[i] for i in COLL[ParentId]] if ParentId in COLL else ROWS.get(ParentId) or (BOXSETS if IncludeItemTypes == "BoxSet" else [])
     return {"Items": rows[StartIndex:StartIndex + Limit], "TotalRecordCount": len(rows)}
+
+
+@app.get("/emby/Users")
+def users():
+    return [{"Id": "u1", "Name": "admin", "Policy": {"IsAdministrator": True}}]
+
+
+@app.get("/emby/Users/{uid}/Items/{iid}")
+def item_full(uid: str, iid: str):
+    return next(r for r in MOVIES + SHOWS if r["Id"] == iid)
+
+
+@app.post("/emby/Items/{iid}", status_code=204)
+async def item_update(iid: str, request: Request):  # fiche enregistrée (Réglages › Genres)
+    dto = await request.json()
+    row = next(r for r in MOVIES + SHOWS if r["Id"] == iid)
+    row["Genres"], row["LockedFields"] = dto.get("Genres") or [], dto.get("LockedFields") or []
+    return Response(status_code=204)
+
+
+@app.api_route("/emby/Collections/{cid}/Items", methods=["POST", "DELETE"])
+def collection_items(cid: str, Ids: str, request: Request):
+    ids, cur = Ids.split(","), COLL.setdefault(cid, [])
+    if request.method == "POST":
+        cur.extend(i for i in ids if i not in cur)
+    else:
+        cur[:] = [i for i in cur if i not in ids]
+    return Response(status_code=204)
 
 
 @app.get("/emby/Items/{iid}/Images/Primary")
