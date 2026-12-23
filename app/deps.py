@@ -152,7 +152,7 @@ def _has_data() -> bool:
     """Installation déjà utilisée (titres scannés, affiches posées ou réglages enregistrés) ?"""
     with db.conn() as c:
         used = c.execute("SELECT EXISTS(SELECT 1 FROM items) OR EXISTS(SELECT 1 FROM history)").fetchone()[0]
-    return bool(used) or db.meta_get("libraries") is not None or (config.DATA_DIR / "settings.json").exists()
+    return bool(used) or db.meta_get("libraries") is not None or config.stored() is not None
 
 
 def make_fanart(cfg: dict | None = None) -> fanart.Fanart:

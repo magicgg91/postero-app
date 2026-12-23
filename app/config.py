@@ -1,7 +1,10 @@
-"""Réglages persistés dans DATA_DIR/settings.json (les variables d'environnement servent de valeurs par défaut)."""
+"""Réglages persistés dans la base SQLite (DATA_DIR/app.db, table settings ; les variables d'environnement servent
+de valeurs par défaut). Choix de Guillaume du 22 décembre 2026 : pas d'autres fichiers que les affiches, le compose et
+la base. L'ancien DATA_DIR/settings.json est repris en base au premier chargement, puis supprimé."""
 import json
 import os
 import re
+import sqlite3
 import threading
 from pathlib import Path
 
@@ -9,7 +12,59 @@ DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 TMDB_LANGUAGES = "null,fr,en"  # sans texte d'abord, puis français, puis anglais
 OLD_TMDB_LANGUAGES = "fr,en,null"  # ancienne valeur par défaut (l'ordre ne comptait pas alors)
 SECRET_KEYS = ("emby_key", "tmdb_key", "tpdb_cookie", "fanart_key", "notify_url", "radarr_key", "sonarr_key", "seerr_key")
-_lock = threading.Lock()
+_lock = threading.RLock()
+OLD_FILE = "settings.json"  # ancien emplacement des réglages, avant la base
+
+
+def _db() -> sqlite3.Connection:
+    """Connexion à la base pour les réglages seulement (db.py importe config : pas l'inverse)."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(DATA_DIR / "app.db", timeout=15)
+    c.execute("CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT)")
+    return c
+
+
+def _protect() -> None:
+    """La base garde les clés des services : lisible par le seul compte de Postero (comme l'ancien fichier)."""
+    for name in ("app.db", "app.db-wal", "app.db-shm"):
+        try:
+            os.chmod(DATA_DIR / name, 0o600)
+        except OSError:
+            pass
+
+
+def stored() -> dict | None:
+    """Réglages enregistrés (sans les valeurs par défaut), ou None si rien n'a jamais été enregistré. Reprend
+    l'ancien settings.json la première fois, puis le supprime."""
+    with _lock:
+        c = _db()
+        try:
+            row = c.execute("SELECT data FROM settings WHERE id = 1").fetchone()
+            if row is not None:
+                try:
+                    data = json.loads(row[0])
+                except ValueError:
+                    data = {}
+                return data if isinstance(data, dict) else {}
+            old = DATA_DIR / OLD_FILE
+            if not old.exists():
+                return None
+            try:
+                data = json.loads(old.read_text("utf-8"))
+            except (OSError, ValueError):
+                data = {}
+            data = data if isinstance(data, dict) else {}
+            with c:
+                c.execute("INSERT OR REPLACE INTO settings VALUES(1, ?)", (json.dumps(data, ensure_ascii=False),))
+            _protect()
+            for name in (OLD_FILE, OLD_FILE + ".tmp"):
+                try:
+                    (DATA_DIR / name).unlink()
+                except OSError:
+                    pass
+            return data
+        finally:
+            c.close()
 
 
 # Serveurs multimédias pris en charge (Réglages > Serveur), dans l'ordre des boutons : nom affiché et forme
@@ -100,10 +155,11 @@ def defaults() -> dict:
         # Seerr : seconde source de la dispo en streaming, après TMDB (Réglages › Connexions)
         "seerr_url": os.environ.get("SEERR_URL", ""),
         "seerr_key": os.environ.get("SEERR_API_KEY", ""),
-        # « Place récupérable » (page Streaming) : titres dispo sur un abonnement ou portant un tag inclus, sauf ceux
-        # qui portent un tag exclu
-        "recoverable_include": ["delete"],
-        "recoverable_exclude": ["keep"],
+        # Suppression de médias (Réglages › Suppression, choix de Guillaume du 22 décembre 2026) : un titre qui porte
+        # un tag protégé n'est jamais supprimé, ni compté dans la place récupérable (mes plateformes, sans tag protégé) ; seules les instances cochées suppriment (« radarr », « sonarr-2 »,
+        # « seerr ») : aucune par défaut.
+        "protected_tags": ["keep"],
+        "delete_allowed": [],
     }
 
 
@@ -154,12 +210,14 @@ def exclude_rules(cfg: dict | None = None) -> list[str]:
 
 def load() -> dict:
     d = defaults()
-    p = DATA_DIR / "settings.json"
-    if p.exists():
-        try:
-            d.update(json.loads(p.read_text("utf-8")))
-        except (OSError, ValueError):
-            pass
+    s = stored() or {}
+    d.update(s)
+    # Ancienne place récupérable (page Streaming, avant la PR 96) : ses tags exclus deviennent les tags protégés ;
+    # « Inclure » disparaît (les filtres se cumulent : mes plateformes et sans tag protégé).
+    if "protected_tags" not in s and s.get("recoverable_exclude"):
+        d["protected_tags"] = s["recoverable_exclude"]
+    for k in ("recoverable_include", "recoverable_exclude"):
+        d.pop(k, None)
     # Enregistrée avant que l'ordre compte, l'ancienne valeur par défaut suit la nouvelle (sans texte d'abord).
     if d.get("tmdb_languages") == OLD_TMDB_LANGUAGES:
         d["tmdb_languages"] = TMDB_LANGUAGES
@@ -238,7 +296,10 @@ def _clean(key, value):
     if key == "scan_cron":
         from .cron import clean  # import tardif, comme streaming
         return clean(value)
-    if key in ("recoverable_include", "recoverable_exclude"):
+    if key == "delete_allowed":
+        vals = value if isinstance(value, list) else str(value or "").split(",")
+        return list(dict.fromkeys(v for v in (str(x).strip() for x in vals) if re.fullmatch(r"(radarr|sonarr)(-\d+)?|seerr", v)))
+    if key == "protected_tags":
         vals = value if isinstance(value, list) else str(value or "").split(",")
         return list(dict.fromkeys(t for t in (tag_label(v) for v in vals) if t))[:20]
     if key == "streaming_country":
@@ -317,14 +378,28 @@ def forget(keys) -> dict:
 
 
 def _write(cur: dict) -> None:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = DATA_DIR / "settings.json.tmp"
-    tmp.write_text(json.dumps(cur, ensure_ascii=False, indent=2), "utf-8")
-    os.replace(tmp, DATA_DIR / "settings.json")
-    try:
-        os.chmod(DATA_DIR / "settings.json", 0o600)
-    except OSError:
-        pass
+    with _lock:
+        c = _db()
+        try:
+            with c:
+                c.execute("INSERT OR REPLACE INTO settings VALUES(1, ?)", (json.dumps(cur, ensure_ascii=False),))
+        finally:
+            c.close()
+    _protect()
+
+
+def restore(data: dict | None) -> None:
+    """Remet des réglages tels quels (None : comme jamais enregistrés). Pour les tests."""
+    with _lock:
+        if data is None:
+            c = _db()
+            try:
+                with c:
+                    c.execute("DELETE FROM settings")
+            finally:
+                c.close()
+        else:
+            _write(data)
 
 
 def public(cfg: dict | None = None) -> dict:

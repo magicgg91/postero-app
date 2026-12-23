@@ -4,6 +4,7 @@ en taille ou en nombre, et historique relevé à chaque scan. Données : analysi
 import json
 import re
 import time
+from urllib.parse import urlencode
 from collections import Counter
 
 from . import analysis, config, db, streaming, tags
@@ -254,7 +255,7 @@ def file_counts(counters: dict[str, Counter]) -> dict[str, dict[str, int]]:
     for k in FILE_KEYS:
         c = counters.get(k) or Counter()
         order = FILE_ORDER.get(k)
-        keys = sorted(c, key=lambda v: (v == "none", order.index(v) if order and v in order else len(order or []),
+        keys = sorted(c, key=lambda v: (v == "?", v == "none", order.index(v) if order and v in order else len(order or []),
                                         -c[v], str(v)))
         out[k] = {v: c[v] for v in keys}
     return out
@@ -351,25 +352,20 @@ def tag_bars(rows: list[dict], by: str) -> dict | None:
     for d in out:
         p = auto.get(d["label"])
         d["auto"] = streaming.PLATFORMS[p][0] if p in streaming.PLATFORMS else None
-    return {"tags": out, "none": none, "include": cfg.get("recoverable_include") or [],
-            "exclude": cfg.get("recoverable_exclude") or []}
+    return {"tags": out, "none": none, "protected": cfg.get("protected_tags") or []}
 
 
-def rules(cfg: dict, include=None, exclude=None) -> dict:
-    """Règles de la place récupérable : abonnements (Réglages › Streaming), tags inclus et exclus (ceux des réglages,
-    ou ceux donnés pour un aperçu)."""
-    inc = config._clean("recoverable_include", include) if include is not None else cfg.get("recoverable_include") or []
-    exc = config._clean("recoverable_exclude", exclude) if exclude is not None else cfg.get("recoverable_exclude") or []
-    return {"subs": set(cfg.get("streaming_tags") or {}), "include": inc, "exclude": exc}
+def rules(cfg: dict) -> dict:
+    """Règles de la place récupérable : mes plateformes (Réglages › Streaming) et sans tag protégé (Réglages ›
+    Suppression). Les mêmes que le filtre « Place récupérable » de la Médiathèque."""
+    return {"subs": set(cfg.get("streaming_tags") or {}), "exclude": cfg.get("protected_tags") or []}
 
 
 def why_recoverable(r: dict, ru: dict) -> list[str]:
-    """Raisons qui rendent un titre récupérable (plateformes abonnées, tags inclus) ; vide s'il ne l'est pas, ou
-    s'il porte un tag exclu (le tag exclu l'emporte toujours)."""
-    tags_ = set(r["tags"])
-    if tags_ & set(ru["exclude"]):
+    """Plateformes abonnées qui rendent un titre récupérable ; vide s'il n'y est pas, ou s'il porte un tag protégé."""
+    if set(r["tags"]) & set(ru["exclude"]):
         return []
-    return [p for p in r["platforms"] if p in ru["subs"]] + [t for t in ru["include"] if t in tags_]
+    return [p for p in r["platforms"] if p in ru["subs"]]
 
 
 def recoverable(rows: list[dict], ru: dict) -> dict:
@@ -377,34 +373,22 @@ def recoverable(rows: list[dict], ru: dict) -> dict:
     return {"n": len(part), "size": sum(r["size"] or 0 for r in part)}
 
 
-def streaming_page(platform: str = "", include=None, exclude=None) -> dict:
-    """Page Streaming : titres dispo sur les abonnements ou récupérables, du plus gros au plus petit ; par plateforme
-    abonnée, le nombre de titres et leur taille ; la place récupérable avec les règles (ou celles d'un aperçu)."""
+def streaming_info() -> dict:
+    """Réglages › Streaming : place récupérable, sources des offres connectées, tags connus (saisie des tags)."""
     cfg = config.load()
     rows = titles(cfg)
-    ru = rules(cfg, include, exclude)
-    subs = [k for k in streaming.PLATFORMS if k in ru["subs"]]
-    per = {k: {"key": k, "label": streaming.PLATFORMS[k][0], "tag": (cfg.get("streaming_tags") or {})[k], "n": 0, "size": 0}
-           for k in subs}
-    out = []
-    for r in rows:
-        on = [p for p in r["platforms"] if p in ru["subs"]]
-        for p in on:
-            per[p]["n"] += 1
-            per[p]["size"] += r["size"] or 0
-        why = why_recoverable(r, ru)
-        if not (on or why) or (platform and platform not in on):
-            continue
-        out.append({"id": r["id"], "name": r["name"], "year": r["year"], "type": r["type"], "size": r["size"],
-                    "platforms": on, "tags": r["tags"], "recoverable": bool(why), "excluded": bool(on) and not why})
-    out.sort(key=lambda r: (-(r["size"] or 0), r["name"].lower()))
-    return {"platforms": list(per.values()), "titles": out[:1000], "count": len(out),
-            "size": sum(r["size"] or 0 for r in out), "recoverable": recoverable(rows, ru),
-            "include": ru["include"], "exclude": ru["exclude"], "country": cfg.get("streaming_country") or "FR",
-            "offers_read": sum(1 for r in rows if r["offers_read"]), "total": len(rows),
+    return {"recoverable": recoverable(rows, rules(cfg)),
             "sources": [n for n, ok in (("TMDB", cfg.get("tmdb_key")), ("Seerr", cfg.get("seerr_url") and cfg.get("seerr_key"))) if ok],
-            "sync": db.meta_get("tags_sync") or {}, "tags": sorted({t for r in rows for t in r["tags"]}),
-            "arr": bool(tags.configured(cfg))}
+            "tags": sorted({t for r in rows for t in r["tags"]})}
+
+
+def recoverable_query(cfg: dict) -> str | None:
+    """Adresse du filtre « Place récupérable » de la Médiathèque : mes plateformes, sans tag protégé ; None sans
+    abonnement."""
+    subs = [k for k in streaming.PLATFORMS if k in (cfg.get("streaming_tags") or {})]
+    if not subs:
+        return None
+    return urlencode([("status", "all")] + [("plat", k) for k in subs] + [("notag", t) for t in cfg.get("protected_tags") or []])
 
 
 def snapshot() -> dict:

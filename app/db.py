@@ -28,6 +28,10 @@ WRITES = [0]  # écritures de ce processus (cache des titres des Statistiques, a
 
 
 def init() -> None:
+    try:  # ancien diagnostic de ThePosterDB : plus écrit (choix du 22 décembre 2026), l'erreur reste dans le journal
+        (config.DATA_DIR / "tpdb-last-page.html").unlink(missing_ok=True)
+    except OSError:
+        pass
     with conn() as c:
         c.executescript(
             """
@@ -505,6 +509,18 @@ def mirrors_set(server: str, pairs: list[tuple[str, str]]) -> None:
     with conn() as c:
         c.execute("DELETE FROM server_items WHERE server=?", (server,))
         c.executemany("INSERT OR REPLACE INTO server_items VALUES(?,?,?)", [(i, server, r) for i, r in pairs])
+
+
+def media_forget(item_ids: list[str], seasons: dict[str, list[int]], arr: list[tuple[str, int]]) -> None:
+    """Titres supprimés (delete.py) : retirés tout de suite de la Médiathèque, avec leurs saisons ; pour une série
+    gardée, seulement les saisons effacées. Leurs films et séries de Radarr et Sonarr aussi."""
+    with conn() as c:
+        for i in item_ids:
+            c.execute("DELETE FROM items WHERE id=? OR parent_id=?", (i, i))
+            c.execute("DELETE FROM server_items WHERE item_id=?", (i,))
+        for sid, nums in seasons.items():
+            c.executemany("DELETE FROM items WHERE type='Season' AND parent_id=? AND idx=?", [(sid, n) for n in nums])
+        c.executemany("DELETE FROM arr_media WHERE service=? AND arr_id=?", arr)
 
 
 def server_forget(server: str) -> None:

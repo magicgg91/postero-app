@@ -1,10 +1,12 @@
 """Route : chiffres de l'accueil (tuiles, courbes, dernières affiches posées) et compteurs du menu."""
+import re
 import time
 from collections import Counter
 
 from fastapi import APIRouter
+from pydantic import BaseModel, Field
 
-from .. import db, tags
+from .. import config, db, stats, tags
 from ..badges import state as badges_state
 from ..catalog import NEW_DAYS, TYPES, _by_id, _is_new, _next_scan, _status
 from ..repose import state as repose_state
@@ -87,7 +89,63 @@ def home():
         "last_scan": db.meta_get("last_scan"),
         "next_scan": _next_scan(),
         "tags": _tags(),
+        **_storage(),
+        "layout": db.meta_get("home_layout"),
     }
+
+
+def _storage() -> dict:
+    """Tuiles Taille totale et Récupérable : taille des films et séries (fichiers analysés, sinon Radarr et Sonarr) ;
+    place récupérable (mes plateformes, sans tag protégé), None sans abonnement."""
+    cfg = config.load()
+    rows = stats.titles(cfg)
+    known = [r for r in rows if r["size"]]
+    rec = stats.recoverable(rows, stats.rules(cfg)) if cfg.get("streaming_tags") else None
+    return {"size": {"size": sum(r["size"] for r in known), "known": len(known), "total": len(rows)}, "rec": rec}
+
+
+# Accueil personnalisable (maquette edit, décisions de Guillaume du 22 décembre 2026) : groupes renommables, tuiles
+# dans l'ordre, deux tailles. Gardé dans la base ; sans disposition enregistrée, l'interface prend celle par défaut.
+TILE_ID = re.compile(r"[a-z0-9][a-z0-9:_-]{0,40}")
+
+
+class TileIn(BaseModel):
+    id: str
+    size: str = "n"
+
+
+class GroupIn(BaseModel):
+    name: str = Field("", max_length=60)
+    tiles: list[TileIn] = Field(default_factory=list, max_length=60)
+
+
+class LayoutIn(BaseModel):
+    groups: list[GroupIn] = Field(max_length=20)
+
+
+@router.put("/api/home/layout")
+def home_layout_put(body: LayoutIn):
+    """Enregistre la disposition de l'accueil : identifiants de tuile inconnus de forme écartés, doublons retirés
+    (la première place gagne), taille « n » ou « l »."""
+    seen: set[str] = set()
+    groups = []
+    for g in body.groups:
+        tiles = []
+        for t in g.tiles:
+            if TILE_ID.fullmatch(t.id) and t.id not in seen:
+                seen.add(t.id)
+                tiles.append({"id": t.id, "size": "l" if t.size == "l" else "n"})
+        groups.append({"name": " ".join(g.name.split())[:40], "tiles": tiles})
+    layout = {"groups": groups}
+    db.meta_set("home_layout", layout)
+    return {"layout": layout}
+
+
+@router.delete("/api/home/layout")
+def home_layout_reset():
+    """« Revenir au défaut » : la disposition enregistrée est oubliée."""
+    db.meta_set("home_layout", None)
+    return {"layout": None}
 
 
 def _tags() -> dict | None:

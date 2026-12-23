@@ -155,10 +155,12 @@ TITLE_PAGE = """
 def test_tpdb_on_demand_search_cache_and_pause(env, monkeypatch):
     client, tmp, imp, calls = env
     client.post("/api/scan")
-    seen = []
+    seen, home = [], []  # home : la page d'accueil répond (test de connexion), sinon 429
 
     def handler(req):
         seen.append(str(req.url))
+        if req.url.path == "/" and home:
+            return httpx.Response(200, text="<html></html>")
         if req.url.path == "/search":
             return httpx.Response(200, text=SEARCH_PAGE)
         if req.url.path == "/posters/42710":
@@ -193,6 +195,22 @@ def test_tpdb_on_demand_search_cache_and_pause(env, monkeypatch):
     n = len(seen)
     assert "pause" in client.get("/api/items/10/tpdb?refresh=true").json()["error"] and len(seen) == n
     tpdb.PAUSE["until"] = 0
+
+    # « Tester » (Connexions) : sur clic seulement, une requête (la page d'accueil) ; jamais par « Tout tester »
+    n = len(seen)
+    client.post("/api/settings/test")
+    assert len(seen) == n
+    r = client.post("/api/settings/test?part=tpdb").json()["tpdb"]
+    assert not r["ok"] and "pause" in r["detail"] and len(seen) == n + 1 and seen[-1] == "https://theposterdb.com/"  # 429
+    r = client.post("/api/settings/test?part=tpdb").json()["tpdb"]
+    assert not r["ok"] and len(seen) == n + 1  # en pause : aucune requête
+    tpdb.PAUSE["until"] = 0
+    home.append(1)
+    assert client.post("/api/settings/test?part=tpdb").json()["tpdb"] == {"ok": True, "detail": "site joignable, sans cookie"}
+    assert client.get("/api/connections").json()["tpdb"]["last"]["ok"]
+    client.put("/api/settings", json={"tpdb_enabled": False})
+    n = len(seen)
+    assert client.post("/api/settings/test?part=tpdb").json()["tpdb"] == {"ok": False, "detail": "source coupée"} and len(seen) == n
 
 
 def test_tpdb_more_fetches_next_page_on_click_only(env, monkeypatch):
@@ -547,9 +565,9 @@ def test_tmdb_posters_follow_language_order():
 def test_old_default_language_order_follows_new_default(tmp_path, monkeypatch):
     from app import config as _config
     monkeypatch.setattr(_config, "DATA_DIR", tmp_path)
-    (tmp_path / "settings.json").write_text('{"tmdb_languages": "fr,en,null"}')
+    _config.restore({"tmdb_languages": "fr,en,null"})
     assert _config.load()["tmdb_languages"] == "null,fr,en"  # ancienne valeur par défaut
-    (tmp_path / "settings.json").write_text('{"tmdb_languages": "en,fr"}')
+    _config.restore({"tmdb_languages": "en,fr"})
     assert _config.load()["tmdb_languages"] == "en,fr"  # un choix personnel est gardé
     assert _config.save({"tmdb_languages": "de, null"})["tmdb_languages"] == "de,null"
 
@@ -2123,6 +2141,20 @@ def test_home_tiles_and_history_of_one_title(env):
     assert {r["item_id"] for r in client.get("/api/history?item=10").json()} == {"10"}
     assert client.get("/api/history?item=20").json() == []
 
+    # Taille totale et place récupérable (sans Radarr ni abonnement : taille inconnue, pas de place récupérable)
+    assert h["size"]["total"] == 2 and h["rec"] is None and h["layout"] is None
+    # Accueil personnalisable : disposition enregistrée, nettoyée (forme d'identifiant, doublons, taille, nom)
+    r = client.put("/api/home/layout", json={"groups": [
+        {"name": "  Mes   chiffres ", "tiles": [{"id": "movies", "size": "l"}, {"id": "filter:3"}, {"id": "movies"}, {"id": "Bad id!"}]},
+        {"name": "", "tiles": [{"id": "ring:res", "size": "x"}]}]})
+    want = {"groups": [{"name": "Mes chiffres", "tiles": [{"id": "movies", "size": "l"}, {"id": "filter:3", "size": "n"}]},
+                       {"name": "", "tiles": [{"id": "ring:res", "size": "n"}]}]}
+    assert r.status_code == 200 and r.json()["layout"] == want
+    assert client.get("/api/home").json()["layout"] == want
+    assert client.put("/api/home/layout", json={"groups": [{"name": "x" * 61}]}).status_code == 422
+    assert client.delete("/api/home/layout").json() == {"layout": None}
+    assert client.get("/api/home").json()["layout"] is None
+
 
 def _fake_arr():
     """Faux Radarr et Sonarr (API v3) et faux TMDB (offres de streaming), avec leur état modifiable."""
@@ -2133,7 +2165,12 @@ def _fake_arr():
             {"id": 2, "title": "Autre", "year": 2020, "tmdbId": 999, "tags": [], "sizeOnDisk": 500, "titleSlug": "autre"}]},
         "sonarr": {"tags": [], "items": [
             {"id": 5, "title": "Severance", "year": 2022, "tvdbId": 371980, "tmdbId": 95396, "tags": [],
-             "statistics": {"sizeOnDisk": 2000}, "titleSlug": "severance", "path": "/s/Severance"}]},
+             "statistics": {"sizeOnDisk": 2000}, "titleSlug": "severance", "path": "/s/Severance",
+             "seasons": [{"seasonNumber": 1, "monitored": True, "statistics": {"sizeOnDisk": 1200}},
+                         {"seasonNumber": 2, "monitored": True, "statistics": {"sizeOnDisk": 800}}]}],
+                   "files": [{"id": 31, "seriesId": 5, "seasonNumber": 1, "size": 1200},
+                             {"id": 32, "seriesId": 5, "seasonNumber": 2, "size": 500},
+                             {"id": 33, "seriesId": 5, "seasonNumber": 2, "size": 300}]},
         "offers": {"movie/438631": ["Netflix"], "movie/999": [], "tv/95396": ["Apple TV"]},
         "calls": [],
     }
@@ -2164,6 +2201,24 @@ def _fake_arr():
                 return httpx.Response(200)
             if path in ("/api/v3/movie", "/api/v3/series"):
                 return httpx.Response(200, json=s["items"])
+            m = re.fullmatch(r"/api/v3/(movie|series)/(\d+)", path)
+            if m:
+                it = next((x for x in s["items"] if x["id"] == int(m[2])), None)
+                if it is None:
+                    return httpx.Response(404)
+                if req.method == "DELETE":
+                    s["items"].remove(it)
+                    s.setdefault("deleted", []).append((it["id"], dict(req.url.params)))
+                    return httpx.Response(200)
+                if req.method == "PUT":
+                    it.update(json.loads(req.content))
+                return httpx.Response(200, json=it)
+            if path == "/api/v3/episodefile":
+                return httpx.Response(200, json=[f for f in s["files"] if f["seriesId"] == int(req.url.params["seriesId"])])
+            if path == "/api/v3/episodefile/bulk" and req.method == "DELETE":
+                ids = json.loads(req.content)["episodeFileIds"]
+                s["files"] = [f for f in s["files"] if f["id"] not in ids]
+                return httpx.Response(200)
             if path.endswith("/editor"):
                 b = json.loads(req.content)
                 ids = b.get("movieIds") or b.get("seriesIds")
@@ -2236,10 +2291,13 @@ def test_radarr_sonarr_tags_and_platform_tags(env, monkeypatch):
         pv = client.post("/api/tags/preview", json={"items": ["10"], "label": "keep", "add": False}).json()
         assert (pv["change"], pv["same"], pv["platform"]) == ({"radarr": 1}, 0, False)
         assert client.get("/api/items?status=all&tag=__none__").json()["total"] == 0  # « Autre » n'est pas dans Emby
-        # plusieurs tags : l'un ou l'autre ; Exclure : aucun d'eux (seuls les titres de Radarr et Sonarr passent)
+        # plusieurs tags : l'un ou l'autre ; sans (notag, ou l'ancien xtag) : aucun d'eux (seuls les titres de Radarr
+        # et Sonarr passent) ; avec et sans se cumulent
         ids = lambda qs: [i["id"] for i in client.get("/api/items?" + qs).json()["items"]]
         assert ids("tag=netflix&tag=apple") == ["10", "20"] and ids("tag=netflix&xtag=true") == ["20"]
         assert ids("tag=keep&tag=apple&xtag=true") == [] and ids("xtag=true") == ["10", "20"]  # xtag seul : sans effet
+        assert ids("notag=netflix") == ["20"] and ids("notag=keep&notag=apple") == [] and ids("tag=apple&notag=apple") == []
+        assert ids("tag=netflix&tag=apple&notag=netflix") == ["20"]
         assert client.get("/api/items?tag=apple").json()["tag_counts"] == {"keep": 1, "netflix": 1, "apple": 1}
         n = client.get("/api/items/20/neighbors?tag=netflix&xtag=true").json()
         assert n["total"] == 1 and n["prev"] is None
@@ -2271,9 +2329,9 @@ def test_radarr_sonarr_tags_and_platform_tags(env, monkeypatch):
         assert "a-voir" in [x["label"] for x in st["radarr"]["tags"]]
 
         # Page Tags : renommer (ses titres le gardent ; un tag de plateforme suit dans les réglages), supprimer
-        config.save({"recoverable_exclude": ["keep"]})
+        config.save({"protected_tags": ["keep"]})
         o = client.put("/api/tags/keep", json={"label": "garder"}).json()
-        assert o["label"] == "garder" and "garder" in {t["label"] for t in o["tags"]} and o["exclude"] == ["garder"]
+        assert o["label"] == "garder" and "garder" in {t["label"] for t in o["tags"]} and o["protected"] == ["garder"]
         assert client.get("/api/items/10").json()["arr"]["tags"] == ["garder"]
         assert client.put("/api/tags/garder", json={"label": "a-voir"}).status_code == 400  # existe déjà
         assert client.put("/api/tags/inconnu", json={"label": "x"}).status_code == 400
@@ -2317,8 +2375,7 @@ def test_radarr_sonarr_tags_and_platform_tags(env, monkeypatch):
         assert scan["actor"] == "user" and scan["detail"]["total"] == 3 and not scan["can_undo"]
         assert client.post("/api/journal/999999/undo").status_code == 400
     finally:
-        config.save({"radarr_url": "", "sonarr_url": "", "streaming_tags": {},
-                     "recoverable_include": ["delete"], "recoverable_exclude": ["keep"]})
+        config.save({"radarr_url": "", "sonarr_url": "", "streaming_tags": {}, "protected_tags": ["keep"]})
         tags.sync()
     assert db.arr_media() == [] and client.get("/api/home").json()["tags"] is None
 
@@ -2403,7 +2460,7 @@ def test_connexions_un_service_a_la_fois(env, monkeypatch):
     assert c["tmdb"]["last"]["ok"] is False and c["tmdb"]["set"] is False and c["fanart"]["last"]["detail"] == "clé valide"
     assert c["emby"]["last"]["detail"] == "S 1" and "at" in c["emby"]["last"]
     assert c["arr"] == []  # ni Radarr ni Sonarr : aucune ligne
-    assert "last" not in c["tpdb"] and c["tpdb"]["paused"] is None
+    assert c["tpdb"]["last"] is None and c["tpdb"]["paused"] is None  # testé sur son seul clic
     monkeypatch.setitem(tpdb.PAUSE, "until", time.time() + 600)
     assert client.get("/api/connections").json()["tpdb"]["paused"] > time.time()
     assert "tpdb" not in client.post("/api/settings/test").json()  # jamais testé : une requête de plus au site
@@ -2650,26 +2707,27 @@ def test_seerr_streaming_et_place_recuperable(env, monkeypatch):
         assert state["error"] is None and {(c["tag"], c["op"]) for c in state["changes"]} == {("netflix", "+"), ("apple", "+")}
         assert "/api/v1/movie/438631" in seen
 
+        # Place récupérable : mes plateformes et sans tag protégé. Dune porte « keep » : sur Netflix, pas récupérable.
         o = client.get("/api/streaming").json()
-        assert [(p["key"], p["n"]) for p in o["platforms"]] == [("netflix", 1), ("apple", 1)]
-        sz = {p["key"]: p["size"] for p in o["platforms"]}  # taille : Radarr / Sonarr, ou les fichiers analysés
-        # Dune porte « keep » (exclu par défaut) : dispo sur Netflix, mais pas récupérable
-        rows = {t["id"]: t for t in o["titles"]}
-        assert rows["10"]["platforms"] == ["netflix"] and not rows["10"]["recoverable"] and rows["10"]["excluded"]
-        assert o["recoverable"] == {"n": 1, "size": sz["apple"]} and o["sources"] == ["TMDB", "Seerr"]
-        assert [t["size"] for t in o["titles"]] == sorted(sz.values(), reverse=True)  # du plus gros au plus petit
-        assert [t["id"] for t in client.get("/api/streaming?platform=apple").json()["titles"]] == ["20"]
-        # Aperçu : sans exclusion, Dune compte ; un tag inclus ajoute un titre hors streaming
-        assert client.get("/api/streaming?exclude=").json()["recoverable"] == {"n": 2, "size": sum(sz.values())}
-        db.stream_put("movie:438631:FR", [])  # Dune n'est plus sur Netflix : récupérable par son tag seulement
-        o = client.get("/api/streaming?include=keep&exclude=").json()
-        assert o["recoverable"]["n"] == 2 and {t["id"] for t in o["titles"] if t["recoverable"]} == {"20", "10"}
+        sev = client.get("/api/items?status=all&type=Series").json()["size"]  # taille : Radarr / Sonarr, ou les fichiers
+        assert o["recoverable"] == {"n": 1, "size": sev} and o["sources"] == ["TMDB", "Seerr"] and "keep" in o["tags"]
+        assert stats.snapshot()["all"]["rec"] == {"n": 1, "size": sev}
+        assert client.get("/api/home").json()["rec"] == {"n": 1, "size": sev}  # tuile Place récupérable de l'accueil
+        # Le même, en filtre prêt de la Médiathèque (« Mes filtres ») : mêmes titres, même taille
+        b = client.get("/api/filters").json()["builtin"]
+        assert b == [{"id": "rec", "name": "Place récupérable", "query": "status=all&plat=netflix&plat=apple&notag=keep"}]
+        d = client.get("/api/items?" + b[0]["query"]).json()
+        assert [i["id"] for i in d["items"]] == ["20"] and d["size"] == sev and d["subs"] == ["netflix", "apple"]
+        # Sans tag protégé, Dune compte ; l'ancien « Inclure » a disparu (les filtres se cumulent)
+        config.save({"protected_tags": []})
+        assert client.get("/api/streaming").json()["recoverable"]["n"] == 2
+        assert client.get("/api/filters").json()["builtin"][0]["query"] == "status=all&plat=netflix&plat=apple"
+        db.stream_put("movie:438631:FR", [])  # Dune n'est plus sur Netflix
         assert client.get("/api/streaming").json()["recoverable"]["n"] == 1
-        assert client.put("/api/settings", json={"recoverable_include": "Delete, a voir,!!"}).json()["recoverable_include"] == ["delete", "a-voir"]
-        assert stats.snapshot()["all"]["rec"] == {"n": 1, "size": sz["apple"]}
+        config.save({"streaming_tags": {}})  # aucun abonnement : pas de filtre prêt
+        assert client.get("/api/filters").json()["builtin"] == [] and client.get("/api/home").json()["rec"] is None
     finally:
-        config.save({"radarr_url": "", "sonarr_url": "", "seerr_url": "", "streaming_tags": {},
-                     "recoverable_include": ["delete"], "recoverable_exclude": ["keep"]})
+        config.save({"radarr_url": "", "sonarr_url": "", "seerr_url": "", "streaming_tags": {}, "protected_tags": ["keep"]})
         config.forget(["seerr_key"])
         tags.sync()
 
@@ -2705,11 +2763,13 @@ def test_filtres_titre_et_gestion(env):
     fc = client.get("/api/items?status=all").json()["file_counts"]
     assert fc["year"] == {"2020": 2} and fc["note"] == {"8": 1, "7": 1}
     assert fc["genre"] == {"Aventure": 1, "Drame": 1, "Science Fiction": 1}
-    assert fc["gb"] == {"20-50": 1} and fc["plat"] == {"netflix": 1, "canal": 1}  # Severance : ni taille, ni offre lue
+    assert fc["gb"] == {"20-50": 1, "?": 1} and fc["plat"] == {"netflix": 1, "canal": 1}  # Severance : ni taille, ni offre lue
+    assert fc["res"] == {"4K": 1, "?": 1} and "?" not in fc["plat"] and "?" not in fc["year"]  # « Inconnu » des Statistiques
     ids = lambda q: sorted(i["id"] for i in client.get("/api/items?status=all&" + q).json()["items"])  # noqa: E731
     assert ids("genre=Drame") == ["20"] and ids("genre=Drame&genre=Aventure") == ["10", "20"]
     assert ids("note=8") == ["20"] and ids("year=2010") == [] and ids("gb=20-50") == ["10"] and ids("plat=netflix") == ["10"]
     assert ids("type=Season&genre=Drame") == ["21"]
+    assert ids("gb=%3F") == ["20"] and ids("res=%3F&res=4K") == ["10", "20"] and ids("plat=%3F") == []
     d = client.get("/api/items?status=all&genre=Drame").json()["file_counts"]
     assert d["genre"]["Aventure"] == 1 and d["note"] == {"8": 1}  # compté avec les autres filtres
     assert client.get("/api/items/20/neighbors?genre=Drame").json()["total"] == 1
@@ -2750,7 +2810,7 @@ def test_mes_filtres(env):
     """Mes filtres : enregistrés dans la base (nom unique : réenregistrer remplace), triés par nom, supprimables."""
     from app import plex
     client, *_ = env
-    assert client.get("/api/filters").json() == {"filters": []}
+    assert client.get("/api/filters").json() == {"filters": [], "builtin": []}  # aucun abonnement : pas de filtre prêt
     r = client.post("/api/filters", json={"name": " 4K  sans keep ", "query": "?res=4K&tag=keep&xtag=1"}).json()
     assert r["filters"] == [{"id": r["id"], "name": "4K sans keep", "query": "res=4K&tag=keep&xtag=1"}]
     client.post("/api/filters", json={"name": "4K sans keep", "query": "res=4K"})
@@ -2779,7 +2839,7 @@ def test_titres_des_statistiques_gardes(env):
         wal.touch()  # deux lectures qui se chevauchent : journal vide, rien n'a changé
     assert stats.titles() is a
     if not existed:
-        wal.unlink()
+        wal.unlink(missing_ok=True)  # la base peut l'avoir déjà retiré (dernière connexion fermée)
     stats.snapshot()  # le relevé du jour n'efface pas le cache (il suit chaque scan)
     assert stats.titles() is a
     db.meta_set("arr_tags", {"radarr": {"1": "keep"}})  # une écriture : relus
@@ -2933,3 +2993,87 @@ def test_deux_serveurs(env, monkeypatch):
     assert client.post("/api/connections/server-2/forget").status_code == 200
     assert {i["id"] for i in db.all_items()} == {"10", "20", "21"} and not db.mirrors("10")
     assert servers.extras() == []
+
+
+def test_reglages_et_secret_en_base(tmp_path, monkeypatch):
+    """Choix du 22 décembre 2026 : réglages et secret des sessions dans la base ; les anciens fichiers sont repris au
+    premier chargement puis supprimés ; le diagnostic tpdb-last-page.html n'existe plus."""
+    from app import auth as _auth, config as _config, db as _db
+    monkeypatch.setattr(_config, "DATA_DIR", tmp_path)
+    monkeypatch.delenv("SESSION_SECRET", raising=False)
+    (tmp_path / "settings.json").write_text('{"emby_url": "http://emby:8096", "emby_key": "cle"}')
+    (tmp_path / "session_secret").write_text("ancien-secret\n")
+    (tmp_path / "tpdb-last-page.html").write_text("<html>")
+    _db.init()
+    assert _config.load()["emby_key"] == "cle" and not (tmp_path / "settings.json").exists()
+    assert _auth._secret() == b"ancien-secret" and not (tmp_path / "session_secret").exists()
+    assert not (tmp_path / "tpdb-last-page.html").exists()
+    _config.save({"tmdb_key": "t"})
+    assert _config.load()["tmdb_key"] == "t" and _config.load()["emby_key"] == "cle"
+    assert _auth._secret() == b"ancien-secret"  # gardé : les sessions ouvertes restent valides
+    assert sorted(p.name for p in tmp_path.iterdir() if not p.name.startswith("app.db")) == []
+    assert (tmp_path / "app.db").stat().st_mode & 0o077 == 0  # la base garde les clés : lisible par Postero seul
+
+
+def test_suppression_de_medias(env, monkeypatch):
+    """Suppression (choix du 22 décembre 2026) : coupée par défaut pour chaque instance ; un titre protégé (keep) n'est
+    jamais supprimé ; aperçu puis suppression : titre, fichiers et exclusion dans Radarr ou Sonarr, demande Seerr
+    retirée ; des saisons seulement ; retiré de la Médiathèque et noté au journal."""
+    from app import arr, tags
+    client, *_rest, calls = env
+    calls["items"]["L2"][0]["ProviderIds"] = {"Tvdb": "371980", "Tmdb": "95396"}
+    client.post("/api/scan")
+    st, handler, _tm = _fake_arr()
+    seerr_calls = []
+
+    def seerr_h(req: httpx.Request) -> httpx.Response:
+        seerr_calls.append((req.method, req.url.path))
+        if req.url.path == "/api/v1/tv/95396":
+            return httpx.Response(200, json={"mediaInfo": {"id": 42}})
+        if req.url.path == "/api/v1/media/42" and req.method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(404)
+    monkeypatch.setattr(deps, "make_arr", lambda kind, cfg=None: arr.Arr(
+        kind, (cfg or config.load())[kind + "_url"], "k-" + kind, transport=httpx.MockTransport(handler(kind))))
+    monkeypatch.setattr(deps, "make_seerr", lambda cfg=None: arr.Seerr("http://seerr:5055", "k", transport=httpx.MockTransport(seerr_h)))
+    config.save({"radarr_url": "http://radarr:7878", "radarr_key": "k-radarr", "sonarr_url": "http://sonarr:8989",
+                 "sonarr_key": "k-sonarr", "seerr_url": "http://seerr:5055", "seerr_key": "k", "streaming_tags": {}})
+    try:
+        tags.sync()
+        assert config.load()["protected_tags"] == ["keep"] and config.load()["delete_allowed"] == []
+        # Rien d'autorisé : Severance bloquée ; Dune protégée par keep
+        pv = client.post("/api/delete/preview", json={"items": ["10", "20"]}).json()
+        assert pv["rows"] == [] and [x["name"] for x in pv["protected"]] == ["Dune"] and pv["protected"][0]["tags"] == ["keep"]
+        assert pv["blocked"] == [{"id": "20", "name": "Severance", "services": ["Sonarr"]}]
+        assert client.post("/api/delete", json={"items": ["20"]}).status_code == 400
+        assert config.save({"delete_allowed": ["radarr", "x", "sonarr", "seerr", "sonarr"]})["delete_allowed"] == ["radarr", "sonarr", "seerr"]
+        # Saisons : leurs tailles ; la saison 2 seulement (fichiers effacés, plus suivie), sans toucher Seerr
+        assert client.get("/api/delete/seasons/20").json() == [{"season": 1, "size": 1200}, {"season": 2, "size": 800}]
+        pv = client.post("/api/delete/preview", json={"items": [], "seasons": {"20": [2]}}).json()
+        assert [(r["name"], r["seasons"], r["size"], r["names"]) for r in pv["rows"]] == [("Severance", [2], 800, ["Sonarr"])]
+        assert pv["seerr"] is False and pv["size"] == 800
+        r = client.post("/api/delete", json={"items": [], "seasons": {"20": [2]}}).json()
+        assert r == {"done": 1, "bytes": 800, "failed": []}
+        sev = st["sonarr"]["items"][0]
+        assert [x["monitored"] for x in sev["seasons"]] == [True, False] and [f["id"] for f in st["sonarr"]["files"]] == [31]
+        assert seerr_calls == [] and "20" in {i["id"] for i in client.get("/api/items?status=all").json()["items"]}
+        # Saison cochée dans la Médiathèque + toutes les saisons = la série entière ; Dune (keep) écartée
+        pv = client.post("/api/delete/preview", json={"items": ["10", "21"], "seasons": {"20": [2]}}).json()
+        assert [(r["name"], r["seasons"]) for r in pv["rows"]] == [("Severance", None)] and pv["seerr"] is True
+        assert [x["name"] for x in pv["protected"]] == ["Dune"] and pv["per"] == {"Sonarr": 1}
+        r = client.post("/api/delete", json={"items": ["10", "20"]}).json()
+        assert r["done"] == 1 and r["bytes"] == 2000 and r["failed"] == []
+        assert st["sonarr"]["deleted"] == [(5, {"deleteFiles": "true", "addImportListExclusion": "true"})]
+        assert st["radarr"].get("deleted") is None and len(st["radarr"]["items"]) == 2  # Dune gardée
+        assert ("DELETE", "/api/v1/media/42") in seerr_calls
+        ids = {i["id"] for i in client.get("/api/items?status=all").json()["items"]}
+        assert "20" not in ids and "21" not in ids and "10" in ids
+        assert ("sonarr", 5) not in {(m["service"], m["arr_id"]) for m in db.arr_media()}
+        ev = [e for e in db.events(0) if e["action"] == "delete_media"]
+        assert [e["detail"]["items"] for e in ev][0] == [["Severance", "series", [], "Sonarr"]]
+        assert ev[0]["detail"]["seerr"] is True and ev[0]["undo"] is None
+        # Une instance supprimée sort des autorisées
+        client.post("/api/connections/sonarr/forget")
+        assert config.load()["delete_allowed"] == ["radarr", "seerr"]
+    finally:
+        config.forget(["seerr_url", "seerr_key"])

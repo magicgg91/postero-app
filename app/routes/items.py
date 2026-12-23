@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from collections import Counter
 
-from .. import config, conns, db, deps, fanart, notify, paths, servers, similar, stats, streaming, tags, tpdb
+from .. import config, conns, db, delete, deps, fanart, notify, paths, servers, similar, stats, streaming, tags, tpdb
 from ..badges import state as badges_state  # « badges » est aussi un paramètre de la liste
 from ..repose import state as repose_state  # « repose » aussi
 from ..catalog import (
@@ -18,6 +18,7 @@ from ..catalog import (
     SCAN_LOCK,
     TYPES,
     FILE_KEYS,
+    UNKNOWN_KEYS,
     VIDEO_KINDS,
     Filters,
     _by_id,
@@ -58,10 +59,15 @@ def scan():
 
 
 def _filters(type: str, library: list[str], q: str, status: list[str], xstatus: bool, tag: list[str], xtag: bool,
-             file: dict | None = None, **flags) -> Filters:
+             file: dict | None = None, notag: list[str] | None = None, **flags) -> Filters:
+    """Tag : « avec » (tag) et « sans » (notag) ; l'ancien « Exclure » (xtag, liens et filtres enregistrés) passe
+    ses tags en « sans »."""
+    with_, without = [x for x in tag if x], [x for x in notag or [] if x]
+    if xtag:
+        with_, without = [], with_ + without
     return Filters(type=type, library=[x for x in library if x], q=q, status=status_list(status), xstatus=xstatus,
-                   tags=[x for x in tag if x], xtag=xtag, **{k: [x for x in v if x] for k, v in (file or {}).items()},
-                   **flags)
+                   tags=with_, notags=list(dict.fromkeys(without)),
+                   **{k: [x for x in v if x] for k, v in (file or {}).items()}, **flags)
 
 
 def _sizes(by_id: dict, fidx: dict, idx: dict | None) -> dict:
@@ -83,27 +89,28 @@ def _file_params(*values) -> dict:
 
 
 def _tag_index(by_id: dict, f: Filters) -> dict | None:
-    return tags.index(by_id) if f.tags or tags.configured() else None
+    return tags.index(by_id) if f.tags or f.notags or tags.configured() else None
 
 
 @router.get("/api/items")
 def list_items(type: str = "", library: list[str] = Query([]), q: str = "", status: list[str] = Query([]),
                xstatus: bool = False, missing: bool = False, new: bool = False, badges: bool = False,
                notmdb: bool = False, repose: bool = False, sort: str = "alpha", limit: int = 60, offset: int = 0,
-               tag: list[str] = Query([]), xtag: bool = False, res: list[str] = Query([]), hdr: list[str] = Query([]),
+               tag: list[str] = Query([]), xtag: bool = False, notag: list[str] = Query([]),
+               res: list[str] = Query([]), hdr: list[str] = Query([]),
                vcodec: list[str] = Query([]), acodec: list[str] = Query([]), version: list[str] = Query([]),
                lang: list[str] = Query([]), sub: list[str] = Query([]), gb: list[str] = Query([]),
                year: list[str] = Query([]), genre: list[str] = Query([]), note: list[str] = Query([]),
                plat: list[str] = Query([]), fit: list[str] = Query([]), ids: bool = False):
     """Liste de la Médiathèque. Plusieurs valeurs d'un filtre : paramètre répété (library, status, tag, et les filtres
-    Fichier res, hdr, vcodec, acodec, version, lang, sub) ; xstatus et xtag excluent les valeurs cochées.
+    Fichier res, hdr, vcodec, acodec, version, lang, sub) ; xstatus exclut les états cochés ; tag et notag : avec, sans ces tags.
     ids : tous les titres du filtre, sans page ni compteurs (« Tout le filtre » de la sélection) : [numéro, taille]."""
     by_id = _by_id()
     fp = _file_params(res, hdr, vcodec, acodec, version, lang, sub, gb, year, genre, note, plat, fit)
     # Les saisons ne sont pas une catégorie (choix du 9 décembre 2026) : la grille d'une médiathèque de séries
     # ne montre que les séries, les saisons sont comptées à côté (« 310 · 1 599 saisons ») et s'ouvrent depuis
     # la fiche de leur série. type=Season les liste encore (ancien lien, API).
-    f = _filters("" if type != "Season" else type, library, q, status, xstatus, tag, xtag, fp, missing=missing,
+    f = _filters("" if type != "Season" else type, library, q, status, xstatus, tag, xtag, fp, notag=notag, missing=missing,
                  new=new, badges=badges, notmdb=notmdb, repose=repose, sort=sort)
     idx = _tag_index(by_id, f)
     fidx = stats.filter_index(by_id, idx, config.load())
@@ -119,9 +126,9 @@ def list_items(type: str = "", library: list[str] = Query([]), q: str = "", stat
     lib_counts: dict[str, int] = {}
     lib_seasons: dict[str, int] = {}
     tag_counts: dict[str, int] = {}
-    notag = f.model_copy(update={"tags": [], **{k: [] for k in FILE_KEYS}})
+    bare = f.model_copy(update={"tags": [], "notags": [], **{k: [] for k in FILE_KEYS}})
     sizes = _order_sizes(f.sort, by_id, fidx, idx)
-    for it, s, matches, lib_ok, flags_ok, status_ok in _walk(by_id, notag, redo=redo, replaced=replaced, sizes=sizes):
+    for it, s, matches, lib_ok, flags_ok, status_ok in _walk(by_id, bare, redo=redo, replaced=replaced, sizes=sizes):
         tag_ok = _tag_ok(it, f, idx, tags.NONE)
         fails = file_fails(it, f, fidx)
         base_ok, flags_ok = flags_ok, flags_ok and not fails
@@ -137,7 +144,7 @@ def list_items(type: str = "", library: list[str] = Query([]), q: str = "", stat
                 if fails and fails != [k]:
                     continue
                 v = t.get(k)
-                file_c[k].update(v if isinstance(v, set) else [v] if v else [])
+                file_c[k].update(v if isinstance(v, set) else [v] if v else ["?"] if k in UNKNOWN_KEYS else [])
         if fails:
             continue
         if flags_ok and status_ok and idx and it["id"] in idx:
@@ -158,17 +165,19 @@ def list_items(type: str = "", library: list[str] = Query([]), q: str = "", stat
         if status_ok:
             out.append({**it, "display": _display(it), "status": s, "redhead": len(matches), "new": _is_new(it),
                         "badges_redo": it["id"] in redo})
+    total_size = sum(stats.size_of(it, fidx, idx) or 0 for it in out if it["type"] != "Season")
     if ids:
         return {"total": len(out), "ids": [[it["id"], stats.size_of(it, fidx, idx)] for it in out]}
     page = out[offset: offset + limit]
     _season_badges(page, by_id)
     stats.page_extra(page, fidx, idx, config.load())
-    return {"total": len(out), "items": page, **_libraries(by_id), "counts": counts, "lib_counts": lib_counts,
+    return {"total": len(out), "size": total_size, "items": page, **_libraries(by_id), "counts": counts, "lib_counts": lib_counts,
             "lib_seasons": lib_seasons, "tag_counts": tag_counts, "new_days": NEW_DAYS,
             "file_counts": stats.file_counts(file_c) if fidx else {},
             "last_scan": db.meta_get("last_scan"),
             "tags": sorted({n for tn in tags.labels().values() for n in tn.values()}) if tags.configured() else [],
-            "arr": bool(tags.configured()), "platforms": {k: v[0] for k, v in streaming.PLATFORMS.items()}}
+            "arr": bool(tags.configured()), "platforms": {k: v[0] for k, v in streaming.PLATFORMS.items()},
+            "subs": [k for k in streaming.PLATFORMS if k in (config.load().get("streaming_tags") or {})]}
 
 
 class SavedFilterIn(BaseModel):
@@ -181,8 +190,10 @@ SAVED_MAX = 50  # filtres enregistrés au plus
 
 @router.get("/api/filters")
 def saved_filters():
-    """Mes filtres : filtres de la Médiathèque enregistrés (nom et adresse de la liste, sans la page)."""
-    return {"filters": db.filters_list()}
+    """Mes filtres : filtres de la Médiathèque enregistrés (nom et adresse de la liste, sans la page) ; en tête,
+    « Place récupérable » (mes plateformes, sans tag protégé), d'après les réglages et sans « Supprimer »."""
+    rec = stats.recoverable_query(config.load())
+    return {"filters": db.filters_list(), "builtin": [{"id": "rec", "name": tr("Place récupérable"), "query": rec}] if rec else []}
 
 
 @router.post("/api/filters")
@@ -268,7 +279,9 @@ def item_detail(item_id: str):
                 pages.append({"name": inst["name"],
                               "url": f"{inst['url']}/{'movie' if inst['kind'] == 'radarr' else 'series'}/{m['slug']}"})
         arr = {**a, "name": pages[0]["name"] if pages else "", "url": pages[0]["url"] if pages else "", "pages": pages}
-    return {**it, "arr": arr, "display": _display(it), "status": s, "redhead": matches, "target": target,
+    # « Supprimer » dans la fiche : une instance qui a le titre autorise la suppression (Réglages › Suppression)
+    can_delete = bool(a) and bool({s for s, _i, _t in a["all"]} & delete.allowed(cfg))
+    return {**it, "arr": arr, "can_delete": can_delete, "display": _display(it), "status": s, "redhead": matches, "target": target,
             "applied_count": len(db.active_history(item_id)), "badges_redo": redo,
             "repose": repose_state({item_id: it}).get(item_id), "links": _links(it, cfg),
             "media": stats.media_files(it, cfg)}
@@ -329,7 +342,7 @@ def _links(it: dict, cfg: dict) -> dict:
 def item_neighbors(item_id: str, type: str = "", library: list[str] = Query([]), q: str = "",
                    status: list[str] = Query([]), xstatus: bool = False, missing: bool = False, new: bool = False,
                    badges: bool = False, notmdb: bool = False, repose: bool = False, sort: str = "alpha",
-                   tag: list[str] = Query([]), xtag: bool = False, res: list[str] = Query([]),
+                   tag: list[str] = Query([]), xtag: bool = False, notag: list[str] = Query([]), res: list[str] = Query([]),
                    hdr: list[str] = Query([]), vcodec: list[str] = Query([]), acodec: list[str] = Query([]),
                    version: list[str] = Query([]), lang: list[str] = Query([]), sub: list[str] = Query([]),
                    gb: list[str] = Query([]), year: list[str] = Query([]), genre: list[str] = Query([]),
@@ -340,8 +353,8 @@ def item_neighbors(item_id: str, type: str = "", library: list[str] = Query([]),
     if item_id not in by_id:
         raise HTTPException(404, tr("Titre inconnu"))
     f = _filters(type, library, q, status, xstatus, tag, xtag, _file_params(res, hdr, vcodec, acodec, version, lang, sub, gb, year, genre, note, plat, fit),
-                 missing=missing, new=new, badges=badges, notmdb=notmdb, repose=repose, sort=sort)
-    idx = tags.index(by_id) if f.tags else None
+                 notag=notag, missing=missing, new=new, badges=badges, notmdb=notmdb, repose=repose, sort=sort)
+    idx = tags.index(by_id) if f.tags or f.notags else None
     if (sort == "size" or f.gb or f.plat) and idx is None:
         idx = _tag_index(by_id, f)
     fidx = stats.filter_index(by_id, idx, config.load()) if f.file_on() or sort in ("size", "excess") else None

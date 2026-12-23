@@ -38,7 +38,6 @@
     <div id="nav-saved" class="nav-saved" hidden></div>
     <button type="button" data-tab="posters"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"></rect><path d="M5 16l4-4 3 3 3-3 4 4"></path><circle cx="10" cy="7.5" r="1.5"></circle></svg><span class="lbl">Affiches</span></button>
     <button type="button" data-tab="stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"></path></svg><span class="lbl">Statistiques</span></button>
-    <button type="button" data-tab="stream"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"></circle><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"></path></svg><span class="lbl">Streaming</span><span class="n"></span></button>
     <button type="button" data-tab="history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg><span class="lbl">Journal</span></button>
     <hr class="nav-sep">
     <button type="button" data-tab="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg><span class="lbl">Réglages</span></button>
@@ -83,11 +82,20 @@
 <main id="contenu" tabindex="-1">
   <!-- Accueil (maquette 2 du 22 décembre 2026) : tuiles groupées par thème, chacune mène à sa liste. -->
   <section id="tab-home" hidden>
-    <div class="home-head"><div><h2 id="home-title">Accueil</h2><p id="home-sub" class="muted"></p></div></div>
+    <!-- Accueil personnalisable (maquette edit du 22 décembre 2026) : « Modifier », puis groupes et tuiles à arranger. -->
+    <div class="home-head"><div><h2 id="home-title">Accueil</h2><p id="home-sub" class="muted"></p>
+      <p id="home-hint" class="muted" hidden>Glissez ⠿ pour déplacer une tuile ; N / L : sa taille ; un nom de groupe se renomme d'un clic.</p></div>
+      <div id="home-act" class="home-act"></div></div>
+    <p id="home-live" class="sr-only" role="status"></p>
     <!-- Bandeau « mis à jour » : sur l'Accueil, page d'arrivée (retour du 22 décembre 2026). -->
     <div id="news-bar" class="news-bar" role="status" hidden><span class="nb-star"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6L2.5 9.4l6.6-.8z"></path></svg></span><span class="nb-tx"><b>Postero a été mis à jour</b><button type="button" id="news-open" class="link">Voir les nouveautés</button></span><button type="button" id="news-close" class="nb-x" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
     <div id="home-groups" class="home-groups"></div>
-    <div id="home-more" class="home-more"></div>
+    <aside id="home-add" class="home-add" aria-labelledby="home-add-h" hidden>
+      <div class="ha-head"><h3 id="home-add-h">Ajouter une tuile</h3>
+        <button type="button" id="home-add-close" class="icon-btn" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+      <input id="home-add-q" type="search" placeholder="Chercher" aria-label="Chercher une tuile" autocomplete="off">
+      <div id="home-add-list" class="ha-list"></div>
+    </aside>
   </section>
 
   <!-- Tags Radarr et Sonarr (maquette du 22 décembre 2026) : chaque tag, son nombre de titres et leur taille. -->
@@ -115,13 +123,6 @@
   </section>
 
   <!-- Streaming (étape 3b, maquette du 22 décembre 2026) : titres dispo sur les abonnements, place récupérable. -->
-  <section id="tab-stream" hidden>
-    <div class="home-head">
-      <div><h2>Streaming</h2><p id="sm-sub" class="muted"></p></div>
-      <div class="tags-act"><button type="button" id="sm-set">Abonnements et règles</button></div>
-    </div>
-    <div id="sm-body"></div>
-  </section>
 
   <!-- Affiches (maquette aff du 22 décembre 2026) : l'état des affiches, chaque nombre ouvre la Médiathèque filtrée ;
        les outils : remplir en lot, importer, modèles de style. -->
@@ -322,6 +323,7 @@
         <button type="button" data-go="set-emby"><span class="sm-ic" style="background:#3b82f6"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg></span><span class="sm-tx"><b>Scan et médiathèques</b><i id="sum-emby"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-stream"><span class="sm-ic" style="background:#6366f1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"></circle><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"></path></svg></span><span class="sm-tx"><b>Streaming</b><i id="sum-stream"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-tags"><span class="sm-ic" style="background:#d97706"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path><circle cx="7.5" cy="7.5" r="1.5"></circle></svg></span><span class="sm-tx"><b>Tags</b></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <button type="button" data-go="set-delete"><span class="sm-ic" style="background:#dc2626"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg></span><span class="sm-tx"><b>Suppression</b><i id="sum-delete"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-files"><span class="sm-ic" style="background:#f59e0b"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg></span><span class="sm-tx"><b>Fichiers et chemins</b><i id="sum-files"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-write"><span class="sm-ic" style="background:#ef4444"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path><path d="M13 7l4 4"></path></svg></span><span class="sm-tx"><b>Écriture</b><i id="sum-write"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-notify"><span class="sm-ic" style="background:#ec4899"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"></path><path d="M10 20a2 2 0 0 0 4 0"></path></svg></span><span class="sm-tx"><b>Notifications</b><i id="sum-notify"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
@@ -342,6 +344,7 @@
         <button type="button" data-go="set-emby">Scan et médiathèques</button>
         <button type="button" data-go="set-stream">Streaming</button>
         <button type="button" data-go="set-tags">Tags</button>
+        <button type="button" data-go="set-delete">Suppression</button>
         <button type="button" data-go="set-files">Fichiers et chemins</button>
         <button type="button" data-go="set-write">Écriture</button>
         <button type="button" data-go="set-notify">Notifications</button>
@@ -489,20 +492,22 @@
           </div>
           <p class="muted note-tight">Disponibilités d'après TMDB (données JustWatch), relues tous les 3 jours pour chaque titre ; Seerr prend le relais si TMDB n'est pas connecté ou ne répond pas.</p>
           <p id="stream-src" class="muted note-tight stream-src"></p>
-          <h4 class="sub-h">Place récupérable</h4>
-          <p class="muted note-tight">Taille des titres dispo sur vos abonnements, plus ceux qui portent un tag inclus ; un titre qui porte un tag exclu n'est jamais compté. Détail : page Streaming.</p>
-          <div class="field" role="group" aria-labelledby="rec-inc-h">
-            <span id="rec-inc-h">Inclure les titres avec le tag (même hors streaming)</span>
-            <div class="tagset" data-for="recoverable_include"></div>
-            <input type="hidden" name="recoverable_include">
-          </div>
-          <div class="field" role="group" aria-labelledby="rec-exc-h">
-            <span id="rec-exc-h">Exclure les titres avec le tag</span>
-            <div class="tagset" data-for="recoverable_exclude"></div>
-            <input type="hidden" name="recoverable_exclude">
-          </div>
           <datalist id="arr-tags"></datalist>
-          <p id="rec-preview" class="rec-preview" role="status"></p>
+        </section>
+        <!-- Suppression de médias (maquette validée le 22 décembre 2026) : tags protégés, et instance par instance,
+             suppression autorisée ou non (coupée par défaut). -->
+        <section class="set-card" id="set-delete">
+          <h3>Suppression</h3>
+          <div class="field" role="group" aria-labelledby="prot-h">
+            <span id="prot-h">Tags protégés</span>
+            <div class="tagset" data-for="protected_tags"></div>
+            <input type="hidden" name="protected_tags">
+          </div>
+          <div class="field" role="group" aria-labelledby="del-on-h">
+            <span id="del-on-h">Suppression autorisée</span>
+            <ul id="del-svcs" class="del-svcs"></ul>
+          </div>
+          <input type="hidden" name="delete_allowed">
         </section>
         <section class="set-card" id="set-notify">
           <h3>Notifications</h3>
@@ -824,7 +829,7 @@
       <p id="mf-meta" class="mf-meta"></p>
       <div id="mf-tags" class="mf-tags"></div>
     </div>
-    <div class="mf-actions"><button type="button" id="mf-edit" class="primary"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"></rect><path d="M5 16l4-4 3 3 3-3 4 4"></path><circle cx="10" cy="7.5" r="1.5"></circle></svg>Changer l'affiche</button><a id="mf-srv" class="btn" target="_blank" rel="noopener noreferrer" hidden></a><a id="mf-arr" target="_blank" rel="noopener noreferrer" hidden></a><a id="mf-seerr" class="btn" target="_blank" rel="noopener noreferrer" hidden>Seerr</a><a id="mf-tmdb" class="btn" target="_blank" rel="noopener noreferrer" hidden>TMDB</a></div>
+    <div class="mf-actions"><button type="button" id="mf-edit" class="primary"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"></rect><path d="M5 16l4-4 3 3 3-3 4 4"></path><circle cx="10" cy="7.5" r="1.5"></circle></svg>Changer l'affiche</button><a id="mf-srv" class="btn" target="_blank" rel="noopener noreferrer" hidden></a><a id="mf-arr" target="_blank" rel="noopener noreferrer" hidden></a><a id="mf-seerr" class="btn" target="_blank" rel="noopener noreferrer" hidden>Seerr</a><a id="mf-tmdb" class="btn" target="_blank" rel="noopener noreferrer" hidden>TMDB</a><button type="button" id="mf-del" class="mf-del" hidden>Supprimer</button></div>
     <div id="mf-chips" class="mf-chips"></div>
   </div>
   <!-- Fiche B (22 décembre 2026) : le fichier (ou le dossier d'une série) en pleine largeur, la fiche technique en tuiles. -->
@@ -849,6 +854,7 @@
   <span class="sel-sum"><b id="sel-n"></b><span id="sel-size" class="muted"></span></span>
   <button type="button" id="sel-all" class="link"></button>
   <button type="button" id="sel-tags" class="sel-act" aria-expanded="false" aria-controls="sel-pop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4h8l9 9-8 8z"></path><circle cx="7.5" cy="8.5" r="1.3"></circle></svg>Tags</button>
+  <button type="button" id="sel-del" class="sel-act sel-del" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg>Supprimer</button>
   <button type="button" id="sel-posters" class="sel-act"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"></rect><circle cx="10" cy="9" r="1.6"></circle><path d="m5 17 4.5-4.5L14 17l2-2 3 3"></path></svg>Affiches</button>
   <button type="button" id="sel-cancel" class="icon-btn" aria-label="Annuler la sélection" title="Annuler la sélection"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
   <div id="sel-pop" class="sel-pop" role="dialog" aria-labelledby="sp-title" hidden>
@@ -877,6 +883,16 @@
     <button type="button" id="g-sim">Simuler</button>
     <button type="button" id="g-go" class="primary">Enregistrer tout</button>
   </div>
+</dialog>
+<!-- Suppression de médias (maquette validée le 22 décembre 2026) : récapitulatif (ce qui part, où, la taille libérée,
+     les titres écartés), puis le bouton rouge. Depuis la fiche d'une série : la série entière ou des saisons. -->
+<dialog id="del-dlg" class="del-dlg" aria-labelledby="del-title">
+  <h2 id="del-title">Supprimer</h2>
+  <p id="del-sub" class="muted del-sub"></p>
+  <fieldset id="del-pick" class="del-pick" hidden><legend class="sr-only">Quoi supprimer</legend></fieldset>
+  <div id="del-rows" class="del-rows"></div>
+  <div id="del-skip" class="del-skip"></div>
+  <div class="del-bt"><button type="button" id="del-cancel">Annuler</button><button type="button" id="del-go" class="danger-fill" disabled>Supprimer</button></div>
 </dialog>
 <!-- Nom d'un modèle : nouveau, renommer, dupliquer. -->
 <dialog id="name-dlg" aria-labelledby="nd-title">

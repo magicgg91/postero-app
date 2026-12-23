@@ -19,6 +19,7 @@ Seule la dernière image publiée (`ghcr.io/magicgg91/postero-app:latest`) reço
 
 ## Bon usage
 
-- Activez une connexion (`APP_PASSWORD` ou OIDC) : sans elle, l'interface est ouverte à quiconque l'atteint.
+- Créez le compte administrateur dès le premier lancement (ou configurez OIDC) : tant qu'il n'existe pas, la première personne qui ouvre Postero peut le créer.
 - Hors de votre réseau local, passez par HTTPS (reverse proxy) et renseignez `PUBLIC_URL` et `FORWARDED_ALLOW_IPS`.
-- La clé du serveur multimédia est une clé d'administrateur : ne la partagez pas, ne publiez pas le dossier `data/`.
+- La clé du serveur multimédia est une clé d'administrateur, et celles de Radarr et Sonarr permettent de supprimer des médias : ne les partagez pas, ne publiez pas le dossier `data/` (toutes les clés sont dans sa base).
+- La suppression de médias est coupée par défaut : autorisez-la service par service (Réglages › Suppression).

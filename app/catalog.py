@@ -443,8 +443,9 @@ class Filters(BaseModel):
     q: str = ""
     status: list[str] = []  # état de l'affiche : todo, redhead, done, ignored (vide : tous)
     xstatus: bool = False  # exclure ces états
-    tags: list[str] = []  # tags Radarr / Sonarr (tags.NONE : aucun tag)
-    xtag: bool = False  # exclure ces tags
+    tags: list[str] = []  # avec l'un de ces tags Radarr / Sonarr (tags.NONE : aucun tag)
+    notags: list[str] = []  # sans aucun de ces tags
+    xtag: bool = False  # ancien « Exclure » : repris dans notags (_filters)
     missing: bool = False  # sans affiche dans Emby
     new: bool = False  # apparus depuis NEW_DAYS jours
     badges: bool = False  # badges de qualité à refaire
@@ -472,6 +473,9 @@ class Filters(BaseModel):
 
 STATUSES = ("todo", "redhead", "done", "ignored")
 FILE_KEYS = ("res", "hdr", "vcodec", "acodec", "version", "lang", "sub", "gb", "year", "genre", "note", "plat", "fit")
+# Filtres Fichier qui ont aussi la valeur « ? » : inconnue (fichier non analysé, taille inconnue), comme « Inconnu »
+# dans les Statistiques
+UNKNOWN_KEYS = ("res", "hdr", "vcodec", "acodec", "version", "gb")
 
 
 def file_fails(it: dict, f: Filters, file_idx: dict | None) -> list[str]:
@@ -485,8 +489,8 @@ def file_fails(it: dict, f: Filters, file_idx: dict | None) -> list[str]:
         return keys
     out = []
     for k in keys:
-        v = t.get(k)
-        hit = bool(v) and (bool(v & set(getattr(f, k))) if isinstance(v, set) else v in getattr(f, k))
+        v, want = t.get(k), set(getattr(f, k))
+        hit = (not v and "?" in want and k in UNKNOWN_KEYS) or (bool(v) and (bool(v & want) if isinstance(v, set) else v in want))
         if not hit:
             out.append(k)
     return out
@@ -507,13 +511,14 @@ def _status_ok(s: str, f: Filters) -> bool:
 
 def _tag_ok(it: dict, f: Filters, tag_idx: dict | None, none: str) -> bool:
     """Tags : seuls les titres connus de Radarr ou Sonarr passent un filtre de tag (une saison suit sa série)."""
-    if not f.tags:
+    if not (f.tags or f.notags):
         return True
     a = (tag_idx or {}).get(it["parent_id"] if it["type"] == "Season" else it["id"])
     if a is None:
         return False
-    hit = any((not a["tags"]) if t == none else t in a["tags"] for t in f.tags)
-    return not hit if f.xtag else hit
+    def has(t: str) -> bool:
+        return (not a["tags"]) if t == none else t in a["tags"]
+    return (not f.tags or any(has(t) for t in f.tags)) and not any(has(t) for t in f.notags)
 
 
 def _walk(by_id: dict, f: Filters, keep_id: str | None = None, redo: dict | None = None,
