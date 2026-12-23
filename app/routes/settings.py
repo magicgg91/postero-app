@@ -387,12 +387,13 @@ def forget(svc: str):
         db.meta_set("conn_tests", last)
         return _public()
     if conns.kind_of(svc):  # une instance de Radarr ou de Sonarr : supprimée
-        gone = conns.remove(svc)
+        with tags.WRITE:  # une synchronisation en cours n'écrit plus ses titres
+            gone = conns.remove(svc)
+            db.arr_clear(svc)
         _conn_event("removed", gone)
         last = db.meta_get("conn_tests") or {}
         last.pop(svc, None)
         db.meta_set("conn_tests", last)
-        db.arr_clear(svc)  # ses titres et tags retirés tout de suite
         delete.forget_instance(svc)
         tags.start()
         return _public()

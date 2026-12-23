@@ -250,6 +250,33 @@ def _scan_extras(rows: dict[str, dict]) -> None:
     db.meta_set("library_kinds", kinds)
 
 
+def _dedupe(rows: dict[str, dict]) -> None:
+    """Un dossier, un titre : Emby peut renvoyer deux entrées pour un même dossier dans une médiathèque (une série vide
+    à côté de la vraie, « La casa de papel » chez Guillaume, alors que son interface n'en montre qu'une). On garde
+    celle qui a des saisons, puis des fichiers analysés, puis une affiche, puis la plus récente ; ses doublons et leurs
+    saisons sont retirés."""
+    groups: dict[tuple, list[dict]] = {}
+    for r in rows.values():
+        if r["type"] in ("Movie", "Series") and r["path"]:
+            groups.setdefault((r["library"], r["type"], r["path"].rstrip("/\\")), []).append(r)
+    dups = [g for g in groups.values() if len(g) > 1]
+    if not dups:
+        return
+    seasons: dict[str, int] = {}
+    for r in rows.values():
+        if r["type"] == "Season":
+            seasons[r["parent_id"]] = seasons.get(r["parent_id"], 0) + 1
+    files = db.files_by_item()
+    for g in dups:
+        g.sort(key=lambda r: (seasons.get(r["id"], 0), len(files.get(r["id"], [])), r["has_primary"],
+                              int(r["id"]) if r["id"].isdigit() else 0), reverse=True)
+        for r in g[1:]:
+            log.info("Scan : %s (%s) en double dans « %s », entrée %s gardée", r["name"], r["id"], r["library"], g[0]["id"])
+            del rows[r["id"]]
+            for sid in [k for k, s in rows.items() if s["type"] == "Season" and s["parent_id"] == r["id"]]:
+                del rows[sid]
+
+
 def _scan(auto: bool = False):
     """Relit les bibliothèques d'Emby. Chaque scan, réussi ou non, est noté (durée, titres ajoutés et retirés)."""
     t0 = time.time()
@@ -275,6 +302,7 @@ def _scan(auto: bool = False):
         for r in rows.values():
             if r["type"] == "BoxSet" and boxsets:
                 r["library"] = boxsets
+        _dedupe(rows)
         _scan_extras(rows)  # serveurs ajoutés : titres rapprochés, ou ajoutés s'ils sont seuls à les avoir
         before = {i["id"] for i in db.all_items()}
         db.replace_items(list(rows.values()))

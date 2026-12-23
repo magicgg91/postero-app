@@ -659,7 +659,7 @@ function renderFilters(d) {
   fx.push(savedGroup());
   const known = [...SAVED.builtin, ...SAVED.list].some((x) => sameQuery(x.query, savedQuery()));
   $("#fbar").replaceChildren(...fx,
-    el("button", { type: "button", class: "link fx-reset", hidden: !activeFilters(), onclick: resetFilters }, L("Tout effacer")),
+    el("button", { type: "button", class: "link fx-reset", hidden: !activeFilters() && !F.q && !F.type, onclick: resetFilters }, L("Tout effacer")),
     el("button", { type: "button", class: "link fx-star", hidden: !activeFilters() || known, onclick: (e) => {
       e.stopPropagation();  // sinon le clic, hors des listes, referme celle qu'on ouvre
       openFx("saved");
@@ -672,9 +672,15 @@ function renderFilters(d) {
 function activeFilters() {
   return [F.status.length, F.lib.length, F.tag.length + F.notag.length, ...FLAGS.map((k) => F[k]), ...FILE_KEYS.map((k) => F[k].length)].filter(Boolean).length;
 }
+// « Tout effacer » : filtres, recherche et type (retour à « Tout »).
 function resetFilters() {
-  Object.assign(F, { status: [], xstatus: false, lib: [], tag: [], notag: [], missing: false, new: false, badges: false, notmdb: false, repose: false, page: 1, ...noFile() });
+  clearTimeout(qTimer);
+  $("#f-q").value = "";
+  $("#f-q-clear").hidden = true;
+  Object.assign(F, { type: "", q: "", status: [], xstatus: false, lib: [], tag: [], notag: [], missing: false, new: false, badges: false, notmdb: false, repose: false, page: 1, ...noFile() });
   FX.open = ""; FX.added.clear();
+  document.querySelectorAll("#f-type button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === "")));
+  syncSearch(false);
   writeUrl(true);
   guard(loadItems)();
 }
@@ -5211,6 +5217,7 @@ function renderDelSvcs() {
 function renderMediaTags(d) {
   const a = d.arr;
   acFiche(d);
+  if (MF.d?.id !== d.id) tagForm(false);
   MF.d = d;
   $("#mf-del").hidden = !d.can_delete;
   $("#mf-tagbox").hidden = !a;
@@ -5224,15 +5231,21 @@ function renderMediaTags(d) {
   $("#mf-arr").after(...(a.pages || []).slice(1).map((pg) => el("a", { class: "btn mf-arr-x", href: pg.url, target: "_blank", rel: "noopener noreferrer" }, pg.name)));
   $("#mf-taglist").replaceChildren(...(a.tags.length ? a.tags.map((t) => el("span", { class: "chip tag" }, t,
     el("button", { type: "button", class: "x", "aria-label": L`Retirer le tag ${t}`, title: L`Retirer le tag ${t}`,
-      onclick: guard(() => mediaTag(d.id, t, false)) }, "✕")))
-    : [el("span", { class: "muted" }, L`Aucun tag dans ${a.name}.`)]));
+      onclick: guard(() => mediaTag(d.id, t, false)) }, "✕"))) : []));
 }
+/** Ouvre ou ferme le champ d'ajout d'un tag (bouton « + » du coin des tags). @param {boolean} open */
+function tagForm(open) {
+  $("#mf-tagadd").hidden = !open;
+  $("#mf-tagplus").setAttribute("aria-expanded", String(open));
+  if (open) $("#mf-tagin").focus();
+}
+$("#mf-tagplus").addEventListener("click", () => tagForm($("#mf-tagadd").hidden));
 async function mediaTag(id, label, add) {
   await api("/api/tags/apply", { method: "POST", json: { items: [id], label, add } });
   const d = await api("/api/items/" + id);
   if (MF.id !== id) return;
   renderMediaTags(d);
-  $("#mf-tagin").focus();
+  ($("#mf-tagadd").hidden ? $("#mf-tagplus") : $("#mf-tagin")).focus();
 }
 $("#mf-tagadd").addEventListener("submit", guard(async (e) => {
   e.preventDefault();
@@ -6711,22 +6724,21 @@ function acAddPick(iid, m, opts) {
   }) }, L("Ajouter"))]);
 }
 
-// --- Fiche d'un titre : chercher, sorties, suivi, diagnostic ------------------------------------------------------
+// --- Fiche d'un titre : chercher, sorties, suivi, diagnostic (dans le bandeau, avec les liens) ----------------------
 function acFiche(d) {
   const box = $("#mf-dl");
   const a = d.arr && d.arr.all && d.arr.all[0];
   box.hidden = !a || !AC.svc?.arr.some((x) => x.id === a[0]);
   if (box.hidden) return;
   const [iid, aid] = a, series = d.type === "Series";
-  $("#mf-dl-b").replaceChildren(
-
-    el("button", { type: "button", class: "small", onclick: guard(async () => {
+  box.replaceChildren(
+    el("button", { type: "button", onclick: guard(async () => {
       await api("/api/activity/search", { json: { instance: iid, arr_id: aid } });
       toast(series ? L("Recherche lancée pour les épisodes manquants") : L("Recherche lancée"), true);
     }) }, L("Chercher")),
-    el("button", { type: "button", class: "small", onclick: guard(() => acReleases(iid, aid, d)) }, L("Choisir une sortie…")),
-    el("button", { type: "button", class: "small", onclick: guard(() => acDiagnose(iid, aid, d.display)) }, L("Diagnostic")),
-    el("button", { type: "button", class: "small", onclick: guard(async () => {
+    el("button", { type: "button", onclick: guard(() => acReleases(iid, aid, d)) }, L("Choisir une sortie…")),
+    el("button", { type: "button", onclick: guard(() => acDiagnose(iid, aid, d.display)) }, L("Diagnostic")),
+    el("button", { type: "button", onclick: guard(async () => {
       const r = await api(`/api/activity/diagnose?instance=${encodeURIComponent(iid)}&arr_id=${aid}`);
       await api("/api/activity/monitor", { json: { instance: iid, arr_id: aid, on: !r.monitored } });
       toast(r.monitored ? L`${d.display} n'est plus suivi` : L`${d.display} est suivi`, true);

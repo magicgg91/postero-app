@@ -892,8 +892,15 @@
       <p id="mf-meta" class="mf-meta"></p>
       <div id="mf-tags" class="mf-tags"></div>
     </div>
-    <div class="mf-actions"><button type="button" id="mf-edit" class="primary"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"></rect><path d="M5 16l4-4 3 3 3-3 4 4"></path><circle cx="10" cy="7.5" r="1.5"></circle></svg>Changer l'affiche</button><a id="mf-srv" class="btn" target="_blank" rel="noopener noreferrer" hidden></a><a id="mf-arr" target="_blank" rel="noopener noreferrer" hidden></a><a id="mf-seerr" class="btn" target="_blank" rel="noopener noreferrer" hidden>Seerr</a><a id="mf-tmdb" class="btn" target="_blank" rel="noopener noreferrer" hidden>TMDB</a><button type="button" id="mf-del" class="mf-del" hidden>Supprimer</button></div>
+    <div class="mf-actions"><button type="button" id="mf-edit" class="primary"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"></rect><path d="M5 16l4-4 3 3 3-3 4 4"></path><circle cx="10" cy="7.5" r="1.5"></circle></svg>Changer l'affiche</button><a id="mf-srv" class="btn" target="_blank" rel="noopener noreferrer" hidden></a><a id="mf-arr" target="_blank" rel="noopener noreferrer" hidden></a><a id="mf-seerr" class="btn" target="_blank" rel="noopener noreferrer" hidden>Seerr</a><a id="mf-tmdb" class="btn" target="_blank" rel="noopener noreferrer" hidden>TMDB</a><span id="mf-dl" class="mf-dl-acts" role="group" aria-label="Téléchargement" hidden></span><button type="button" id="mf-del" class="mf-del" hidden>Supprimer</button></div>
     <div id="mf-chips" class="mf-chips"></div>
+    <!-- Tags du titre dans le coin du bandeau (demande de Guillaume du 23 décembre 2026) ; « + » ouvre le champ d'ajout -->
+    <div id="mf-tagbox" class="mf-tagbox" role="group" aria-label="Tags" hidden>
+      <svg class="mf-tagic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path><circle cx="8" cy="8" r="1.5"></circle></svg>
+      <span id="mf-taglist" class="mf-taglist"></span>
+      <button type="button" id="mf-tagplus" class="mf-tagplus" aria-label="Ajouter un tag" title="Ajouter un tag" aria-expanded="false" aria-controls="mf-tagadd">+</button>
+      <form id="mf-tagadd" class="mf-tagadd" hidden><input id="mf-tagin" list="tag-names" aria-label="Tag à ajouter" placeholder="Ajouter un tag" autocomplete="off" maxlength="40"><button type="submit">Ajouter</button></form>
+    </div>
   </div>
   <!-- Fiche B (22 décembre 2026) : le fichier (ou le dossier d'une série) en pleine largeur, la fiche technique en tuiles. -->
   <div id="mf-pathbar" class="mf-pathbar" hidden><span id="mf-path-k" class="mf-path-k"></span><code id="mf-path" class="mf-path"></code>
@@ -901,9 +908,6 @@
   <div id="mf-tiles" class="mf-tiles" hidden></div>
   <div class="mf-blocks">
     <section class="mf-card" aria-labelledby="mf-score-h" id="mf-score" hidden><h3 id="mf-score-h">Score de qualité</h3><div id="mf-score-b"></div></section>
-    <section class="mf-card" aria-labelledby="mf-tags-h" id="mf-tagbox" hidden><h3 id="mf-tags-h">Tags</h3><div id="mf-taglist" class="mf-taglist"></div>
-      <form id="mf-tagadd" class="mf-tagadd"><input id="mf-tagin" list="tag-names" aria-label="Tag à ajouter" placeholder="Ajouter un tag" autocomplete="off" maxlength="40"><button type="submit">Ajouter</button></form></section>
-    <section class="mf-card" aria-labelledby="mf-dl-h" id="mf-dl" hidden><h3 id="mf-dl-h">Téléchargement</h3><div id="mf-dl-b" class="mf-dl-b"></div></section>
     <section class="mf-card" aria-labelledby="mf-poster-h"><h3 id="mf-poster-h">Affiche</h3><div id="mf-state"></div><div id="mf-seasons" hidden></div></section>
     <section class="mf-card" aria-labelledby="mf-hist-h"><h3 id="mf-hist-h">Historique</h3><ul id="mf-hist" class="mf-hist"></ul></section>
   </div>

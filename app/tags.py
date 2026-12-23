@@ -23,6 +23,8 @@ NONE = "__none__"  # filtre « aucun tag »
 _KIND = {"radarr": "movie", "sonarr": "tv"}  # sorte de titre chez TMDB
 _EMBY = {"radarr": "Movie", "sonarr": "Series"}  # type des titres d'Emby gérés par chaque service
 LOCK = threading.Lock()
+# Écriture des titres d'une instance : une synchronisation déjà lancée n'écrit pas ceux d'une instance supprimée entre-temps
+WRITE = threading.Lock()
 ITEMS_KEPT = 500  # titres détaillés dans le journal pour une pose en lot (le compte, lui, est entier)
 
 
@@ -191,11 +193,16 @@ def sync() -> dict:
                 changes += _platform_tags(cfg, service, arr, media, sources)
             except (ValueError, httpx.HTTPError) as e:
                 errors.append(f"{label} : {_why(e)}")
-            names[service] = {str(k): v for k, v in arr.tags().items()}
-            db.arr_replace(service, media)
+            arr_tags = {str(k): v for k, v in arr.tags().items()}
+            with WRITE:
+                if service not in configured():  # supprimée pendant la synchronisation
+                    continue
+                names[service] = arr_tags
+                db.arr_replace(service, media)
         except (ValueError, httpx.HTTPError) as e:
             errors.append(f"{label} : {_why(e)}")
-    db.meta_set("arr_tags", names)
+    with WRITE:
+        db.meta_set("arr_tags", {k: v for k, v in names.items() if k in configured()})
     state = {"at": t0, "duration": round(time.time() - t0, 1), "changes": changes, "error": " ; ".join(errors) or None}
     db.meta_set("tags_sync", state)
     if changes:
