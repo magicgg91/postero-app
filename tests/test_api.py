@@ -2814,6 +2814,26 @@ def test_taille_attendue(env):
     assert stats.fit([("1080p", "MPEG-4", 9 * 10**9)], "movie", s) == (None, 0)
 
 
+def test_doublon_du_serveur_meme_dossier(env):
+    """Deux entrées du serveur pour un même dossier (doublon, dossier vu par deux médiathèques) : l'analyse range
+    chaque fichier sous une seule ; l'autre reprend les fichiers du dossier (taille, fiche technique, fiche du titre)."""
+    from app import db
+    client, *_ = env
+    client.post("/api/scan")
+    with db.conn() as c:
+        c.execute("DELETE FROM media_files")
+        cols = [r[1] for r in c.execute("PRAGMA table_info(items)")]
+        c.execute(f"INSERT INTO items ({','.join(cols)}) SELECT {','.join('?' if k == 'id' else k for k in cols)} "
+                  "FROM items WHERE id='20'", ("99",))
+        c.execute("UPDATE items SET path = path || '/' WHERE id='99'")
+    db.file_put("/s/e1.mkv", "20", 2 * 10**9, 0, {"res": "1080p", "vcodec": "H.265"})
+    db.file_put("/s/e2.mkv", "20", 2 * 10**9, 0, {"res": "1080p", "vcodec": "H.265"})
+    items = {i["id"]: i for i in client.get("/api/items?status=all&type=Series").json()["items"]}
+    assert items["99"]["size"] == items["20"]["size"] == 4 * 10**9
+    m = client.get("/api/items/99").json()
+    assert len(m["media"]["files"]) == 2 and m["score"]
+
+
 def test_mes_filtres(env):
     """Mes filtres : enregistrés dans la base (nom unique : réenregistrer remplace), triés par nom, supprimables."""
     from app import plex
