@@ -659,7 +659,7 @@ function renderFilters(d) {
   fx.push(savedGroup());
   const known = [...SAVED.builtin, ...SAVED.list].some((x) => sameQuery(x.query, savedQuery()));
   $("#fbar").replaceChildren(...fx,
-    el("button", { type: "button", class: "link fx-reset", hidden: !activeFilters(), onclick: resetFilters }, L("Tout effacer")),
+    el("button", { type: "button", class: "link fx-reset", hidden: !activeFilters() && !F.q && !F.type, onclick: resetFilters }, L("Tout effacer")),
     el("button", { type: "button", class: "link fx-star", hidden: !activeFilters() || known, onclick: (e) => {
       e.stopPropagation();  // sinon le clic, hors des listes, referme celle qu'on ouvre
       openFx("saved");
@@ -672,9 +672,15 @@ function renderFilters(d) {
 function activeFilters() {
   return [F.status.length, F.lib.length, F.tag.length + F.notag.length, ...FLAGS.map((k) => F[k]), ...FILE_KEYS.map((k) => F[k].length)].filter(Boolean).length;
 }
+// « Tout effacer » : filtres, recherche et type (retour à « Tout »).
 function resetFilters() {
-  Object.assign(F, { status: [], xstatus: false, lib: [], tag: [], notag: [], missing: false, new: false, badges: false, notmdb: false, repose: false, page: 1, ...noFile() });
+  clearTimeout(qTimer);
+  $("#f-q").value = "";
+  $("#f-q-clear").hidden = true;
+  Object.assign(F, { type: "", q: "", status: [], xstatus: false, lib: [], tag: [], notag: [], missing: false, new: false, badges: false, notmdb: false, repose: false, page: 1, ...noFile() });
   FX.open = ""; FX.added.clear();
+  document.querySelectorAll("#f-type button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === "")));
+  syncSearch(false);
   writeUrl(true);
   guard(loadItems)();
 }
