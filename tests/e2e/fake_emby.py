@@ -143,6 +143,27 @@ def radarr_movies():
     return RADARR
 
 
+@app.get("/api/v3/wanted/missing")
+def radarr_missing():  # Activité › Manquants : un film suivi sans fichier, sorti
+    return {"totalRecords": 1, "records": [{"id": 999, "title": "Oppenheimer", "year": 2023, "tmdbId": 872585, "hasFile": False,
+                                            "monitored": True, "isAvailable": True, "digitalRelease": "2023-11-21T00:00:00Z"}]}
+
+
+@app.get("/api/v3/mediacover/{mid}/poster-250.jpg")
+def radarr_poster(mid: str):
+    return image("r" + mid)
+
+
+@app.get("/api/v3/release")
+def radarr_releases(movieId: int = 0):  # recherche manuelle : sorties trouvées par les indexeurs
+    return [{"guid": "r-1", "indexerId": 1, "indexer": "Tracker A", "title": "Oppenheimer.2023.MULTi.2160p.WEB.H265", "size": 21 * 10**9,
+             "seeders": 120, "leechers": 4, "quality": {"quality": {"name": "WEBDL-2160p"}}, "age": 30, "languages": [{"name": "French"}],
+             "customFormatScore": 100, "protocol": "torrent", "rejected": False, "releaseWeight": 1},
+            {"guid": "r-2", "indexerId": 1, "indexer": "Tracker A", "title": "Oppenheimer.2023.VOSTFR.720p.HDTV", "size": 3 * 10**9,
+             "seeders": 8, "quality": {"quality": {"name": "HDTV-720p"}}, "age": 400, "languages": [{"name": "English"}],
+             "protocol": "torrent", "rejected": True, "rejections": ["Qualité non voulue par le profil"], "releaseWeight": 2}]
+
+
 @app.put("/api/v3/movie/editor", status_code=202)
 async def radarr_editor(request: Request):
     b = await request.json()

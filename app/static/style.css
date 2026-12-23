@@ -2139,7 +2139,7 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-epn { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ac-m-w { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .ac-m-d, .ac-m-r, .ac-m-by { white-space:nowrap; font-variant-numeric:tabular-nums; }
-.ac-m-x { display:flex; justify-content:flex-end; }
+.ac-m-x { display:flex; justify-content:flex-end; gap:6px; }
 .ac-ck { width:18px; height:18px; margin:0; accent-color:var(--accent); }
 .ac-chev { width:26px; height:26px; }
 .ac-chev svg { width:16px; height:16px; }

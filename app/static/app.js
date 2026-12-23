@@ -6754,6 +6754,13 @@ function acDrawMissing() {
   const srch = (what, title, small = false) => el("button", { type: "button", class: "small ac-srch" + (small ? " sm" : ""), "aria-label": L`Chercher ${title}`,
     onclick: guard(async (e) => { await acMSearch([what], L`Recherche lancée : ${title}`); /** @type {HTMLButtonElement} */ (e.currentTarget).disabled = true; }) },
   svgIcon("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4"), el("span", {}, L("Chercher")));
+  // Recherche manuelle (demande du 23 décembre 2026) : la fenêtre « Sorties » pour ce film, cette saison ou cet épisode
+  const pick = (g, title, scope, small = false) => el("button", { type: "button", class: "small ac-srch" + (small ? " sm" : ""), "aria-label": L`Choisir une sortie pour ${title}`,
+    title: L("Recherche manuelle : choisir une sortie"),
+    onclick: () => guard(acReleases)(g.instance, g.arr_id, { type: g.media === "movie" ? "Movie" : "Series", display: g.title, id: g.item }, scope) },
+  svgIcon("M4 6h16M4 12h16M4 18h10"), el("span", {}, L("Choisir…")));
+  const scopeOf = (g) => g.media === "movie" ? {} : g.count === 1 ? { season: g.episodes[0].season, episode: g.episodes[0].episode }
+    : { season: g.seasons.length === 1 ? g.seasons[0] : Math.max(...g.seasons) };
   const rows = [];
   for (const g of d.items) {
     const key = acMKey(g), many = g.media === "series" && g.count > 1, open = m.open.has(key);
@@ -6773,7 +6780,7 @@ function acDrawMissing() {
       el("span", { role: "cell", class: "ac-m-d" }, fmtD(g.date)),
       el("span", { role: "cell", class: "ac-m-r muted" }, rel(g.date)),
       el("span", { role: "cell", class: "ac-m-by muted" }, g.by),
-      el("span", { role: "cell", class: "ac-m-x" }, srch(acMWhat(g), g.title))));
+      el("span", { role: "cell", class: "ac-m-x" }, srch(acMWhat(g), g.title), g.arr_id ? pick(g, g.title, scopeOf(g)) : "")));
     if (open) {
       for (const e of g.episodes) {
         const t = `${g.title} ${acEp(e.season, e.episode)}`, w = { instance: g.instance, arr_id: null, episode_ids: [e.id] };
@@ -6785,7 +6792,7 @@ function acDrawMissing() {
           el("span", { role: "cell", class: "ac-m-b" }), el("span", { role: "cell", class: "ac-m-w" }),
           el("span", { role: "cell", class: "ac-m-d" }, fmtD(e.date)), el("span", { role: "cell", class: "ac-m-r muted" }, rel(e.date)),
           el("span", { role: "cell", class: "ac-m-by" }),
-          el("span", { role: "cell", class: "ac-m-x" }, srch(w, t, true))));
+          el("span", { role: "cell", class: "ac-m-x" }, srch(w, t, true), g.arr_id ? pick(g, t, { season: e.season, episode: e.episode }, true) : "")));
       }
     }
   }

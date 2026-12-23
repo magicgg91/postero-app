@@ -267,6 +267,16 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.click('#ac-tabs [data-v="missing"]');
     await page.waitForSelector("#ac-body .ac-mtab, #ac-body .ac-empty");
     await audit(page, `${tag}, Activité, Manquants`);
+    // Recherche manuelle d'une ligne des Manquants : la fenêtre « Sorties » (sans rien télécharger)
+    const pick = page.locator('#ac-body .ac-m-x button[aria-label^="Choisir une sortie"], #ac-body .ac-m-x button[aria-label^="Choose a release"]');
+    if (!(await pick.count())) problems.push(`${tag} : pas de bouton de recherche manuelle dans les Manquants`);
+    else {
+      await pick.first().click();
+      await page.waitForSelector("#ac-dlg[open] .rel-t, #ac-dlg[open] .muted");
+      await page.waitForTimeout(400);
+      await audit(page, `${tag}, Manquants, recherche manuelle`);
+      await page.click("#ac-dlg-close");
+    }
     await page.click('#ac-tabs [data-v="requests"]');
     await page.waitForSelector("#ac-body .ac-row");
     await audit(page, `${tag}, Activité, Demandes`);
