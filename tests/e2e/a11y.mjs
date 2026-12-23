@@ -227,7 +227,29 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await menu("[data-tab=posters]");  // Remplir en lot : un outil de la page Affiches
     await page.click("#tab-posters [data-go-tab=lot]");
     await audit(page, `${tag}, Lot`);
-    for (const part of ["set-conn", "set-emby", "set-look", "set-models", "account", "backups", "set-about"]) {
+    // Activité (File, Calendrier en mois, Demandes), feuille « ⋯ » du téléphone, Santé
+    await page.goto(BASE + "/");
+    await menu("[data-tab=activity]");
+    await page.waitForSelector("#ac-body .ac-qr");
+    await audit(page, `${tag}, Activité, File`);
+    if (dev !== "ordinateur") {
+      await page.locator("#ac-body .ac-qr .ac-more").first().click();
+      await page.waitForSelector("#ac-dlg[open] .ac-act-b");
+      await audit(page, `${tag}, Activité, actions`);
+      await page.click("#ac-dlg-close");
+    }
+    await page.click('#ac-tabs [data-v="cal"]');
+    await page.locator("#ac-act .seg button").nth(1).click();
+    await page.waitForSelector("#ac-body .ac-month");
+    await audit(page, `${tag}, Activité, Calendrier`);
+    await page.click('#ac-tabs [data-v="requests"]');
+    await page.waitForSelector("#ac-body .ac-row");
+    await audit(page, `${tag}, Activité, Demandes`);
+    await page.goto(BASE + "/");
+    await menu("[data-tab=health]");
+    await page.waitForSelector("#hl-body .st-card");
+    await audit(page, `${tag}, Santé`);
+    for (const part of ["set-conn", "set-emby", "set-look", "set-models", "set-mcp", "account", "backups", "set-about"]) {
       await page.goto(BASE + "/");
       await menu("[data-tab=settings]");
       await page.waitForTimeout(200);
