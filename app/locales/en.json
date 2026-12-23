@@ -1771,7 +1771,7 @@
   "Recherche lancée pour tous les manquants": "Search started for everything missing",
   "Recherche…": "Searching…",
   "Refuser": "Decline",
-  "Reprendre": "Resume",
+  "Reprendre": "Restore",
   "Reprendre {0}": "Resume {0}",
   "Reste": "Left",
   "Retirer {0} ?": "Remove {0}?",
@@ -2236,7 +2236,19 @@
   "{n} fichier lu": "{n} file read",
   "{n} fichiers lus": "{n} files read",
   "{n} refusée": "{n} refused",
-  "{n} refusées": "{n} refused"
+  "{n} refusées": "{n} refused",
+  "Tout ignorer": "Ignore all",
+  "Aucune recommandation ignorée.": "No ignored recommendation.",
+  "Ignorée pour {0}": "Ignored for {0}",
+  "Reprise pour {0}": "Restored for {0}",
+  "Ouvrir {0}": "Open {0}",
+  "{n} recommandation ignorée": "{n} ignored recommendation",
+  "{n} recommandations ignorées": "{n} ignored recommendations",
+  "**{0}** : recommandation ignorée": "**{0}**: recommendation ignored",
+  "**{0}** : recommandations ignorées": "**{0}**: recommendations ignored",
+  "**{0}** : recommandation reprise": "**{0}**: recommendation restored",
+  "**{0}** : recommandations reprises": "**{0}**: recommendations restored",
+  "toutes": "all"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
@@ -2544,6 +2556,7 @@
   "Plex : ajoutez ou retirez les titres d'une collection dans Plex": "Plex: add or remove a collection's titles in Plex",
   "Aucun titre n'a ce genre": "No title has this genre",
   "Choisissez deux genres différents": "Choose two different genres",
-  "Plex : modifiez les genres dans Plex": "Plex: change genres in Plex"
+  "Plex : modifiez les genres dans Plex": "Plex: change genres in Plex",
+  "Recommandation inconnue": "Unknown recommendation"
  }
 }

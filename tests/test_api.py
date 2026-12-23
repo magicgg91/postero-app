@@ -3209,6 +3209,22 @@ def test_score_filtres_fiche_accueil_statistiques(env):
     rc = client.get("/api/recommendations").json()
     assert rc["enabled"] and rc["total"] == 1 and [i["id"] for i in rc["items"]] == ["20"] and rc["counts"]["quality"] == 1
     assert rc["items"][0]["score"] == 23 and any("française" in r["text"] for r in rc["items"][0]["recs"])
+    # « Je suis au courant, j'ignore » : la recommandation sort des comptes, se revoit et se reprend
+    rule = next(r["rule"] for r in rc["items"][0]["recs"] if r["type"] == "quality")
+    assert client.post("/api/recommendations/ignore", json={"id": "20", "rule": "nope"}).status_code == 400
+    assert client.post("/api/recommendations/ignore", json={"id": "20", "rule": rule}).json() == {"ok": True}
+    rc = client.get("/api/recommendations").json()
+    it = rc["items"][0]
+    assert rule not in [r["rule"] for r in it["recs"]] and [r["rule"] for r in it["ignored"]] == [rule] and rc["ignored"] == 1
+    assert rc["counts"]["quality"] == 0 and client.get("/api/home").json()["score"]["reco"]["quality"] == 0
+    assert client.post("/api/recommendations/ignore", json={"id": "20"}).json()["ok"]  # toutes celles du titre
+    rc = client.get("/api/recommendations").json()
+    assert rc["total"] == 0 and rc["items"][0]["recs"] == [] and rc["ignored"] == 1
+    assert client.post("/api/recommendations/ignore", json={"id": "20", "on": False}).json()["ok"]  # tout reprendre
+    rc = client.get("/api/recommendations").json()
+    assert rc["total"] == 1 and rc["items"][0]["ignored"] == [] and rc["counts"]["quality"] == 1
+    j = [e["action"] for e in client.get("/api/journal?days=1").json() if e["kind"] == "title"]
+    assert j[:3] == ["reco_restore", "reco_ignore", "reco_ignore"]
     # Claude (MCP) lit la même médiathèque : fiche technique, score, filtres, fiche d'un titre, statistiques
     from app import mcp
     from app.errors import UserError
@@ -3235,7 +3251,7 @@ def test_score_filtres_fiche_accueil_statistiques(env):
     assert client.get("/api/items?status=all").json()["file_counts"]["reco"] == {"quality": 1, "none": 1}
     assert client.put("/api/settings", json={"score_enabled": False}).status_code == 200
     assert client.get("/api/items/20").json()["score"] is None and client.get("/api/home").json()["score"] is None
-    assert client.get("/api/recommendations").json() == {"enabled": False, "items": [], "counts": {}, "total": 0}
+    assert client.get("/api/recommendations").json() == {"enabled": False, "items": [], "counts": {}, "total": 0, "ignored": 0}
     assert client.get("/api/items?status=all").json()["file_counts"]["score"] == {}
 
 

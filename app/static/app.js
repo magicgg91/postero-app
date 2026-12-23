@@ -2577,6 +2577,8 @@ function jgText(e) {
       tmdb: [d.reset ? L`**${t}** : correspondance TMDB d'origine remise` : L`**${t}** associé à TMDB ${d.tmdb}`, d.match || ""],
       manual_add: [L`Image ajoutée à **${t}**`, d.from || L("fichier envoyé")], manual_remove: [L`Image retirée de **${t}**`, ""],
       keep: [L`**${t}** : affiche actuelle gardée`, ""],
+      reco_ignore: [d.rule ? L`**${t}** : recommandation ignorée` : L`**${t}** : recommandations ignorées`, d.type ? RECO_NAMES[d.type] || d.type : L("toutes")],
+      reco_restore: [d.rule ? L`**${t}** : recommandation reprise` : L`**${t}** : recommandations reprises`, d.type ? RECO_NAMES[d.type] || d.type : L("toutes")],
     }[e.action];
     if (T) return { title: T[0], sub: T[1], more: d.id ? () => el("button", { type: "button", class: "jg-link", onclick: () => openDrawer(d.id) }, L("Voir le titre")) : undefined };
   }
@@ -4882,9 +4884,22 @@ function mfScore(d) {
     el("p", { class: "qs-big lv" + sc.level }, el("b", {}, String(sc.score)), el("span", {}, L(" / 100"))),
     el("ul", { class: "qp" }, ...SCORE_PARTS.map(part)),
     mfSeasonScores(d),
-    sc.recs.length ? el("ul", { class: "qs-recs", "aria-label": L("Recommandations") }, ...sc.recs.map((r) =>
-      el("li", {}, el("span", { class: "chip" }, RECO_NAMES[r.type] || r.type), el("span", {}, r.text))))
-      : el("p", { class: "muted" }, L("Aucune recommandation.")));
+    sc.recs.length ? el("ul", { class: "qs-recs", "aria-label": L("Recommandations") }, ...sc.recs.map((r) => mfReco(d, r, true)))
+      : el("p", { class: "muted" }, L("Aucune recommandation.")),
+    (sc.ignored || []).length ? el("details", { class: "qs-ign" }, el("summary", {}, nt(sc.ignored.length, "{n} recommandation ignorée", "{n} recommandations ignorées")),
+      el("ul", { class: "qs-recs" }, ...sc.ignored.map((r) => mfReco(d, r, false)))) : "");
+}
+// « Je suis au courant, j'ignore » (retour du 23/12) : la recommandation sort des comptes, se reprend ici ou dans
+// Recommandations › Ignorées.
+function mfReco(d, r, on) {
+  return el("li", {}, el("span", { class: "chip" }, RECO_NAMES[r.type] || r.type), el("span", { class: "rc-tx" }, r.text),
+    el("button", { type: "button", class: "rc-x", "aria-label": (on ? L("Ignorer") : L("Reprendre")) + " : " + r.text,
+      onclick: guard(async () => {
+        await api("/api/recommendations/ignore", { json: { id: d.id, rule: r.rule, on } });
+        const fresh = await api("/api/items/" + d.id);
+        d.score = fresh.score; mfScore(d);
+        if (!$("#tab-reco").hidden) guard(rcShow)();  // la page Recommandations derrière la fiche suit
+      }) }, on ? L("Ignorer") : L("Reprendre")));
 }
 // Score par saison (maquette D du 23 décembre 2026) : barres ou colonnes au choix (gardé sur l'appareil), la saison la
 // plus faible signalée ; le détail de chaque saison (parties du score) est dans « Saisons et épisodes ».
@@ -7000,32 +7015,43 @@ function rqPress(box, v) {
 // --- Recommandations (retour du 23/12 : « il manque une page dédiée ») --------------------------------------------
 // Sous-menu de Statistiques : chaque titre à améliorer, son score et ses recommandations, la plus urgente d'abord ;
 // recherche, type de recommandation, films ou séries, tri. Une ligne ouvre la fiche du titre.
-const RC = { q: "", type: "", kind: "all", sort: "prio", data: null };
+const RC = { q: "", type: "", kind: "all", sort: "prio", data: null, ign: false };
 const RC_SORTS = [["prio", "Priorité"], ["score", "Score (bas d'abord)"], ["size", "Taille"], ["alpha", "Titre (A → Z)"]];
 function rcOpen(type = "") { RC.type = type; setTab("reco"); }
 function rcRows() {
   const q = fold(RC.q.trim());
-  const rows = RC.data.items.filter((i) => (!q || fold(i.name).includes(q))
-    && (RC.kind === "all" || i.type === RC.kind) && (!RC.type || i.recs.some((r) => r.type === RC.type)));
+  // « Ignorées » (retour du 23/12) : les titres dont on a ignoré une recommandation, pour la reprendre
+  const list = (i) => RC.ign ? i.ignored : i.recs;
+  const rows = RC.data.items.filter((i) => list(i).length && (!q || fold(i.name).includes(q))
+    && (RC.kind === "all" || i.type === RC.kind) && (!RC.type || list(i).some((r) => r.type === RC.type)));
   const by = { score: (a, b) => (a.score ?? 101) - (b.score ?? 101), size: (a, b) => (b.size || 0) - (a.size || 0),
     alpha: (a, b) => a.name.localeCompare(b.name, LOCALE) }[RC.sort];
   return by ? rows.sort(by) : rows;
 }
 function rcDraw() {
-  const rows = rcRows(), all = RC.data.items.length, box = $("#rc-list");
+  const rows = rcRows(), all = RC.ign ? RC.data.ignored : RC.data.total, box = $("#rc-list");
   $("#rc-count").textContent = rows.length === all ? "" : L`${fmt(rows.length)} sur ${fmt(all)}`;
-  for (const b of document.querySelectorAll("#rc-types button")) b.setAttribute("aria-pressed", String(b.dataset.v === RC.type));
-  if (!rows.length) { box.replaceChildren(el("p", { class: "muted" }, all ? L("Aucun titre ne correspond.") : L("Aucune recommandation."))); return; }
+  for (const b of document.querySelectorAll("#rc-types button[data-v]")) b.setAttribute("aria-pressed", String(b.dataset.v === RC.type));
+  $("#rc-ign").setAttribute("aria-pressed", String(RC.ign));
+  if (!rows.length) { box.replaceChildren(el("p", { class: "muted" }, all ? L("Aucun titre ne correspond.") : RC.ign ? L("Aucune recommandation ignorée.") : L("Aucune recommandation."))); return; }
   const shown = rows.slice(0, 300);
-  box.replaceChildren(el("ul", { class: "rc-list" }, ...shown.map((i) => el("li", {},
-    el("button", { type: "button", class: "rc-row", onclick: () => openMedia(i.id) },
-      el("img", { loading: "lazy", alt: "", src: `/api/emby-image/${i.id}?w=120`, onerror: (e) => { e.target.replaceWith(el("span", { class: "r-noimg", "aria-hidden": "true" })); } }),
-      el("span", { class: "rc-main" },
-        el("span", { class: "rc-h" }, el("b", {}, i.name), el("span", { class: "muted" },
-          [i.year, KIND[i.type] ? KIND[i.type][0].toUpperCase() + KIND[i.type].slice(1) : "", i.size ? size(i.size) : ""].filter(Boolean).join(" · "))),
-        el("ul", { class: "rc-recs" }, ...i.recs.map((r) => el("li", { class: r.sev > 1 ? "hi" : "" },
-          el("span", { class: "rc-k" }, RECO_NAMES[r.type] || r.type), el("span", {}, r.text))))),
-      i.score != null ? scorePill(i.score, "qs-t") : "")))),
+  const set = (i, rule, on) => guard(async () => {
+    await api("/api/recommendations/ignore", { json: { id: i.id, rule, on } });
+    toast(on ? L`Ignorée pour ${i.name}` : L`Reprise pour ${i.name}`, true);
+    await rcShow();
+  });
+  box.replaceChildren(el("ul", { class: "rc-list" }, ...shown.map((i) => el("li", { class: "rc-row" },
+    el("button", { type: "button", class: "rc-img", "aria-label": L`Ouvrir ${i.name}`, onclick: () => openMedia(i.id) },
+      el("img", { loading: "lazy", alt: "", src: `/api/emby-image/${i.id}?w=120`, onerror: (e) => { e.target.replaceWith(el("span", { class: "r-noimg", "aria-hidden": "true" })); } })),
+    el("div", { class: "rc-main" },
+      el("div", { class: "rc-h" }, el("button", { type: "button", class: "rc-open", onclick: () => openMedia(i.id) }, i.name), el("span", { class: "muted" },
+        [i.year, KIND[i.type] ? KIND[i.type][0].toUpperCase() + KIND[i.type].slice(1) : "", i.size ? size(i.size) : ""].filter(Boolean).join(" · "))),
+      el("ul", { class: "rc-recs" }, ...(RC.ign ? i.ignored : i.recs).map((r) => el("li", { class: r.sev > 1 && !RC.ign ? "hi" : "" },
+        el("span", { class: "rc-k" }, RECO_NAMES[r.type] || r.type), el("span", { class: "rc-tx" }, r.text),
+        el("button", { type: "button", class: "rc-x", "aria-label": (RC.ign ? L("Reprendre") : L("Ignorer")) + " : " + r.text,
+          onclick: set(i, r.rule, !RC.ign) }, RC.ign ? L("Reprendre") : L("Ignorer")))))),
+    el("div", { class: "rc-side" }, i.score != null ? scorePill(i.score, "qs-t") : "",
+      !RC.ign && i.recs.length > 1 ? el("button", { type: "button", class: "rc-x", onclick: set(i, null, true) }, L("Tout ignorer")) : "")))),
     rows.length > shown.length ? el("p", { class: "muted rc-more" }, L`${fmt(shown.length)} premiers titres sur ${fmt(rows.length)} : affinez avec la recherche ou les filtres.`) : "");
 }
 async function rcShow() {
@@ -7033,6 +7059,7 @@ async function rcShow() {
   body.setAttribute("aria-busy", "true");
   try { RC.data = await api("/api/recommendations"); } finally { body.removeAttribute("aria-busy"); }
   const d = RC.data;
+  if (!d.ignored) RC.ign = false;
   if (!d.enabled) {
     body.replaceChildren(el("div", { class: "cl-top" }, el("h2", {}, L("Recommandations"))),
       el("p", { class: "muted" }, L("Le score de qualité est coupé (Réglages › Score).")));
@@ -7046,7 +7073,9 @@ async function rcShow() {
   const types = el("div", { id: "rc-types", class: "rc-types", role: "group", "aria-label": L("Recommandation") },
     ...Object.entries(d.counts).filter(([, n]) => n).map(([k, n]) => el("button", { type: "button", class: "ac-fb", "data-v": k,
       "aria-pressed": String(RC.type === k), onclick: () => { RC.type = RC.type === k ? "" : k; rcDraw(); } },
-    RECO_NAMES[k] || k, " ", el("span", { class: "n" }, fmt(n)))));
+    RECO_NAMES[k] || k, " ", el("span", { class: "n" }, fmt(n)))),
+    el("button", { id: "rc-ign", type: "button", class: "ac-fb", "aria-pressed": String(RC.ign), hidden: !d.ignored && !RC.ign,
+      onclick: () => { RC.ign = !RC.ign; RC.type = ""; rcDraw(); } }, L("Ignorées"), " ", el("span", { class: "n" }, fmt(d.ignored))));
   body.replaceChildren(
     el("div", { class: "cl-top" },
       el("h2", {}, L("Recommandations"), " ", el("span", { class: "n" }, fmt(d.total))),

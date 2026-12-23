@@ -2001,6 +2001,7 @@ button.ac-name:hover { text-decoration:underline; }
 .qs-recs { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
 .qs-recs li { display:flex; gap:8px; align-items:baseline; }
 .qs-recs .chip { flex:none; }
+.qs-ign { margin-top:10px; } .qs-ign summary { cursor:pointer; color:var(--muted); font-size:13px; } .qs-ign .qs-recs { margin-top:8px; }
 /* Réglages › Score de qualité */
 #sc-set { display:grid; gap:10px; }
 #sc-set input[type="number"] { width:5.5em; min-width:0; flex:none; text-align:right; font-variant-numeric:tabular-nums; }
@@ -2418,9 +2419,14 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
 .rc-types .n { color:var(--muted); font-weight:500; margin-left:2px; }
 .rc-list { list-style:none; margin:0; padding:0; border:1px solid var(--line); border-radius:12px; background:var(--card); overflow:hidden; }
 .rc-list > li + li { border-top:1px solid var(--line); }
-.rc-row { display:flex; gap:14px; align-items:flex-start; width:100%; padding:12px 14px; border:0; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
-.rc-row:hover { background:color-mix(in srgb, var(--text) 4%, transparent); }
-.rc-row > img, .rc-row > .r-noimg { width:40px; height:60px; object-fit:cover; border-radius:6px; flex:none; background:var(--card2); }
+.rc-row { display:flex; gap:14px; align-items:flex-start; padding:12px 14px; }
+.rc-img { flex:none; padding:0; border:0; background:none; cursor:pointer; border-radius:6px; }
+.rc-img img, .rc-img .r-noimg { display:block; width:40px; height:60px; object-fit:cover; border-radius:6px; background:var(--card2); }
+.rc-open { padding:0; border:0; background:none; color:inherit; font:inherit; font-weight:700; text-align:left; cursor:pointer; overflow-wrap:anywhere; }
+.rc-open:hover { text-decoration:underline; }
+.rc-tx { flex:1; min-width:0; }
+.rc-x { flex:none; background:none; border:0; padding:0 2px; color:var(--accent); font:inherit; font-size:12.5px; text-decoration:underline; text-underline-offset:2px; white-space:nowrap; cursor:pointer; }
+.rc-side { flex:none; display:flex; flex-direction:column; align-items:flex-end; gap:8px; }
 .rc-main { flex:1; min-width:0; display:flex; flex-direction:column; gap:6px; }
 .rc-h { display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; }
 .rc-h b { overflow-wrap:anywhere; } .rc-h .muted { font-size:13px; }
@@ -2428,13 +2434,14 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
 .rc-recs li { display:flex; gap:8px; align-items:baseline; }
 .rc-k { flex:none; min-width:76px; padding:1px 8px; border-radius:999px; border:1px solid var(--line); color:var(--muted); font-size:11.5px; font-weight:600; text-align:center; }
 .rc-recs li.hi .rc-k { color:var(--warn); border-color:color-mix(in srgb, var(--warn) 45%, var(--line)); }
-.rc-row > .qs-t { flex:none; margin-top:2px; }
+.rc-side .qs-t { margin-top:2px; }
 .rc-more { margin-top:10px; }
 @media (max-width:640px) {
   .rc-types { order:2; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; flex:1 1 100%; }
   #rc-sort { order:1; flex:1 1 0; min-width:0; } #rc-count { order:3; }
 
   .rc-row { padding:12px; gap:12px; }
+  .rc-recs li { flex-wrap:wrap; row-gap:2px; } .rc-tx { flex:1 1 calc(100% - 92px); } .rc-recs .rc-x { margin-left:84px; }
 }
 
 /* Fusion de genres : avancement (retour du 23/12) */
