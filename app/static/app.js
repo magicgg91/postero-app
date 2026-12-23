@@ -7047,7 +7047,7 @@ function rqPress(box, v) {
   box.querySelectorAll("button[data-v]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
 }
 // --- Recommandations (retour du 23/12 : « il manque une page dédiée ») --------------------------------------------
-// Sous-menu de Statistiques : chaque titre à améliorer, son score et ses recommandations, la plus urgente d'abord ;
+// Page Recommandations (premier niveau du menu depuis le 23/12) : chaque titre à améliorer, son score et ses recommandations, la plus urgente d'abord ;
 // recherche, type de recommandation, films ou séries, tri. Une ligne ouvre la fiche du titre.
 const RC = { q: "", type: "", kind: "all", sort: "prio", data: null, ign: false };
 const RC_SORTS = [["prio", "Priorité"], ["score", "Score (bas d'abord)"], ["size", "Taille"], ["alpha", "Titre (A → Z)"]];
