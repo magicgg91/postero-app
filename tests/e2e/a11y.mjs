@@ -206,6 +206,22 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await visible(page, '#fbar .fx[data-k="tag"] .fx-btn').click();
     await page.waitForSelector("#fx-tag .fx-tri");
     await audit(page, `${tag}, Filtre Tag`);
+    // Accueil personnalisable : mode « Modifier », puis le panneau « Ajouter une tuile » ; une tuile se déplace au clavier
+    await page.goto(BASE + "/");
+    await page.waitForSelector("#tab-home .h-tile");
+    await page.click("#home-act button");
+    await page.waitForSelector("#home-groups .h-ed");
+    await audit(page, `${tag}, Modifier l'accueil`);
+    const first = await page.$eval("#home-groups .h-ed", (x) => x.dataset.id);
+    await page.focus("#home-groups .h-ed .h-handle");
+    await page.keyboard.press("ArrowDown");
+    if (await page.$eval("#home-groups .h-ed", (x) => x.dataset.id) === first) throw new Error("tuile non déplacée au clavier");
+    if (!(await page.textContent("#home-live"))) throw new Error("déplacement non annoncé");
+    await page.locator("#home-add-btn:visible, .h-add-tile:visible").first().click();
+    await page.waitForSelector("#home-add:not([hidden]) .ha-item");
+    await audit(page, `${tag}, Ajouter une tuile`);
+    await page.keyboard.press("Escape");
+    await page.click("#home-cancel");  // Annuler : rien d'enregistré
 
     await page.goto(BASE + "/");
     await menu("[data-tab=posters]");  // Remplir en lot : un outil de la page Affiches

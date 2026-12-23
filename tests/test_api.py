@@ -2123,6 +2123,20 @@ def test_home_tiles_and_history_of_one_title(env):
     assert {r["item_id"] for r in client.get("/api/history?item=10").json()} == {"10"}
     assert client.get("/api/history?item=20").json() == []
 
+    # Taille totale et place récupérable (sans Radarr ni abonnement : taille inconnue, pas de place récupérable)
+    assert h["size"]["total"] == 2 and h["rec"] is None and h["layout"] is None
+    # Accueil personnalisable : disposition enregistrée, nettoyée (forme d'identifiant, doublons, taille, nom)
+    r = client.put("/api/home/layout", json={"groups": [
+        {"name": "  Mes   chiffres ", "tiles": [{"id": "movies", "size": "l"}, {"id": "filter:3"}, {"id": "movies"}, {"id": "Bad id!"}]},
+        {"name": "", "tiles": [{"id": "ring:res", "size": "x"}]}]})
+    want = {"groups": [{"name": "Mes chiffres", "tiles": [{"id": "movies", "size": "l"}, {"id": "filter:3", "size": "n"}]},
+                       {"name": "", "tiles": [{"id": "ring:res", "size": "n"}]}]}
+    assert r.status_code == 200 and r.json()["layout"] == want
+    assert client.get("/api/home").json()["layout"] == want
+    assert client.put("/api/home/layout", json={"groups": [{"name": "x" * 61}]}).status_code == 422
+    assert client.delete("/api/home/layout").json() == {"layout": None}
+    assert client.get("/api/home").json()["layout"] is None
+
 
 def _fake_arr():
     """Faux Radarr et Sonarr (API v3) et faux TMDB (offres de streaming), avec leur état modifiable."""
@@ -2680,6 +2694,7 @@ def test_seerr_streaming_et_place_recuperable(env, monkeypatch):
         sev = client.get("/api/items?status=all&type=Series").json()["size"]  # taille : Radarr / Sonarr, ou les fichiers
         assert o["recoverable"] == {"n": 1, "size": sev} and o["sources"] == ["TMDB", "Seerr"] and "keep" in o["tags"]
         assert stats.snapshot()["all"]["rec"] == {"n": 1, "size": sev}
+        assert client.get("/api/home").json()["rec"] == {"n": 1, "size": sev}  # tuile Place récupérable de l'accueil
         # Le même, en filtre prêt de la Médiathèque (« Mes filtres ») : mêmes titres, même taille
         b = client.get("/api/filters").json()["builtin"]
         assert b == [{"id": "rec", "name": "Place récupérable", "query": "status=all&plat=netflix&plat=apple&notag=keep"}]
@@ -2692,7 +2707,7 @@ def test_seerr_streaming_et_place_recuperable(env, monkeypatch):
         db.stream_put("movie:438631:FR", [])  # Dune n'est plus sur Netflix
         assert client.get("/api/streaming").json()["recoverable"]["n"] == 1
         config.save({"streaming_tags": {}})  # aucun abonnement : pas de filtre prêt
-        assert client.get("/api/filters").json()["builtin"] == []
+        assert client.get("/api/filters").json()["builtin"] == [] and client.get("/api/home").json()["rec"] is None
     finally:
         config.save({"radarr_url": "", "sonarr_url": "", "seerr_url": "", "streaming_tags": {}, "protected_tags": ["keep"]})
         config.forget(["seerr_key"])

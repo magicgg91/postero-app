@@ -120,6 +120,7 @@ function setTab(tab) {
   closeMenu();
   markMenu();
   document.querySelectorAll("main > section").forEach((s) => (s.hidden = s.id !== "tab-" + tab));
+  if (HOME.edit && tab !== "home") homeEdit(false);  // changer d'écran abandonne la modification de l'accueil
   if (tab === "home") guard(loadHome)();
   if (tab === "history") guard(loadJournal)();
   if (tab === "settings") { openSub(wide.matches ? pcPart : null, false); guard(loadSettings)(); guard(loadAbout)(); }
@@ -209,6 +210,9 @@ const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", 
   [L("Gestion"), ["fit", "plat"]]]);
 // Mes filtres : filtres de la Médiathèque enregistrés dans la base (nom et adresse de la liste).
 // builtin : « Place récupérable » (mes plateformes, sans tag protégé), donné par le serveur, sans « Supprimer ».
+// Accueil personnalisable (plus bas) : déclaré ici, setTab le lit dès le chargement.
+const HOME = { h: /** @type {any} */ (null), edit: false, draft: /** @type {any} */ (null), reset: false,
+  filters: /** @type {Record<string, {n: number, size: number}>} */ ({}), stats: /** @type {any} */ (null), addOpen: false, q: "" };
 const SAVED = { list: /** @type {{id: number, name: string, query: string}[]} */ ([]), builtin: /** @type {{id: string, name: string, query: string}[]} */ ([]) };
 // Même filtre, quel que soit l'ordre des paramètres de l'adresse.
 const sameQuery = (a, b) => {
@@ -4292,47 +4296,78 @@ $("#tab-posters").addEventListener("click", (e) => {
 });
 $("#posters-log").addEventListener("click", () => { jgKind("poster"); setTab("history"); });
 $("#posters-models").addEventListener("click", () => { setTab("settings"); openSub("set-models", false); });
-async function loadHome() {
-  const h = await api("/api/home");
-  renderMenuCounts(h);
-  const st = h.status, posters = st.todo + st.redhead + st.done + st.ignored;
+// --- accueil personnalisable (maquette edit, décisions de Guillaume du 22 décembre 2026) --------------------------
+// Groupes de tuiles renommables, tuiles déplaçables dans un groupe et d'un groupe à l'autre, deux tailles (normale,
+// large), retrait, « Revenir au défaut ». La disposition est gardée par le serveur ; sans elle, celle par défaut.
+// Les tuiles d'une fonction absente (Radarr et Sonarr, abonnements, filtre supprimé) n'apparaissent pas ; celles
+// qui ne s'affichent qu'avec un nombre (À reposer, Badges à refaire…) sont cachées à zéro, sauf en modification.
+const homeDefault = () => ({ groups: /** @type {[string, string[]][]} */ ([
+  [L("Médiathèque"), ["movies", "series", "boxsets", "new"]],
+  [L("Stockage"), ["size", "rec"]],
+  [L("À faire"), ["todo", "repose", "badges", "missing"]],
+  [L("Affiches"), ["posted", "cover", "ignored"]],
+  [L("Tags"), ["notag", "delete", "arr"]],
+  ["", ["status", "libs", "recent"]],
+]).map(([name, ids]) => ({ name, tiles: ids.map((id) => ({ id, size: id === "recent" ? "l" : "n" })) })) });
+const homeLayout = () => HOME.edit ? HOME.draft : (HOME.h?.layout || homeDefault());
+// Catalogue : kind (num : chiffres, chart : graphiques, filter : mes filtres, list : listes), libellé, rendu
+// (null : indisponible ; zero : nombre nul, caché hors modification).
+function homeTiles() {
+  const h = HOME.h, st = h.status, posters = st.todo + st.redhead + st.done + st.ignored;
   const month = (n) => nt(n, "+{n} en 30 jours", "+{n} en 30 jours");
-  $("#home-sub").textContent = h.last_scan ? L`Dernier scan ${lowerDay(ago(h.last_scan))}` : L("Aucun scan pour l'instant");
-  const group = (title, tiles) => tiles.length ? el("section", { class: "h-group", "aria-label": title },
-    el("h3", {}, title), el("div", { class: "h-tiles" }, ...tiles)) : "";
-  const lib = [
-    homeTile({ label: L("Films"), n: h.types.Movie, detail: month(h.added.Movie.recent), values: h.added.Movie.spark,
-      go: () => goList("", "all", false, { type: "Movie" }) }),
-    homeTile({ label: L("Séries"), n: h.types.Series, detail: nt(h.types.Season, "{n} saison", "{n} saisons"), values: h.added.Series.spark,
-      go: () => goList("", "all", false, { type: "Series" }) }),
-    h.types.BoxSet ? homeTile({ label: L("Collections"), n: h.types.BoxSet, go: () => goList("", "all", false, { type: "BoxSet" }) }) : "",
-    h.new ? homeTile({ label: L("Nouveaux"), n: h.new, detail: nt(h.new_days, "ajoutés depuis {n} jour", "ajoutés depuis {n} jours"),
-      go: () => goList("", "all", false, { new: true }) }) : "",
-  ].filter(Boolean);
-  const todo = [
-    homeTile({ label: L("À remplacer"), n: st.todo + st.redhead, tone: "accent",
-      detail: st.redhead ? nt(st.redhead, "dont {n} importée", "dont {n} importées") : "", go: () => goList("", "todo") }),
-    h.repose ? homeTile({ label: L("À reposer"), n: h.repose, tone: "warn", detail: L("Affiche remplacée par le serveur"),
-      go: () => goList("", "all", false, { repose: true }) }) : "",
-    h.badges ? homeTile({ label: L("Badges à refaire"), n: h.badges, tone: "warn", detail: L("La qualité du film a changé"),
-      go: () => goList("", "all", false, { badges: true }) }) : "",
-    h.missing ? homeTile({ label: L("Sans affiche"), n: h.missing, detail: L`Aucune affiche dans ${SRV}`, go: () => goList("", "all", true) }) : "",
-  ].filter(Boolean);
   const cover = pct(st.done, posters - st.ignored);
-  const done = [
-    homeTile({ label: L("Affiches posées"), n: st.done, detail: month(h.posted.recent), values: h.posted.spark, go: () => goList("", "done") }),
-    homeTile({ label: L("Couverture"), n: cover, text: L`${cover} %`, detail: L("des titres à traiter ont leur affiche"), go: () => setTab("stats") }),
-    st.ignored ? homeTile({ label: L("Ignorés"), n: st.ignored, go: () => goList("", "ignored") }) : "",
-  ].filter(Boolean);
-  // Tags Radarr et Sonarr : titres sans aucun tag, et marqués delete (affichés seulement, cadrage du 22 décembre 2026).
-  const tg = h.tags ? [
-    homeTile({ label: L("Sans tag"), n: h.tags.none.count, detail: h.tags.none.count ? L`${size(h.tags.none.size)} sur le disque` : L("Tous les titres ont un tag"),
-      go: () => goList("", "all", false, { tag: NO_TAG }) }),
-    h.tags.delete ? homeTile({ label: L("À supprimer"), n: h.tags.delete.count, tone: "warn", detail: L`Tag delete · ${size(h.tags.delete.size)}`,
-      go: () => goList("", "all", false, { tag: "delete" }) }) : "",
-    homeTile({ label: L("Radarr et Sonarr"), n: h.tags.total.count, detail: L`Titres suivis · ${size(h.tags.total.size)}`, go: () => openTagSettings() }),
-  ].filter(Boolean) : [];
-  $("#home-groups").replaceChildren(group(L("Médiathèque"), lib), group(L("À faire"), todo), group(L("Affiches"), done), group(L("Tags"), tg));
+  /** @type {Record<string, {kind: string, label: string, render: () => any, zero?: boolean}>} */
+  const T = {
+    movies: { kind: "num", label: L("Films"), render: () => homeTile({ label: L("Films"), n: h.types.Movie, detail: month(h.added.Movie.recent), values: h.added.Movie.spark,
+      go: () => goList("", "all", false, { type: "Movie" }) }) },
+    series: { kind: "num", label: L("Séries"), render: () => homeTile({ label: L("Séries"), n: h.types.Series, detail: nt(h.types.Season, "{n} saison", "{n} saisons"),
+      values: h.added.Series.spark, go: () => goList("", "all", false, { type: "Series" }) }) },
+    boxsets: { kind: "num", label: L("Collections"), zero: !h.types.BoxSet, render: () => homeTile({ label: L("Collections"), n: h.types.BoxSet,
+      go: () => goList("", "all", false, { type: "BoxSet" }) }) },
+    new: { kind: "num", label: L("Nouveaux"), zero: !h.new, render: () => homeTile({ label: L("Nouveaux"), n: h.new,
+      detail: nt(h.new_days, "ajoutés depuis {n} jour", "ajoutés depuis {n} jours"), go: () => goList("", "all", false, { new: true }) }) },
+    size: { kind: "num", label: L("Taille totale"), render: () => homeTile({ label: L("Taille totale"), n: 0, text: size(h.size.size),
+      detail: h.size.known < h.size.total ? L`taille connue pour ${fmt(h.size.known)} titres sur ${fmt(h.size.total)}` : nt(h.size.total, "{n} titre", "{n} titres"),
+      go: () => setTab("stats") }) },
+    rec: { kind: "num", label: L("Place récupérable"), render: () => h.rec ? homeTile({ label: L("Place récupérable"), n: 0, text: size(h.rec.size), tone: "accent",
+      detail: nt(h.rec.n, "{n} titre", "{n} titres"), go: () => (SAVED.builtin[0] ? applySaved(SAVED.builtin[0]) : setTab("items")) }) : null },
+    todo: { kind: "num", label: L("À remplacer"), render: () => homeTile({ label: L("À remplacer"), n: st.todo + st.redhead, tone: "accent",
+      detail: st.redhead ? nt(st.redhead, "dont {n} importée", "dont {n} importées") : "", go: () => goList("", "todo") }) },
+    repose: { kind: "num", label: L("À reposer"), zero: !h.repose, render: () => homeTile({ label: L("À reposer"), n: h.repose, tone: "warn",
+      detail: L("Affiche remplacée par le serveur"), go: () => goList("", "all", false, { repose: true }) }) },
+    badges: { kind: "num", label: L("Badges à refaire"), zero: !h.badges, render: () => homeTile({ label: L("Badges à refaire"), n: h.badges, tone: "warn",
+      detail: L("La qualité du film a changé"), go: () => goList("", "all", false, { badges: true }) }) },
+    missing: { kind: "num", label: L("Sans affiche"), zero: !h.missing, render: () => homeTile({ label: L("Sans affiche"), n: h.missing,
+      detail: L`Aucune affiche dans ${SRV}`, go: () => goList("", "all", true) }) },
+    posted: { kind: "num", label: L("Affiches posées"), render: () => homeTile({ label: L("Affiches posées"), n: st.done, detail: month(h.posted.recent),
+      values: h.posted.spark, go: () => goList("", "done") }) },
+    cover: { kind: "num", label: L("Couverture"), render: () => homeTile({ label: L("Couverture"), n: cover, text: L`${cover} %`,
+      detail: L("des titres à traiter ont leur affiche"), go: () => setTab("stats") }) },
+    ignored: { kind: "num", label: L("Ignorés"), zero: !st.ignored, render: () => homeTile({ label: L("Ignorés"), n: st.ignored, go: () => goList("", "ignored") }) },
+    notag: { kind: "num", label: L("Sans tag"), render: () => h.tags ? homeTile({ label: L("Sans tag"), n: h.tags.none.count,
+      detail: h.tags.none.count ? L`${size(h.tags.none.size)} sur le disque` : L("Tous les titres ont un tag"), go: () => goList("", "all", false, { tag: NO_TAG }) }) : null },
+    delete: { kind: "num", label: L("À supprimer"), render: () => h.tags?.delete ? homeTile({ label: L("À supprimer"), n: h.tags.delete.count, tone: "warn",
+      detail: L`Tag delete · ${size(h.tags.delete.size)}`, go: () => goList("", "all", false, { tag: "delete" }) }) : null },
+    arr: { kind: "num", label: L("Radarr et Sonarr"), render: () => h.tags ? homeTile({ label: L("Radarr et Sonarr"), n: h.tags.total.count,
+      detail: L`Titres suivis · ${size(h.tags.total.size)}`, go: () => openTagSettings() }) : null },
+    status: { kind: "list", label: L("Affiches par statut"), render: () => homeStatus(h) },
+    libs: { kind: "list", label: L("Médiathèques"), render: () => el("section", { class: "h-card", "aria-labelledby": "h-lib" }, el("h3", { id: "h-lib" }, L("Médiathèques")),
+      el("ul", { class: "h-libs" }, ...h.libraries.map((x) => el("li", {},
+        el("button", { type: "button", class: "link", onclick: () => goList(x.name, "all") }, x.name), el("span", { class: "muted" }, fmt(x.count)))))) },
+    recent: { kind: "list", label: L("Dernières affiches posées"), render: () => homeRecent(h) },
+  };
+  for (const [key, title, vocab] of ST_RINGS) {
+    T["ring:" + key] = { kind: "chart", label: L(title), render: () => homeRing(key, title, vocab) };
+  }
+  for (const f of SAVED.list) {
+    const c = HOME.filters[f.id];
+    T["filter:" + f.id] = { kind: "filter", label: f.name, render: () => homeTile({ label: f.name, n: c ? c.n : 0, text: c ? "" : "…",
+      detail: c?.size ? size(c.size) : "", go: () => applySaved(f) }) };
+  }
+  return T;
+}
+function homeStatus(h) {
+  const st = h.status, posters = st.todo + st.redhead + st.done + st.ignored;
   // Affiches par statut : une barre segmentée, sa légende donne les nombres (la couleur n'est jamais seule).
   const parts = [["todo", L("À traiter"), st.todo], ["redhead", L("Importée"), st.redhead], ["done", L("Remplacés"), st.done], ["ignored", L("Ignorés"), st.ignored]]
     .filter(([, , n]) => n);
@@ -4341,18 +4376,231 @@ async function loadHome() {
   const legend = el("ul", { class: "h-legend" }, ...parts.map(([k, l, n]) =>
     el("li", {}, el("button", { type: "button", class: "link", onclick: () => goList("", k) },
       el("span", { class: "dot st-" + k, "aria-hidden": "true" }), l, " ", el("b", {}, fmt(n)), el("span", { class: "muted" }, ` · ${pct(n, posters)} %`)))));
-  const libs = el("ul", { class: "h-libs" }, ...h.libraries.map((x) => el("li", {},
-    el("button", { type: "button", class: "link", onclick: () => goList(x.name, "all") }, x.name), el("span", { class: "muted" }, fmt(x.count)))));
+  return el("section", { class: "h-card", "aria-labelledby": "h-st" }, el("h3", { id: "h-st" }, L("Affiches par statut")), bar, legend);
+}
+function homeRecent(h) {
   const recent = h.recent.length ? el("ul", { class: "h-recent" }, ...h.recent.map((r) => el("li", {},
     el("button", { type: "button", onclick: () => openMedia(r.item_id) },
       el("img", { src: `/api/history/${r.id}/thumb/after`, alt: "", loading: "lazy", onerror: (e) => e.target.replaceWith(el("span", { class: "noimg" })) }),
       el("span", { class: "t" }, r.name), el("span", { class: "muted" }, whenShort(r.ts))))))
     : el("p", { class: "muted" }, L("Aucune affiche posée pour l'instant."));
-  $("#home-more").replaceChildren(
-    el("section", { class: "h-card", "aria-labelledby": "h-st" }, el("h3", { id: "h-st" }, L("Affiches par statut")), bar, legend),
-    el("section", { class: "h-card", "aria-labelledby": "h-lib" }, el("h3", { id: "h-lib" }, L("Médiathèques")), libs),
-    el("section", { class: "h-card h-wide", "aria-labelledby": "h-rec" }, el("h3", { id: "h-rec" }, L("Dernières affiches posées")), recent));
+  return el("section", { class: "h-card", "aria-labelledby": "h-rec" }, el("h3", { id: "h-rec" }, L("Dernières affiches posées")), recent);
 }
+// Anneau des Statistiques (tous les titres, par taille) : un clic ouvre les Statistiques.
+function homeRing(key, title, vocab) {
+  const o = HOME.stats, list = o?.rings?.[key] || [];
+  if (!o) return homeTile({ label: L(title), n: 0, text: "…", go: () => setTab("stats") });
+  if (!list.length || list.every((s) => s.key === "?" || s.key === "none")) return null;
+  const keep = ST.f, by = ST.by;
+  ST.f = {}; ST.by = "size";
+  const slices = stSlices(list, key === "library" ? o.libraries : vocab, ST_ORDINAL.has(key));
+  const svg = /** @type {Element} */ (donut(slices, L(title), key).cloneNode(true));  // sans les clics des Statistiques
+  ST.f = keep; ST.by = by;
+  svg.setAttribute("aria-hidden", "true"); svg.removeAttribute("role");
+  return el("button", { type: "button", class: "h-tile h-ring", onclick: () => setTab("stats") }, el("span", { class: "h-lbl" }, L(title)),
+    el("span", { class: "h-ring-b" }, svg, el("ul", { class: "h-ring-l" }, ...slices.slice(0, 4).map((s) => el("li", {},
+      el("i", { style: `background:${s.color}`, "aria-hidden": "true" }), el("span", {}, stLabel(s.key, key)), el("b", {}, pctTxt(s.pct)))))));
+}
+async function loadHome() {
+  const h = await api("/api/home");
+  renderMenuCounts(h);
+  HOME.h = h;
+  $("#home-sub").textContent = h.last_scan ? L`Dernier scan ${lowerDay(ago(h.last_scan))}` : L("Aucun scan pour l'instant");
+  renderHome();
+  homeData();
+}
+// Données des tuiles qui en demandent plus : anneaux (une lecture des Statistiques), mes filtres (nombre, taille).
+async function homeData() {
+  const ids = homeLayout().groups.flatMap((g) => g.tiles.map((t) => t.id));
+  const jobs = [];
+  if (ids.some((id) => id.startsWith("ring:")) || (HOME.edit && HOME.addOpen)) {
+    jobs.push(api("/api/stats?kind=all&by=size&filters=%7B%7D").then((o) => { HOME.stats = o; }));
+  }
+  for (const f of SAVED.list) {
+    if (!ids.includes("filter:" + f.id) && !(HOME.edit && HOME.addOpen)) continue;
+    const q = new URLSearchParams(f.query);
+    q.set("limit", "1");
+    jobs.push(api("/api/items?" + q).then((d) => { HOME.filters[f.id] = { n: d.total, size: d.size || 0 }; }));
+  }
+  if (!jobs.length) return;
+  await Promise.allSettled(jobs);
+  if (document.body.dataset.tab === "home") renderHome();
+}
+function renderHome() {
+  if (!HOME.h) return;
+  const T = homeTiles(), layout = homeLayout(), edit = HOME.edit, rows = edit && matchMedia("(max-width:600px)").matches;
+  $("#tab-home").classList.toggle("home-edit", edit);
+  $("#home-title").textContent = edit ? L("Modifier l'accueil") : L("Accueil");
+  $("#home-act").replaceChildren(...(edit ? [
+    el("button", { type: "button", id: "home-add-btn", onclick: () => homeAddPanel(true) }, L("Ajouter une tuile")),
+    el("button", { type: "button", id: "home-cancel", onclick: () => homeEdit(false) }, L("Annuler")),
+    el("button", { type: "button", class: "primary", onclick: guard(homeSave) }, L("Terminer")),
+  ] : [el("button", { type: "button", onclick: () => homeEdit(true) }, L("Modifier"))]));
+  $("#home-sub").hidden = edit;
+  $("#home-hint").hidden = !edit;
+  const groups = layout.groups.map((g, gi) => {
+    const tiles = g.tiles.flatMap((t, ti) => {
+      const d = T[t.id];
+      if (!d) return [];
+      if (!edit) {
+        if (d.zero) return [];
+        const node = d.render();
+        if (!node) return [];
+        node.classList.add(t.size === "l" ? "h-l" : "h-n1");
+        return [node];
+      }
+      const node = d.render();
+      if (!node) return [];
+      return [homeEdTile(d, t, gi, ti, node, rows)];
+    });
+    if (!edit && !tiles.length) return "";
+    const head = edit ? homeGroupHead(g, gi) : g.name ? el("h3", {}, g.name) : "";
+    return el("section", { class: "h-group", "data-g": String(gi), "aria-label": g.name || L("Sans titre") }, head,
+      el("div", { class: "h-tiles" + (rows ? " h-rows" : "") }, ...tiles));
+  });
+  $("#home-groups").replaceChildren(...groups, edit ? el("div", { class: "h-ed-foot" },
+    el("button", { type: "button", class: "h-add-tile", onclick: () => homeAddPanel(true) }, "+ " + L("Ajouter une tuile")),
+    el("button", { type: "button", onclick: () => { HOME.draft.groups.push({ name: L("Nouveau groupe"), tiles: [] }); renderHome(); } }, L("Ajouter un groupe")),
+    el("button", { type: "button", onclick: () => { HOME.draft = homeDefault(); HOME.reset = true; renderHome(); } }, L("Revenir au défaut"))) : "");
+  if (HOME.addOpen) homeAddPanel(true, false);
+}
+// Tuile en modification : poignée (glisser, ou flèches du clavier), taille N / L, retrait. Sur téléphone, une ligne.
+function homeEdTile(d, t, gi, ti, node, rows) {
+  const handle = el("button", { type: "button", class: "h-handle", "aria-label": L`Déplacer ${d.label}`, title: L`Déplacer ${d.label}`,
+    onpointerdown: (e) => homeDrag(e), onkeydown: (e) => homeKey(e, gi, ti) });
+  handle.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
+  const sizes = el("span", { class: "seg h-size", role: "group", "aria-label": L`Taille de ${d.label}` },
+    ...[["n", "N", L("normale")], ["l", "L", L("large")]].map(([v, txt, name]) => el("button", { type: "button", "aria-pressed": String(t.size === v),
+      "aria-label": name, title: name, onclick: () => { t.size = v; renderHome(); } }, txt)));
+  const rm = el("button", { type: "button", class: "h-rm", "aria-label": L`Retirer ${d.label}`, title: L`Retirer ${d.label}`,
+    onclick: () => { HOME.draft.groups[gi].tiles.splice(ti, 1); renderHome(); $("#home-groups .h-handle")?.focus(); } }, "×");
+  node.setAttribute("inert", "");
+  node.classList.add("h-inner");
+  const value = node.querySelector(".h-n")?.textContent || "";
+  return el("div", { class: "h-ed " + (t.size === "l" ? "h-l" : "h-n1") + (rows ? " h-row" : ""), "data-id": t.id },
+    ...(rows ? [handle, el("span", { class: "h-row-l" }, d.label), el("span", { class: "h-row-v" }, value), sizes, rm]
+      : [node, el("span", { class: "h-ed-bar" }, handle, sizes, rm)]));
+}
+function homeGroupHead(g, gi) {
+  const name = el("button", { type: "button", class: "h-gname", title: L("Renommer le groupe"), onclick: (e) => {
+    const input = el("input", { value: g.name, maxlength: "40", "aria-label": L("Nom du groupe"), class: "h-gname-in" });
+    const done = () => { g.name = input.value.trim(); renderHome(); };
+    input.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); done(); } if (ev.key === "Escape") renderHome(); });
+    input.addEventListener("blur", done);
+    e.currentTarget.replaceWith(input);
+    input.focus(); input.select();
+  } }, g.name || L("Sans titre"), el("span", { class: "h-pen", "aria-hidden": "true" }, " ✎"));
+  return el("div", { class: "h-ghead" }, name, !g.tiles.length ? el("button", { type: "button", class: "link", onclick: () => { HOME.draft.groups.splice(gi, 1); renderHome(); } },
+    L("Retirer le groupe")) : "");
+}
+// Ordre lu dans la page après un glisser : les tuiles absentes de la page (indisponibles) restent en fin de groupe.
+function homeFromDom() {
+  const old = HOME.draft.groups, byId = new Map(old.flatMap((g) => g.tiles.map((t) => [t.id, t])));
+  const shown = new Set();
+  const groups = [...document.querySelectorAll("#home-groups .h-group")].map((sec) => {
+    const g = old[Number(/** @type {HTMLElement} */ (sec).dataset.g)];
+    const tiles = [...sec.querySelectorAll(".h-ed")].map((x) => { const id = /** @type {HTMLElement} */ (x).dataset.id; shown.add(id); return byId.get(id); });
+    return { name: g.name, tiles, old: g.tiles };
+  });
+  HOME.draft.groups = groups.map((g) => ({ name: g.name, tiles: [...g.tiles, ...g.old.filter((t) => !shown.has(t.id))] }));
+}
+// Glisser par la poignée (souris ou doigt) : la tuile suit le pointeur et prend sa place à la volée.
+function homeDrag(e) {
+  if (e.button > 0) return;
+  e.preventDefault();
+  const src = e.currentTarget.closest(".h-ed");
+  src.classList.add("dragging");
+  const move = (ev) => {
+    const under = document.elementFromPoint(ev.clientX, ev.clientY);
+    const over = under?.closest(".h-ed");
+    if (over && over !== src) {
+      const r = over.getBoundingClientRect(), list = over.parentNode;
+      const after = over.classList.contains("h-row") ? ev.clientY > r.top + r.height / 2 : ev.clientX > r.left + r.width / 2;
+      list.insertBefore(src, after ? over.nextSibling : over);
+    } else if (!over) {
+      const tiles = under?.closest(".h-group")?.querySelector(".h-tiles");
+      if (tiles && src.parentNode !== tiles) tiles.append(src);
+    }
+  };
+  const up = () => {
+    document.removeEventListener("pointermove", move);
+    src.classList.remove("dragging");
+    homeFromDom();
+    renderHome();
+    /** @type {HTMLElement} */ ($(`#home-groups .h-ed[data-id="${src.dataset.id}"] .h-handle`))?.focus();
+  };
+  document.addEventListener("pointermove", move);
+  document.addEventListener("pointerup", up, { once: true });
+}
+// Clavier : flèches haut et gauche avancent la tuile, bas et droite la reculent, d'un groupe à l'autre aux bords.
+function homeKey(e, gi, ti) {
+  const back = e.key === "ArrowUp" || e.key === "ArrowLeft", fwd = e.key === "ArrowDown" || e.key === "ArrowRight";
+  if (!back && !fwd) return;
+  e.preventDefault();
+  const gs = HOME.draft.groups, [t] = gs[gi].tiles.splice(ti, 1);
+  let g = gi, i = ti + (fwd ? 1 : -1);
+  if (i < 0 && gi > 0) { g = gi - 1; i = gs[g].tiles.length; }
+  else if (i > gs[gi].tiles.length && gi < gs.length - 1) { g = gi + 1; i = 0; }
+  i = Math.max(0, Math.min(i, gs[g].tiles.length));
+  gs[g].tiles.splice(i, 0, t);
+  renderHome();
+  /** @type {HTMLElement} */ ($(`#home-groups .h-ed[data-id="${t.id}"] .h-handle`))?.focus();
+  $("#home-live").textContent = L`${homeTiles()[t.id]?.label || t.id} : place ${i + 1} sur ${gs[g].tiles.length}, groupe ${gs[g].name || L("Sans titre")}`;
+}
+function homeEdit(on) {
+  HOME.draft = on ? JSON.parse(JSON.stringify(HOME.h.layout || homeDefault())) : null;
+  HOME.edit = on;
+  HOME.reset = false;
+  HOME.addOpen = false;
+  $("#home-add").hidden = true;
+  renderHome();
+  if (on) homeData();
+  $("#home-act button")?.focus();
+}
+async function homeSave() {
+  const r = HOME.reset && JSON.stringify(HOME.draft) === JSON.stringify(homeDefault())
+    ? await api("/api/home/layout", { method: "DELETE" })
+    : await api("/api/home/layout", { method: "PUT", json: { groups: HOME.draft.groups } });
+  HOME.h.layout = r.layout;
+  homeEdit(false);
+  toast(L("Accueil enregistré"), true);
+}
+// Panneau « Ajouter une tuile » : les tuiles absentes de l'accueil, par sorte, avec une recherche. Une tuile
+// ajoutée va à la fin du dernier groupe.
+function homeAddPanel(open, focus = true) {
+  const box = $("#home-add");
+  if (!open) {
+    HOME.addOpen = false; box.hidden = true;
+    /** @type {HTMLElement} */ ([...document.querySelectorAll("#home-add-btn, .h-add-tile")].find((b) => /** @type {HTMLElement} */ (b).offsetParent))?.focus();
+    return;
+  }
+  const first = !HOME.addOpen;
+  HOME.addOpen = true;
+  if (first) homeData();
+  const T = homeTiles(), have = new Set(HOME.draft.groups.flatMap((g) => g.tiles.map((t) => t.id)));
+  const q = HOME.q.trim().toLocaleLowerCase(LOCALE);
+  const kinds = [["num", L("Chiffres")], ["chart", L("Graphiques")], ["filter", L("Mes filtres")], ["list", L("Listes")]];
+  const add = (id) => {
+    if (!HOME.draft.groups.length) HOME.draft.groups.push({ name: "", tiles: [] });
+    HOME.draft.groups[HOME.draft.groups.length - 1].tiles.push({ id, size: id === "recent" ? "l" : "n" });
+    renderHome();
+    $("#home-add-q").focus();
+  };
+  const sections = kinds.map(([k, title]) => {
+    const items = Object.entries(T).filter(([id, d]) => d.kind === k && !have.has(id) && d.render() !== null
+      && (!q || d.label.toLocaleLowerCase(LOCALE).includes(q)));
+    return items.length ? el("section", { class: "ha-sec" }, el("h4", {}, title), el("ul", {}, ...items.map(([id, d]) => el("li", {},
+      el("button", { type: "button", class: "ha-item", onclick: () => add(id) }, el("span", {}, d.label), el("span", { class: "ha-plus", "aria-hidden": "true" }, "+"),
+        el("span", { class: "sr-only" }, L(" : ajouter"))))))) : "";
+  }).filter(Boolean);
+  const search = $("#home-add-q");
+  box.hidden = false;
+  $("#home-add-list").replaceChildren(...(sections.length ? sections : [el("p", { class: "muted" }, q ? L("Aucune tuile pour cette recherche.") : L("Toutes les tuiles sont sur l'accueil."))]));
+  if (first && focus) search.focus();
+}
+$("#home-add-q").addEventListener("input", (e) => { HOME.q = e.target.value; homeAddPanel(true, false); });
+$("#home-add-close").addEventListener("click", () => homeAddPanel(false));
+$("#home-add").addEventListener("keydown", (e) => { if (e.key === "Escape") homeAddPanel(false); });
 if (document.body.dataset.tab !== "home") refreshMenuCounts().catch(() => {});  // sinon l'accueil les lit
 
 // --- fiche d'un média (maquette 3 du 22 décembre 2026) --------------------------------------

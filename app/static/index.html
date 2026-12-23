@@ -82,11 +82,20 @@
 <main id="contenu" tabindex="-1">
   <!-- Accueil (maquette 2 du 22 décembre 2026) : tuiles groupées par thème, chacune mène à sa liste. -->
   <section id="tab-home" hidden>
-    <div class="home-head"><div><h2 id="home-title">Accueil</h2><p id="home-sub" class="muted"></p></div></div>
+    <!-- Accueil personnalisable (maquette edit du 22 décembre 2026) : « Modifier », puis groupes et tuiles à arranger. -->
+    <div class="home-head"><div><h2 id="home-title">Accueil</h2><p id="home-sub" class="muted"></p>
+      <p id="home-hint" class="muted" hidden>Glissez ⠿ pour déplacer une tuile ; N / L : sa taille ; un nom de groupe se renomme d'un clic.</p></div>
+      <div id="home-act" class="home-act"></div></div>
+    <p id="home-live" class="sr-only" role="status"></p>
     <!-- Bandeau « mis à jour » : sur l'Accueil, page d'arrivée (retour du 22 décembre 2026). -->
     <div id="news-bar" class="news-bar" role="status" hidden><span class="nb-star"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6L2.5 9.4l6.6-.8z"></path></svg></span><span class="nb-tx"><b>Postero a été mis à jour</b><button type="button" id="news-open" class="link">Voir les nouveautés</button></span><button type="button" id="news-close" class="nb-x" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
     <div id="home-groups" class="home-groups"></div>
-    <div id="home-more" class="home-more"></div>
+    <aside id="home-add" class="home-add" aria-labelledby="home-add-h" hidden>
+      <div class="ha-head"><h3 id="home-add-h">Ajouter une tuile</h3>
+        <button type="button" id="home-add-close" class="icon-btn" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+      <input id="home-add-q" type="search" placeholder="Chercher" aria-label="Chercher une tuile" autocomplete="off">
+      <div id="home-add-list" class="ha-list"></div>
+    </aside>
   </section>
 
   <!-- Tags Radarr et Sonarr (maquette du 22 décembre 2026) : chaque tag, son nombre de titres et leur taille. -->

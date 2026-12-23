@@ -1260,8 +1260,62 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
 .h-recent img, .h-recent .noimg { display:block; width:100%; aspect-ratio:2/3; object-fit:cover; border-radius:8px; background:var(--card2); }
 .h-recent .t { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .h-recent .muted { font-size:12px; }
 .h-recent button:hover .t { color:var(--accent); }
+/* Accueil personnalisable (maquette edit du 22 décembre 2026) : tuiles larges, mode « Modifier », panneau « Ajouter ». */
+.home-groups > .h-group:has(.h-card) .h-tiles { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+.h-tiles > .h-l { grid-column:span 2; }
+.h-tiles > .h-card.h-l { grid-column:1 / -1; }
+.home-act { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+#home-hint { max-width:640px; }
+.h-ring .h-ring-b { display:flex; align-items:center; gap:14px; }
+.h-ring .st-donut { width:84px; height:84px; flex:none; }
+.h-ring-l { list-style:none; margin:0; padding:0; display:grid; gap:3px; font-size:12.5px; min-width:0; }
+.h-ring-l li { display:flex; align-items:center; gap:6px; white-space:nowrap; }
+.h-ring-l i { width:9px; height:9px; border-radius:3px; flex:none; }
+.h-ring-l span { overflow:hidden; text-overflow:ellipsis; color:var(--muted); } .h-ring-l b { margin-left:auto; font-weight:600; font-variant-numeric:tabular-nums; }
+.home-edit .h-ed { display:grid; grid-template-rows:1fr auto; gap:4px; border:1px dashed var(--muted); border-radius:16px; padding:3px; min-width:0; }
+.home-edit .h-ed > .h-inner { pointer-events:none; min-height:100%; }
+.h-ed-bar { display:flex; align-items:center; gap:4px; padding:0 2px 1px; }
+.h-ed-bar .h-size { margin-left:auto; }
+.h-ed.dragging { opacity:.55; outline:2px solid var(--accent); }
+.h-handle { width:30px; height:30px; padding:0; display:grid; place-items:center; border:0; border-radius:8px; background:none; color:var(--muted); cursor:grab; touch-action:none; }
+.h-handle svg { width:18px; height:18px; fill:currentColor; }
+.h-handle:active { cursor:grabbing; }
+.h-size { padding:2px; border-radius:8px; } .h-size button { padding:3px 8px; font-size:12px; border-radius:6px; }
+.h-rm { width:30px; height:30px; padding:0; border:0; border-radius:8px; background:none; color:var(--err); font-size:20px; line-height:1; }
+.h-ghead { display:flex; align-items:center; gap:12px; margin:0 0 10px; }
+.h-gname { padding:2px 0; border:0; background:none; font-size:12px; text-transform:uppercase; letter-spacing:1px; color:var(--muted); font-weight:600; }
+.h-gname:hover { color:var(--text); }
+.h-gname-in { max-width:260px; padding:5px 9px; font-size:13px; }
+.home-edit .h-group { min-height:40px; }
+.home-edit .h-tiles:empty { min-height:64px; border:1px dashed var(--line); border-radius:14px; }
+.h-ed-foot { display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
+.h-add-tile { flex:1 1 260px; min-height:56px; border:1px dashed var(--muted); border-radius:14px; background:none; color:var(--muted); font-size:15px; }
+.h-add-tile:hover { color:var(--text); border-color:var(--text); }
+.home-add { position:fixed; top:0; right:0; bottom:0; z-index:40; width:min(360px, 100vw); display:flex; flex-direction:column; gap:12px; padding:20px;
+  background:var(--card); border-left:1px solid var(--line); box-shadow:-12px 0 30px #0006; overflow:hidden; }
+.home-add[hidden] { display:none; }
+.ha-head { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.ha-head h3 { margin:0; font-size:17px; }
+.ha-head .icon-btn { width:36px; height:36px; padding:0; display:grid; place-items:center; border:0; background:none; color:var(--text); }
+.ha-head .icon-btn svg { width:20px; height:20px; stroke:currentColor; stroke-width:2; fill:none; }
+.ha-list { overflow-y:auto; display:grid; align-content:start; gap:14px; }
+.ha-sec h4 { margin:0 0 4px; font-size:11.5px; text-transform:uppercase; letter-spacing:1px; color:var(--muted); }
+.ha-sec ul { list-style:none; margin:0; padding:0; }
+.ha-item { width:100%; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 6px; border:0; border-radius:8px; background:none; color:var(--text); text-align:left; font-size:14.5px; }
+.ha-item:hover { background:var(--card2); } .ha-plus { color:var(--muted); font-size:20px; line-height:1; }
 @media (max-width:600px) {
   .h-tiles { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; }
+  .home-head { flex-wrap:wrap; }
+  .home-groups > .h-group:has(.h-card) .h-tiles { grid-template-columns:minmax(0, 1fr); }
+  .home-groups > .h-group:has(.h-card) .h-tiles > * { grid-column:auto; }
+  .h-tiles.h-rows { grid-template-columns:minmax(0, 1fr); }
+  .h-tiles.h-rows > * { grid-column:auto; }
+  #home-add-btn { display:none; }
+  .h-ed.h-row { grid-template-rows:none; grid-template-columns:auto minmax(0, 1fr) auto auto auto; align-items:center; gap:8px; padding:8px 8px 8px 4px; border-style:solid; border-color:var(--line); background:var(--card); }
+  .h-row-l { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .h-row-v { color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .home-add { top:auto; left:0; width:auto; max-height:80dvh; border-left:0; border-top:1px solid var(--line); border-radius:18px 18px 0 0;
+    padding-bottom:max(20px, env(safe-area-inset-bottom)); }
   .h-tile { min-height:104px; padding:12px 12px 10px; } .h-n { font-size:26px; }
   .home-head h2 { font-size:26px; }
   .home-more { grid-template-columns:minmax(0, 1fr); }
