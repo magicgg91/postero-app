@@ -2456,7 +2456,7 @@ const JG_ICON = {
   settings: ["M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1", [12, 12, 3.5]],
   activity: ["M12 3v12M7 10l5 5 5-5M4 21h16"],
 };
-const JG_BY = { get user() { return L("vous"); }, get scan() { return L("scan auto"); }, api: "API" };
+const JG_BY = { get user() { return L("vous"); }, get scan() { return L("scan auto"); }, api: "API", mcp: "Claude (MCP)" };
 const JG_SVC = { radarr: "Radarr", sonarr: "Sonarr", seerr: "Seerr", tmdb: "TMDB", fanart: "Fanart.tv", prowlarr: "Prowlarr",
   transmission: "Transmission", get emby() { return SRV; } };
 const jgSvc = (s) => JG_SVC[s] || JG_SVC[String(s || "").replace(/-\d+$/, "")] || s || "";
@@ -3782,6 +3782,7 @@ function onSubOpen(id) {
   if (id === "set-about") renderAbout();
   if (id === "set-models") guard(renderModels)();
   if (id === "set-tags") guard(loadTags)();
+  if (id === "set-mcp") guard(loadMcp)();
   if (id === "set-news" && NEWS) {
     renderNews();
     if (NEWS.latest > NEWS.seen) guard(markNews)({ seen: NEWS.latest });  // la page est lue : bandeau et pastilles s'en vont
@@ -6399,3 +6400,58 @@ async function loadHealth() {
 }
 $("#hl-reload").addEventListener("click", guard(loadHealth));
 guard(loadAcServices)();
+
+// --- Accès Claude (MCP) ------------------------------------------------------------------------------------------
+// Jeton du serveur MCP intégré : créé ici, montré une seule fois (avec l'adresse et la commande prêtes à copier),
+// gardé haché ; « Lecture seule » refuse toute écriture.
+const MCP = { fresh: "" };
+const mcpUrl = () => location.origin + "/mcp";
+async function mcpCopy(text) {
+  try { await navigator.clipboard.writeText(text); toast(L("Copié"), true); } catch { toast(L("Copie impossible : sélectionnez le texte"), false); }
+}
+function mcpLine(label, text) {
+  return el("div", { class: "mcp-line" }, el("span", { class: "muted" }, label),
+    el("div", { class: "mcp-copy" }, el("code", {}, text), el("button", { type: "button", class: "small", onclick: () => mcpCopy(text) }, L("Copier"))));
+}
+function mcpAccess(cur, onPick) {
+  const seg = el("div", { class: "seg", role: "group", "aria-label": L("Droits") },
+    ...[[false, L("Lecture seule")], [true, L("Lecture et actions")]].map(([v, t]) =>
+      el("button", { type: "button", "aria-pressed": String(cur === v), onclick: () => onPick(v) }, t)));
+  return el("div", { class: "mcp-line" }, el("span", { class: "muted" }, L("Droits")), seg);
+}
+async function loadMcp() {
+  const s = await api("/api/mcp"), b = $("#mcp-body");
+  $("#sum-mcp").textContent = s.set ? (s.write ? L("lecture et actions") : L("lecture seule")) : "";
+  if (!s.set) {
+    let write = true;
+    const draw = () => b.replaceChildren(
+      mcpAccess(write, (v) => { write = v; draw(); }),
+      el("div", { class: "bar" }, el("button", { type: "button", class: "primary", onclick: guard(async () => {
+        MCP.fresh = (await api("/api/mcp/token", { json: { write } })).token; await loadMcp();
+      }) }, L("Créer le jeton"))));
+    draw();
+    return;
+  }
+  const parts = [
+    mcpAccess(s.write, guard(async (v) => { await api("/api/mcp", { method: "PUT", json: { write: v } }); await loadMcp(); })),
+    el("div", { class: "mcp-line" }, el("span", { class: "muted" }, L("Jeton")),
+      el("span", {}, "pst_…" + s.hint, el("span", { class: "muted" }, " · " + L`créé ${ago(s.created)}` + (s.used ? " · " + L`utilisé ${ago(s.used)}` : " · " + L("jamais utilisé"))))),
+  ];
+  if (MCP.fresh) {
+    const t = MCP.fresh;
+    parts.push(el("div", { class: "mcp-fresh", role: "status" }, el("b", {}, L("Copiez-le maintenant : il ne sera plus affiché.")),
+      mcpLine(L("Jeton"), t),
+      mcpLine(L("Claude Code"), `claude mcp add --transport http postero ${mcpUrl()} --header "Authorization: Bearer ${t}"`),
+      mcpLine(L("claude.ai, connecteur personnalisé"), `${mcpUrl()}/${t}`)));
+  } else parts.push(mcpLine(L("Adresse"), mcpUrl()));
+  parts.push(el("div", { class: "bar" },
+    el("button", { type: "button", onclick: guard(async () => {
+      if (!confirm(L("Créer un nouveau jeton ? L'actuel cesse de marcher tout de suite."))) return;
+      MCP.fresh = (await api("/api/mcp/token", { json: { write: s.write } })).token; await loadMcp();
+    }) }, L("Nouveau jeton")),
+    el("button", { type: "button", class: "danger", onclick: guard(async () => {
+      if (!confirm(L("Révoquer le jeton ? Claude n'aura plus accès à Postero."))) return;
+      MCP.fresh = ""; await api("/api/mcp/token", { method: "DELETE" }); toast(L("Jeton révoqué"), true); await loadMcp();
+    }) }, L("Révoquer"))));
+  b.replaceChildren(...parts);
+}

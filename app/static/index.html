@@ -330,7 +330,7 @@
     </div>
     <div class="jg-bar">
       <div id="jg-kind" class="seg" role="group" aria-label="Type"><button type="button" data-v="" aria-pressed="true">Tout</button><button type="button" data-v="poster" aria-pressed="false">Affiches</button><button type="button" data-v="tags" aria-pressed="false">Tags</button><button type="button" data-v="action" aria-pressed="false">Actions</button><button type="button" data-v="scan" aria-pressed="false">Scans</button><button type="button" data-v="activity" aria-pressed="false">Activité</button><button type="button" data-v="settings" aria-pressed="false">Réglages</button></div>
-      <select id="jg-by" aria-label="Par"><option value="">Par : tous</option><option value="user">Par : vous</option><option value="scan">Par : scan auto</option><option value="api">Par : API</option></select>
+      <select id="jg-by" aria-label="Par"><option value="">Par : tous</option><option value="user">Par : vous</option><option value="scan">Par : scan auto</option><option value="api">Par : API</option><option value="mcp">Par : Claude (MCP)</option></select>
       <select id="jg-days" aria-label="Période"><option value="7">7 jours</option><option value="30" selected>30 jours</option><option value="365">1 an</option></select>
     </div>
     <div id="jg-list" class="jg-list"></div>
@@ -350,6 +350,7 @@
         <button type="button" data-go="set-files"><span class="sm-ic" style="background:#f59e0b"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg></span><span class="sm-tx"><b>Fichiers et chemins</b><i id="sum-files"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-write"><span class="sm-ic" style="background:#ef4444"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path><path d="M13 7l4 4"></path></svg></span><span class="sm-tx"><b>Écriture</b><i id="sum-write"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-notify"><span class="sm-ic" style="background:#ec4899"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"></path><path d="M10 20a2 2 0 0 0 4 0"></path></svg></span><span class="sm-tx"><b>Notifications</b><i id="sum-notify"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <button type="button" data-go="set-mcp"><span class="sm-ic" style="background:#d4703c"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"></path></svg></span><span class="sm-tx"><b>Accès Claude (MCP)</b><i id="sum-mcp"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-look"><span class="sm-ic" style="background:#64748b"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"></path></svg></span><span class="sm-tx"><b>Apparence</b><i id="sum-look"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-models"><span class="sm-ic" style="background:#0d9488"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"></rect><path d="M8 15h8M8 18h5"></path><path d="M5 11l4-3 4 3 6-4"></path></svg></span><span class="sm-tx"><b>Modèles de style</b><i id="sum-models"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="account"><span class="sm-ic" style="background:#14b8a6"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg></span><span class="sm-tx"><b>Compte</b><i id="sum-account"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
@@ -371,6 +372,7 @@
         <button type="button" data-go="set-files">Fichiers et chemins</button>
         <button type="button" data-go="set-write">Écriture</button>
         <button type="button" data-go="set-notify">Notifications</button>
+        <button type="button" data-go="set-mcp">Accès Claude (MCP)</button>
         <button type="button" data-go="set-look">Apparence</button>
         <button type="button" data-go="set-models">Modèles de style</button>
         <button type="button" data-go="account">Compte</button>
@@ -561,6 +563,12 @@
         <h3>Tags</h3>
         <div class="tags-head"><p id="tags-sub" class="muted"></p><button type="button" id="tags-sync">Relire</button></div>
         <div id="tags-body" class="tags-body"></div>
+      </section>
+      <!-- Accès Claude (MCP) : jeton du serveur MCP intégré (/mcp), montré une seule fois, gardé haché, révocable. -->
+      <section class="set-card" id="set-mcp">
+        <h3>Accès Claude (MCP)</h3>
+        <p class="muted set-desc">Claude lit la file, le calendrier, les demandes, la santé et la médiathèque. Chaque action lui est d'abord décrite, puis confirmée, et va au journal.</p>
+        <div id="mcp-body" class="mcp-body"></div>
       </section>
       <section class="set-card" id="set-look">
         <h3>Apparence</h3>

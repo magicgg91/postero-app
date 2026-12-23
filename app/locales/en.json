@@ -487,7 +487,10 @@
   "Manquants": "Missing",
   "Mot de passe (facultatif)": "Password (optional)",
   "Santé": "Health",
-  "Téléchargement": "Downloads"
+  "Téléchargement": "Downloads",
+  "Accès Claude (MCP)": "Claude access (MCP)",
+  "Claude lit la file, le calendrier, les demandes, la santé et la médiathèque. Chaque action lui est d'abord décrite, puis confirmée, et va au journal.": "Claude reads the queue, calendar, requests, health and library. Each action is first described to it, then confirmed, and goes to the log.",
+  "Par : Claude (MCP)": "By: Claude (MCP)"
  },
  "same": [
   "1500 px",
@@ -1844,7 +1847,28 @@
   "ratio {0}": "ratio {0}",
   "recherche lancée": "search started",
   "tous les manquants": "everything missing",
-  "{0} min sans envoi": "{0} idle min"
+  "{0} min sans envoi": "{0} idle min",
+  "Adresse": "Address",
+  "Claude Code": "Claude Code",
+  "Copie impossible : sélectionnez le texte": "Cannot copy: select the text",
+  "Copier": "Copy",
+  "Copiez-le maintenant : il ne sera plus affiché.": "Copy it now: it will not be shown again.",
+  "Copié": "Copied",
+  "Créer le jeton": "Create the token",
+  "Créer un nouveau jeton ? L'actuel cesse de marcher tout de suite.": "Create a new token? The current one stops working right away.",
+  "Droits": "Access",
+  "Jeton révoqué": "Token revoked",
+  "Lecture et actions": "Read and actions",
+  "Lecture seule": "Read only",
+  "Nouveau jeton": "New token",
+  "Révoquer": "Revoke",
+  "Révoquer le jeton ? Claude n'aura plus accès à Postero.": "Revoke the token? Claude will no longer have access to Postero.",
+  "claude.ai, connecteur personnalisé": "claude.ai, custom connector",
+  "créé {0}": "created {0}",
+  "jamais utilisé": "never used",
+  "lecture et actions": "read and actions",
+  "lecture seule": "read only",
+  "utilisé {0}": "used {0}"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
@@ -2091,6 +2115,9 @@
   "Titre introuvable": "Title not found",
   "Téléchargement introuvable (déjà terminé ?)": "Download not found (already finished?)",
   "{n} épisodes suivis sans fichier": "{n} monitored episodes without a file",
-  "{title} est déjà dans {name}": "{title} is already in {name}"
+  "{title} est déjà dans {name}": "{title} is already in {name}",
+  "Aucun jeton : créez-en un d'abord": "No token: create one first",
+  "Demande introuvable": "Request not found",
+  "Jeton d'accès Claude invalide ou révoqué": "Claude access token invalid or revoked"
  }
 }

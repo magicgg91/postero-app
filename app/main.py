@@ -1,6 +1,7 @@
 """Application web de Postero (affiches pour Emby, Jellyfin et Plex) : démarrage, sécurité (session, origine,
 en-têtes), erreurs et pages. Les routes de l'API sont dans app/routes, une par domaine ; la logique partagée dans
 deps (clients, tâches de fond), catalog (titres, scan) et posters (rendu, écriture, journal)."""
+import logging
 import mimetypes
 import os
 import posixpath
@@ -16,7 +17,7 @@ from PIL import UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 
-from . import auth, changelog, config, db, deps, i18n, stats
+from . import auth, changelog, config, db, deps, i18n, mcp, stats
 from .catalog import AUTO
 from .deps import STATIC, BgJob, _has_data, client_ip, log, page_html
 from .errors import UserError
@@ -32,6 +33,7 @@ from .routes import home as r_home
 from .routes import imports as r_imports
 from .routes import items as r_items
 from .routes import lot as r_lot
+from .routes import mcp as r_mcp
 from .routes import posters as r_posters
 from .routes import settings as r_settings
 from .routes import stats as r_stats
@@ -61,6 +63,18 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Postero", lifespan=lifespan)
+
+
+class _HideMcpToken(logging.Filter):
+    """Journal d'accès d'uvicorn : l'adresse /mcp/<jeton> (connecteurs de claude.ai) n'y paraît jamais en clair."""
+    def filter(self, record: logging.LogRecord) -> bool:
+        a = record.args
+        if isinstance(a, tuple) and len(a) >= 3 and isinstance(a[2], str) and a[2].startswith("/mcp/"):
+            record.args = (*a[:2], "/mcp/…", *a[3:])
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_HideMcpToken())
 
 # L'image Python « slim » n'a pas /etc/mime.types : sans cela, les polices partent en application/octet-stream
 # (et compressées pour rien, le woff2 l'étant déjà).
@@ -101,6 +115,16 @@ async def require_login(request: Request, call_next):
     if not _same_origin(request):
         return JSONResponse({"detail": tr("Requête venue d'un autre site refusée")}, status_code=403)
     if _is_public_path(path):
+        return await call_next(request)
+    if path == "/mcp" or path.startswith("/mcp/"):  # Accès Claude : jeton seulement (en-tête Bearer ou adresse)
+        given = request.headers.get("authorization", "")
+        raw = given[7:].strip() if given.lower().startswith("bearer ") else path[5:]
+        entry = await run_in_threadpool(mcp.check, raw)
+        if not entry:
+            return JSONResponse({"error": tr("Jeton d'accès Claude invalide ou révoqué")}, status_code=401,
+                                headers={"WWW-Authenticate": 'Bearer realm="postero"'})
+        request.state.mcp = entry
+        db.ACTOR.set("mcp")  # journal : « Claude (MCP) »
         return await call_next(request)
     sess = auth.read_session(request.cookies.get(auth.COOKIE))
     if sess:
@@ -223,7 +247,7 @@ def health():
     return {"ok": True, "version": deps._asset_version()}
 
 
-for _r in (r_settings, r_home, r_items, r_imports, r_posters, r_history, r_lot, r_badges, r_repose, r_stats, r_tags, r_delete, r_activity, r_auth):
+for _r in (r_settings, r_home, r_items, r_imports, r_posters, r_history, r_lot, r_badges, r_repose, r_stats, r_tags, r_delete, r_activity, r_mcp, r_auth):
     app.include_router(_r.router)
 
 

@@ -1941,3 +1941,13 @@ button.ac-ce { cursor:pointer; height:auto; }
   .ac-add-q select { grid-column:1 / -1; }
   .hl-body { grid-template-columns:1fr; }
 }
+
+/* Accès Claude (MCP) */
+.mcp-body { display:flex; flex-direction:column; gap:12px; margin-top:6px; }
+.mcp-line { display:grid; grid-template-columns:minmax(120px, 200px) minmax(0, 1fr); gap:12px; align-items:center; }
+.mcp-line .seg { justify-self:start; }
+.mcp-copy { display:flex; gap:8px; align-items:center; min-width:0; }
+.mcp-copy code { flex:1; min-width:0; overflow-wrap:anywhere; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:7px 10px; font-size:12.5px; }
+.mcp-fresh { display:flex; flex-direction:column; gap:10px; border:1px solid var(--accent); border-radius:12px; padding:12px; }
+@media (max-width: 999px) { .mcp-line { grid-template-columns:1fr; gap:6px; } }
+.mcp-body button.danger { color:var(--err); }
