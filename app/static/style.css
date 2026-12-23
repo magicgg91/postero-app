@@ -2436,3 +2436,8 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
 
   .rc-row { padding:12px; gap:12px; }
 }
+
+/* Fusion de genres : avancement (retour du 23/12) */
+.gn-prog { display:grid; gap:6px; margin-top:14px; }
+.gn-prog progress { width:100%; height:8px; accent-color:var(--accent); }
+.gn-prog span { font-size:13px; font-variant-numeric:tabular-nums; }

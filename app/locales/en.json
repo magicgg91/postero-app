@@ -2196,7 +2196,8 @@
   "Plus de titres": "Most titles",
   "Année (récentes)": "Year (newest)",
   "Priorité": "Priority",
-  "Score (bas d'abord)": "Score (lowest first)"
+  "Score (bas d'abord)": "Score (lowest first)",
+  "{0} sur {1} titres": "{0} of {1} titles"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

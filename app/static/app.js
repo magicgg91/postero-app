@@ -7218,12 +7218,25 @@ function gnConfirm(pairs) {
   const go = el("button", { type: "button", class: "primary" }, L("Fusionner"));
   go.addEventListener("click", guard(async () => {
     go.disabled = true;
-    let done = 0, failed = 0;
+    let done = 0, failed = 0, before = 0, timer = 0;
+    // Avancement (retour du 23/12) : titres traités sur le total, lus toutes les 0,7 s pendant la fusion
+    const bar = el("progress", { max: String(n), value: "0" }), txt = el("span", { class: "muted" });
+    const prog = el("div", { class: "gn-prog", role: "status" }, bar, txt);
+    const show = (cur, label) => { bar.value = Math.min(n, before + cur); txt.textContent = [label, L`${fmt(Math.min(n, before + cur))} sur ${fmt(n)} titres`].filter(Boolean).join(" · "); };
+    $("#ac-dlg-body").append(prog);
     try {
       for (const p of pairs) {
-        go.textContent = pairs.length > 1 ? L`Fusion de ${p.src}…` : L("Fusion…");
-        const r = await api("/api/genres/merge", { json: { src: p.src, dst: p.dst } });
-        done += r.changed; failed += r.failed.length;
+        go.textContent = L("Fusion…");
+        const label = pairs.length > 1 ? `${p.src} → ${p.dst}` : "";
+        show(0, label);
+        timer = setInterval(async () => {
+          try { const g = await api("/api/genres/progress"); if (g.src === p.src && g.running) show(g.done, label); } catch { /* sans avancement */ }
+        }, 700);
+        try {
+          const r = await api("/api/genres/merge", { json: { src: p.src, dst: p.dst } });
+          done += r.changed; failed += r.failed.length;
+        } finally { clearInterval(timer); }
+        before += p.src_n; show(0, label);
       }
     } finally { go.disabled = false; }
     acClose();

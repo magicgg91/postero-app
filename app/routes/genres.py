@@ -22,6 +22,12 @@ def merge(body: Pair):
     return genres.merge(body.src, body.dst)
 
 
+@router.get("/api/genres/progress")
+def progress():
+    """Avancement de la fusion en cours : running, src, dst, done (titres traités), total."""
+    return genres.progress()
+
+
 @router.post("/api/genres/ignore")
 def ignore(body: Pair):
     return genres.ignore(body.src, body.dst)

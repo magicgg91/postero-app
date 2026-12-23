@@ -3327,6 +3327,7 @@ def test_genres_fusion(env):
     assert client.post("/api/genres/merge", json={"src": "Drame", "dst": "Drame"}).status_code == 400
     r = client.post("/api/genres/merge", json={"src": "Drama", "dst": "Drame"}).json()
     assert r == {"ok": True, "changed": 2, "failed": []}
+    assert client.get("/api/genres/progress").json() == {"running": False, "src": "Drama", "dst": "Drame", "done": 2, "total": 2}
     assert calls["saved"]["10"]["Genres"] == ["Drame", "Science Fiction"] and "Genres" in calls["saved"]["10"]["LockedFields"]
     assert calls["saved"]["10"]["GenreItems"] == [{"Name": "Drame"}, {"Name": "Science Fiction"}]
     assert "11" not in calls["saved"]  # Arrival avait déjà « Drame » seul : pas réécrit
