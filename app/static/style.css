@@ -1939,7 +1939,7 @@ button.ac-name:hover { text-decoration:underline; }
 .qs-track { height:8px; border-radius:4px; background:var(--line); overflow:hidden; } .qs-track i { display:block; height:100%; border-radius:4px; background:var(--lvc); }
 .qs-sn { font-weight:800; text-align:right; font-variant-numeric:tabular-nums; }
 .qs-sbars small { grid-column:2 / -1; color:var(--muted); font-size:12.5px; }
-.qs-low { margin-left:6px; font-weight:700; color:color-mix(in srgb, var(--lv2) 65%, var(--text)); }
+.qs-low { margin-left:6px; font-weight:700; color:color-mix(in srgb, var(--lv2) 50%, var(--text)); }
 .qs-cols { position:relative; display:flex; align-items:flex-end; gap:10px; height:110px; margin-top:26px; }
 .qs-col { flex:1; height:100%; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:4px; }
 .qs-col b { font-size:13px; font-variant-numeric:tabular-nums; }
