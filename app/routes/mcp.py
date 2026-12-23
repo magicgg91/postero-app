@@ -5,7 +5,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
-from .. import mcp
+from .. import journal, mcp
 
 router = APIRouter()
 
@@ -57,16 +57,20 @@ class TokenIn(BaseModel):
 @router.post("/api/mcp/token")
 def mcp_create(body: TokenIn):
     """Nouveau jeton, rendu cette fois seulement ; l'ancien cesse de marcher."""
-    return {"token": mcp.create(body.write), **mcp.status()}
+    token = mcp.create(body.write)
+    journal.log("settings", "mcp", {"state": "token", "write": body.write})
+    return {"token": token, **mcp.status()}
 
 
 @router.put("/api/mcp")
 def mcp_write(body: TokenIn):
     mcp.set_write(body.write)
+    journal.log("settings", "mcp", {"state": "write", "write": body.write})
     return mcp.status()
 
 
 @router.delete("/api/mcp/token")
 def mcp_revoke():
     mcp.revoke()
+    journal.log("settings", "mcp", {"state": "revoked"})
     return mcp.status()

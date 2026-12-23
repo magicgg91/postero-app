@@ -65,8 +65,12 @@ def listing() -> dict:
         if it["type"] != "BoxSet":
             continue
         ids = [i for i in m.get(it["id"]) or [] if i in by_id]
+        years = [by_id[i]["year"] for i in ids if by_id[i].get("year")]
+        # Page comme la Médiathèque (retour du 23/12) : années, ajout, affiche, et les noms des titres pour la recherche
         out.append({"id": it["id"], "title": _display(it), "count": len(ids) if m.get(it["id"]) is not None else None,
-                    "kinds": sorted({by_id[i]["type"] for i in ids})})
+                    "kinds": sorted({by_id[i]["type"] for i in ids}),
+                    "years": [min(years), max(years)] if years else None, "added": it.get("added") or "",
+                    "poster": bool(it.get("has_primary")), "names": [_display(by_id[i]) for i in ids]})
     out.sort(key=lambda r: r["title"].casefold())
     return {"items": out, "total": len(out)}
 

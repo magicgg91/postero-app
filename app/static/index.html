@@ -44,6 +44,7 @@
     <!-- Activité et Santé (reprise d'arr-mcp, décisions du 22 décembre 2026) : montrées dès qu'un service les sert. -->
     <button type="button" data-tab="activity" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"></path></svg><span class="lbl">Activité</span><span class="n"></span></button>
     <button type="button" data-tab="stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"></path></svg><span class="lbl">Statistiques</span></button>
+    <button type="button" data-tab="reco" class="nav-sub" hidden><span class="lbl">Recommandations</span></button>
     <button type="button" data-tab="history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg><span class="lbl">Journal</span></button>
     <hr class="nav-sep">
     <button type="button" data-tab="health" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"></path></svg><span class="lbl">Santé</span><span class="n"></span></button>
@@ -109,12 +110,13 @@
   <!-- Activité (maquettes queue et cal du 22 décembre 2026) : file de téléchargement, calendrier, manquants, demandes. -->
   <!-- Rechercher : Titres (TMDB, « Demander » par Seerr, puis Radarr ou Sonarr) et Trackers (Prowlarr, client par défaut). -->
   <section id="tab-collections" hidden><div id="cl-body"></div></section>
+  <section id="tab-reco" hidden><div id="rc-body"></div></section>
   <section id="tab-search" hidden>
-    <div class="home-head"><div><h2>Rechercher</h2><p id="rq-sub" class="muted"></p></div></div>
-    <div id="rq-tabs" class="seg rq-tabs" role="group" aria-label="Rechercher">
-      <button type="button" data-v="titles" aria-pressed="true">Titres</button><button type="button" data-v="trackers" aria-pressed="false">Trackers</button>
-    </div>
+    <div class="home-head"><div><h2>Rechercher</h2></div></div>
     <form id="rq-form" class="rq-q" role="search">
+      <div id="rq-tabs" class="seg rq-tabs" role="group" aria-label="Rechercher">
+        <button type="button" data-v="titles" aria-pressed="true">Titres</button><button type="button" data-v="trackers" aria-pressed="false">Trackers</button>
+      </div>
       <label class="search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
         <input id="rq-in" type="search" enterkeyhint="search" autocomplete="off" placeholder="Titre d'un film ou d'une série" aria-label="Titre d'un film ou d'une série">
@@ -123,7 +125,8 @@
         <button type="button" data-v="all" aria-pressed="true">Tout</button><button type="button" data-v="movie" aria-pressed="false">Films</button><button type="button" data-v="tv" aria-pressed="false">Séries</button>
       </div>
       <select id="rq-idx" aria-label="Indexeurs" hidden><option value="">Tous les indexeurs</option></select>
-      <select id="rq-sort" aria-label="Trier" hidden><option value="seeders">Sources</option><option value="size">Taille</option><option value="age">Plus récentes</option></select>
+      <select id="rq-sort" aria-label="Trier" hidden><option value="seeders">Sources</option><option value="size">Taille</option><option value="age">Plus récentes</option><option value="title">Sortie</option><option value="category">Catégorie</option><option value="indexer">Indexeur</option></select>
+      <button type="submit" class="primary rq-go">Chercher</button>
     </form>
     <p id="rq-msg" class="muted rq-msg" role="status"></p>
     <div id="rq-body"></div>
@@ -158,9 +161,9 @@
       <div><h2>Statistiques</h2><p id="st-sub" class="muted" role="status"></p></div>
       <div class="st-ctl">
         <div id="st-kind" class="seg" role="group" aria-label="Titres"><button type="button" data-v="all" aria-pressed="true">Tout</button><button type="button" data-v="Movie" aria-pressed="false">Films</button><button type="button" data-v="Series" aria-pressed="false">Séries</button></div>
-        <div id="st-by" class="seg" role="group" aria-label="Mesure"><button type="button" data-v="size" aria-pressed="true">Taille</button><button type="button" data-v="count" aria-pressed="false">Nombre</button></div>
       </div>
     </div>
+    <div id="st-home" class="home-groups st-home"></div>
     <div id="st-fbar" class="st-fbar" hidden></div>
     <p id="st-note" class="st-note" hidden></p>
     <div id="st-rings" class="st-rings"></div>
@@ -168,8 +171,8 @@
     <!-- Maquette 7 (23 décembre 2026) : séries complètes, profil atteint, ajouts par mois, plus gros titres, débit, sous-titres -->
     <div id="st-more" class="st-more"></div>
     <section class="st-card st-hist" aria-labelledby="st-hist-h">
-      <div class="st-card-head"><h3 id="st-hist-h">Historique</h3>
-        <div id="st-range" class="seg st-mini" role="group" aria-label="Période"><button type="button" data-v="365" aria-pressed="true">12 mois</button><button type="button" data-v="30" aria-pressed="false">30 jours</button><button type="button" data-v="0" aria-pressed="false">Tout</button></div></div>
+      <div class="st-card-head"><h3 id="st-hist-h">Historique</h3><div class="st-hctl"><span id="st-hist-by"></span>
+        <div id="st-range" class="seg st-mini" role="group" aria-label="Période"><button type="button" data-v="365" aria-pressed="true">12 mois</button><button type="button" data-v="30" aria-pressed="false">30 jours</button><button type="button" data-v="0" aria-pressed="false">Tout</button></div></div></div>
       <div id="st-hist-body"></div>
     </section>
     <section class="st-card st-cov" aria-labelledby="st-cov-h">
@@ -362,7 +365,7 @@
       </label>
     </div>
     <div class="jg-bar">
-      <div id="jg-kind" class="seg" role="group" aria-label="Type"><button type="button" data-v="" aria-pressed="true">Tout</button><button type="button" data-v="poster" aria-pressed="false">Affiches</button><button type="button" data-v="tags" aria-pressed="false">Tags</button><button type="button" data-v="action" aria-pressed="false">Actions</button><button type="button" data-v="scan" aria-pressed="false">Scans</button><button type="button" data-v="activity" aria-pressed="false">Activité</button><button type="button" data-v="settings" aria-pressed="false">Réglages</button></div>
+      <div id="jg-kind" class="seg" role="group" aria-label="Type"><button type="button" data-v="" aria-pressed="true">Tout</button><button type="button" data-v="poster" aria-pressed="false">Affiches</button><button type="button" data-v="tags" aria-pressed="false">Tags</button><button type="button" data-v="action" aria-pressed="false">Actions</button><button type="button" data-v="scan" aria-pressed="false">Scans</button><button type="button" data-v="activity" aria-pressed="false">Activité</button><button type="button" data-v="settings" aria-pressed="false">Réglages</button><button type="button" data-v="title" aria-pressed="false">Médiathèque</button><button type="button" data-v="account" aria-pressed="false">Compte</button></div>
       <select id="jg-by" aria-label="Par"><option value="">Par : tous</option><option value="user">Par : vous</option><option value="scan">Par : scan auto</option><option value="api">Par : API</option><option value="mcp">Par : Claude (MCP)</option></select>
       <select id="jg-days" aria-label="Période"><option value="7">7 jours</option><option value="30" selected>30 jours</option><option value="365">1 an</option></select>
     </div>

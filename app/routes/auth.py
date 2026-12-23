@@ -7,7 +7,7 @@ from fastapi import APIRouter, Body, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
-from .. import auth, i18n
+from .. import auth, i18n, journal
 from ..deps import _https, client_ip, log, page_html
 from ..errors import UserError
 from ..i18n import tr
@@ -49,6 +49,7 @@ def login_methods(request: Request):
 
 
 def _logged_in(request: Request, user: str, via: str, next_url: str) -> Response:
+    journal.safe("account", "login", {"via": via, "user": user, "ip": client_ip(request)})
     r = RedirectResponse(auth.safe_next(next_url), status_code=303)
     r.set_cookie(auth.COOKIE, auth.new_session(user, via), max_age=auth.session_days() * 86400,
                  httponly=True, samesite="lax", secure=_secure(request), path="/")
@@ -99,6 +100,7 @@ async def login_password(request: Request):
         return _login_error(tr("Trop d'essais : réessayez dans {wait} s", wait=wait), next_url)
     if not await run_in_threadpool(auth.password_ok, ip, str(form.get("user") or ""), str(form.get("password") or "")):
         log.warning("connexion refusée (compte local) depuis %s", ip)
+        journal.safe("account", "login_failed", {"via": "local", "user": str(form.get("user") or "")[:60], "ip": ip}, actor="anon")
         return _login_error(tr("Nom d'utilisateur ou mot de passe incorrect"), next_url)
     return _logged_in(request, auth.account()["user"], "local", next_url)
 
@@ -163,6 +165,7 @@ def _flow_done(r: Response) -> Response:
 
 @router.post("/auth/logout")
 def logout(request: Request):
+    journal.safe("account", "logout", {"user": (getattr(request.state, "user", None) or {}).get("u") or ""})
     auth.revoke(request.cookies.get(auth.COOKIE))
     r = RedirectResponse("/auth/login", status_code=303)
     r.delete_cookie(auth.COOKIE, path="/")
@@ -173,6 +176,7 @@ def logout(request: Request):
 def logout_all():
     """Ferme toutes les sessions, sur tous les appareils (celle-ci comprise)."""
     auth.revoke_all()
+    journal.safe("account", "logout_all", {})
     r = JSONResponse({"ok": True})
     r.delete_cookie(auth.COOKIE, path="/")
     return r
@@ -221,12 +225,14 @@ def change_password(request: Request, body: dict = Body(...)):
     if wait:
         raise HTTPException(429, tr("Trop d'essais : réessayez dans {wait} s", wait=wait))
     if not auth.password_ok(ip, auth.account()["user"], str(body.get("current") or "")):
+        journal.safe("account", "password_failed", {"ip": ip})
         raise HTTPException(403, tr("Mot de passe actuel incorrect"))
     try:
         auth.set_password(str(body.get("password") or ""), str(body.get("confirm") or ""))
     except auth.AccountError as e:
         raise UserError(str(e)) from e
     log.info("mot de passe du compte local changé depuis %s", ip)
+    journal.safe("account", "password", {"ip": ip})
     r = JSONResponse({"ok": True})
     if (getattr(request.state, "user", None) or {}).get("via") == "local":
         r.set_cookie(auth.COOKIE, auth.new_session(auth.account()["user"], "local"),
@@ -239,7 +245,11 @@ def change_password(request: Request, body: dict = Body(...)):
 def rename_account(request: Request, body: dict = Body(...)):
     _need_local(request)
     try:
-        return {"user": auth.rename(str(body.get("user") or ""))}
+        old = (auth.account() or {}).get("user") or ""
+        new = auth.rename(str(body.get("user") or ""))
+        if new != old:
+            journal.safe("account", "rename", {"old": old, "new": new})
+        return {"user": new}
     except auth.AccountError as e:
         raise UserError(str(e)) from e
 
@@ -251,6 +261,7 @@ def unlink_account(request: Request):
         raise UserError(tr("Aucun compte local"))
     auth.link_oidc(None)
     log.info("liaison OIDC du compte local retirée")
+    journal.safe("account", "unlink", {})
     r = JSONResponse({"ok": True})
     if (getattr(request.state, "user", None) or {}).get("linked"):
         r.delete_cookie(auth.COOKIE, path="/")

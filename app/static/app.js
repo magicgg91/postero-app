@@ -126,6 +126,7 @@ function setTab(tab) {
   if (tab === "activity") setAcSub(AC.sub);
   if (tab === "search") rqShow();
   if (tab === "collections") guard(clShow)(null);
+  if (tab === "reco") guard(rcShow)();
   if (tab === "health") guard(loadHealth)();
   if (tab === "settings") { openSub(wide.matches ? pcPart : null, false); guard(loadSettings)(); guard(loadAbout)(); }
   if (tab === "import") guard(loadImportInfo)();
@@ -2516,8 +2517,12 @@ const JG_ICON = {
   action: ["M12 3v12M7 10l5 5 5-5M5 21h14"], scan: ["M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3z"],
   settings: ["M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1", [12, 12, 3.5]],
   activity: ["M12 3v12M7 10l5 5 5-5M4 21h16"],
+  account: ["M4 21a8 8 0 0 1 16 0", [12, 8, 4]], title: ["M4 4h16v16H4zM4 9h16M9 4v16"],
+  genres: ["M4 6h16M4 12h10M4 18h6"], collections: ["M3 7h18v13H3zM6 4h12"],
 };
-const JG_BY = { get user() { return L("vous"); }, get scan() { return L("scan auto"); }, api: "API", mcp: "Claude (MCP)" };
+// Filtre « Médiathèque » du Journal : titres, genres et collections (retour du 23/12 : plus d'actions notées)
+const JG_KINDS = { title: ["title", "genres", "collections"] };
+const JG_BY = { get user() { return L("vous"); }, get scan() { return L("scan auto"); }, get anon() { return L("inconnu"); }, api: "API", mcp: "Claude (MCP)" };
 const JG_SVC = { radarr: "Radarr", sonarr: "Sonarr", seerr: "Seerr", tmdb: "TMDB", fanart: "Fanart.tv", prowlarr: "Prowlarr",
   transmission: "Transmission", qbittorrent: "qBittorrent", rutorrent: "ruTorrent", get emby() { return SRV; } };
 const jgSvc = (s) => JG_SVC[s] || JG_SVC[String(s || "").replace(/-\d+$/, "")] || s || "";
@@ -2546,6 +2551,36 @@ function jgText(e) {
       more: () => el("div", { class: "jg-pair" }, el("div", { class: "h-pair" }, histThumb({ ...e, id: e.hid }, "before"),
         el("span", { class: "h-arrow", "aria-hidden": "true" }, "→"), histThumb({ ...e, id: e.hid }, "after")),
         el("button", { type: "button", class: "jg-link", onclick: () => openDrawer(e.item_id) }, L("Voir le titre"))) };
+  }
+  if (e.kind === "scan" && e.action === "analysis") {
+    return { title: L("Analyse des fichiers terminée"), sub: [nt(d.probed || 0, "{n} fichier lu", "{n} fichiers lus"), d.files != null ? nt(d.files, "sur {n}", "sur {n}") : "",
+      d.errors ? nt(d.errors, "{n} erreur", "{n} erreurs") : "", d.duration != null ? dur(d.duration) : ""].filter(Boolean).join(" · ") };
+  }
+  if (e.kind === "account") {
+    const via = d.via === "oidc" ? "OIDC" : d.via === "local" ? L("compte local") : "";
+    const T = {
+      login: [L`Connexion de **${d.user || "?"}**`, [via, d.ip].filter(Boolean).join(" · ")],
+      login_failed: [L`Connexion refusée pour **${d.user || "?"}**`, [via, d.ip].filter(Boolean).join(" · ")],
+      logout: [L("Déconnexion"), d.user || ""],
+      logout_all: [L("Déconnexion de tous les appareils"), ""],
+      password: [L("Mot de passe changé"), d.ip || ""],
+      password_failed: [L("Changement de mot de passe refusé"), [L("mot de passe actuel incorrect"), d.ip].filter(Boolean).join(" · ")],
+      rename: [L`Compte renommé en **${d.new}**`, d.old || ""],
+      unlink: [L("Liaison OIDC retirée"), ""],
+    }[e.action];
+    if (T) return { title: T[0], sub: T[1] };
+  }
+  if (e.kind === "title") {
+    const t = d.title || d.id || "";
+    const T = {
+      ignore: [L`**${t}** ignoré`, ""], unignore: [L`**${t}** de nouveau à traiter`, ""],
+      tmdb: [d.reset ? L`**${t}** : correspondance TMDB d'origine remise` : L`**${t}** associé à TMDB ${d.tmdb}`, d.match || ""],
+      manual_add: [L`Image ajoutée à **${t}**`, d.from || L("fichier envoyé")], manual_remove: [L`Image retirée de **${t}**`, ""],
+      keep: [L`**${t}** : affiche actuelle gardée`, ""],
+      reco_ignore: [d.rule ? L`**${t}** : recommandation ignorée` : L`**${t}** : recommandations ignorées`, d.type ? RECO_NAMES[d.type] || d.type : L("toutes")],
+      reco_restore: [d.rule ? L`**${t}** : recommandation reprise` : L`**${t}** : recommandations reprises`, d.type ? RECO_NAMES[d.type] || d.type : L("toutes")],
+    }[e.action];
+    if (T) return { title: T[0], sub: T[1], more: d.id ? () => el("button", { type: "button", class: "jg-link", onclick: () => openDrawer(d.id) }, L("Voir le titre")) : undefined };
   }
   if (e.kind === "scan") {
     if (e.action === "error") return { title: L("Scan en échec"), sub: d.error || "" };
@@ -2579,6 +2614,16 @@ function jgText(e) {
     return { title: L`Tag **${d.label}** créé`, sub: L("Radarr et Sonarr") };
   }
   if (e.kind === "settings") {
+    if (e.action === "preset") {
+      const T = { added: L`Modèle de style **${d.name}** enregistré`, changed: L`Modèle de style **${d.name}** modifié`,
+        removed: L`Modèle de style **${d.name}** supprimé`, renamed: L`Modèle de style **${d.old}** renommé en **${d.name}**` };
+      return { title: T[d.state] || T.changed, sub: "" };
+    }
+    if (e.action === "mcp") {
+      const T = { token: L("Accès Claude : nouveau jeton"), revoked: L("Accès Claude : jeton retiré"),
+        write: d.write ? L("Accès Claude : écriture permise") : L("Accès Claude : lecture seule") };
+      return { title: T[d.state] || "MCP", sub: d.state === "token" ? (d.write ? L("lecture et écriture") : L("lecture seule")) : "" };
+    }
     if (e.action === "connection") {
       const n = d.name || JG_SVC[d.service] || d.service;
       const title = { added: L`Connexion **${n}** ajoutée`, removed: L`Connexion **${n}** retirée` }[d.state] || L`Connexion **${n}** modifiée`;
@@ -2608,6 +2653,7 @@ function jgText(e) {
     }[e.action];
     if (T) return T();
   }
+  if (e.kind === "genres" && e.action === "ignore") return { title: L`Doublon **${d.src}** → **${d.dst}** ignoré`, sub: L("Réglages › Genres") };
   if (e.kind === "genres") {
     const f = d.failed || [];
     return { title: L`Genre **${d.src}** fusionné dans **${d.dst}**`, sub: [nt(d.count || 0, "{n} titre", "{n} titres"), f.length ? nt(f.length, "{n} erreur", "{n} erreurs") : ""].filter(Boolean).join(" · ") };
@@ -2626,6 +2672,9 @@ function jgText(e) {
         el("th", { scope: "row" }, name), el("td", { class: "muted" }, what(w, nums)), el("td", { class: "muted" }, svc))),
         ...fail.slice(0, 50).map(([name, err]) => el("tr", {}, el("th", { scope: "row" }, name), el("td", { colspan: "2", class: "jg-st" }, err))))) };
   }
+  if (e.action === "import_rescan") return { title: L("Dossier d'import relu"), sub: nt(d.count || 0, "{n} affiche", "{n} affiches") };
+  if (e.action === "import_upload") return { title: nt(d.saved || 0, "{n} affiche importée", "{n} affiches importées"),
+    sub: [(d.refused || []).length ? nt(d.refused.length, "{n} refusée", "{n} refusées") + " : " + listOf(d.refused) : "", nt(d.count || 0, "{n} au total", "{n} au total")].filter(Boolean).join(" · ") };
   if (e.action === "prune") return { title: L("Sauvegardes nettoyées"), sub: [nt(d.files || 0, "{n} fichier", "{n} fichiers"), L`${size(d.bytes || 0)} libérés`].join(" · ") };
   if (e.action === "orphans") return { title: L("Titres disparus nettoyés"), sub: [nt(d.count || 0, "{n} titre", "{n} titres"), L`${size(d.bytes || 0)} libérés`].join(" · ") };
   return { title: e.action, sub: "" };
@@ -2677,7 +2726,7 @@ function jgRow(e) {
     el("span", { class: "jg-time", title: whenFull(e.ts) }, when),
     el("span", { class: "jg-ic" }, strokeIcon(d, circle)),
     el("div", { class: "jg-main" }, title,
-      el("div", { class: "jg-s muted" }, el("span", { class: "jg-m" }, when, " · "), t.sub, el("span", { class: "jg-m" }, by ? " · " + by : ""))),
+      el("div", { class: "jg-s muted" }, el("span", { class: "jg-m" }, when, t.sub || by ? " · " : ""), t.sub, el("span", { class: "jg-m" }, by ? (t.sub ? " · " : "") + by : ""))),
     el("span", { class: "jg-by muted" }, by),
     el("div", { class: "jg-act" }, act),
     open && t.more ? el("div", { class: "jg-more" }, t.more()) : "");
@@ -2691,7 +2740,7 @@ function jgDay(ts) {
 }
 function renderJournal() {
   const q = $("#jg-q").value.trim().toLocaleLowerCase(LOCALE), by = $("#jg-by").value;
-  const rows = jgGroup(JG.rows.filter((e) => (!JG.kind || e.kind === JG.kind) && (!by || e.actor === by))).filter((e) => jgMatch(e, q));
+  const rows = jgGroup(JG.rows.filter((e) => (!JG.kind || (JG_KINDS[JG.kind] || [JG.kind]).includes(e.kind)) && (!by || e.actor === by))).filter((e) => jgMatch(e, q));
   if (!rows.length) {
     $("#jg-list").replaceChildren(el("p", { class: "empty muted" }, JG.rows.length ? L("Rien ne correspond.") : L("Rien sur cette période.")));
     $("#jg-more").hidden = true;
@@ -4370,6 +4419,7 @@ function renderMenuCounts(h) {
   const total = (h.types.Movie || 0) + (h.types.Series || 0);
   $('#nav [data-list="lib"] .n').textContent = total ? fmt(total) : "";
   $('#nav [data-tab="collections"]').hidden = !h.types.BoxSet;
+  $('#nav [data-tab="reco"]').hidden = !h.score;
   // Tags : l'entrée n'apparaît qu'avec Radarr ou Sonarr ; le nombre est celui des titres sans aucun tag.
 }
 async function refreshMenuCounts() { renderMenuCounts(await api("/api/home")); }
@@ -4483,13 +4533,13 @@ function homeScoreReco(sc) {
   return el("section", { class: "h-card", "aria-labelledby": "h-scr" }, el("h3", { id: "h-scr" }, L("À améliorer"),
     " ", el("span", { class: "muted" }, nt(sc.to_improve, "{n} titre", "{n} titres"))),
     rows.length ? el("ul", { class: "h-libs" }, ...rows.map(([k, n]) => el("li", {},
-      el("button", { type: "button", class: "link", onclick: () => goList("", "all", false, { reco: [k] }) }, RECO_NAMES[k] || k),
+      el("button", { type: "button", class: "link", onclick: () => rcOpen(k) }, RECO_NAMES[k] || k),
       el("span", { class: "muted" }, fmt(n))))) : el("p", { class: "muted" }, L("Aucune recommandation.")));
 }
 function homeScoreList(title, rows, id) {
   return el("section", { class: "h-card", "aria-labelledby": "h-sc-" + id }, el("h3", { id: "h-sc-" + id }, title),
     el("ul", { class: "h-libs" }, ...rows.map((r) => el("li", {},
-      el("button", { type: "button", class: "link", onclick: () => openMedia(r.id) }, r.name, r.year ? el("span", { class: "muted" }, ` ${r.year}`) : ""),
+      el("button", { type: "button", class: "link", onclick: () => openMedia(r.id) }, el("span", {}, r.name, r.year ? el("span", { class: "muted" }, ` ${r.year}`) : "")),
       scorePill(r.score)))));
 }
 function homeStatus(h) {
@@ -4517,11 +4567,11 @@ function homeRing(key, title, vocab) {
   const o = HOME.stats, list = o?.rings?.[key] || [];
   if (!o) return homeTile({ label: L(title), n: 0, text: "…", go: () => setTab("stats") });
   if (!list.length || list.every((s) => s.key === "?" || s.key === "none")) return null;
-  const keep = ST.f, by = ST.by;
-  ST.f = {}; ST.by = "size";
+  const keep = ST.f;
+  ST.f = {};
   const slices = stSlices(list, key === "library" ? o.libraries : vocab, ST_ORDINAL.has(key));
   const svg = /** @type {Element} */ (donut(slices, L(title), key).cloneNode(true));  // sans les clics des Statistiques
-  ST.f = keep; ST.by = by;
+  ST.f = keep;
   svg.setAttribute("aria-hidden", "true"); svg.removeAttribute("role");
   return el("button", { type: "button", class: "h-tile h-ring", onclick: () => setTab("stats") }, el("span", { class: "h-lbl" }, L(title)),
     el("span", { class: "h-ring-b" }, svg, el("ul", { class: "h-ring-l" }, ...slices.slice(0, 4).map((s) => el("li", {},
@@ -4540,7 +4590,7 @@ async function homeData() {
   const ids = homeLayout().groups.flatMap((g) => g.tiles.map((t) => t.id));
   const jobs = [];
   if (ids.some((id) => id.startsWith("ring:")) || (HOME.edit && HOME.addOpen)) {
-    jobs.push(api("/api/stats?kind=all&by=size&filters=%7B%7D").then((o) => { HOME.stats = o; }));
+    jobs.push(api("/api/stats?kind=all&by=count&filters=%7B%7D").then((o) => { HOME.stats = o; }));
   }
   for (const f of SAVED.list) {
     if (!ids.includes("filter:" + f.id) && !(HOME.edit && HOME.addOpen)) continue;
@@ -4596,6 +4646,35 @@ function renderHome() {
     el("button", { type: "button", onclick: () => { HOME.draft.groups.push({ name: L("Nouveau groupe"), tiles: [] }); renderHome(); } }, L("Ajouter un groupe")),
     el("button", { type: "button", onclick: () => { HOME.draft = homeDefault(); HOME.reset = true; renderHome(); } }, L("Revenir au défaut"))) : "");
   if (HOME.addOpen) homeAddPanel(true, false);
+}
+// Statistiques : les chiffres de l'Accueil en tête (retour du 23 décembre 2026 : « les infos de l'accueil sont des
+// stats »), dans une disposition fixe, sans les tuiles de mes filtres ni les anneaux déjà présents plus bas.
+/** @returns {[string, string[]][]} */
+const ST_HOME = () => [[L("Médiathèque"), ["movies", "series", "boxsets", "new"]], [L("Stockage"), ["size", "rec"]],
+  [L("Affiches"), ["posted", "cover", "todo", "missing"]], [L("Tags"), ["notag", "delete", "arr"]],
+  [L("Qualité"), ["score:avg", "score:types", "score:reco", "score:low", "score:high", "status"]]];
+function renderStatsHome() {
+  const box = $("#st-home");
+  if (!HOME.h) { box.replaceChildren(); return; }
+  const T = homeTiles();
+  box.replaceChildren(...ST_HOME().flatMap(([name, ids]) => {
+    const tiles = ids.flatMap((id) => {
+      const d = T[id];
+      if (!d || d.zero) return [];
+      const node = d.render();
+      if (!node) return [];
+      node.classList.add("h-n1");
+      return [node];
+    });
+    if (!tiles.length) return [];
+    const sec = (h, list, cls) => el("section", { class: "h-group" + cls, "aria-label": name }, h, el("div", { class: "h-tiles" }, ...list));
+    const cards = tiles.filter((t) => t.classList.contains("h-card")), nums = tiles.filter((t) => !cards.includes(t));
+    return [nums.length ? sec(el("h3", {}, name), nums, " h-nums") : "", cards.length ? sec(nums.length ? "" : el("h3", {}, name), cards, " h-cards") : ""]
+      .filter(Boolean);
+  }));
+  // les cartes de l'Accueil portent des identifiants : préfixés ici, pour qu'ils restent uniques dans la page
+  for (const x of box.querySelectorAll("[id]")) x.id = "st-" + x.id;
+  for (const x of box.querySelectorAll("[aria-labelledby]")) x.setAttribute("aria-labelledby", "st-" + x.getAttribute("aria-labelledby"));
 }
 // Tuile en modification : poignée (glisser, ou flèches du clavier), taille N / L, retrait. Sur téléphone, une ligne.
 function homeEdTile(d, t, gi, ti, node, rows) {
@@ -4805,9 +4884,22 @@ function mfScore(d) {
     el("p", { class: "qs-big lv" + sc.level }, el("b", {}, String(sc.score)), el("span", {}, L(" / 100"))),
     el("ul", { class: "qp" }, ...SCORE_PARTS.map(part)),
     mfSeasonScores(d),
-    sc.recs.length ? el("ul", { class: "qs-recs", "aria-label": L("Recommandations") }, ...sc.recs.map((r) =>
-      el("li", {}, el("span", { class: "chip" }, RECO_NAMES[r.type] || r.type), el("span", {}, r.text))))
-      : el("p", { class: "muted" }, L("Aucune recommandation.")));
+    sc.recs.length ? el("ul", { class: "qs-recs", "aria-label": L("Recommandations") }, ...sc.recs.map((r) => mfReco(d, r, true)))
+      : el("p", { class: "muted" }, L("Aucune recommandation.")),
+    (sc.ignored || []).length ? el("details", { class: "qs-ign" }, el("summary", {}, nt(sc.ignored.length, "{n} recommandation ignorée", "{n} recommandations ignorées")),
+      el("ul", { class: "qs-recs" }, ...sc.ignored.map((r) => mfReco(d, r, false)))) : "");
+}
+// « Je suis au courant, j'ignore » (retour du 23/12) : la recommandation sort des comptes, se reprend ici ou dans
+// Recommandations › Ignorées.
+function mfReco(d, r, on) {
+  return el("li", {}, el("span", { class: "chip" }, RECO_NAMES[r.type] || r.type), el("span", { class: "rc-tx" }, r.text),
+    el("button", { type: "button", class: "rc-x", "aria-label": (on ? L("Ignorer") : L("Reprendre")) + " : " + r.text,
+      onclick: guard(async () => {
+        await api("/api/recommendations/ignore", { json: { id: d.id, rule: r.rule, on } });
+        const fresh = await api("/api/items/" + d.id);
+        d.score = fresh.score; mfScore(d);
+        if (!$("#tab-reco").hidden) guard(rcShow)();  // la page Recommandations derrière la fiche suit
+      }) }, on ? L("Ignorer") : L("Reprendre")));
 }
 // Score par saison (maquette D du 23 décembre 2026) : barres ou colonnes au choix (gardé sur l'appareil), la saison la
 // plus faible signalée ; le détail de chaque saison (parties du score) est dans « Saisons et épisodes ».
@@ -5853,7 +5945,10 @@ $("#cx-forget").addEventListener("click", () => { if (cxSvc) guard(cxForget)(cxS
 // ajoute la valeur au filtre (un second clic la retire) ; les autres graphiques sont recalculés sur les titres
 // filtrés, le graphique filtré garde toutes ses valeurs, la choisie en avant. L'historique reste sur tout.
 // more : cartes en barres (Genres, Tags) dépliées par « Voir plus ».
-const ST = { kind: "all", by: "size", range: 365, data: /** @type {any} */ (null), timer: 0, f: /** @type {Record<string, string[]>} */ ({}),
+// Mesure choisie graphique par graphique (retour du 23/12) : en nombre de titres par défaut, gardée sur l'appareil.
+const ST_BY = (() => { try { return JSON.parse(localStorage.getItem("postero.st-by") || "{}") || {}; } catch { return {}; } })();
+const stBy = (key) => ST_BY[key] === "size" && ST.data?.sized ? "size" : "count";
+const ST = { kind: "all", range: 365, data: /** @type {any} */ (null), timer: 0, f: /** @type {Record<string, string[]>} */ ({}),
   more: /** @type {Set<string>} */ (new Set()) };
 const ST_BARS_MAX = 6;  // lignes d'une carte en barres avant « Voir plus » (demande de Guillaume du 23 décembre 2026)
 const ST_LEVELS = ["5", "4", "3", "2", "1"];  // niveaux du score : couleurs du vert au rouge (--lv), pas la palette des séries
@@ -5890,7 +5985,23 @@ function stLabel(k, key = "") {
   return ({ other: L("Autres"), none: L("Aucune"), VO: L("VO seule") })[k] ?? k;
 }
 // Taille : 0 pour des titres de taille inconnue (ni fichiers analysés, ni Radarr ou Sonarr), pas « 1 ko »
-const stVal = (v) => ST.by === "size" ? (v ? size(v) : "—") : nt(v, "{n} titre", "{n} titres");
+const stVal = (v, by) => by === "size" ? (v ? size(v) : "—") : nt(v, "{n} titre", "{n} titres");
+// L'autre mesure d'une tranche, à côté de la mesure choisie (retour du 23/12 : le nombre de titres partout)
+const stOther = (s, by) => s.n == null ? "" : by === "size" ? nt(s.n, "{n} titre", "{n} titres") : s.size ? size(s.size) : "";
+// Bascule Titres | Taille dans l'en-tête d'un graphique
+function stBySw(key, title) {
+  if (!ST.data?.sized) return "";  // aucune taille connue : en nombre de titres seulement
+  const by = stBy(key);
+  return el("div", { class: "seg st-mini st-bysw", role: "group", "aria-label": L`Mesure : ${title}` }, ...[["count", "Titres"], ["size", "Taille"]].map(([v, t]) =>
+    el("button", { type: "button", "aria-pressed": String(by === v),
+      onclick: () => { if (v === "count") delete ST_BY[key]; else ST_BY[key] = v; localStorage.setItem("postero.st-by", JSON.stringify(ST_BY)); renderStats(); } }, L(t))));
+}
+// Tranches d'un anneau dans la mesure du graphique : le serveur donne pour chacune le nombre de titres et la taille.
+function stMeasure(list, by) {
+  const vals = list.map((s) => ({ ...s, value: by === "size" ? s.size || 0 : s.n ?? s.value })).filter((s) => s.value > 0);
+  const total = vals.reduce((a, s) => a + s.value, 0) || 1;
+  return vals.map((s) => ({ ...s, pct: s.value / total }));
+}
 const pctTxt = (p) => p > 0 && p < 0.005 ? "< 1 %" : (p * 100).toLocaleString(LOCALE, { maximumFractionDigits: 0 }) + " %";
 const stOn = (key, v) => (ST.f[key] || []).includes(v);
 function stToggle(key, v) {
@@ -5902,19 +6013,19 @@ const stHint = () => L("Clic : ajouter au filtre");
 
 /** Tranches d'un anneau avec leur couleur : valeurs connues, puis Autres (regroupées), puis Inconnu / Aucune. */
 function stSlices(list, vocab, ordinal = false) {
-  const out = [], rest = { key: "other", value: 0, pct: 0, color: "var(--s-other)", group: true };
+  const out = [], rest = { key: "other", value: 0, pct: 0, n: 0, size: 0, color: "var(--s-other)", group: true };
   for (const s of list) {
     const i = vocab.indexOf(s.key);
     if (s.key === "?" || s.key === "none") out.push({ ...s, color: "var(--s-none)" });
     else if (vocab === ST_LEVELS) out.push({ ...s, color: `var(--lv${s.key})` });
     else if (i >= 0 && i < 7) out.push({ ...s, color: `var(--s${i + 1})` });
-    else { rest.value += s.value; rest.pct += s.pct; }
+    else { rest.value += s.value; rest.pct += s.pct; rest.n += s.n || 0; rest.size += s.size || 0; }
   }
   if (rest.value) out.push(rest);
   const rank = (s) => s.color === "var(--s-none)" ? 2 : s.key === "other" ? 1 : 0;
   return out.sort((a, b) => rank(a) - rank(b) || (ordinal ? vocab.indexOf(a.key) - vocab.indexOf(b.key) : b.value - a.value));
 }
-function donut(slices, title, key) {
+function donut(slices, title, key, by = "count") {
   const NS = "http://www.w3.org/2000/svg", R = 40, C = 2 * Math.PI * R, GAP = slices.length > 1 ? 1.2 : 0;
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "0 0 100 100");
@@ -5931,7 +6042,7 @@ function donut(slices, title, key) {
     if (filtered && !stOn(key, s.key)) c.classList.add("off");
     if (!s.group) { c.classList.add("pick"); c.addEventListener("click", () => stToggle(key, s.key)); }
     const t = document.createElementNS(NS, "title");
-    t.textContent = `${stLabel(s.key, key)} : ${stVal(s.value)} (${pctTxt(s.pct)})` + (s.group ? "" : "\n" + stHint());
+    t.textContent = `${stLabel(s.key, key)} : ${[stVal(s.value, by), stOther(s, by)].filter(Boolean).join(" · ")} (${pctTxt(s.pct)})` + (s.group ? "" : "\n" + stHint());
     c.append(t);
     svg.append(c);
     at += len;
@@ -5942,12 +6053,12 @@ function donut(slices, title, key) {
 const stHeadChips = (key) => el("div", { class: "st-hchips" }, ...(ST.f[key] || []).map((v) => el("button", { type: "button", class: "st-chip",
   "aria-label": L`Retirer le filtre ${stLabel(v, key)}`, onclick: () => stToggle(key, v) }, stLabel(v, key), el("span", { "aria-hidden": "true" }, " ×"))));
 function stCard(key, title, vocab, o) {
-  const list = o.rings[key] || [];
+  const by = stBy(key), list = stMeasure(o.rings[key] || [], by);
   // Carte facultative cachée tant qu'elle ne dit rien : vide, ou rien que des valeurs inconnues (sans note…).
   if (ST_OPTIONAL.has(key) && !ST.f[key] && list.every((s) => s.key === "?" || s.key === "none")) return "";
   const h = el("h3", { id: "st-h-" + key }, L(title));
   const card = el("section", { class: "st-card" + (ST.f[key] ? " st-on" : ""), "aria-labelledby": "st-h-" + key },
-    el("div", { class: "st-card-head" }, h, stHeadChips(key)));
+    el("div", { class: "st-card-head" }, h, stHeadChips(key), (o.rings[key] || []).length ? stBySw(key, L(title)) : ""));
   if (!list.length) {
     card.append(el("p", { class: "muted st-empty" }, key === "platform"
       ? L("Offres lues avec les tags de plateforme : Radarr ou Sonarr et TMDB (Réglages › Connexions et Streaming).")
@@ -5956,11 +6067,12 @@ function stCard(key, title, vocab, o) {
   }
   const slices = stSlices(list, key === "library" ? o.libraries : vocab, ST_ORDINAL.has(key));
   if (key === "decade") {  // maquette 7 : la décennie en barres verticales, de la plus ancienne à la plus récente
-    card.append(stVBars(slices.slice().reverse().map((s) => ({ label: stLabel(s.key, key), value: s.value, text: `${stVal(s.value)} (${pctTxt(s.pct)})`,
+    card.append(stVBars(slices.slice().reverse().map((s) => ({ label: stLabel(s.key, key), value: s.value,
+      text: [stVal(s.value, by), stOther(s, by)].filter(Boolean).join(" · ") + ` (${pctTxt(s.pct)})`, short: by === "size" ? size(s.value) : fmt(s.value),
       color: s.color, on: stOn(key, s.key), pick: s.group ? null : () => stToggle(key, s.key) })), L(title)));
     return card;
   }
-  card.append(el("div", { class: "st-body" }, donut(slices, L(title), key),
+  card.append(el("div", { class: "st-body" }, donut(slices, L(title), key, by),
     el("table", { class: "st-leg" }, el("caption", { class: "sr-only" }, L(title)),
       el("tbody", {}, ...slices.map((s) => {
         const lab = [el("i", { style: `background:${s.color}`, "aria-hidden": "true" }), stLabel(s.key, key)];
@@ -5968,18 +6080,20 @@ function stCard(key, title, vocab, o) {
           el("th", { scope: "row" }, s.group ? el("span", { class: "st-lab" }, ...lab)
             : el("button", { type: "button", class: "st-lab st-pick", "aria-pressed": String(stOn(key, s.key)), title: stHint(),
               onclick: () => stToggle(key, s.key) }, ...lab)),
-          el("td", { class: "st-v" }, stVal(s.value)), el("td", {}, pctTxt(s.pct)));
+          el("td", { class: "st-v", title: stOther(s, by) }, stVal(s.value, by)), el("td", {}, pctTxt(s.pct)));
       })))));
   return card;
 }
 // Barres : un titre a plusieurs tags ou genres, donc des barres et pas un anneau. Un clic ajoute au filtre.
 function stBars(key, title, rows, chip) {
   if (!rows.length) return "";
-  const metric = ST.by === "size" && ST.data.sized ? "size" : "count";
+  const metric = stBy(key);
+  const last = (t) => t.label === NO_TAG || t.label === "none";
+  rows = rows.slice().sort((a, b) => Number(last(a)) - Number(last(b)) || b[metric] - a[metric] || b.count - a.count);
   const max = Math.max(1, ...rows.map((t) => t[metric]));
   const row = (t) => {
     const none = t.label === NO_TAG || (key === "genre" && t.label === "none");
-    const txt = `${size(t.size)} · ${fmt(t.count)}`;
+    const txt = metric === "size" ? `${size(t.size)} · ${fmt(t.count)}` : [fmt(t.count), t.size ? size(t.size) : ""].filter(Boolean).join(" · ");
     return el("li", {}, el("button", { type: "button", class: "tb-row" + (stOn(key, t.label) ? " on" : ""), disabled: !t.count,
       "aria-pressed": String(stOn(key, t.label)), title: stHint(), onclick: () => stToggle(key, t.label) },
       none ? el("span", { class: "tb-none" }, stLabel(t.label, key)) : chip(t),
@@ -5994,7 +6108,7 @@ function stBars(key, title, rows, chip) {
     onclick: () => { if (open) ST.more.delete(key); else ST.more.add(key); renderStats(); } },
   open ? L("Voir moins") : L`Voir plus (${extra})`) : "";
   return el("section", { class: `st-card st-${key}` + (ST.f[key] ? " st-on" : ""), "aria-labelledby": "st-h-" + key },
-    el("div", { class: "st-card-head" }, el("h3", { id: "st-h-" + key }, L(title)), stHeadChips(key)), list, more);
+    el("div", { class: "st-card-head" }, el("h3", { id: "st-h-" + key }, L(title)), stHeadChips(key), stBySw(key, L(title))), list, more);
 }
 function stTags(o) {
   const b = o.tags;
@@ -6030,7 +6144,8 @@ function stFilterBar(o) {
       el("span", { class: "st-go-s" }, L("Voir les titres")), " ›") : "");
 }
 function stHistory(o) {
-  const body = $("#st-hist-body"), metric = ST.by === "size" ? "size" : "n";
+  const body = $("#st-hist-body"), by = stBy("hist"), metric = by === "size" ? "size" : "n";
+  $("#st-hist-by").replaceChildren(stBySw("hist", L("Historique")));
   const since = ST.range ? Date.now() / 1000 - ST.range * 86400 : 0;
   // Seconde courbe « Récupérable » (même unité, même axe) : relevée depuis l'étape 3b, absente des relevés plus anciens.
   const pts = (o.history || []).filter((p) => p.ts >= since).map((p) => {
@@ -6087,7 +6202,7 @@ function stHistory(o) {
   const axis = el("div", { class: "st-axis", "aria-hidden": "true" }, el("span", {}, fmtDay(t0)), el("span", {}, fmtDay(t1)));
   const first = pts[0].v, last = pts[pts.length - 1].v;
   const table = el("details", { class: "st-table" }, el("summary", {}, L("Valeurs")),
-    el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, L("Jour")), el("th", { scope: "col", class: "num" }, ST.by === "size" ? L("Taille") : L("Titres")),
+    el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, L("Jour")), el("th", { scope: "col", class: "num" }, by === "size" ? L("Taille") : L("Titres")),
       ...(hasRec ? [el("th", { scope: "col", class: "num" }, L("Récupérable"))] : []))),
       el("tbody", {}, ...pts.slice().reverse().map((p) => el("tr", {}, el("td", {}, fmtDay(p.ts)), el("td", { class: "num" }, val(p.v)),
         ...(hasRec ? [el("td", { class: "num" }, p.r == null ? "—" : val(p.r))] : []))))));
@@ -6166,9 +6281,8 @@ function stMore(o) {
 function renderStats() {
   const o = ST.data;
   if (!o) return;
-  for (const [id, v] of [["#st-kind", ST.kind], ["#st-by", o.by], ["#st-range", String(ST.range)]])
+  for (const [id, v] of [["#st-kind", ST.kind], ["#st-range", String(ST.range)]])
     $(id).querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
-  $("#st-by").querySelector('[data-v="size"]').disabled = !o.sized;
   const filtered = Object.keys(ST.f).length > 0;
   $("#st-sub").textContent = filtered
     ? [L`${nt(o.titles, "{n} titre", "{n} titres")} sur ${fmtN(o.all_titles)}`, o.sized ? L`${size(o.size)} sur ${size(o.all_size)}` : ""].filter(Boolean).join(" · ")
@@ -6191,7 +6305,11 @@ function renderStats() {
   if (a.running) ST.timer = setTimeout(() => { if (document.body.dataset.tab === "stats") guard(loadStats)(); }, 4000);
 }
 async function loadStats() {
-  ST.data = await api(`/api/stats?kind=${ST.kind}&by=${ST.by}&filters=${encodeURIComponent(JSON.stringify(ST.f))}`);
+  const [d, h] = await Promise.all([api(`/api/stats?kind=${ST.kind}&by=count&filters=${encodeURIComponent(JSON.stringify(ST.f))}`),
+    api("/api/home").catch(() => null)]);
+  if (h) HOME.h = h;
+  ST.data = d;
+  renderStatsHome();
   renderStats();
 }
 // Tags en puces (Réglages › Suppression : tags protégés).
@@ -6232,7 +6350,7 @@ function cronField() {
 }
 form.elements.scan_every.addEventListener("change", cronField);
 
-for (const [id, key] of [["#st-kind", "kind"], ["#st-by", "by"], ["#st-range", "range"]]) {
+for (const [id, key] of [["#st-kind", "kind"], ["#st-range", "range"]]) {
   $(id).addEventListener("click", (e) => {
     const b = e.target.closest("button[data-v]");
     if (!b || b.disabled) return;
@@ -6904,13 +7022,93 @@ function acAddPick(iid, m, opts) {
 // --- Rechercher (maquette 2 validée le 23 décembre 2026) ------------------------------------------------------------
 // Titres : TMDB (par Seerr sans clé TMDB) ; « Demander » passe par Seerr, puis Radarr ou Sonarr selon leurs profils.
 // Trackers : recherche libre de Prowlarr ; « Télécharger » envoie la sortie au client par défaut de Prowlarr.
-const RQ = { tab: "titles", kind: "all", sort: "seeders", seq: 0, timer: 0, idx: false,
+const RQ = { tab: "titles", kind: "all", sort: "seeders", desc: true, seq: 0, timer: 0, idx: false,
   q: { titles: "", trackers: "" }, res: { titles: null, trackers: null } };
 const rqWhat = (r) => [r.kind === "movie" ? L("Film") : L("Série"), r.year].filter(Boolean).join(" · ");
 const RQ_STATE = { in: ["Dans la médiathèque", "in"], requested: ["Demandé", "req"], partial: ["En partie là", "part"] };
 const rqAge = (a) => a == null ? "—" : a < 1 ? L("aujourd'hui") : a < 365 ? L`${a} j` : nt(Math.floor(a / 365), "{n} an", "{n} ans");
 function rqPress(box, v) {
   box.querySelectorAll("button[data-v]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
+}
+// --- Recommandations (retour du 23/12 : « il manque une page dédiée ») --------------------------------------------
+// Sous-menu de Statistiques : chaque titre à améliorer, son score et ses recommandations, la plus urgente d'abord ;
+// recherche, type de recommandation, films ou séries, tri. Une ligne ouvre la fiche du titre.
+const RC = { q: "", type: "", kind: "all", sort: "prio", data: null, ign: false };
+const RC_SORTS = [["prio", "Priorité"], ["score", "Score (bas d'abord)"], ["size", "Taille"], ["alpha", "Titre (A → Z)"]];
+function rcOpen(type = "") { RC.type = type; setTab("reco"); }
+function rcRows() {
+  const q = fold(RC.q.trim());
+  // « Ignorées » (retour du 23/12) : les titres dont on a ignoré une recommandation, pour la reprendre
+  const list = (i) => RC.ign ? i.ignored : i.recs;
+  const rows = RC.data.items.filter((i) => list(i).length && (!q || fold(i.name).includes(q))
+    && (RC.kind === "all" || i.type === RC.kind) && (!RC.type || list(i).some((r) => r.type === RC.type)));
+  const by = { score: (a, b) => (a.score ?? 101) - (b.score ?? 101), size: (a, b) => (b.size || 0) - (a.size || 0),
+    alpha: (a, b) => a.name.localeCompare(b.name, LOCALE) }[RC.sort];
+  return by ? rows.sort(by) : rows;
+}
+function rcDraw() {
+  const rows = rcRows(), all = RC.ign ? RC.data.ignored : RC.data.total, box = $("#rc-list");
+  $("#rc-count").textContent = rows.length === all ? "" : L`${fmt(rows.length)} sur ${fmt(all)}`;
+  for (const b of document.querySelectorAll("#rc-types button[data-v]")) b.setAttribute("aria-pressed", String(b.dataset.v === RC.type));
+  $("#rc-ign").setAttribute("aria-pressed", String(RC.ign));
+  if (!rows.length) { box.replaceChildren(el("p", { class: "muted" }, all ? L("Aucun titre ne correspond.") : RC.ign ? L("Aucune recommandation ignorée.") : L("Aucune recommandation."))); return; }
+  const shown = rows.slice(0, 300);
+  const set = (i, rule, on) => guard(async () => {
+    await api("/api/recommendations/ignore", { json: { id: i.id, rule, on } });
+    toast(on ? L`Ignorée pour ${i.name}` : L`Reprise pour ${i.name}`, true);
+    await rcShow();
+  });
+  box.replaceChildren(el("ul", { class: "rc-list" }, ...shown.map((i) => el("li", { class: "rc-row" },
+    el("button", { type: "button", class: "rc-img", "aria-label": L`Ouvrir ${i.name}`, onclick: () => openMedia(i.id) },
+      el("img", { loading: "lazy", alt: "", src: `/api/emby-image/${i.id}?w=120`, onerror: (e) => { e.target.replaceWith(el("span", { class: "r-noimg", "aria-hidden": "true" })); } })),
+    el("div", { class: "rc-main" },
+      el("div", { class: "rc-h" }, el("button", { type: "button", class: "rc-open", onclick: () => openMedia(i.id) }, i.name), el("span", { class: "muted" },
+        [i.year, KIND[i.type] ? KIND[i.type][0].toUpperCase() + KIND[i.type].slice(1) : "", i.size ? size(i.size) : ""].filter(Boolean).join(" · "))),
+      el("ul", { class: "rc-recs" }, ...(RC.ign ? i.ignored : i.recs).map((r) => el("li", { class: r.sev > 1 && !RC.ign ? "hi" : "" },
+        el("span", { class: "rc-k" }, RECO_NAMES[r.type] || r.type), el("span", { class: "rc-tx" }, r.text),
+        el("button", { type: "button", class: "rc-x", "aria-label": (RC.ign ? L("Reprendre") : L("Ignorer")) + " : " + r.text,
+          onclick: set(i, r.rule, !RC.ign) }, RC.ign ? L("Reprendre") : L("Ignorer")))))),
+    el("div", { class: "rc-side" }, i.score != null ? scorePill(i.score, "qs-t") : "",
+      !RC.ign && i.recs.length > 1 ? el("button", { type: "button", class: "rc-x", onclick: set(i, null, true) }, L("Tout ignorer")) : "")))),
+    rows.length > shown.length ? el("p", { class: "muted rc-more" }, L`${fmt(shown.length)} premiers titres sur ${fmt(rows.length)} : affinez avec la recherche ou les filtres.`) : "");
+}
+async function rcShow() {
+  const body = $("#rc-body");
+  body.setAttribute("aria-busy", "true");
+  try { RC.data = await api("/api/recommendations"); } finally { body.removeAttribute("aria-busy"); }
+  const d = RC.data;
+  if (!d.ignored) RC.ign = false;
+  if (!d.enabled) {
+    body.replaceChildren(el("div", { class: "cl-top" }, el("h2", {}, L("Recommandations"))),
+      el("p", { class: "muted" }, L("Le score de qualité est coupé (Réglages › Score).")));
+    return;
+  }
+  const kinds = el("div", { id: "rc-kind", class: "seg", role: "group", "aria-label": L("Type") },
+    ...[["all", L("Tout")], ["Movie", L("Films")], ["Series", L("Séries")]].map(([v, t]) => el("button", { type: "button", "data-v": v,
+      "aria-pressed": String(v === RC.kind), onclick: (e) => {
+        e.currentTarget.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget)));
+        RC.kind = v; rcDraw(); } }, t)));
+  const types = el("div", { id: "rc-types", class: "rc-types", role: "group", "aria-label": L("Recommandation") },
+    ...Object.entries(d.counts).filter(([, n]) => n).map(([k, n]) => el("button", { type: "button", class: "ac-fb", "data-v": k,
+      "aria-pressed": String(RC.type === k), onclick: () => { RC.type = RC.type === k ? "" : k; rcDraw(); } },
+    RECO_NAMES[k] || k, " ", el("span", { class: "n" }, fmt(n)))),
+    el("button", { id: "rc-ign", type: "button", class: "ac-fb", "aria-pressed": String(RC.ign), hidden: !d.ignored && !RC.ign,
+      onclick: () => { RC.ign = !RC.ign; RC.type = ""; rcDraw(); } }, L("Ignorées"), " ", el("span", { class: "n" }, fmt(d.ignored))));
+  body.replaceChildren(
+    el("div", { class: "cl-top" },
+      el("h2", {}, L("Recommandations"), " ", el("span", { class: "n" }, fmt(d.total))),
+      el("label", { class: "search" }, el("span", { class: "rc-ico", "aria-hidden": "true" }),
+        el("input", { id: "rc-q", type: "search", placeholder: L("Rechercher un titre"), "aria-label": L("Rechercher un titre"), value: RC.q,
+          oninput: (e) => { RC.q = e.target.value; rcDraw(); } }))),
+    el("div", { class: "cl-bar" }, kinds, types,
+      el("select", { id: "rc-sort", "aria-label": L("Trier"), onchange: (e) => { RC.sort = e.target.value; rcDraw(); } },
+        ...RC_SORTS.map(([v, t]) => el("option", { value: v, selected: v === RC.sort }, L(t)))),
+      el("span", { id: "rc-count", class: "muted" })),
+    el("div", { id: "rc-list" }));
+  const ico = document.createElement("template");
+  ico.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>';
+  $("#rc-body .rc-ico").replaceWith(ico.content.firstChild);
+  rcDraw();
 }
 // --- Collections (maquette 8 validée le 23 décembre 2026) ---------------------------------------------------------
 // Sous-menu de Médiathèque : la liste des collections, puis une collection avec ses titres par année (comme Emby ou
@@ -6929,16 +7127,77 @@ function clPoster(src, letter, extra = null) {
 }
 const kindYear = (it) => [KIND[it.type] ? KIND[it.type][0].toUpperCase() + KIND[it.type].slice(1) : "", it.year].filter(Boolean).join(" · ");
 const clKinds = (k) => k.length === 2 ? L("Films et séries") : k[0] === "Series" ? L("Séries") : k[0] === "Movie" ? L("Films") : "";
-async function clList() {
-  const d = await api("/api/collections");
-  $("#cl-body").replaceChildren(
-    el("div", { class: "home-head cl-h" }, el("div", {}, el("h2", {}, L("Collections"), " ", el("span", { class: "n" }, fmt(d.total))),
-      el("p", { class: "muted" }, L`Films et séries rassemblés, comme dans ${SRV}`))),
-    d.items.length ? el("div", { class: "cl-grid" }, ...d.items.map((c) => el("div", { class: "cl-t" },
-      el("button", { type: "button", class: "cl-open", onclick: () => guard(clShow)(c.id) },
+// Liste comme la Médiathèque (retour du 23/12) : recherche (nom de la collection ou d'un de ses titres), Grille ou
+// Tableau, type, sans affiche, tri ; pas d'infos techniques. Filtres appliqués dans la page, sans nouvelle requête.
+Object.assign(CL, { q: "", kind: "all", bare: false, sort: "alpha", data: null,
+  view: localStorage.getItem("postero.cl-view") === "table" ? "table" : "grid" });
+const fold = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const CL_SORTS = [["alpha", "Titre (A → Z)"], ["count", "Plus de titres"], ["year", "Année (récentes)"], ["added", "Ajout récent"]];
+const clYears = (c) => !c.years ? "" : c.years[0] === c.years[1] ? String(c.years[0]) : `${c.years[0]} – ${c.years[1]}`;
+const clMeta = (c) => c.count == null ? L`${SRV} ne répond pas` : [clKinds(c.kinds) || L("Vide"), clYears(c)].filter(Boolean).join(" · ");
+function clRows() {
+  const q = fold(CL.q.trim());
+  const ok = (c) => (!q || fold(c.title).includes(q) || (c.names || []).some((n) => fold(n).includes(q)))
+    && (CL.kind === "all" || (CL.kind === "mixed" ? c.kinds.length === 2 : c.kinds.length === 1 && c.kinds[0] === CL.kind))
+    && (!CL.bare || !c.poster);
+  const by = { count: (a, b) => (b.count || 0) - (a.count || 0), year: (a, b) => (b.years?.[1] || 0) - (a.years?.[1] || 0),
+    added: (a, b) => String(b.added).localeCompare(String(a.added)) }[CL.sort];
+  const rows = CL.data.items.filter(ok);
+  return by ? rows.sort((a, b) => by(a, b) || a.title.localeCompare(b.title, LOCALE)) : rows;
+}
+function clDraw() {
+  const rows = clRows(), all = CL.data.items.length, box = $("#cl-list");
+  $("#cl-count").textContent = rows.length === all ? "" : L`${fmt(rows.length)} sur ${fmt(all)}`;
+  const open = (c) => () => guard(clShow)(c.id);
+  if (!rows.length) { box.replaceChildren(el("p", { class: "muted" }, all ? L("Aucune collection ne correspond.") : L("Aucune collection."))); return; }
+  if (CL.view === "grid") {
+    box.replaceChildren(el("div", { class: "cl-grid" }, ...rows.map((c) => el("div", { class: "cl-t" },
+      el("button", { type: "button", class: "cl-open", onclick: open(c) },
         clPoster(`/api/emby-image/${c.id}?w=300`, c.title, c.count != null ? el("span", { class: "cl-n" }, fmt(c.count)) : ""), el("b", {}, c.title)),
-      el("small", {}, c.count == null ? L`${SRV} ne répond pas` : clKinds(c.kinds) || L("Vide")))))
-      : el("p", { class: "muted" }, L("Aucune collection.")));
+      el("small", {}, clMeta(c))))));
+    return;
+  }
+  const th = (t, cls) => el("th", { scope: "col", class: cls }, t);
+  box.replaceChildren(el("div", { class: "ltable cl-table" }, el("table", {},
+    el("caption", { class: "sr-only" }, L("Collections")),
+    el("thead", {}, el("tr", {}, th(L("Titre"), "c-title"), th(L("Type"), "c-type"), th(L("Titres"), "c-n"),
+      th(L("Années"), "c-years"), th(L("Affiche"), "c-poster"))),
+    el("tbody", {}, ...rows.map((c) => el("tr", { "data-id": c.id },
+      el("td", { class: "c-title" }, el("button", { type: "button", class: "r-open", onclick: open(c) },
+        el("img", { loading: "lazy", alt: "", src: `/api/emby-image/${c.id}?w=120`, onerror: (e) => { e.target.replaceWith(el("span", { class: "r-noimg", "aria-hidden": "true" })); } }),
+        el("span", { class: "r-t" }, el("b", {}, c.title),
+          el("span", { class: "r-meta" }, [c.count != null ? nt(c.count, "{n} titre", "{n} titres") : "", clMeta(c)].filter(Boolean).join(" · "))))),
+      el("td", { class: "c-type" }, c.count == null ? "—" : clKinds(c.kinds) || L("Vide")),
+      el("td", { class: "c-n" }, c.count == null ? "—" : fmt(c.count)),
+      el("td", { class: "c-years" }, clYears(c) || "—"),
+      el("td", { class: "c-poster" }, c.poster ? el("span", { class: "ps ps-done" }, L("posée")) : el("span", { class: "ps ps-miss" }, L("manquante")))))))));
+}
+async function clList() {
+  CL.data = await api("/api/collections");
+  const seg = (id, label, cur, opts, set) => el("div", { id, class: "seg" + (id === "cl-view" ? " view-seg" : ""), role: "group", "aria-label": label },
+    ...opts.map(([v, t, icon]) => el("button", { type: "button", "data-v": v, "aria-pressed": String(v === cur), "aria-label": icon ? t : null,
+      onclick: (e) => { const g = e.currentTarget.parentElement;
+        g.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget))); set(v); clDraw(); } },
+    icon ? icon() : "", icon ? el("span", { class: "lbl" }, t) : t)));
+  const ico = (html) => () => { const t = document.createElement("template"); t.innerHTML = html; return t.content.firstChild; };
+  const inp = el("input", { id: "cl-q", type: "search", placeholder: L("Rechercher une collection"), "aria-label": L("Rechercher une collection"), value: CL.q,
+    oninput: (e) => { CL.q = e.target.value; clDraw(); } });
+  const sort = el("select", { id: "cl-sort", "aria-label": L("Trier"), onchange: (e) => { CL.sort = e.target.value; clDraw(); } },
+    ...CL_SORTS.map(([v, t]) => el("option", { value: v, selected: v === CL.sort }, L(t))));
+  const bare = el("button", { type: "button", class: "ac-fb", "aria-pressed": String(CL.bare),
+    onclick: (e) => { CL.bare = !CL.bare; e.currentTarget.setAttribute("aria-pressed", String(CL.bare)); clDraw(); } }, L("Sans affiche"));
+  $("#cl-body").replaceChildren(
+    el("div", { class: "cl-top" },
+      el("h2", {}, L("Collections"), " ", el("span", { class: "n" }, fmt(CL.data.total))),
+      el("label", { class: "search" }, ico('<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>')(), inp),
+      seg("cl-view", L("Vue"), CL.view, [["grid", L("Grille"), ico('<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"></rect></svg>')],
+        ["table", L("Tableau"), ico('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>')]],
+      (v) => { CL.view = v; localStorage.setItem("postero.cl-view", v); })),
+    el("div", { class: "cl-bar" },
+      seg("cl-kind", L("Type"), CL.kind, [["all", L("Tout")], ["Movie", L("Films")], ["Series", L("Séries")], ["mixed", L("Films et séries")]], (v) => { CL.kind = v; }),
+      bare, sort, el("span", { id: "cl-count", class: "muted" })),
+    el("div", { id: "cl-list" }));
+  clDraw();
 }
 async function clOne(id) {
   const d = await api(`/api/collections/${encodeURIComponent(id)}`);
@@ -7052,12 +7311,25 @@ function gnConfirm(pairs) {
   const go = el("button", { type: "button", class: "primary" }, L("Fusionner"));
   go.addEventListener("click", guard(async () => {
     go.disabled = true;
-    let done = 0, failed = 0;
+    let done = 0, failed = 0, before = 0, timer = 0;
+    // Avancement (retour du 23/12) : titres traités sur le total, lus toutes les 0,7 s pendant la fusion
+    const bar = el("progress", { max: String(n), value: "0" }), txt = el("span", { class: "muted" });
+    const prog = el("div", { class: "gn-prog", role: "status" }, bar, txt);
+    const show = (cur, label) => { bar.value = Math.min(n, before + cur); txt.textContent = [label, L`${fmt(Math.min(n, before + cur))} sur ${fmt(n)} titres`].filter(Boolean).join(" · "); };
+    $("#ac-dlg-body").append(prog);
     try {
       for (const p of pairs) {
-        go.textContent = pairs.length > 1 ? L`Fusion de ${p.src}…` : L("Fusion…");
-        const r = await api("/api/genres/merge", { json: { src: p.src, dst: p.dst } });
-        done += r.changed; failed += r.failed.length;
+        go.textContent = L("Fusion…");
+        const label = pairs.length > 1 ? `${p.src} → ${p.dst}` : "";
+        show(0, label);
+        timer = setInterval(async () => {
+          try { const g = await api("/api/genres/progress"); if (g.src === p.src && g.running) show(g.done, label); } catch { /* sans avancement */ }
+        }, 700);
+        try {
+          const r = await api("/api/genres/merge", { json: { src: p.src, dst: p.dst } });
+          done += r.changed; failed += r.failed.length;
+        } finally { clearInterval(timer); }
+        before += p.src_n; show(0, label);
       }
     } finally { go.disabled = false; }
     acClose();
@@ -7081,8 +7353,6 @@ function rqShow() {
   $("#rq-tabs").hidden = !(on.titles && on.trackers);
   rqPress($("#rq-tabs"), RQ.tab);
   rqPress($("#rq-kind"), RQ.kind);
-  $("#rq-sub").textContent = trk ? L("Chercher directement sur vos trackers, comme dans Prowlarr")
-    : L("Ajouter un film ou une série : la demande passe par Seerr, puis Radarr ou Sonarr");
   inp.value = RQ.q[RQ.tab];
   inp.placeholder = trk ? L("Nom d'une sortie") : L("Titre d'un film ou d'une série");
   inp.setAttribute("aria-label", inp.placeholder);
@@ -7168,19 +7438,31 @@ async function rqDetail(r) {
       f.item ? el("button", { type: "button", class: can ? "" : "primary", onclick: () => { acClose(); openMedia(f.item); } }, L("Voir la fiche")) : "",
       can ? go : ""].filter(Boolean));
 }
-const RQ_SORT = { seeders: (a, b) => (b.seeders || 0) - (a.seeders || 0), size: (a, b) => b.size - a.size,
-  age: (a, b) => (a.age ?? 1e9) - (b.age ?? 1e9) };
+// Tri par un clic sur l'en-tête de n'importe quelle colonne, un second inverse (retour du 23/12) ; sur téléphone,
+// où les en-têtes sont masqués, la liste « Trier ». Valeur de chaque colonne ; desc : sens du premier clic.
+/** @type {[string, string, (x: any) => string|number, boolean][]} */
+const RQ_COLS = [["title", "Sortie", (x) => x.title || "", false], ["category", "Catégorie", (x) => x.category || "", false],
+  ["size", "Taille", (x) => x.size || 0, true], ["seeders", "Sources", (x) => x.seeders || 0, true],
+  ["age", "Âge", (x) => -(x.age ?? 1e9), true], ["indexer", "Indexeur", (x) => x.indexer || "", false]];
 function rqTrackers(d) {
-  $("#rq-msg").textContent = d.items.length ? [nt(d.total, "{n} sortie trouvée", "{n} sorties trouvées"), nt(d.indexers, "sur {n} indexeur", "sur {n} indexeurs"),
-    d.client ? L`« Télécharger » envoie à ${d.client}` : ""].filter(Boolean).join(" · ") : L("Aucune sortie trouvée.");
+  $("#rq-msg").textContent = d.items.length ? [nt(d.total, "{n} sortie trouvée", "{n} sorties trouvées"), nt(d.indexers, "sur {n} indexeur", "sur {n} indexeurs")].join(" · ") : L("Aucune sortie trouvée.");
   if (!d.items.length) { $("#rq-body").replaceChildren(); return; }
-  const rows = [...d.items].sort(RQ_SORT[RQ.sort] || RQ_SORT.seeders);
+  const col = RQ_COLS.find((c) => c[0] === RQ.sort) || RQ_COLS[3], key = col[2];
+  const rows = [...d.items].sort((a, b) => { const va = key(a), vb = key(b);
+    const c = typeof va === "string" ? va.localeCompare(String(vb), LOCALE) : va - Number(vb); return RQ.desc ? -c : c; });
+  const th = ([k, label, , desc], i) => {
+    const on = RQ.sort === k;
+    return el("th", { scope: "col", class: [2, 3, 4].includes(i) ? "r" : "", "aria-sort": on ? (RQ.desc ? "descending" : "ascending") : "none" },
+      el("button", { type: "button", class: "rel-sh" + (on ? " on" : ""), onclick: () => {
+        if (on) RQ.desc = !RQ.desc; else { RQ.sort = k; RQ.desc = desc; }
+        /** @type {HTMLSelectElement} */ ($("#rq-sort")).value = RQ.sort; rqDraw(); } },
+      L(label), on ? el("span", { "aria-hidden": "true" }, RQ.desc ? " ↓" : " ↑") : ""));
+  };
   const src = (x) => [String(x.seeders ?? "—"), el("span", { class: "muted" }, ` / ${x.leechers ?? "—"}`)];
   $("#rq-body").replaceChildren(el("div", { class: "card rel-wrap rq-wrap" }, el("table", { class: "rel-t rq-t" },
-    el("thead", {}, el("tr", {}, ...[L("Sortie"), L("Catégorie"), L("Taille"), L("Sources"), L("Âge"), L("Indexeur"), ""].map((h, i) =>
-      el("th", { scope: "col", class: [2, 3, 4].includes(i) ? "r" : "" }, h)))),
+    el("thead", {}, el("tr", {}, ...RQ_COLS.map(th), el("th", { scope: "col" }, el("span", { class: "sr-only" }, L("Télécharger"))))),
     el("tbody", {}, ...rows.map((x) => {
-      const b = el("button", { type: "button", class: "small primary", "aria-label": L`Télécharger ${x.title}` }, L("Télécharger"));
+      const b = el("button", { type: "button", class: "small primary", "aria-label": L`Télécharger ${x.title}`, title: d.client ? L`Envoie à ${d.client}` : null }, L("Télécharger"));
       b.addEventListener("click", guard(async () => {
         b.disabled = true;
         try { await api("/api/discover/trackers/grab", { json: { guid: x.guid, indexer_id: x.indexer_id, title: x.title } }); }
@@ -7216,7 +7498,9 @@ $("#rq-in").addEventListener("input", (e) => {
   if (!v) { RQ.q[RQ.tab] = ""; RQ.res[RQ.tab] = null; rqDraw(); return; }
   if (RQ.tab === "titles") RQ.timer = setTimeout(rqRun, 450);  // titres : au fil de la frappe ; trackers : Entrée seulement
 });
-$("#rq-sort").addEventListener("change", (e) => { RQ.sort = /** @type {HTMLSelectElement} */ (e.target).value; rqDraw(); });
+$("#rq-sort").addEventListener("change", (e) => {
+  RQ.sort = /** @type {HTMLSelectElement} */ (e.target).value; RQ.desc = (RQ_COLS.find((c) => c[0] === RQ.sort) || RQ_COLS[3])[3]; rqDraw();
+});
 $("#rq-idx").addEventListener("change", () => { if (RQ.q.trackers) rqRun(); });
 
 // --- Fiche d'un titre : chercher, sorties, suivi, diagnostic (dans le bandeau, avec les liens) ----------------------

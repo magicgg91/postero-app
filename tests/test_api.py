@@ -21,6 +21,11 @@ from app.routes import lot as r_lot  # noqa: E402
 from app.emby import Emby  # noqa: E402
 
 
+
+def _core(ring: list[dict]) -> list[dict]:
+    """Tranches d'un anneau sans le nombre de titres ni la taille (vérifiés à part)."""
+    return [{k: x[k] for k in ("key", "value", "pct")} for x in ring]
+
 def _jpeg():
     b = io.BytesIO()
     Image.new("RGB", (200, 300), (10, 120, 200)).save(b, "JPEG")
@@ -2549,16 +2554,16 @@ def test_statistiques_et_analyse_des_fichiers(env, monkeypatch):
     client.post("/api/scan")
     o = client.get("/api/stats?by=count").json()
     assert o["titles"] == 2 and o["by"] == "count"
-    assert o["rings"]["res"] == [{"key": "4K", "value": 1, "pct": 0.5}, {"key": "?", "value": 1, "pct": 0.5}]
+    assert _core(o["rings"]["res"]) == [{"key": "4K", "value": 1, "pct": 0.5}, {"key": "?", "value": 1, "pct": 0.5}]
     assert o["rings"]["langs"][0]["key"] == "MULTI" and o["rings"]["library"][0]["value"] == 1
     assert client.get("/api/stats?by=size").json()["by"] == "count"  # aucune taille connue : en nombre
-    assert client.get("/api/stats?kind=Series&by=count").json()["rings"]["res"] == [{"key": "?", "value": 1, "pct": 1.0}]
+    assert _core(client.get("/api/stats?kind=Series&by=count").json()["rings"]["res"]) == [{"key": "?", "value": 1, "pct": 1.0}]
     assert o["history"] and o["history"][-1]["all"]["n"] == 2  # relevé fait au scan
     # Filtres croisés : les autres graphiques sur les titres filtrés, le graphique filtré garde toutes ses valeurs
     f = client.get('/api/stats?by=count&filters={"res":["4K"]}').json()
     assert (f["titles"], f["all_titles"], f["filters"]) == (1, 2, {"res": ["4K"]})
     assert [r["key"] for r in f["rings"]["res"]] == ["4K", "?"]
-    assert f["rings"]["vcodec"] == [{"key": "H.265", "value": 1, "pct": 1.0}] and f["rings"]["hdr"][0]["key"] == "SDR"
+    assert _core(f["rings"]["vcodec"]) == [{"key": "H.265", "value": 1, "pct": 1.0}] and f["rings"]["hdr"][0]["key"] == "SDR"
     f = client.get('/api/stats?by=count&filters={"res":["4K","?"],"vcodec":["H.265"],"bad":["x"]}').json()
     assert f["titles"] == 1 and "bad" not in f["filters"] and [r["key"] for r in f["rings"]["vcodec"]] == ["H.265", "?"]
     assert client.get("/api/stats?filters=pas-du-json").json()["titles"] == 2
@@ -2590,7 +2595,8 @@ def test_statistiques_et_analyse_des_fichiers(env, monkeypatch):
     assert analysis.run()["probed"] == 1
     o = client.get("/api/stats?kind=Series").json()
     assert (o["by"], o["size"], o["files"]) == ("size", 900, 2)
-    assert o["rings"]["res"] == [{"key": "1080p", "value": 900, "pct": 1.0}] and o["rings"]["langs"][0]["key"] == "VO"
+    # par taille, chaque tranche garde aussi son nombre de titres (retour du 23/12 : voir les deux mesures)
+    assert o["rings"]["res"] == [{"key": "1080p", "value": 900, "pct": 1.0, "n": 1, "size": 900}] and o["rings"]["langs"][0]["key"] == "VO"
     # Filtres Fichier de la Médiathèque, d'après les fichiers analysés ;
     # chaque valeur comptée avec les autres filtres ; langues ramenées à un code (« fre » → fr, « eng » → en)
     fc = client.get("/api/items?status=all").json()["file_counts"]
@@ -3199,6 +3205,26 @@ def test_score_filtres_fiche_accueil_statistiques(env):
     assert [x["id"] for x in h["lowest"]] == ["20", "10"] and h["to_improve"] == 1 and h["reco"]["quality"] == 1
     ring = client.get("/api/stats?by=count").json()["rings"]["level"]
     assert [(r["key"], r["value"]) for r in ring] == [("5", 1), ("2", 1)]
+    # Page Recommandations : seulement les titres à améliorer, leurs textes, le nombre par type
+    rc = client.get("/api/recommendations").json()
+    assert rc["enabled"] and rc["total"] == 1 and [i["id"] for i in rc["items"]] == ["20"] and rc["counts"]["quality"] == 1
+    assert rc["items"][0]["score"] == 23 and any("française" in r["text"] for r in rc["items"][0]["recs"])
+    # « Je suis au courant, j'ignore » : la recommandation sort des comptes, se revoit et se reprend
+    rule = next(r["rule"] for r in rc["items"][0]["recs"] if r["type"] == "quality")
+    assert client.post("/api/recommendations/ignore", json={"id": "20", "rule": "nope"}).status_code == 400
+    assert client.post("/api/recommendations/ignore", json={"id": "20", "rule": rule}).json() == {"ok": True}
+    rc = client.get("/api/recommendations").json()
+    it = rc["items"][0]
+    assert rule not in [r["rule"] for r in it["recs"]] and [r["rule"] for r in it["ignored"]] == [rule] and rc["ignored"] == 1
+    assert rc["counts"]["quality"] == 0 and client.get("/api/home").json()["score"]["reco"]["quality"] == 0
+    assert client.post("/api/recommendations/ignore", json={"id": "20"}).json()["ok"]  # toutes celles du titre
+    rc = client.get("/api/recommendations").json()
+    assert rc["total"] == 0 and rc["items"][0]["recs"] == [] and rc["ignored"] == 1
+    assert client.post("/api/recommendations/ignore", json={"id": "20", "on": False}).json()["ok"]  # tout reprendre
+    rc = client.get("/api/recommendations").json()
+    assert rc["total"] == 1 and rc["items"][0]["ignored"] == [] and rc["counts"]["quality"] == 1
+    j = [e["action"] for e in client.get("/api/journal?days=1").json() if e["kind"] == "title"]
+    assert j[:3] == ["reco_restore", "reco_ignore", "reco_ignore"]
     # Claude (MCP) lit la même médiathèque : fiche technique, score, filtres, fiche d'un titre, statistiques
     from app import mcp
     from app.errors import UserError
@@ -3225,6 +3251,7 @@ def test_score_filtres_fiche_accueil_statistiques(env):
     assert client.get("/api/items?status=all").json()["file_counts"]["reco"] == {"quality": 1, "none": 1}
     assert client.put("/api/settings", json={"score_enabled": False}).status_code == 200
     assert client.get("/api/items/20").json()["score"] is None and client.get("/api/home").json()["score"] is None
+    assert client.get("/api/recommendations").json() == {"enabled": False, "items": [], "counts": {}, "total": 0, "ignored": 0}
     assert client.get("/api/items?status=all").json()["file_counts"]["score"] == {}
 
 
@@ -3258,7 +3285,8 @@ def test_collections_page(env, monkeypatch):
     collections.forget()
     monkeypatch.setattr(deps, "make_tmdb", lambda cfg=None: Tmdb("k", transport=httpx.MockTransport(lambda req: httpx.Response(503))))
     r = client.get("/api/collections").json()
-    assert r["items"] == [{"id": "90", "title": "Dune - Saga", "count": 0, "kinds": []}]
+    assert r["items"] == [{"id": "90", "title": "Dune - Saga", "count": 0, "kinds": [], "years": None,
+                           "added": r["items"][0]["added"], "poster": r["items"][0]["poster"], "names": []}]
     # Candidats : films et séries pas encore dans la collection, avec une recherche
     assert [i["id"] for i in client.get("/api/collections/90/candidates").json()["items"]] == ["10", "20"]
     assert [i["id"] for i in client.get("/api/collections/90/candidates?q=dun").json()["items"]] == ["10"]
@@ -3267,7 +3295,8 @@ def test_collections_page(env, monkeypatch):
     assert calls["coll"][-1] == ("POST", "90", ["10", "20"])
     d = client.get("/api/collections/90").json()
     assert [i["id"] for i in d["items"]] == ["10", "20"] and d["editable"] and d["missing"] == []  # TMDB ne répond pas
-    assert client.get("/api/collections").json()["items"][0]["count"] == 2
+    c = client.get("/api/collections").json()["items"][0]
+    assert c["count"] == 2 and len(c["names"]) == 2 and c["years"] and c["years"][0] <= c["years"][1]
     assert client.post("/api/collections/90/items", json={"remove": ["20"]}).json()["changed"] == 1
     assert calls["coll"][-1] == ("DELETE", "90", ["20"])
     assert client.post("/api/collections/90/items", json={"remove": ["20"]}).json()["changed"] == 0  # déjà retiré
@@ -3314,6 +3343,7 @@ def test_genres_fusion(env):
     assert client.post("/api/genres/merge", json={"src": "Drame", "dst": "Drame"}).status_code == 400
     r = client.post("/api/genres/merge", json={"src": "Drama", "dst": "Drame"}).json()
     assert r == {"ok": True, "changed": 2, "failed": []}
+    assert client.get("/api/genres/progress").json() == {"running": False, "src": "Drama", "dst": "Drame", "done": 2, "total": 2}
     assert calls["saved"]["10"]["Genres"] == ["Drame", "Science Fiction"] and "Genres" in calls["saved"]["10"]["LockedFields"]
     assert calls["saved"]["10"]["GenreItems"] == [{"Name": "Drame"}, {"Name": "Science Fiction"}]
     assert "11" not in calls["saved"]  # Arrival avait déjà « Drame » seul : pas réécrit
@@ -3325,6 +3355,8 @@ def test_genres_fusion(env):
     assert ("Drama", "Drame") in [(p["src"], p["dst"]) for p in client.get("/api/genres").json()["pairs"]]
     client.post("/api/genres/ignore", json={"src": "Drama", "dst": "Drame"})
     assert ("Drama", "Drame") not in [(p["src"], p["dst"]) for p in client.get("/api/genres").json()["pairs"]]
+    j = [e for e in client.get("/api/journal?days=1").json() if e["kind"] == "genres"]
+    assert j[0]["action"] == "ignore" and j[0]["detail"] == {"src": "Drama", "dst": "Drame"}  # noté au Journal
 
 
 def test_statistiques_maquette_7(env):

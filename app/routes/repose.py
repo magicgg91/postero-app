@@ -2,7 +2,7 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from .. import config, db, paths, repose
+from .. import config, db, journal, paths, repose
 from ..catalog import _by_id, _display
 from ..deps import BgJob
 from ..errors import UserError
@@ -66,4 +66,5 @@ def repose_keep(item_id: str):
     if item_id not in _by_id():
         raise HTTPException(404, tr("Titre inconnu"))
     repose.keep(item_id)
+    journal.log("title", "keep", {"id": item_id, "title": journal.title_of(item_id)})
     return {"ok": True}

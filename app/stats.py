@@ -138,6 +138,7 @@ def _titles(cfg: dict) -> list[dict]:
     kept = db.stream_all(OFFERS_MAX_AGE)
     points, rules = score.settings(cfg)
     scoring = bool(cfg.get("score_enabled", True))
+    ignored = reco_ignored()
     out = []
     for it in items:
         a = arr.get(it["id"])
@@ -156,6 +157,10 @@ def _titles(cfg: dict) -> list[dict]:
             tech = {**raw, "langs": analysis.langs_simple(raw.get("langs"))} if raw else {}
             size, nfiles = (a["size"] or None) if a else None, None
         sc = score.for_title(it, files.get(it["id"], []), None if fs else raw, size, points, rules, targets) if scoring else None
+        ign = ignored.get(it["id"])
+        if sc and ign:  # recommandations ignorées en connaissance de cause (retour du 23/12) : hors des comptes
+            skip = lambda r, ign=ign: "*" in ign or r["id"] in ign  # noqa: E731
+            sc = {**sc, "recs": [r for r in sc["recs"] if not skip(r)], "ignored": [r for r in sc["recs"] if skip(r)]}
         names = _offers(it, cfg, a and a.get("tmdb"), kept)
         found = streaming.platforms_of(names or [])
         hdr = tech.get("hdr") or ("SDR" if tech.get("res") else None)
@@ -343,17 +348,22 @@ def file_counts(counters: dict[str, Counter]) -> dict[str, dict[str, int]]:
 def _ring(rows: list[dict], key: str, by: str) -> list[dict]:
     weight = (lambda r: r["size"] or 0) if by == "size" else (lambda r: 1)
     c: Counter = Counter()
+    n: Counter = Counter()  # nombre de titres et taille de chaque tranche, quelle que soit la mesure (retour du 23/12)
+    sz: Counter = Counter()
     for r in rows:
         if (key in ("platform", "fit") and r[key] is None) or (key == "level" and r[key] == "none"):
             continue  # offre jamais lue, taille non jugée, sans score : hors de l'anneau (et non « Aucune »)
-        c[r.get(key) or UNKNOWN] += weight(r)
+        k = r.get(key) or UNKNOWN
+        c[k] += weight(r)
+        n[k] += 1
+        sz[k] += r["size"] or 0
     total = sum(c.values())
     if not total:
         return []
     order = ORDER.get(key)
     keys = sorted(c, key=lambda k: (k == UNKNOWN, k in ("other", "none"),
                                     order.index(k) if order and k in order else len(order or []), -c[k], str(k)))
-    return [{"key": k, "value": c[k], "pct": c[k] / total} for k in keys]
+    return [{"key": k, "value": c[k], "pct": c[k] / total, "n": n[k], "size": sz[k]} for k in keys if c[k] or n[k]]
 
 
 def _values(r: dict, key: str) -> set:
@@ -606,6 +616,66 @@ def score_summary(rows: list[dict], cfg: dict) -> dict | None:
             "levels": {lv: sum(1 for r in scored if r["level"] == lv) for lv in ORDER["level"]}}
 
 
+def reco_ignored() -> dict[str, list[str]]:
+    """Recommandations ignorées : {titre: [règles]} ; « * » : toutes celles du titre."""
+    d = db.meta_get("reco_ignored") or {}
+    return {k: list(v) for k, v in d.items() if isinstance(v, list)} if isinstance(d, dict) else {}
+
+
+def reco_ignore(item_id: str, rule: str | None, on: bool) -> dict:
+    """Ignore (on) ou reprend une recommandation d'un titre ; rule None : toutes celles du titre."""
+    from . import journal
+    from .catalog import _by_id
+    from .errors import UserError
+    from .i18n import tr
+
+    it = _by_id().get(item_id)
+    if not it or it["type"] not in ("Movie", "Series"):
+        raise UserError(tr("Titre inconnu"))
+    if rule is not None and rule not in score.RULES:
+        raise UserError(tr("Recommandation inconnue"))
+    key = rule or "*"
+    d = reco_ignored()
+    cur = set(d.get(item_id) or [])
+    if on:
+        cur = {"*"} if key == "*" else cur | {key}
+    else:
+        cur = set() if key == "*" else cur - {key, "*"}
+    if cur:
+        d[item_id] = sorted(cur)
+    else:
+        d.pop(item_id, None)
+    db.meta_set("reco_ignored", d)
+    journal.log("title", "reco_ignore" if on else "reco_restore", {"id": item_id, "title": it["name"], "rule": rule,
+                                                                   "type": score.RULES[rule]["type"] if rule else None})
+    return {"ok": True}
+
+
+def recommendations(cfg: dict | None = None) -> dict:
+    """Page Recommandations (retour du 23/12) : chaque film ou série qui a au moins une recommandation, avec son score
+    et les textes (langue de la requête), la plus urgente d'abord ; et le nombre de titres par type."""
+    cfg = cfg or config.load()
+    if not cfg.get("score_enabled", True):
+        return {"enabled": False, "items": [], "counts": {}, "total": 0, "ignored": 0}
+    rank = lambda r: (r["prio"], score.TYPE_RANK[r["type"]], r["sev"])  # noqa: E731
+    items = []
+    for r in titles(cfg):
+        sc = r.get("quality")
+        if not sc or not (sc.get("recs") or sc.get("ignored")):
+            continue
+        recs = sorted(sc["recs"], key=rank, reverse=True)
+        one = lambda x: {"rule": x["id"], "type": x["type"], "sev": x["sev"], "text": score.text(x),  # noqa: E731
+                         "seasons": x.get("seasons")}
+        items.append({"id": r["id"], "name": r["name"], "year": r["year"], "type": r["type"], "score": sc["score"],
+                      "level": sc["level"], "size": r["size"], "prio": max((x["prio"] for x in recs), default=0),
+                      "sev": max((x["sev"] for x in recs), default=0), "recs": [one(x) for x in recs],
+                      "ignored": [one(x) for x in sorted(sc.get("ignored") or [], key=rank, reverse=True)]})
+    items.sort(key=lambda i: (-i["prio"], -i["sev"], i["score"] if i["score"] is not None else 101, i["name"].casefold()))
+    counts = Counter(t for i in items for t in {x["type"] for x in i["recs"]})
+    return {"enabled": True, "items": items, "total": sum(1 for i in items if i["recs"]),
+            "ignored": sum(1 for i in items if i["ignored"]), "counts": {t: counts[t] for t in score.TYPES}}
+
+
 def title_score(it: dict, cfg: dict) -> dict | None:
     """Score d'un film ou d'une série pour sa fiche : total, niveau, parties, saisons et recommandations (textes dans
     la langue de la requête). None : score coupé, ou rien de connu sur ses fichiers."""
@@ -615,10 +685,12 @@ def title_score(it: dict, cfg: dict) -> dict | None:
     sc = row and row.get("quality")
     if not sc:
         return None
-    recs = [{"type": r["type"], "text": score.text(r), "seasons": r.get("seasons")} for r in sc["recs"]]
+    def one(r):
+        return {"rule": r["id"], "type": r["type"], "text": score.text(r), "seasons": r.get("seasons")}
     return {k: sc[k] for k in ("score", "level", "parts", "detail", "size_status")} | {
         "seasons": [{k: s.get(k) for k in ("season", "score", "level", "parts", "res", "vcodec", "ch", "version", "count")}
-                    for s in sc["seasons"]], "recs": recs}
+                    for s in sc["seasons"]], "recs": [one(r) for r in sc["recs"]],
+        "ignored": [one(r) for r in sc.get("ignored") or []]}
 
 
 def _own_files(it: dict) -> list[dict]:

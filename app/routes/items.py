@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from collections import Counter
 
-from .. import config, conns, db, delete, deps, fanart, notify, paths, servers, similar, stats, streaming, tags, tpdb
+from .. import config, conns, db, delete, deps, journal, fanart, notify, paths, servers, similar, stats, streaming, tags, tpdb
 from ..badges import state as badges_state  # « badges » est aussi un paramètre de la liste
 from ..repose import state as repose_state  # « repose » aussi
 from ..catalog import (
@@ -422,6 +422,7 @@ class DecisionIn(BaseModel):
 @router.post("/api/items/{item_id}/decision")
 def decision(item_id: str, body: DecisionIn):
     db.set_decision(item_id, "ignored" if body.status == "ignored" else None)
+    journal.log("title", "ignore" if body.status == "ignored" else "unignore", {"id": item_id, "title": journal.title_of(item_id)})
     return {"ok": True}
 
 
@@ -559,6 +560,7 @@ def tmdb_set(item_id: str, body: TmdbMatchIn):
     base = _tmdb_base(it, by_id)
     if body.tmdb is None or body.tmdb == base.get("tmdb_emby"):  # celui d'Emby : rien à garder
         db.set_tmdb_match(base["id"], None)
+        journal.log("title", "tmdb", {"id": base["id"], "title": journal.title_of(base["id"]), "tmdb": base.get("tmdb_emby"), "reset": True})
         return {"ok": True}
     if body.tmdb <= 0:
         raise UserError(tr("Numéro TMDB invalide"))
@@ -572,6 +574,8 @@ def tmdb_set(item_id: str, body: TmdbMatchIn):
     except httpx.HTTPError as e:
         raise UserError(tr("TMDB ne répond pas : {error}", error=str(e) or type(e).__name__)) from None
     db.set_tmdb_match(base["id"], body.tmdb, d["title"], d["year"])
+    journal.log("title", "tmdb", {"id": base["id"], "title": journal.title_of(base["id"]), "tmdb": body.tmdb,
+                                  "match": f"{d['title']} ({d['year']})" if d.get("year") else d["title"]})
     db.tmdb_name_set(f"{kind}:{body.tmdb}", d["title"], d["year"])
     return {"ok": True}
 

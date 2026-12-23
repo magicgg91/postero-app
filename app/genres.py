@@ -5,6 +5,7 @@ autrement), fusion d'un genre dans un autre.
 La fusion lit la fiche complète de chaque titre, remplace le genre, ajoute « Genres » aux champs verrouillés (une
 actualisation des métadonnées ne le remet pas) et l'enregistre par l'API du serveur. Les genres et les verrous de
 chaque titre sont gardés au Journal avant l'écriture (sauvegarde) : « Annuler » les remet tels quels. Plex : non."""
+import threading
 import unicodedata
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -25,6 +26,10 @@ EN_FR = {
 }
 FR = set(EN_FR.values())
 WORKERS = 6
+# Avancement de la fusion en cours (retour du 23/12 : « aucune idée de l'avancement ») : lu par /api/genres/progress
+# pendant que la fusion tourne ; titres traités sur le total.
+PROGRESS: dict = {"running": False, "src": "", "dst": "", "done": 0, "total": 0}
+_PLOCK = threading.Lock()
 
 
 def _norm(g: str) -> str:
@@ -74,6 +79,7 @@ def listing() -> dict:
 def ignore(src: str, dst: str) -> dict:
     ign = _ignored() | {f"{src}\t{dst}"}
     db.meta_set("genres_ignored", sorted(ign))
+    journal.log("genres", "ignore", {"src": src, "dst": dst})
     return {"ok": True}
 
 
@@ -103,6 +109,13 @@ def merge(src: str, dst: str) -> dict:
 
     def one(it: dict):
         try:
+            return _one(it)
+        finally:
+            with _PLOCK:
+                PROGRESS["done"] += 1
+
+    def _one(it: dict):
+        try:
             srv, rid = deps.server_for(it["id"], cfg, primary)
             dto = srv.item_full(rid)
             before = [g for g in dto.get("Genres") or [] if isinstance(g, str)]
@@ -117,8 +130,14 @@ def merge(src: str, dst: str) -> dict:
         except Exception as e:  # noqa: BLE001 - un titre en échec n'arrête pas les autres
             return it["id"], None, None, str(e) or type(e).__name__
 
-    with ThreadPoolExecutor(WORKERS) as ex:
-        results = list(ex.map(one, todo))
+    with _PLOCK:
+        PROGRESS.update(running=True, src=src, dst=dst, done=0, total=len(todo))
+    try:
+        with ThreadPoolExecutor(WORKERS) as ex:
+            results = list(ex.map(one, todo))
+    finally:
+        with _PLOCK:
+            PROGRESS["running"] = False
     for iid, genres, saved, err in results:
         if err:
             failed.append([_display(by_id[iid])[:120], err[:200]])
@@ -130,6 +149,11 @@ def merge(src: str, dst: str) -> dict:
         journal.log("genres", "merge", {"src": src, "dst": dst, "count": len(backup), "failed": failed[:50]},
                     undo={"op": "genres", "items": backup} if backup else None)
     return {"ok": not failed, "changed": len(backup), "failed": failed}
+
+
+def progress() -> dict:
+    with _PLOCK:
+        return dict(PROGRESS)
 
 
 def restore(items: dict[str, dict]) -> None:

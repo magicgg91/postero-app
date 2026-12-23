@@ -3,6 +3,7 @@ import json
 from typing import Literal
 
 from fastapi import APIRouter
+from pydantic import BaseModel, Field
 
 from .. import analysis, config, score, stats
 
@@ -18,6 +19,25 @@ def stats_overview(kind: Literal["all", "Movie", "Series"] = "all", by: Literal[
     except ValueError:
         flt = {}
     return stats.overview(kind, by, flt if isinstance(flt, dict) else {})
+
+
+@router.get("/api/recommendations")
+def recommendations():
+    """Page Recommandations : titres à améliorer, leurs recommandations et le nombre de titres par type."""
+    return stats.recommendations()
+
+
+class RecoIgnoreIn(BaseModel):
+    id: str = Field(min_length=1, max_length=80)
+    rule: str | None = Field(None, max_length=60)
+    on: bool = True
+
+
+@router.post("/api/recommendations/ignore")
+def recommendations_ignore(body: RecoIgnoreIn):
+    """« Je suis au courant, j'ignore » : une recommandation d'un titre (rule), ou toutes (rule absent) ; on=false
+    la reprend."""
+    return stats.reco_ignore(body.id, body.rule, body.on)
 
 
 @router.get("/api/analysis")
