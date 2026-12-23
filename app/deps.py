@@ -278,3 +278,22 @@ def page_html(name: str, lang: str = "fr") -> str:
             html = re.sub(r'(?=<script src="/static/(?:app|login)\.js")', lambda _: block, html, count=1)
         _pages[key] = _ASSET_RE.sub(lambda m: f'{m.group(1)}?v={v}"', html)
     return _pages[key]
+
+
+def make_qbittorrent(cfg: dict | None = None):
+    """Client qBittorrent (Réglages › Connexions) : file de téléchargement, limites de partage."""
+    from .qbittorrent import QBittorrent
+    cfg = cfg or config.load()
+    return QBittorrent(cfg["qbittorrent_url"], cfg["qbittorrent_user"], cfg["qbittorrent_password"])
+
+
+def make_rutorrent(cfg: dict | None = None):
+    """Client ruTorrent (Réglages › Connexions) : file de téléchargement."""
+    from .rutorrent import RuTorrent
+    cfg = cfg or config.load()
+    return RuTorrent(cfg["rutorrent_url"], cfg["rutorrent_user"], cfg["rutorrent_password"])
+
+
+def make_client(kind: str, cfg: dict | None = None):
+    """Client de téléchargement par son identifiant : transmission, qbittorrent ou rutorrent."""
+    return {"transmission": make_transmission, "qbittorrent": make_qbittorrent, "rutorrent": make_rutorrent}[kind](cfg)

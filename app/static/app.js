@@ -2458,7 +2458,7 @@ const JG_ICON = {
 };
 const JG_BY = { get user() { return L("vous"); }, get scan() { return L("scan auto"); }, api: "API", mcp: "Claude (MCP)" };
 const JG_SVC = { radarr: "Radarr", sonarr: "Sonarr", seerr: "Seerr", tmdb: "TMDB", fanart: "Fanart.tv", prowlarr: "Prowlarr",
-  transmission: "Transmission", get emby() { return SRV; } };
+  transmission: "Transmission", qbittorrent: "qBittorrent", rutorrent: "ruTorrent", get emby() { return SRV; } };
 const jgSvc = (s) => JG_SVC[s] || JG_SVC[String(s || "").replace(/-\d+$/, "")] || s || "";
 // « **gras** » dans un texte traduit : le nom d'un titre ou d'un tag.
 const rich = (s) => s.split(/\*\*(.+?)\*\*/).map((p, i) => (i % 2 ? el("b", {}, p) : p));
@@ -2532,8 +2532,8 @@ function jgText(e) {
       pause: () => ({ title: t ? L`**${t}** mis en pause` : L("Téléchargements en pause"), sub: "" }),
       resume: () => ({ title: t ? L`**${t}** repris` : L("Téléchargements repris"), sub: "" }),
       remove: () => ({ title: L`**${d.title}** retiré de la file`, sub: [d.by, d.blocklist ? L("mis en liste noire") : ""].filter(Boolean).join(" · ") }),
-      seed: () => ({ title: L("Limites de partage modifiées"), sub: [d.ratio != null ? L`ratio ${d.ratio}` : L("sans limite de ratio"),
-        d.idle != null ? L`${d.idle} min sans envoi` : L("sans limite de durée")].join(" · ") }),
+      seed: () => ({ title: L("Limites de partage modifiées"), sub: [d.client || "", d.ratio != null ? L`ratio ${d.ratio}` : L("sans limite de ratio"),
+        d.idle != null ? L`${d.idle} min sans envoi` : L("sans limite de durée")].filter(Boolean).join(" · ") }),
       search: () => ({ title: L("Recherche lancée"), sub: [d.instance === "*" ? L("tous les manquants") : jgSvc(d.instance),
         d.episodes ? nt(d.episodes, "{n} épisode", "{n} épisodes") : ""].filter(Boolean).join(" · ") }),
       request: () => ({ title: { approve: L("Demande acceptée"), decline: L("Demande refusée") }[d.answer] || L("Demande supprimée"), sub: "Seerr" }),
@@ -5278,6 +5278,10 @@ const CX = {
   prowlarr: { name: "Prowlarr", use: L("Indexeurs, santé"), keys: ["prowlarr_url", "prowlarr_key"], forget: true, tag: L("indexeurs") },
   transmission: { name: "Transmission", use: L("File de téléchargement, partage"), keys: ["transmission_url", "transmission_user", "transmission_password"],
     forget: true, tag: L("téléchargement") },
+  qbittorrent: { name: "qBittorrent", use: L("File de téléchargement, partage"), keys: ["qbittorrent_url", "qbittorrent_user", "qbittorrent_password"],
+    forget: true, tag: L("téléchargement") },
+  rutorrent: { name: "ruTorrent", use: L("File de téléchargement"), keys: ["rutorrent_url", "rutorrent_user", "rutorrent_password"],
+    forget: true, tag: L("téléchargement") },
   tmdb: { name: "TMDB", use: L("Affiches, dispo en streaming"), keys: ["tmdb_key"], forget: true, tag: L("affiches, streaming") },
   fanart: { name: "Fanart.tv", use: L("Affiches"), keys: ["fanart_key"], forget: true, tag: L("affiches") },
   tpdb: { name: "ThePosterDB", use: L("Affiches, à l'ouverture d'un titre"), forget: true, tag: L("affiches") },
@@ -5286,7 +5290,7 @@ const CX = {
 const CX_PICK = /** @type {[string, [string, string, boolean?][]][]} */ ([
   [L("Serveur multimédia"), [["srv:emby", "Emby"], ["srv:jellyfin", "Jellyfin"], ["srv:plex", "Plex"]]],
   [L("Gestion des médias"), [["radarr", "Radarr"], ["sonarr", "Sonarr"], ["seerr", "Seerr"], ["prowlarr", "Prowlarr"]]],
-  [L("Téléchargement"), [["transmission", "Transmission"], ["qbittorrent", "qBittorrent", true]]],
+  [L("Téléchargement"), [["transmission", "Transmission"], ["qbittorrent", "qBittorrent"], ["rutorrent", "ruTorrent"]]],
   [L("Sources et données"), [["tmdb", "TMDB"], ["fanart", "Fanart.tv"], ["tpdb", "ThePosterDB"]]],
 ]);
 const ARR_TAG = { radarr: L("films"), sonarr: L("séries") };
@@ -5342,7 +5346,7 @@ function cxGroups() {
   const addingSrv = cxSvc.startsWith("new:") && isSrv(cxSvc) ? [cxSvc] : [];
   return /** @type {[string, string[]][]} */ ([[L("Serveur multimédia"), ["emby", ...srv, ...addingSrv]],
     [L("Gestion des médias"), [...arr, ...adding, "seerr", "prowlarr"].filter(cxAdded)],
-    [L("Téléchargement"), ["transmission"].filter(cxAdded)],
+    [L("Téléchargement"), ["transmission", "qbittorrent", "rutorrent"].filter(cxAdded)],
     [L("Sources et données"), ["tmdb", "fanart", "tpdb"].filter(cxAdded)]]).filter(([, ks]) => ks.length);
 }
 function cxRow(k) {
@@ -5931,11 +5935,11 @@ const AC_STATE = {
 const AC_EVENT = { grabbed: ["Récupéré", "muted"], imported: ["Importé", "ok"], failed: ["Échec", "err"], deleted: ["Supprimé", "muted"],
   renamed: ["Renommé", "muted"], ignored: ["Ignoré", "muted"] };
 const acDlg = /** @type {HTMLDialogElement} */ ($("#ac-dlg"));
-const acSvcs = () => AC.svc || { arr: [], seerr: false, prowlarr: false, transmission: false };
+const acSvcs = () => AC.svc || { arr: [], seerr: false, prowlarr: false, clients: [] };
 
 async function loadAcServices() {
   AC.svc = await api("/api/activity/services");
-  const s = acSvcs(), act = !!(s.arr.length || s.transmission);
+  const s = acSvcs(), act = !!(s.arr.length || s.clients.length);
   /** @type {HTMLElement} */ ($('#nav [data-tab="activity"]')).hidden = !act;
   /** @type {HTMLElement} */ ($('#nav [data-tab="health"]')).hidden = !(act || s.prowlarr || s.seerr);
   /** @type {HTMLElement} */ ($('#ac-tabs [data-v="requests"]')).hidden = !s.seerr;
@@ -6027,14 +6031,14 @@ async function loadQueue() {
   AC.q = q;
   acCount(q).catch(() => {});
   acDegraded([...q.degraded, ...h.degraded.filter((d) => !q.degraded.some((x) => x.service === d.service))]);
-  const s = acSvcs(), c = q.client;
+  const s = acSvcs();
   $("#ac-title").textContent = L("File de téléchargement");
-  $("#ac-sub").textContent = c ? [c.name, c.free != null ? L`${size(c.free)} libres sur ${c.dir}` : ""].filter(Boolean).join(" · ")
+  $("#ac-sub").textContent = q.clients.length ? q.clients.map((c) => [c.name, c.free != null ? L`${size(c.free)} libres sur ${c.dir}` : ""].filter(Boolean).join(" · ")).join(" — ")
     : nt(q.items.length, "{n} téléchargement", "{n} téléchargements");
   const paused = q.items.length && q.items.every((i) => !["downloading", "queued", "seeding"].includes(i.state));
   $("#ac-act").replaceChildren(
     s.arr.length ? el("button", { type: "button", class: "small", onclick: () => acAdd() }, L("Ajouter un titre")) : "",
-    s.transmission ? el("button", { type: "button", class: "small", onclick: guard(async () => {
+    s.clients.length ? el("button", { type: "button", class: "small", onclick: guard(async () => {
       await api("/api/activity/queue/pause", { json: { resume: paused } });
       toast(paused ? L("Téléchargements repris") : L("Téléchargements en pause"), true);
       await loadQueue();
@@ -6051,7 +6055,7 @@ async function loadQueue() {
 function acQueueRow(it) {
   const [, tone] = AC_STATE[it.state] || ["", "muted"];
   const live = it.state === "downloading" && it.rate;
-  const pause = it.hash && acSvcs().transmission && it.state !== "done"
+  const pause = it.client && it.state !== "done"
     ? el("button", { type: "button", class: "icon-btn", "aria-label": (it.state === "paused" ? L`Reprendre ${it.title}` : L`Mettre en pause ${it.title}`),
       title: it.state === "paused" ? L("Reprendre") : L("Mettre en pause"), onclick: guard(() => acPause(it)) },
     svgIcon(it.state === "paused" ? "M7 4l13 8-13 8z" : "M8 5v14M16 5v14")) : "";
@@ -6078,7 +6082,7 @@ function acActions(it) {
   acOpen(it.title, [it.by, it.quality, acStateText(it)].filter(Boolean).join(" · "), el("div", { class: "ac-act-list" },
     it.item ? b(L("Ouvrir la fiche"), () => openMedia(it.item)) : "",
     it.state === "blocked" && it.tracked ? b(L("Import manuel…"), () => acImport(it)) : "",
-    it.hash && acSvcs().transmission && it.state !== "done" ? b(it.state === "paused" ? L("Reprendre") : L("Mettre en pause"), () => acPause(it)) : "",
+    it.client && it.state !== "done" ? b(it.state === "paused" ? L("Reprendre") : L("Mettre en pause"), () => acPause(it)) : "",
     b(L("Retirer…"), () => acRemove(it), "danger")), []);
 }
 async function acPause(it) {
@@ -6112,27 +6116,35 @@ function acHistCard(items) {
     })) : el("p", { class: "muted" }, L("Rien pour l'instant.")));
 }
 function acSeedCard(sd) {
-  if (!sd.limits) return acSvcs().transmission ? "" : el("section", { class: "st-card" }, el("h3", {}, L("Partage")),
-    el("p", { class: "muted" }, L("Transmission à connecter pour voir et régler le partage.")),
+  if (!sd.limits.length) return acSvcs().clients.length ? "" : el("section", { class: "st-card" }, el("h3", {}, L("Partage")),
+    el("p", { class: "muted" }, L("Client de téléchargement à connecter pour voir et régler le partage.")),
     el("button", { type: "button", class: "small", "data-cx": "transmission" }, L("Connexions")));
-  const lim = sd.limits, parts = [];
-  if (sd.private != null) parts.push(nt(sd.private, "{n} indexeur privé", "{n} indexeurs privés"));
-  parts.push(lim.ratio_on ? L`partage jusqu'au ratio ${lim.ratio.toLocaleString(LOCALE)}` : L("sans limite de ratio"));
-  parts.push(lim.idle_on ? L`arrêt après ${lim.idle} min sans envoi` : L("sans limite de durée"));
+  const many = sd.limits.length > 1;
+  const one = (lim) => {
+    const parts = [];
+    if (!lim.editable) parts.push(L("limites réglées dans ruTorrent"));
+    else {
+      parts.push(lim.ratio_on ? L`partage jusqu'au ratio ${lim.ratio.toLocaleString(LOCALE)}` : L("sans limite de ratio"));
+      if (lim.idle_ok) parts.push(lim.idle_on ? L`arrêt après ${lim.idle} min sans envoi` : L("sans limite de durée"));
+    }
+    return el("div", { class: "ac-seed-c" }, el("p", { class: "muted" }, many ? el("b", {}, lim.name + " : ") : "", parts.join(" · ")),
+      lim.editable ? el("button", { type: "button", class: "small", "aria-label": many ? L`Régler les limites de ${lim.name}` : null,
+        onclick: () => acSeedEdit(lim) }, L("Régler les limites")) : "");
+  };
   return el("section", { class: "st-card ac-seed", "aria-labelledby": "ac-seed-h" }, el("div", { class: "st-card-head" }, el("h3", { id: "ac-seed-h" }, L("Partage (seed)"))),
-    el("p", { class: "muted" }, parts.join(" · ")),
-    el("button", { type: "button", class: "small", onclick: () => acSeedEdit(lim) }, L("Régler les limites")));
+    sd.private != null ? el("p", { class: "muted" }, nt(sd.private, "{n} indexeur privé", "{n} indexeurs privés")) : "",
+    ...sd.limits.map(one));
 }
 function acSeedEdit(lim) {
   const ron = el("input", { type: "checkbox", id: "ac-ron", checked: lim.ratio_on }), r = el("input", { type: "number", id: "ac-r", min: "0.1", max: "100", step: "0.1", value: String(lim.ratio || 2), inputmode: "decimal" });
   const ion = el("input", { type: "checkbox", id: "ac-ion", checked: lim.idle_on }), i = el("input", { type: "number", id: "ac-i", min: "1", max: "525600", step: "1", value: String(lim.idle || 30), inputmode: "numeric" });
-  acOpen(L("Limites de partage"), L("Transmission arrête de partager au premier seuil atteint. Un indexeur privé peut exiger un ratio ou une durée minimale."), el("div", { class: "ac-form" },
+  acOpen(L`Limites de partage de ${lim.name}`, L`${lim.name} arrête de partager au premier seuil atteint. Un indexeur privé peut exiger un ratio ou une durée minimale.`, el("div", { class: "ac-form" },
     el("label", { class: "check" }, ron, " ", L("Ratio maximal")), el("label", { class: "ac-in" }, el("span", { class: "sr-only" }, L("Ratio")), r),
-    el("label", { class: "check" }, ion, " ", L("Minutes sans envoi avant l'arrêt")), el("label", { class: "ac-in" }, el("span", { class: "sr-only" }, L("Minutes")), i)),
+    lim.idle_ok ? el("label", { class: "check" }, ion, " ", L("Minutes sans envoi avant l'arrêt")) : "", lim.idle_ok ? el("label", { class: "ac-in" }, el("span", { class: "sr-only" }, L("Minutes")), i) : ""),
   [el("button", { type: "button", onclick: acClose }, L("Annuler")), el("button", { type: "button", class: "primary", onclick: guard(async () => {
     const v = (x) => Number(/** @type {HTMLInputElement} */ (x).value.replace(",", "."));
-    await api("/api/activity/seed", { method: "PUT", json: { ratio: /** @type {HTMLInputElement} */ (ron).checked ? v(r) : null,
-      idle: /** @type {HTMLInputElement} */ (ion).checked ? Math.round(v(i)) : null } });
+    await api("/api/activity/seed", { method: "PUT", json: { client: lim.client, ratio: /** @type {HTMLInputElement} */ (ron).checked ? v(r) : null,
+      idle: lim.idle_ok && /** @type {HTMLInputElement} */ (ion).checked ? Math.round(v(i)) : null } });
     acClose(); toast(L("Limites de partage enregistrées"), true); await loadQueue();
   }) }, L("Enregistrer"))]);
 }

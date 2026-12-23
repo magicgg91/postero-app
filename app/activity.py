@@ -2,7 +2,7 @@
 partage, calendrier, manquants, demandes Seerr, santé, liste noire, indexeurs, ajout d'un titre, choix d'une sortie,
 suivi, diagnostic et import manuel guidé.
 
-Une couche par service (arr.py, transmission.py) ; ce module les réunit pour l'interface et pour le serveur MCP
+Une couche par service (arr.py, transmission.py, qbittorrent.py, rutorrent.py) ; ce module les réunit pour l'interface et pour le serveur MCP
 (mcp.py), qui appellent les mêmes fonctions. Un service qui ne répond pas n'empêche pas les autres : il est nommé
 dans « degraded ». Chaque écriture est notée au journal (sans clé ni mot de passe)."""
 import datetime as dt
@@ -45,9 +45,24 @@ def _arr(iid: str, cfg: dict | None = None):
     return deps.make_arr(iid, cfg)
 
 
+# Clients de téléchargement : même interface (ping, torrents, stop, start, remove, limits, set_limits, free_space)
+CLIENTS = {"transmission": "Transmission", "qbittorrent": "qBittorrent", "rutorrent": "ruTorrent"}
+
+
+def _clients(cfg: dict) -> list[str]:
+    """Clients de téléchargement renseignés, dans l'ordre de CLIENTS."""
+    return [k for k in CLIENTS if cfg.get(k + "_url")]
+
+
+def _client(cid: str, cfg: dict):
+    if cid not in CLIENTS or not cfg.get(cid + "_url"):
+        raise UserError(tr("{name} n'est pas configuré", name=CLIENTS.get(cid, cid)))
+    return deps.make_client(cid, cfg)
+
+
 def _has(cfg: dict, svc: str) -> bool:
-    if svc == "transmission":
-        return bool(cfg.get("transmission_url"))
+    if svc in CLIENTS:
+        return bool(cfg.get(svc + "_url"))
     return bool(cfg.get(svc + "_url") and cfg.get(svc + "_key"))
 
 
@@ -69,10 +84,12 @@ def _link(row: dict, idx: dict) -> dict:
 
 
 def services(cfg: dict | None = None) -> dict:
-    """Ce qui est connecté, pour les menus : instances de Radarr et Sonarr, Seerr, Prowlarr, Transmission."""
+    """Ce qui est connecté, pour les menus : instances de Radarr et Sonarr, Seerr, Prowlarr, clients de
+    téléchargement (Transmission, qBittorrent, ruTorrent)."""
     cfg = _cfg(cfg)
     return {"arr": [{"id": i["id"], "kind": i["kind"], "name": i["name"]} for i in _instances(cfg)],
-            "seerr": _has(cfg, "seerr"), "prowlarr": _has(cfg, "prowlarr"), "transmission": _has(cfg, "transmission")}
+            "seerr": _has(cfg, "seerr"), "prowlarr": _has(cfg, "prowlarr"),
+            "clients": [{"id": k, "name": CLIENTS[k]} for k in _clients(cfg)]}
 
 
 # --- file ---------------------------------------------------------------------------------------------------------
@@ -112,8 +129,9 @@ def _pretty(name: str) -> str:
 
 
 def queue(cfg: dict | None = None) -> dict:
-    """La file : téléchargements suivis par Radarr et Sonarr, réunis avec ceux du client (Transmission) par leur
-    empreinte ; les torrents que personne ne suit (déjà importés, en partage) suivent."""
+    """La file : téléchargements suivis par Radarr et Sonarr, réunis avec ceux des clients (Transmission,
+    qBittorrent, ruTorrent) par leur empreinte ; les torrents que personne ne suit (déjà importés, en partage)
+    suivent."""
     cfg = _cfg(cfg)
     degraded: list = []
     rows: list[dict] = []
@@ -124,15 +142,17 @@ def queue(cfg: dict | None = None) -> dict:
         except (ValueError, httpx.HTTPError) as e:
             _fail(degraded, i["name"], e)
     torrents: dict[str, dict] = {}
-    client = None
-    if _has(cfg, "transmission"):
+    clients = []
+    for cid in _clients(cfg):
         try:
-            tr_ = deps.make_transmission(cfg)
-            torrents = {t["hash"]: t for t in tr_.torrents()}
-            lim = tr_.limits()
-            client = {"name": "Transmission", "dir": lim["dir"], "free": tr_.free_space(lim["dir"]) if lim["dir"] else None}
+            c = deps.make_client(cid, cfg)
+            for t in c.torrents():
+                torrents.setdefault(t["hash"], {**t, "client": cid})
+            lim = c.limits()
+            clients.append({"id": cid, "name": CLIENTS[cid], "dir": lim["dir"],
+                            "free": c.free_space(lim["dir"]) if lim["dir"] else None})
         except (ValueError, httpx.HTTPError) as e:
-            _fail(degraded, "Transmission", e)
+            _fail(degraded, CLIENTS[cid], e)
     idx = _index()
     out, seen = [], set()
     for r in rows:
@@ -144,7 +164,7 @@ def queue(cfg: dict | None = None) -> dict:
               "release": q["release"], "quality": q["quality"], "size": q["size"],
               "progress": t["progress"] if t else q["progress"], "rate": t["rate"] if t else 0,
               "eta": t["eta"] if t and t["eta"] >= 0 else None, "timeleft": q["timeleft"], "ratio": t["ratio"] if t else None,
-              "hash": t["hash"] if t else q["download_id"].lower(), "state": _state(q, t),
+              "hash": t["hash"] if t else q["download_id"].lower(), "client": t["client"] if t else "", "state": _state(q, t),
               "messages": q["messages"] or ([q["error"]] if q["error"] else []) or ([t["error"]] if t and t["error"] else []),
               "arr_id": q["arr_id"], "tmdb": q["tmdb"], "tvdb": q["tvdb"], "download_id": q["download_id"],
               "episode_ids": q["episode_ids"], "tracked": True}
@@ -152,14 +172,15 @@ def queue(cfg: dict | None = None) -> dict:
     for h, t in torrents.items():
         if h in seen:
             continue
-        out.append({"id": f"t:{h}", "instance": "", "by": "Transmission", "title": _pretty(t["name"]), "release": t["name"],
+        out.append({"id": f"t:{h}", "instance": "", "by": CLIENTS[t["client"]], "client": t["client"], "title": _pretty(t["name"]), "release": t["name"],
                     "quality": "", "size": t["size"], "progress": t["progress"], "rate": t["rate"],
                     "eta": t["eta"] if t["eta"] >= 0 else None, "timeleft": "", "ratio": t["ratio"], "hash": h,
                     "state": _state(None, t), "messages": [t["error"]] if t["error"] else [], "arr_id": None,
                     "tmdb": None, "tvdb": None, "item": None, "download_id": "", "episode_ids": [], "tracked": False})
     order = {"blocked": 0, "failed": 1, "importing": 2, "downloading": 3, "queued": 4, "paused": 5, "seeding": 6, "done": 7}
     out.sort(key=lambda x: (order.get(x["state"], 9), -(x["rate"] or 0), x["title"].lower()))
-    return {"items": out, "client": client, "degraded": degraded, "services": services(cfg)}
+    return {"items": out, "client": clients[0] if clients else None, "clients": clients, "degraded": degraded,
+            "services": services(cfg)}
 
 
 def _find(qid: str, cfg: dict) -> dict:
@@ -172,17 +193,20 @@ def _find(qid: str, cfg: dict) -> dict:
 def pause(qid: str | None = None, resume: bool = False, cfg: dict | None = None) -> dict:
     """Met en pause (ou reprend) un téléchargement ; sans identifiant, tous."""
     cfg = _cfg(cfg)
-    if not _has(cfg, "transmission"):
-        raise UserError(tr("{name} n'est pas configuré", name="Transmission"))
-    t = deps.make_transmission(cfg)
-    hashes = None
+    if not _clients(cfg):
+        raise UserError(tr("Aucun client de téléchargement connecté (Transmission, qBittorrent ou ruTorrent)"))
     title = ""
     if qid:
         it = _find(qid, cfg)
-        if not it["hash"]:
-            raise UserError(tr("Ce téléchargement n'est pas dans Transmission"))
-        hashes, title = [it["hash"]], it["title"]
-    (t.start if resume else t.stop)(hashes)
+        if not it["client"]:
+            raise UserError(tr("Ce téléchargement n'est dans aucun client de téléchargement connecté"))
+        c = _client(it["client"], cfg)
+        (c.start if resume else c.stop)([it["hash"]])
+        title = it["title"]
+    else:
+        for cid in _clients(cfg):
+            c = deps.make_client(cid, cfg)
+            (c.start if resume else c.stop)(None)
     journal.log("activity", "resume" if resume else "pause", {"title": title or "*"})
     return {"ok": True}
 
@@ -195,7 +219,7 @@ def remove(qid: str, blocklist: bool = False, cfg: dict | None = None) -> dict:
     if it["tracked"]:
         deps.make_arr(it["instance"], cfg).queue_remove(int(qid.rsplit(":", 1)[1]), blocklist=blocklist)
     else:
-        deps.make_transmission(cfg).remove([it["hash"]], delete_data=True)
+        _client(it["client"], cfg).remove([it["hash"]], delete_data=True)
     journal.log("activity", "remove", {"title": it["title"], "by": it["by"], "blocklist": bool(blocklist)})
     return {"ok": True, "title": it["title"]}
 
@@ -237,15 +261,16 @@ def history(n: int = 20, cfg: dict | None = None) -> dict:
 
 
 def seed(cfg: dict | None = None) -> dict:
-    """Partage : limites de Transmission et indexeurs privés de Prowlarr (ceux qui exigent souvent un ratio)."""
+    """Partage : limites de chaque client de téléchargement (celles de ruTorrent ne se règlent pas d'ici) et
+    indexeurs privés de Prowlarr (ceux qui exigent souvent un ratio)."""
     cfg = _cfg(cfg)
     degraded: list = []
-    out: dict = {"limits": None, "private": None}
-    if _has(cfg, "transmission"):
+    out: dict = {"limits": [], "private": None}
+    for cid in _clients(cfg):
         try:
-            out["limits"] = deps.make_transmission(cfg).limits()
+            out["limits"].append({"client": cid, "name": CLIENTS[cid], **deps.make_client(cid, cfg).limits()})
         except (ValueError, httpx.HTTPError) as e:
-            _fail(degraded, "Transmission", e)
+            _fail(degraded, CLIENTS[cid], e)
     if _has(cfg, "prowlarr"):
         try:
             out["private"] = sum(1 for i in deps.make_prowlarr(cfg).indexers() if i["enabled"] and i["privacy"] == "private")
@@ -255,15 +280,21 @@ def seed(cfg: dict | None = None) -> dict:
     return out
 
 
-def set_seed(ratio: float | None, idle: int | None, cfg: dict | None = None) -> dict:
-    """Limites de partage de Transmission : ratio (0,1 à 100) et minutes d'inactivité (1 à 525 600) ; None : sans."""
+def set_seed(ratio: float | None, idle: int | None, client: str = "", cfg: dict | None = None) -> dict:
+    """Limites de partage d'un client (Transmission ou qBittorrent) : ratio (0,1 à 100) et minutes d'inactivité
+    (1 à 525 600) ; None : sans. client : son identifiant, facultatif quand un seul client les règle."""
     cfg = _cfg(cfg)
+    if not client:
+        ok = [k for k in _clients(cfg) if k != "rutorrent"]
+        if len(ok) != 1:
+            raise UserError(tr("Client de téléchargement à préciser : {list}", list=", ".join(ok) or "—"))
+        client = ok[0]
     if ratio is not None and not 0.1 <= float(ratio) <= 100:
         raise UserError(tr("Ratio entre 0,1 et 100"))
     if idle is not None and not 1 <= int(idle) <= 525600:
         raise UserError(tr("Durée entre 1 minute et un an"))
-    deps.make_transmission(cfg).set_limits(ratio, idle)
-    journal.log("activity", "seed", {"ratio": ratio, "idle": idle})
+    _client(client, cfg).set_limits(ratio, idle)
+    journal.log("activity", "seed", {"ratio": ratio, "idle": idle, "client": CLIENTS[client]})
     return seed(cfg)
 
 
@@ -397,12 +428,13 @@ def health(cfg: dict | None = None) -> dict:
         one("prowlarr", "Prowlarr", lambda: deps.make_prowlarr(cfg), prow)
     if _has(cfg, "seerr"):
         one("seerr", "Seerr", lambda: deps.make_seerr(cfg))
-    if _has(cfg, "transmission"):
-        def trx(c):
+    for cid in _clients(cfg):
+        def dl(c, cid=cid):
             lim = c.limits()
-            if lim["dir"]:
-                disks.setdefault(lim["dir"], {"path": lim["dir"], "label": "Transmission", "free": c.free_space(lim["dir"]), "total": 0})
-        one("transmission", "Transmission", lambda: deps.make_transmission(cfg), trx)
+            free = c.free_space(lim["dir"]) if lim["dir"] else None
+            if lim["dir"] and free is not None:
+                disks.setdefault(lim["dir"], {"path": lim["dir"], "label": CLIENTS[cid], "free": free, "total": 0})
+        one(cid, CLIENTS[cid], lambda cid=cid: deps.make_client(cid, cfg), dl)
     levels = {"error": 0, "warning": 1, "notice": 2}
     alerts.sort(key=lambda a: levels.get(a["level"], 3))
     return {"services": svcs, "alerts": alerts, "disks": sorted(disks.values(), key=lambda d: d["path"]),

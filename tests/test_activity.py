@@ -38,7 +38,7 @@ def stack(monkeypatch):
 def test_file_reunit_arr_et_transmission(stack):
     client, s = stack
     d = client.get("/api/activity/queue").json()
-    assert d["degraded"] == [] and d["client"] == {"name": "Transmission", "dir": "/downloads", "free": 243 << 30}
+    assert d["degraded"] == [] and d["clients"] == [{"id": "transmission", "name": "Transmission", "dir": "/downloads", "free": 243 << 30}]
     by = {i["title"]: i for i in d["items"]}
     assert list(by)[0] == "Andor S02E03"  # import bloqué en tête
     andor = by["Andor S02E03"]
@@ -97,9 +97,10 @@ def test_historique_partage(stack):
     assert [(x["title"], x["event"]) for x in h] == [("Heat", "imported"), ("The Bear S03E10", "imported"), ("Drive", "failed")]
     assert h[2]["reason"] == "fichier corrompu"
     sd = client.get("/api/activity/seed").json()
-    assert sd["private"] == 3 and sd["limits"]["ratio_on"] is False and sd["limits"]["dir"] == "/downloads"
-    r = client.put("/api/activity/seed", json={"ratio": 2, "idle": None}).json()
-    assert r["limits"]["ratio_on"] and r["limits"]["ratio"] == 2 and not r["limits"]["idle_on"]
+    lim = sd["limits"][0]
+    assert sd["private"] == 3 and lim["client"] == "transmission" and lim["ratio_on"] is False and lim["dir"] == "/downloads"
+    r = client.put("/api/activity/seed", json={"ratio": 2, "idle": None}).json()["limits"][0]
+    assert r["ratio_on"] and r["ratio"] == 2 and not r["idle_on"]
     assert client.put("/api/activity/seed", json={"ratio": 0}).status_code == 400
 
 

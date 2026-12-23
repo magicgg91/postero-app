@@ -59,11 +59,12 @@ def seed():
 class SeedIn(BaseModel):
     ratio: float | None = None
     idle: int | None = None
+    client: str = ""
 
 
 @router.put("/api/activity/seed")
 def set_seed(body: SeedIn):
-    return activity.set_seed(body.ratio, body.idle)
+    return activity.set_seed(body.ratio, body.idle, body.client)
 
 
 @router.get("/api/activity/calendar")

@@ -1841,7 +1841,7 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-ht { flex:1; min-width:0; }
 .ac-when { white-space:nowrap; }
 .ac-ev { font-weight:600; white-space:nowrap; } .ac-ev.muted { color:var(--muted); }
-.ac-seed p { margin:0 0 12px; font-size:14px; }
+.ac-seed p { margin:0 0 12px; font-size:14px; } .ac-seed-c + .ac-seed-c { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
 /* Lignes simples : manquants, demandes, santé */
 .ac-rows { list-style:none; margin:0; padding:0; }
 .ac-body > .ac-rows { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:4px 14px; }

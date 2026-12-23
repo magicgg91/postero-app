@@ -1,6 +1,6 @@
 # Postero
 
-Outil auto-hébergé (Docker) pour gérer votre médiathèque Emby, Jellyfin ou Plex, avec Radarr, Sonarr, Prowlarr, Seerr et Transmission : vue d'ensemble, statistiques, tags, place récupérable, suppression, téléchargements, et des affiches soignées pour vos films, séries, saisons et collections.
+Outil auto-hébergé (Docker) pour gérer votre médiathèque Emby, Jellyfin ou Plex, avec Radarr, Sonarr, Prowlarr, Seerr et votre client de téléchargement (Transmission, qBittorrent, ruTorrent) : vue d'ensemble, statistiques, tags, place récupérable, suppression, téléchargements, et des affiches soignées pour vos films, séries, saisons et collections.
 
 **Médiathèque**
 
@@ -15,10 +15,10 @@ Outil auto-hébergé (Docker) pour gérer votre médiathèque Emby, Jellyfin ou 
 
 **Activité**
 
-- La file de téléchargement, Radarr et Sonarr réunis avec Transmission : avancement, pause, retrait (avec ou sans liste noire), nettoyage, import manuel guidé quand un import bloque.
+- La file de téléchargement, Radarr et Sonarr réunis avec Transmission, qBittorrent et ruTorrent : avancement, pause, retrait (avec ou sans liste noire), nettoyage, import manuel guidé quand un import bloque.
 - Le calendrier des sorties suivies (semaine, mois, liste), les titres suivis sans fichier, les demandes de Seerr à accepter ou refuser.
 - Ajouter un titre, chercher une sortie et la choisir, suivre ou non, diagnostic d'un titre absent.
-- Santé : services, alertes, disques, indexeurs de Prowlarr, liste noire. Limites de partage de Transmission.
+- Santé : services, alertes, disques, indexeurs de Prowlarr, liste noire. Limites de partage de Transmission et de qBittorrent.
 - Accès Claude (MCP) : Claude lit et pilote tout cela par un serveur MCP intégré (`/mcp`), avec un jeton créé dans les Réglages ; chaque action lui est d'abord décrite, puis confirmée, et va au journal.
 
 **Affiches**
@@ -84,6 +84,8 @@ Pour construire l'image vous-même : clonez le dépôt, remplacez la ligne `imag
 | `SEERR_URL`, `SEERR_API_KEY` | Valeurs initiales de Seerr dans Réglages › Connexions (demandes, dispo en streaming après TMDB). |
 | `PROWLARR_URL`, `PROWLARR_API_KEY` | Valeurs initiales de Prowlarr (indexeurs, santé). |
 | `TRANSMISSION_URL`, `TRANSMISSION_USER`, `TRANSMISSION_PASSWORD` | Valeurs initiales de Transmission (file de téléchargement, partage). |
+| `QBITTORRENT_URL`, `QBITTORRENT_USER`, `QBITTORRENT_PASSWORD` | Valeurs initiales de qBittorrent (file de téléchargement, partage). |
+| `RUTORRENT_URL`, `RUTORRENT_USER`, `RUTORRENT_PASSWORD` | Valeurs initiales de ruTorrent (file de téléchargement ; plugins rpc et diskspace, erasedata pour effacer les fichiers au retrait). |
 | `NOTIFY_URL` | Adresse [Apprise](https://github.com/caronc/apprise/wiki) pour les notifications. |
 | `EXCLUDE_DIRS` | Dossiers à ignorer, séparés par `;` (nom ou chemin complet sur le serveur). |
 | `POSTERO_UPDATE_CHECK` | `off` : ne plus chercher de nouvelle version sur GitHub (une demande par heure au plus, activée par défaut ; rien ne se met à jour tout seul). |
