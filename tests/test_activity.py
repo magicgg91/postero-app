@@ -6,7 +6,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import arr, config, conns, deps, journal, main, transmission
+from app import activity, arr, config, conns, deps, journal, main, transmission
 from tests.fake_stack import KEY, Stack
 
 
@@ -21,6 +21,7 @@ def stack(monkeypatch):
         return arr.Arr(i["kind"], i["url"], i["key"], transport=t, name=i["name"])
 
     monkeypatch.setattr(deps, "make_arr", make_arr)
+    activity._MISS.clear()
     monkeypatch.setattr(deps, "make_seerr", lambda cfg=None: arr.Seerr((cfg or config.load())["seerr_url"], KEY, transport=t))
     monkeypatch.setattr(deps, "make_prowlarr", lambda cfg=None: arr.Prowlarr((cfg or config.load())["prowlarr_url"], KEY, transport=t))
     monkeypatch.setattr(deps, "make_transmission", lambda cfg=None: transmission.Transmission(
@@ -46,6 +47,9 @@ def test_file_reunit_arr_et_transmission(stack):
     dune = by["Dune : Deuxième partie"]
     assert (dune["state"], dune["progress"], dune["rate"], dune["eta"], dune["quality"]) == ("downloading", 0.72, 42 << 20, 480, "WEBDL-2160p")
     assert by["Severance S02E05"]["state"] == "downloading"
+    assert (dune["media"], dune["poster"], by["Severance S02E05"]["media"], by["Heat (1995)"]["media"]) == (
+        "movie", "/api/activity/poster/radarr/1", "series", "movie")
+    assert activity._secs("1.02:03:04") == 93784 and activity._secs("00:21:00") == 1260 and activity._secs("") is None
     alien = by["Alien Romulus (2024)"]  # importé, encore en partage : seul Transmission le suit
     assert (alien["state"], alien["ratio"], alien["tracked"], alien["by"]) == ("seeding", 0.4, False, "Transmission")
     assert by["Heat (1995)"]["state"] == "done"
@@ -113,9 +117,25 @@ def test_calendrier_manquants_recherche(stack):
     assert client.get(f"/api/activity/calendar?start={today}&end={today + dt.timedelta(days=90)}").status_code == 400
     assert client.get("/api/activity/calendar?start=x&end=y").status_code == 400
     m = client.get("/api/activity/missing").json()
-    assert m["total"] == 5 and {"The Brutalist", "Severance S01E04"} <= {i["title"] for i in m["items"]}
-    sev = next(i for i in m["items"] if i["title"] == "Severance S01E04")
-    client.post("/api/activity/search", json={"instance": sev["instance"], "episode_ids": sev["episode_ids"]})
+    # Sortis seulement ; les épisodes d'une série réunis sur sa ligne ; Nosferatu (pas encore sorti) à part
+    assert m["counts"] == {"movie": 2, "episodes": 3, "series": 2, "upcoming": 1} and m["total"] == 5 and m["groups"] == 4
+    by = {i["title"]: i for i in m["items"]}
+    assert set(by) == {"The Brutalist", "Dune : Deuxième partie", "Severance", "Andor"}
+    sev = by["Severance"]
+    assert (sev["media"], sev["count"], sev["seasons"], sev["episode_ids"]) == ("series", 2, [1, 2], [101, 103])
+    assert [(e["season"], e["episode"], e["name"]) for e in sev["episodes"]] == [(2, 5, "Trojan's Horse"), (1, 4, "The You You Are")]
+    assert by["The Brutalist"]["poster"] == "/api/activity/poster/radarr/3"  # pas dans la médiathèque : affiche de Radarr
+    up = client.get("/api/activity/missing?when=upcoming").json()
+    assert [(i["title"], i["available"]) for i in up["items"]] == [("Nosferatu", False)]
+    films = client.get("/api/activity/missing?kind=movie&sort=title").json()
+    assert [i["title"] for i in films["items"]] == ["Dune : Deuxième partie", "The Brutalist"] and films["groups"] == 2
+    assert client.get("/api/activity/missing?kind=series&per=1&page=2").json()["items"][0]["media"] == "series"
+    assert client.get("/api/activity/missing?kind=x").status_code == 422
+    img = client.get("/api/activity/poster/radarr/3")
+    assert img.status_code == 200 and img.content == b"\xff\xd8poster3" and img.headers["content-type"] == "image/jpeg"
+    assert client.get("/api/activity/poster/radarr/99").status_code == 404
+    assert client.get("/api/activity/poster/radarr-9/3").status_code == 404
+    client.post("/api/activity/search", json={"instance": sev["instance"], "episode_ids": [103]})
     assert s.state["commands"][-1] == ("sonarr", {"name": "EpisodeSearch", "episodeIds": [103]})
     client.post("/api/activity/search", json={"instance": "radarr", "arr_id": 3})
     assert s.state["commands"][-1] == ("radarr", {"name": "MoviesSearch", "movieIds": [3]})

@@ -1,9 +1,14 @@
 """Routes : Activité (file, historique, partage, calendrier, manquants, demandes, santé, liste noire, indexeurs) et
 actions sur un titre (ajout, recherche, sorties, suivi, diagnostic, import manuel). Voir activity.py."""
-from fastapi import APIRouter
+from typing import Literal
+
+import httpx
+from fastapi import APIRouter, HTTPException, Path, Response
 from pydantic import BaseModel, Field
 
 from .. import activity
+from ..errors import UserError
+from ..i18n import tr
 
 router = APIRouter()
 ID = r"^[a-z0-9:_.-]{1,120}$"
@@ -73,8 +78,19 @@ def calendar(start: str, end: str):
 
 
 @router.get("/api/activity/missing")
-def missing():
-    return activity.missing()
+def missing(kind: Literal["all", "movie", "series"] = "all", when: Literal["aired", "upcoming"] = "aired",
+            sort: Literal["recent", "old", "title"] = "recent", page: int = 1, per: int = 50, fresh: bool = False):
+    return activity.missing(kind, when, sort, max(1, page), max(1, min(per, 200)), fresh)
+
+
+@router.get("/api/activity/poster/{instance}/{arr_id}")
+def poster(instance: str = Path(pattern=r"^[a-z0-9-]{1,40}$"), arr_id: int = Path(ge=1)):
+    """Affiche d'un titre pas encore dans la médiathèque, gardée par Radarr ou Sonarr."""
+    try:
+        data, ctype = activity.poster(instance, arr_id)
+    except (ValueError, httpx.HTTPError, UserError):
+        raise HTTPException(404, tr("Pas d'image")) from None
+    return Response(data, media_type=ctype, headers={"Cache-Control": "max-age=86400"})
 
 
 class SearchIn(BaseModel):

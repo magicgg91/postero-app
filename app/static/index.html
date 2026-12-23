@@ -107,8 +107,12 @@
       <div><h2 id="ac-title">Activité</h2><p id="ac-sub" class="muted" role="status"></p></div>
       <div id="ac-act" class="ac-act"></div>
     </div>
-    <div id="ac-tabs" class="seg ac-tabs" role="group" aria-label="Activité">
-      <button type="button" data-v="file" aria-pressed="true">File</button><button type="button" data-v="cal" aria-pressed="false">Calendrier</button><button type="button" data-v="missing" aria-pressed="false">Manquants</button><button type="button" data-v="requests" aria-pressed="false">Demandes</button>
+    <div class="ac-tabrow">
+      <div id="ac-tabs" class="seg ac-tabs" role="group" aria-label="Activité">
+        <button type="button" data-v="file" aria-pressed="true">File</button><button type="button" data-v="cal" aria-pressed="false">Calendrier</button><button type="button" data-v="missing" aria-pressed="false">Manquants</button><button type="button" data-v="requests" aria-pressed="false">Demandes</button>
+      </div>
+      <div id="ac-view" class="ac-view"></div>
+      <div id="ac-filt" class="ac-filt"></div>
     </div>
     <p id="ac-deg" class="ac-deg" role="alert" hidden></p>
     <div id="ac-body" class="ac-body"></div>

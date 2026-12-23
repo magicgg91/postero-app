@@ -5,6 +5,8 @@ seconde source après TMDB, et demandes. Prowlarr (API v1) : indexeurs et santé
 
 Radarr range les films, Sonarr les séries ; les deux ont la même API pour les tags. La clé part dans l'en-tête
 X-Api-Key (Seerr aussi), jamais dans l'adresse (elle finirait dans les journaux d'un proxy)."""
+from datetime import datetime, timezone
+
 import httpx
 
 from .errors import UserError
@@ -216,7 +218,9 @@ class Arr:
         for r in self._req("GET", "/calendar", params=params) or []:
             if self.kind == "sonarr":
                 out.append({"title": self._label(r), "name": r.get("title") or "", "date": r.get("airDateUtc") or r.get("airDate") or "",
-                            "has_file": bool(r.get("hasFile")), "kind": "episode", "episode_ids": [int(r["id"])], **self._ref(r)})
+                            "has_file": bool(r.get("hasFile")), "kind": "episode", "episode_ids": [int(r["id"])],
+                            "series": (r.get("series") or {}).get("title") or "", "season": r.get("seasonNumber"),
+                            "episode": r.get("episodeNumber"), **self._ref(r)})
                 continue
             for k, what in (("inCinemas", "cinema"), ("digitalRelease", "digital"), ("physicalRelease", "physical")):
                 if r.get(k) and start <= str(r[k])[:10] <= end:
@@ -224,19 +228,40 @@ class Arr:
                                 "kind": what, "episode_ids": [], "arr_id": int(r["id"]), "tmdb": r.get("tmdbId"), "tvdb": None})
         return out
 
-    def missing(self, n: int = 100) -> tuple[list[dict], int]:
-        """Suivis sans fichier, déjà sortis : (premiers éléments, nombre total)."""
+    def missing(self, n: int = 5000) -> tuple[list[dict], int]:
+        """Suivis sans fichier : (éléments, nombre total). Radarr y met aussi les films pas encore sortis :
+        available le dit (isAvailable de Radarr, ou date passée) ; date : la sortie retenue, passée ou à venir."""
         params = {"pageSize": int(n), "sortKey": "airDateUtc" if self.kind == "sonarr" else "digitalRelease",
                   "sortDirection": "descending", "monitored": "true", **({"includeSeries": "true"} if self.kind == "sonarr" else {})}
         d = self._req("GET", "/wanted/missing", params=params) or {}
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         rows = []
         for r in d.get("records") or []:
             if self.kind == "sonarr":
-                rows.append({"title": self._label(r), "date": r.get("airDateUtc") or "", "episode_ids": [int(r["id"])], **self._ref(r)})
-            else:
-                rows.append({"title": r.get("title") or "", "year": r.get("year"), "date": r.get("digitalRelease") or r.get("physicalRelease") or r.get("inCinemas") or "",
-                             "episode_ids": [], "arr_id": int(r["id"]), "tmdb": r.get("tmdbId"), "tvdb": None})
+                date = r.get("airDateUtc") or ""
+                rows.append({"title": self._label(r), "date": date, "available": bool(date) and date <= now,
+                             "series": (r.get("series") or {}).get("title") or "", "year": (r.get("series") or {}).get("year"),
+                             "season": r.get("seasonNumber"), "episode": r.get("episodeNumber"), "name": r.get("title") or "",
+                             "episode_ids": [int(r["id"])], **self._ref(r)})
+                continue
+            dates = sorted(str(r[k]) for k in ("digitalRelease", "physicalRelease", "inCinemas") if r.get(k))
+            past = [x for x in dates if x <= now]
+            avail = bool(r["isAvailable"]) if "isAvailable" in r else bool(past)
+            if avail:  # sortie connue la plus récente déjà passée, numérique de préférence
+                date = r.get("digitalRelease") if (r.get("digitalRelease") or "z") <= now else (past[-1] if past else "")
+            else:  # prochaine sortie annoncée
+                date = next((x for x in dates if x > now), dates[-1] if dates else "")
+            rows.append({"title": r.get("title") or "", "year": r.get("year"), "date": date or "", "available": avail,
+                         "episode_ids": [], "arr_id": int(r["id"]), "tmdb": r.get("tmdbId"), "tvdb": None})
         return rows, int(d.get("totalRecords") or len(rows))
+
+    def poster(self, arr_id: int) -> tuple[bytes, str]:
+        """Affiche d'un film ou d'une série gardée par le service (MediaCover), pour les titres pas encore dans la
+        médiathèque. La clé ne part que vers le service lui-même ; une redirection n'est pas suivie."""
+        r = self.c.get(f"{self.url}{self.api}/mediacover/{int(arr_id)}/poster-250.jpg")
+        if r.status_code != 200 or not r.headers.get("content-type", "").startswith("image/"):
+            raise UserError(tr("Pas d'image"))
+        return r.content, r.headers["content-type"]
 
     def search(self, arr_id: int | None = None, episode_ids: list[int] | None = None) -> None:
         """Lance une recherche : un film, une série entière, des épisodes ; sans rien, tous les manquants."""
