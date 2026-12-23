@@ -465,6 +465,8 @@ class Filters(BaseModel):
     note: list[str] = []  # note du public : 8, 7, 6 (et plus), lt6, none
     plat: list[str] = []  # plateformes de streaming (« none » : aucune)
     fit: list[str] = []  # taille attendue : over (trop gros), ok (dans la cible)
+    score: list[str] = []  # niveau du score de qualité : 5 (81 à 100) à 1 (0 à 20)
+    reco: list[str] = []  # type de recommandation : quality, space, languages, data, series (« none » : aucune)
     sort: str = "alpha"
 
     def file_on(self) -> bool:
@@ -472,7 +474,7 @@ class Filters(BaseModel):
 
 
 STATUSES = ("todo", "redhead", "done", "ignored")
-FILE_KEYS = ("res", "hdr", "vcodec", "acodec", "version", "lang", "sub", "gb", "year", "genre", "note", "plat", "fit")
+FILE_KEYS = ("res", "hdr", "vcodec", "acodec", "version", "lang", "sub", "gb", "year", "genre", "note", "plat", "fit", "score", "reco")
 # Filtres Fichier qui ont aussi la valeur « ? » : inconnue (fichier non analysé, taille inconnue), comme « Inconnu »
 # dans les Statistiques
 UNKNOWN_KEYS = ("res", "hdr", "vcodec", "acodec", "version", "gb")

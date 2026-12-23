@@ -18,7 +18,7 @@ from collections.abc import Callable
 
 import httpx
 
-from . import activity, catalog, db, tags
+from . import activity, catalog, config, db, stats, tags
 from .changelog import VERSION
 from .errors import UserError
 from .i18n import tr
@@ -97,20 +97,87 @@ def _window(items: list, a: dict, **extra) -> dict:
             "truncated": off + len(page) < len(items), **extra}
 
 
+# Fiche technique d'un titre dans get_library : valeurs dominantes de ses fichiers (analyse), ou celles du serveur
+# multimédia (films, sans analyse) ; langs : MULTI, VF ou VO ; level : niveau du score (1 à 5).
+LIB_FILTERS = ("res", "hdr", "vcodec", "acodec", "langs", "level", "reco")
+LIB_SORTS = {"title": lambda i, r: (i["name"].lower(), i.get("year") or 0),
+             "score": lambda i, r: (r.get("score") is None, r.get("score") or 0, i["name"].lower()),
+             "-score": lambda i, r: (r.get("score") is None, -(r.get("score") or 0), i["name"].lower()),
+             "size": lambda i, r: (-(r.get("size") or 0), i["name"].lower())}
+
+
 def _library(a: dict) -> dict:
     q = " ".join(str(a.get("query") or "").lower().split())
     kind = {"film": "Movie", "serie": "Series"}.get(a.get("type") or "")
     by_id = catalog._by_id()
+    info = {r["id"]: r for r in stats.titles()}
+    want = {k: {str(v).casefold() for v in (a[k] if isinstance(a[k], list) else [a[k]])}
+            for k in LIB_FILTERS if a.get(k) not in (None, "", [])}
+
+    def keep(i: dict) -> bool:
+        r = info.get(i["id"]) or {}
+        for k, vs in want.items():
+            have = set(r.get(k) or []) if k == "reco" else {r.get(k)}
+            if not {str(h).casefold() for h in have if h} & vs:
+                return False
+        return True
+
     rows = [i for i in by_id.values() if i["type"] in ("Movie", "Series") and (not kind or i["type"] == kind)
-            and (not q or q in i["name"].lower() or q in (i.get("original") or "").lower())]
-    rows.sort(key=lambda i: (i["name"].lower(), i.get("year") or 0))
+            and (not q or q in i["name"].lower() or q in (i.get("original") or "").lower()) and keep(i)]
+    rows.sort(key=lambda i: LIB_SORTS[a.get("sort") or "title"](i, info.get(i["id"]) or {}))
     out = _window(rows, a)
     links = tags.index({i["id"]: i for i in out["items"]})
-    out["items"] = [{"id": i["id"], "title": i["name"], "year": i.get("year"), "type": "film" if i["type"] == "Movie" else "serie",
-                     "tmdb": i.get("tmdb"), "tvdb": i.get("tvdb"), "library": i["library"], "quality": i.get("quality") or "",
-                     "arr": [{"service": s, "arr_id": n} for s, n, _t in (links.get(i["id"]) or {}).get("all", [])]}
-                    for i in out["items"]]
+
+    def row(i: dict) -> dict:
+        r = info.get(i["id"]) or {}
+        return {"id": i["id"], "title": i["name"], "year": i.get("year"), "type": "film" if i["type"] == "Movie" else "serie",
+                "tmdb": i.get("tmdb"), "tvdb": i.get("tvdb"), "library": i["library"], "quality": i.get("quality") or "",
+                **{k: r.get(k) for k in ("res", "hdr", "vcodec", "acodec", "langs", "size", "files", "score")},
+                "level": int(r["level"]) if r.get("level", "none") != "none" else None, "reco": r.get("reco") or [],
+                "arr": [{"service": s, "arr_id": n} for s, n, _t in (links.get(i["id"]) or {}).get("all", [])]}
+    out["items"] = [row(i) for i in out["items"]]
+    if want:
+        out["filters"] = {k: sorted(v) for k, v in want.items()}
     return out
+
+
+def _title(a: dict) -> dict:
+    """Fiche d'un titre : résumé technique de ses fichiers, chaque saison, les fichiers d'un film (ou d'une saison
+    demandée), score de qualité détaillé et recommandations (textes dans la langue de Postero)."""
+    it = catalog._by_id().get(str(a["id"]))
+    if not it or it["type"] not in ("Movie", "Series"):
+        raise UserError(tr("Titre introuvable (id de get_library)"))
+    cfg = config.load()
+    m = stats.media_files(it, cfg) or {}
+    summary = m.get("summary") or {}
+    series = it["type"] == "Series"
+    files = m.get("files") or []
+    if series:  # une série : ses saisons ; les épisodes d'une saison avec season
+        files = [f for f in files if f["season"] == a["season"]] if a.get("season") is not None else []
+    keys = ("res", "hdr", "vcodec", "acodec", "version", "langs", "subs", "size", "duration", "bitrate", "count")
+    fit = {"too_large_files": summary["over"], "excess": summary["excess"]} if summary.get("judged") else {}
+    links = tags.index({it["id"]: it}).get(it["id"]) or {}
+    return {"id": it["id"], "title": it["name"], "year": it.get("year"), "type": "serie" if series else "film",
+            "library": it["library"], "tmdb": it.get("tmdb"), "tvdb": it.get("tvdb"),
+            "analysed_files": m.get("analysed", 0), "from_server": bool(summary.get("from_server")),
+            "summary": {k: summary[k] for k in keys if k in summary} | fit,
+            "seasons": [{k: s.get(k) for k in ("season", "files", "size", "res", "hdr", "vcodec", "acodec", "version", "langs", "subs")}
+                        for s in m.get("seasons") or []],
+            "files": [{k: f.get(k) for k in ("path", "size", "season", "episode", "res", "hdr", "vcodec", "acodec", "langs", "subs",
+                                             "duration", "bitrate", "fit", "target", "error")} for f in files],
+            "score": stats.title_score(it, cfg), "tags": links.get("tags", []),
+            "arr": [{"service": s, "arr_id": n} for s, n, _t in links.get("all", [])]}
+
+
+def _stats(a: dict) -> dict:
+    kind = {"film": "Movie", "serie": "Series"}.get(a.get("type") or "", "all")
+    o = stats.overview(kind, "count" if a.get("by") == "count" else "size")
+    rows = [r for r in stats.titles() if kind == "all" or r["type"] == kind]
+    return {"type": a.get("type") or "tout", "by": o["by"], "titles": o["titles"], "size": o["size"], "files": o["files"],
+            "analysed_titles": o["analysed"], "analysis_enabled": o["analysis_enabled"],
+            "rings": {k: [{"value": x["key"], o["by"]: x["value"], "pct": round(x["pct"] * 100, 1)} for x in v]
+                      for k, v in o["rings"].items() if v},
+            "score": stats.score_summary(rows, config.load())}
 
 
 def _calendar(a: dict) -> dict:
@@ -210,9 +277,22 @@ tool("get_requests", "Demandes de Seerr (en attente, acceptées, disponibles…)
 tool("get_indexers", "Indexeurs de Prowlarr : privé ou public, actif, en pause après des échecs.")(lambda a: activity.indexers())
 tool("get_blocklist", "Sorties en liste noire de Radarr et Sonarr.", {**WINDOW})(
     lambda a: (lambda r: _window(r["items"], a, degraded=r["degraded"]))(activity.blocklist()))
-tool("get_library", "Médiathèque de Postero (films et séries du serveur multimédia) : id, année, TMDB, TVDB, qualité, "
-     "et les instances de Radarr ou Sonarr qui ont le titre (service, arr_id).",
-     {"query": {**S, "description": "Texte cherché dans le titre"}, "type": {"type": "string", "enum": ["film", "serie"]}, **WINDOW})(_library)
+FILTER = {"type": ["string", "integer", "array"], "items": {"type": ["string", "integer"]}}
+tool("get_library", "Médiathèque de Postero (films et séries du serveur multimédia) : id, année, TMDB, TVDB, fiche technique "
+     "(res, hdr, vcodec, acodec, langs : MULTI, VF ou VO ; size en octets ; files : fichiers analysés), score de qualité "
+     "(0 à 100, level 1 à 5), types de recommandation (reco) et les instances de Radarr ou Sonarr qui ont le titre "
+     "(service, arr_id). Filtres facultatifs, une valeur ou une liste : res (4K, 1080p, 720p, SD), hdr, vcodec, acodec, "
+     "langs, level, reco (quality, space, languages, data, series). Détail d'un titre : get_title.",
+     {"query": {**S, "description": "Texte cherché dans le titre"}, "type": {"type": "string", "enum": ["film", "serie"]},
+      **{k: FILTER for k in LIB_FILTERS}, "sort": {"type": "string", "enum": list(LIB_SORTS)}, **WINDOW})(_library)
+tool("get_title", "Fiche d'un titre de la médiathèque (id de get_library) : résumé technique de ses fichiers (résolution, "
+     "HDR, codecs, langues audio et sous-titres, taille, durée en secondes, débit), chaque saison d'une série (season : "
+     "ses épisodes), les fichiers d'un film, le score de qualité détaillé (parts : points et maximum) et ses recommandations.",
+     {"id": S, "season": {**N, "description": "Série : les épisodes de cette saison"}}, ("id",))(_title)
+tool("get_stats", "Statistiques de la médiathèque : répartition par médiathèque, résolution, HDR, codecs, langues, taille, "
+     "taille attendue, décennie, note, plateforme et niveau de score (en taille ou en nombre), et résumé du score "
+     "(moyenne, films, séries, plus bas, plus hauts, titres à améliorer par type).",
+     {"type": {"type": "string", "enum": ["film", "serie"]}, "by": {"type": "string", "enum": ["size", "count"]}})(_stats)
 tool("lookup_media", "Cherche un titre à ajouter dans Radarr (films) ou Sonarr (séries) ; arr_id renseigné : déjà présent. "
      "Rend aussi les dossiers et profils de qualité possibles pour add_media.", {"service": SERVICE, "term": S}, ("service", "term"))(
     lambda a: activity.lookup(a["service"], a["term"]))
@@ -366,7 +446,8 @@ INSTRUCTIONS = (
     "Postero : médiathèque auto-hébergée (Emby, Jellyfin ou Plex) avec Radarr, Sonarr, Prowlarr, Seerr et un ou plusieurs "
     "clients de téléchargement (Transmission, qBittorrent, ruTorrent).\n"
     "Lecture : stack_health d'abord (services, alertes, identifiants d'instance radarr, sonarr, sonarr-2…). get_library cherche "
-    "dans la médiathèque et donne, par titre, les instances qui l'ont (service, arr_id). diagnose répond à « pourquoi ce titre "
+    "et filtre la médiathèque (fiche technique, score de qualité) et donne, par titre, les instances qui l'ont (service, "
+    "arr_id) ; get_title détaille un titre (fichiers, saisons, score, recommandations) ; get_stats donne les répartitions. diagnose répond à « pourquoi ce titre "
     "n'est pas là ». Les listes sont des fenêtres : items, total, returned, offset, truncated ; total compte toute la liste. "
     "degraded nomme les services qui n'ont pas répondu : une liste courte peut être une panne.\n"
     "Écriture en deux appels : le premier décrit (summary, effects) et rend confirm ; montrez-le à la personne et, avec son "

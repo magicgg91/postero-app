@@ -135,6 +135,10 @@ def defaults() -> dict:
         # Taille attendue d'un fichier analysé, en Go, par résolution et codec vidéo : un film, un épisode de série.
         # Au-delà, le titre est « Trop gros » (filtre de la Médiathèque) ; une case vide : pas de limite.
         "size_targets": {k: dict(v) for k, v in SIZE_TARGETS.items()},
+        # Score de qualité et recommandations (Réglages › Score, règles de MyMediaLibrary) : barème, règles et seuils
+        "score_enabled": True,
+        "score_points": {},  # vide : le barème par défaut (score.DEFAULT) ; sinon les tables complètes
+        "score_rules": {},  # vide : toutes les règles actives avec leurs seuils par défaut (score.RULES)
         # Notifications Apprise : une adresse par ligne (secrète : elle contient souvent un jeton)
         "notify_url": os.environ.get("NOTIFY_URL", ""),
         "notify_new": True,  # nouveaux titres après un scan automatique
@@ -284,6 +288,14 @@ def size_targets(value) -> dict:
 def _clean(key, value):
     if key == "size_targets":
         return size_targets(value)
+    if key == "score_points":
+        from . import score  # import tardif : score importe ce module
+
+        return score.clean_points(value)
+    if key == "score_rules":
+        from . import score
+
+        return score.clean_rules(value)
     if key == "server_kind":
         return server_kind(value)
     if key == "write_mode":
@@ -291,7 +303,7 @@ def _clean(key, value):
     if key == "movie_naming":
         return value if value in ("auto", "poster", "name") else "auto"
     if key in ("refresh_after", "plex_lock", "dry_run", "tpdb_enabled", "tmdb_enabled", "fanart_enabled", "notify_new", "notify_badges", "notify_repose", "notify_errors",
-               "analysis_enabled"):
+               "analysis_enabled", "score_enabled"):
         return bool(value)
     if key == "tpdb_delay":
         try:

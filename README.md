@@ -7,6 +7,7 @@ Outil auto-hébergé (Docker) pour gérer votre médiathèque Emby, Jellyfin ou 
 - Un accueil à votre main : tuiles de chiffres, courbes sur 12 mois, anneaux des statistiques, vos filtres enregistrés. Déplacez, élargissez, retirez, regroupez.
 - Tous vos titres en grille ou en tableau, avec des filtres qui se combinent : type, médiathèque, résolution, HDR, codecs, langues, taille, plateforme de streaming, tags (avec ou sans), note, année… Enregistrez vos filtres pour y revenir en un clic.
 - « Place récupérable » : les titres disponibles sur vos abonnements de streaming et sans tag protégé, avec leur taille.
+- Score de qualité de 0 à 100 et recommandations pour chaque film et série (règles de MyMediaLibrary, réglables) : sur les affiches, dans la fiche, l'accueil, les statistiques et les filtres.
 - Statistiques cliquables : chaque part d'un anneau ou ligne d'une barre filtre les autres graphiques, puis ouvre la liste correspondante.
 - Chaque média a sa fiche : affiche, qualité, fichiers, saisons, tags, historique, liens vers le serveur, Radarr, Sonarr et Seerr.
 - Radarr et Sonarr (plusieurs instances possibles) : tags en lot, tags de plateforme posés selon vos abonnements.

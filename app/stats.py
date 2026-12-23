@@ -7,14 +7,14 @@ import time
 from urllib.parse import urlencode
 from collections import Counter
 
-from . import analysis, config, db, streaming, tags
+from . import analysis, config, db, score, streaming, tags
 
 # Anneaux de la page Statistiques ; avec genre et tag (des barres : un titre en a plusieurs), ce sont aussi ses
 # filtres croisés (maquette statx du 22 décembre 2026).
-RINGS = ("library", "res", "hdr", "vcodec", "acodec", "langs", "platform", "gb", "fit", "decade", "note")
+RINGS = ("library", "res", "hdr", "vcodec", "acodec", "langs", "platform", "gb", "fit", "decade", "note", "level")
 FILTERS = RINGS + ("genre", "tag")
-ORDER = {"res": ["4K", "1080p", "720p", "SD"], "langs": ["MULTI", "VF", "VO"],
-         "hdr": ["Dolby Vision", "HDR10", "HLG", "HDR", "SDR"], "gb": ["lt5", "5-20", "20-50", "50-100", "gt100"],
+ORDER = {"res": ["4K", "1080p", "720p", "SD"], "langs": ["MULTI", "VF", "VO"], "level": ["5", "4", "3", "2", "1"],
+         "hdr": ["Dolby Vision", "HDR10+", "HDR10", "HLG", "HDR", "SDR"], "gb": ["lt5", "5-20", "20-50", "50-100", "gt100"],
          "fit": ["over", "ok"], "note": ["8", "7", "6", "lt6", "none"],
          "decade": [str(y) for y in range(2030, 1960, -10)] + ["old", "none"]}
 UNKNOWN = "?"  # valeur inconnue (fichier non lu) : tranche grise « Inconnu » dans la page
@@ -59,7 +59,8 @@ def _titles_key(cfg: dict) -> tuple:
             stamp.append((st.st_mtime_ns, st.st_size) if st.st_size else None)
         except OSError:
             stamp.append(None)
-    conf = json.dumps({k: cfg.get(k) for k in ("skip_libraries", "size_targets", "streaming_country")},
+    conf = json.dumps({k: cfg.get(k) for k in ("skip_libraries", "size_targets", "streaming_country",
+                                                     "score_enabled", "score_points", "score_rules")},
                       sort_keys=True, default=str)
     return str(config.DATA_DIR), db.WRITES[0], tuple(stamp), conf
 
@@ -85,6 +86,8 @@ def _titles(cfg: dict) -> list[dict]:
     arr = tags.index({i["id"]: i for i in items})
     targets = cfg.get("size_targets") or {}
     kept = db.stream_all(OFFERS_MAX_AGE)
+    points, rules = score.settings(cfg)
+    scoring = bool(cfg.get("score_enabled", True))
     out = []
     for it in items:
         a = arr.get(it["id"])
@@ -98,6 +101,7 @@ def _titles(cfg: dict) -> list[dict]:
             raw = json.loads(it.get("tech") or "{}") if it.get("tech") else {}
             tech = {**raw, "langs": analysis.langs_simple(raw.get("langs"))} if raw else {}
             size, nfiles = (a["size"] or None) if a else None, None
+        sc = score.for_title(it, files.get(it["id"], []), None if fs else raw, size, points, rules, targets) if scoring else None
         names = _offers(it, cfg, a and a.get("tmdb"), kept)
         found = streaming.platforms_of(names or [])
         hdr = tech.get("hdr") or ("SDR" if tech.get("res") else None)
@@ -110,13 +114,16 @@ def _titles(cfg: dict) -> list[dict]:
                     "genre": sorted(set((it.get("genres") or "").split("|")) - {""}),
                     "platforms": [k for k in streaming.PLATFORMS if k in found], "offers_read": names is not None,
                     "name": it.get("name") or "", "year": it.get("year"), "tags": a["tags"] if a else [],
-                    "service": a["service"] if a else None})
+                    "service": a["service"] if a else None,
+                    "score": sc["score"] if sc else None, "level": str(sc["level"]) if sc else "none",
+                    "reco": sorted({r["type"] for r in sc["recs"]}) if sc else [],
+                    "quality": sc})
     return out
 
 
 # Filtres de « + filtre » dans la Médiathèque : Fichier (dont gb, la taille par tranche), Titre (year : décennie,
 # genre, note : note du public), Gestion (plat : plateformes de streaming).
-FILE_KEYS = ("res", "hdr", "vcodec", "acodec", "version", "lang", "sub", "gb", "year", "genre", "note", "plat", "fit")
+FILE_KEYS = ("res", "hdr", "vcodec", "acodec", "version", "lang", "sub", "gb", "year", "genre", "note", "plat", "fit", "score", "reco")
 GB = ((5e9, "lt5"), (20e9, "5-20"), (50e9, "20-50"), (100e9, "50-100"))
 _FILE_CACHE: dict = {}
 
@@ -202,11 +209,15 @@ def filter_index(by_id: dict, tag_idx: dict | None, cfg: dict) -> dict[str, dict
     offers = db.stream_all(OFFERS_MAX_AGE)
     country = cfg.get("streaming_country") or "FR"
     targets = cfg.get("size_targets") or {}
+    scores = {r["id"]: r for r in titles(cfg)} if cfg.get("score_enabled", True) else {}
     out: dict[str, dict] = {}
     for it in by_id.values():
         if it["type"] not in ("Movie", "Series"):
             continue
         t = dict(fidx.get(it["id"]) or {})
+        sc = scores.get(it["id"])
+        if sc and sc["score"] is not None:
+            t["score"], t["reco"], t["score_n"] = sc["level"], set(sc["reco"]) or {"none"}, sc["score"]
         a = (tag_idx or {}).get(it["id"])
         t["size"] = t.get("size") or (a["size"] if a and a.get("size") else None)
         t["gb"] = _gb(t["size"])
@@ -227,6 +238,7 @@ def page_extra(page: list[dict], fidx: dict, tag_idx: dict | None, cfg: dict) ->
     for it in page:
         t, a = fidx.get(it["parent_id"] if it["type"] == "Season" else it["id"]) or {}, (tag_idx or {}).get(it["id"])
         it["res"] = t.get("res")
+        it["score"] = t.get("score_n")  # score de qualité (Médiathèque : pastille de l'affiche, colonne du tableau)
         it["size"] = t.get("size") or (a["size"] if a and a.get("size") else None)
         it["tags"] = a["tags"] if a else None
         it["platforms"] = None
@@ -242,10 +254,11 @@ def size_of(it: dict, fidx: dict, tag_idx: dict | None):
     return t.get("size") or (a["size"] if a and a.get("size") else None)
 
 
-FILE_ORDER = {"res": ORDER["res"], "version": ORDER["langs"], "hdr": ["Dolby Vision", "HDR10", "HLG", "HDR", "SDR"],
+FILE_ORDER = {"res": ORDER["res"], "version": ORDER["langs"], "hdr": ORDER["hdr"],
               "gb": ["lt5", "5-20", "20-50", "50-100", "gt100"], "note": ["8", "7", "6", "lt6"],
               "year": [str(y) for y in range(2100, 1960, -10)] + ["old"], "plat": list(streaming.PLATFORMS),
-              "fit": ["over", "ok"]}
+              "fit": ["over", "ok"], "score": ["5", "4", "3", "2", "1"],
+              "reco": ["quality", "space", "languages", "data", "series", "none"]}
 
 
 def file_counts(counters: dict[str, Counter]) -> dict[str, dict[str, int]]:
@@ -265,8 +278,8 @@ def _ring(rows: list[dict], key: str, by: str) -> list[dict]:
     weight = (lambda r: r["size"] or 0) if by == "size" else (lambda r: 1)
     c: Counter = Counter()
     for r in rows:
-        if key in ("platform", "fit") and r[key] is None:
-            continue  # offre jamais lue, taille non jugée : hors de l'anneau (et non « Aucune »)
+        if (key in ("platform", "fit") and r[key] is None) or (key == "level" and r[key] == "none"):
+            continue  # offre jamais lue, taille non jugée, sans score : hors de l'anneau (et non « Aucune »)
         c[r.get(key) or UNKNOWN] += weight(r)
     total = sum(c.values())
     if not total:
@@ -286,6 +299,8 @@ def _values(r: dict, key: str) -> set:
         return set(r["genre"]) or {"none"}
     if key in ("platform", "fit"):
         return set() if r[key] is None else {r[key]}
+    if key == "level":
+        return set() if r[key] == "none" else {r[key]}
     return {r.get(key) or UNKNOWN}
 
 
@@ -454,6 +469,37 @@ def _summary(fs: list[dict]) -> dict:
         out[k] = top
         out[k + "_other"] = [[v, n] for v, n in c.most_common() if v != top]
     return out
+
+
+def score_summary(rows: list[dict], cfg: dict) -> dict | None:
+    """Tuiles de score de l'Accueil : score moyen (tout, films, séries), titres aux plus bas et plus hauts scores,
+    nombre de titres par type de recommandation. None : score coupé dans les Réglages."""
+    if not cfg.get("score_enabled", True):
+        return None
+    scored = [r for r in rows if r.get("score") is not None]
+    avg = lambda rs: round(sum(r["score"] for r in rs) / len(rs)) if rs else None  # noqa: E731
+    short = lambda r: {"id": r["id"], "name": r["name"], "year": r["year"], "type": r["type"], "score": r["score"]}  # noqa: E731
+    by = sorted(scored, key=lambda r: (r["score"], r["name"].casefold()))
+    reco = Counter(t for r in scored for t in r["reco"])
+    return {"avg": avg(scored), "movies": avg([r for r in scored if r["type"] == "Movie"]),
+            "series": avg([r for r in scored if r["type"] == "Series"]), "scored": len(scored), "total": len(rows),
+            "lowest": [short(r) for r in by[:5]], "highest": [short(r) for r in sorted(scored, key=lambda r: (-r["score"], r["name"].casefold()))[:5]],
+            "reco": {t: reco[t] for t in score.TYPES}, "to_improve": sum(1 for r in scored if r["reco"]),
+            "levels": {lv: sum(1 for r in scored if r["level"] == lv) for lv in ORDER["level"]}}
+
+
+def title_score(it: dict, cfg: dict) -> dict | None:
+    """Score d'un film ou d'une série pour sa fiche : total, niveau, parties, saisons et recommandations (textes dans
+    la langue de la requête). None : score coupé, ou rien de connu sur ses fichiers."""
+    if it["type"] not in ("Movie", "Series") or not cfg.get("score_enabled", True):
+        return None
+    row = next((r for r in titles(cfg) if r["id"] == it["id"]), None)
+    sc = row and row.get("quality")
+    if not sc:
+        return None
+    recs = [{"type": r["type"], "text": score.text(r), "seasons": r.get("seasons")} for r in sc["recs"]]
+    return {k: sc[k] for k in ("score", "level", "parts", "detail", "size_status")} | {
+        "seasons": [{k: s[k] for k in ("season", "score", "level")} for s in sc["seasons"]], "recs": recs}
 
 
 def media_files(it: dict, cfg: dict) -> dict | None:

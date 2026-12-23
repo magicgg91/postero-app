@@ -206,10 +206,10 @@ const F = { type: "", lib: /** @type {string[]} */ ([]), status: /** @type {stri
   version: /** @type {string[]} */ ([]), lang: /** @type {string[]} */ ([]), sub: /** @type {string[]} */ ([]) };
 const FLAGS = ["missing", "new", "badges", "notmdb", "repose"];
 // Filtres Fichier (analyse des fichiers, ou flux lus par le scan pour les films) : un bouton chacun, ajouté par « + filtre ».
-const FILE_KEYS = ["res", "hdr", "vcodec", "acodec", "version", "lang", "sub", "gb", "year", "genre", "note", "plat", "fit"];
+const FILE_KEYS = ["res", "hdr", "vcodec", "acodec", "version", "lang", "sub", "gb", "year", "genre", "note", "plat", "fit", "score", "reco"];
 // « + filtre » (maquette filt) : critères par groupe.
 const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", "hdr", "vcodec", "acodec", "lang", "sub", "version", "gb"]], [L("Titre"), ["year", "genre", "note"]],
-  [L("Gestion"), ["fit", "plat"]]]);
+  [L("Qualité"), ["score", "reco"]], [L("Gestion"), ["fit", "plat"]]]);
 // Mes filtres : filtres de la Médiathèque enregistrés dans la base (nom et adresse de la liste).
 // builtin : « Place récupérable » (mes plateformes, sans tag protégé), donné par le serveur, sans « Supprimer ».
 // Accueil personnalisable (plus bas) : déclaré ici, setTab le lit dès le chargement.
@@ -541,7 +541,14 @@ const ST_NAMES = { todo: L("À traiter"), redhead: L("Importée"), done: L("Remp
 const tagName = (t) => (t === NO_TAG ? L("Aucun tag") : t);
 const FILE_NAMES = { res: L("Résolution"), hdr: L("HDR"), vcodec: L("Codec vidéo"), acodec: L("Codec audio"), version: L("Version"),
   lang: L("Langue audio"), sub: L("Sous-titres"), gb: L("Taille"), year: L("Année"), genre: L("Genre"), note: L("Note"),
-  plat: L("Plateforme"), fit: L("Taille attendue") };
+  plat: L("Plateforme"), fit: L("Taille attendue"), score: L("Score"), reco: L("Recommandations") };
+// Score de qualité (règles de MyMediaLibrary) : niveaux 1 à 5 par tranches de 20 ; types de recommandation.
+const SCORE_NAMES = { 5: L("81 à 100"), 4: L("61 à 80"), 3: L("41 à 60"), 2: L("21 à 40"), 1: L("0 à 20") };
+const RECO_NAMES = { quality: L("Qualité"), space: L("Place"), languages: L("Langues"), data: L("Données"), series: L("Séries"), none: L("Aucune") };
+const scoreLevel = (n) => (n <= 20 ? 1 : n <= 40 ? 2 : n <= 60 ? 3 : n <= 80 ? 4 : 5);
+// Pastille du score : le nombre, la couleur de son niveau en repère (jamais seule).
+const scorePill = (n, cls = "qs", hidden = false) => el("span", { class: `${cls} lv${scoreLevel(n)}`, title: L`Score de qualité : ${n} sur 100`,
+  ...(hidden ? { "aria-hidden": "true" } : {}) }, String(n));
 const FIT_NAMES = { over: L("Trop gros"), ok: L("Dans la cible") };
 const GB_NAMES = { lt5: L("Moins de 5 Go"), "5-20": L("5 à 20 Go"), "20-50": L("20 à 50 Go"), "50-100": L("50 à 100 Go"), gt100: L("Plus de 100 Go") };
 const NOTE_NAMES = { 8: L("8 et plus"), 7: L("7 à 8"), 6: L("6 à 7"), lt6: L("Moins de 6"), none: L("Sans note") };
@@ -565,6 +572,8 @@ function fileValue(k, v) {
   if (k === "genre" && v === "none") return L("Sans genre");
   if (k === "plat") return v === "none" ? L("Aucune") : PLAT_NAMES[v] || v;
   if (k === "fit") return FIT_NAMES[v] || v;
+  if (k === "score") return SCORE_NAMES[v] || v;
+  if (k === "reco") return RECO_NAMES[v] || v;
   return v;
 }
 
@@ -675,6 +684,7 @@ function skeletons(n) {
 
 // --- Vue Tableau (maquette lib2) : une ligne par titre ; sur téléphone, une liste (affiche, titre, détails, tags). ---
 let VIEW = localStorage.getItem("postero.view") === "table" ? "table" : "grid";
+let SCORE_ON = false;  // score de qualité calculé (Réglages › Score) : colonne Score du tableau
 function syncView() {
   for (const b of document.querySelectorAll("#f-view button")) b.setAttribute("aria-pressed", String(b.dataset.v === VIEW));
   document.body.classList.toggle("view-table", VIEW === "table");
@@ -696,7 +706,7 @@ function tableRow(it) {
   const kind = KIND[it.type] || "", kindCap = kind && kind[0].toUpperCase() + kind.slice(1);
   const [pk, ptxt] = posterState(it);
   const open = () => (posterMode() ? openDrawer(it.id) : openMedia(it.id, true, true));
-  const meta = [kindCap, it.res, it.size ? size(it.size) : ""].filter(Boolean).join(" · ");
+  const meta = [kindCap, it.res, it.size ? size(it.size) : "", it.score != null ? L`score ${it.score}` : ""].filter(Boolean).join(" · ");
   const tagChips = (it.tags || []).map((t) => el("span", { class: "chip tag" + (t === "delete" ? " del" : "") }, t));
   return el("tr", { "data-id": it.id, class: SEL.ids.has(it.id) ? "on" : "" },
     el("td", { class: "c-sel" }, el("input", { type: "checkbox", class: "rsel", checked: SEL.ids.has(it.id),
@@ -716,6 +726,7 @@ function tableRow(it) {
     el("td", { class: "c-type" }, kindCap),
     el("td", { class: "c-res" }, it.res || "—"),
     el("td", { class: "c-size" }, it.size ? size(it.size) : "—"),
+    ...(SCORE_ON ? [el("td", { class: "c-score" }, it.score != null ? scorePill(it.score, "qs-t") : "—")] : []),
     el("td", { class: "c-poster" }, el("span", { class: "ps ps-" + pk }, ptxt)),
     el("td", { class: "c-stream" }, it.platforms == null ? "—" : it.platforms.length ? it.platforms.join(", ") : el("span", { class: "muted" }, L("aucune"))),
     el("td", { class: "c-tags" }, ...tagChips));
@@ -731,7 +742,8 @@ function renderTable(items) {
   $("#ltable").replaceChildren(el("table", {},
     el("caption", { class: "sr-only" }, L("Titres de la Médiathèque")),
     el("thead", {}, el("tr", {}, th(el("span", { class: "sr-only" }, L("Sélection")), "c-sel"), th(L("Titre"), "c-title"),
-      th(L("Type"), "c-type"), th(L("Résolution"), "c-res"), th(L("Taille"), "c-size"), th(L("Affiche"), "c-poster"),
+      th(L("Type"), "c-type"), th(L("Résolution"), "c-res"), th(L("Taille"), "c-size"),
+      ...(SCORE_ON ? [th(L("Score"), "c-score")] : []), th(L("Affiche"), "c-poster"),
       th(L("Streaming"), "c-stream"), th(L("Tags"), "c-tags"))),
     el("tbody", {}, ...items.map(tableRow))));
 }
@@ -750,6 +762,7 @@ function tile(it) {
       onerror: (e) => { e.target.remove(); t.classList.remove("skel"); t.classList.add("noimg"); } }),
     el("span", { class: "fallback", "data-t": it.display, "aria-hidden": "true" }),
     el("span", { class: "dot st-" + it.status, title: label, "aria-hidden": "true" }),
+    it.score != null ? [sep(), el("span", { class: "sr-only" }, L`score ${it.score}`), scorePill(it.score, "qs", true)] : "",
     // Catégorie puis année (choix B du 9 décembre 2026) ; le statut est la pastille de couleur.
     el("span", { class: "over" },
       el("span", { class: "t" }, it.display), sep(),
@@ -771,6 +784,7 @@ async function loadItems() {
   const pages = Math.max(1, Math.ceil(d.total / F.n));
   if (F.page > pages) { F.page = pages; writeUrl(false); return loadItems(); }
   lastTotal = d.total;
+  SCORE_ON = !!d.score_on;
   renderFilters(d);
   markMenu();
   $("#list-title").replaceChildren(L("Médiathèque"), " ", el("span", { class: "n" }, fmt(d.total)), d.size ? el("span", { class: "n lt-size" }, " · " + size(d.size)) : "");
@@ -3165,6 +3179,7 @@ async function loadSettings() {
   renderLangs();
   renderPlatforms(s.streaming_tags || {});
   renderSizeTargets(s.size_targets);
+  api("/api/score/settings").then(renderScoreSettings).catch(() => {});
   if (s.scan_cron) form.elements.scan_every.value = "cron";
   cronField();
   renderTagsets();
@@ -3241,6 +3256,7 @@ form.addEventListener("submit", guard(async (e) => {
   }
   patch.streaming_tags = platformsPatch();
   patch.size_targets = sizeTargetsPatch();
+  if ($("#sc-set").childElementCount) Object.assign(patch, scorePatch());
   if (form.elements.scan_every.value === "cron") {
     if (!/^\S+(\s+\S+){4}$/.test(String(patch.scan_cron).trim())) throw new Error(L("Planning cron : cinq champs attendus, ex. « 0 4 * * * »"));
     patch.scan_every = 0;
@@ -3365,7 +3381,7 @@ document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".view-w
 // Sur ordinateur, la même mécanique : le sommaire à gauche ouvre une partie à la fois (choix P1 du 8 décembre 2026),
 // avec son titre, Tester et Enregistrer en haut.
 const tocBtns = [...document.querySelectorAll(".set-toc button")];
-const FORM_SECS = ["set-conn", "set-emby", "set-stream", "set-delete", "set-files", "set-write", "set-notify"];
+const FORM_SECS = ["set-conn", "set-emby", "set-score", "set-stream", "set-delete", "set-files", "set-write", "set-notify"];
 const wide = matchMedia("(min-width:1000px)");
 const SET_TEST = { "set-conn": [L("Tout tester"), "#cx-all"], "set-notify": [L("Envoyer un test"), "#notify-test"] };
 let pcPart = "set-conn";
@@ -3437,6 +3453,7 @@ function settingsSummaries(s) {
   const plats = Object.keys(s.streaming_tags || {}).map((k) => PLATFORMS[k] || k);
   sum("stream", plats.length ? plats.join(", ") : L("aucun abonnement"));
   sum("delete", (s.delete_allowed || []).length ? nt(s.delete_allowed.length, "autorisée pour {n} service", "autorisée pour {n} services") : L("coupée"));
+  sum("score", s.score_enabled ? L("calculé") : L("coupé"));
   sum("files", `${plural(n, "correspondance")} · ${nt(x, "{n} dossier exclu", "{n} dossiers exclus")}`);
   sum("write", { file: L("Fichier"), api: L`Envoi à ${SRV}`, both: L`Fichier et envoi à ${SRV}` }[s.write_mode] + (s.dry_run ? L(" · simulation") : ""));
   sum("notify", s.notify_url_set ? [s.notify_new && L("nouveaux titres"), s.notify_badges && L("badges à refaire"), s.notify_repose && L("affiches à reposer"), s.notify_errors && L("erreurs")].filter(Boolean).join(L(" et ")) || L("adresse enregistrée") : L("aucune adresse"));
@@ -4334,6 +4351,7 @@ const homeDefault = () => ({ groups: /** @type {[string, string[]][]} */ ([
   [L("À faire"), ["todo", "repose", "badges", "missing"]],
   [L("Affiches"), ["posted", "cover", "ignored"]],
   [L("Tags"), ["notag", "delete", "arr"]],
+  [L("Qualité"), ["score:avg", "score:types", "score:reco", "score:low", "score:high"]],
   ["", ["status", "libs", "recent"]],
 ]).map(([name, ids]) => ({ name, tiles: ids.map((id) => ({ id, size: id === "recent" ? "l" : "n" })) })) });
 const homeLayout = () => HOME.edit ? HOME.draft : (HOME.h?.layout || homeDefault());
@@ -4382,6 +4400,13 @@ function homeTiles() {
       el("ul", { class: "h-libs" }, ...h.libraries.map((x) => el("li", {},
         el("button", { type: "button", class: "link", onclick: () => goList(x.name, "all") }, x.name), el("span", { class: "muted" }, fmt(x.count)))))) },
     recent: { kind: "list", label: L("Dernières affiches posées"), render: () => homeRecent(h) },
+    "score:avg": { kind: "num", label: L("Score moyen"), render: () => h.score?.scored ? homeTile({ label: L("Score moyen"), n: h.score.avg,
+      text: L`${h.score.avg} / 100`, detail: h.score.scored < h.score.total ? L`${fmt(h.score.scored)} titres notés sur ${fmt(h.score.total)}`
+        : nt(h.score.scored, "{n} titre noté", "{n} titres notés"), go: () => setTab("stats") }) : null },
+    "score:types": { kind: "list", label: L("Score moyen par type"), render: () => h.score?.scored ? homeScoreTypes(h.score) : null },
+    "score:reco": { kind: "list", label: L("À améliorer"), render: () => h.score?.scored ? homeScoreReco(h.score) : null },
+    "score:low": { kind: "list", label: L("Plus bas scores"), render: () => h.score?.scored ? homeScoreList(L("Plus bas scores"), h.score.lowest, "low") : null },
+    "score:high": { kind: "list", label: L("Plus hauts scores"), render: () => h.score?.scored ? homeScoreList(L("Plus hauts scores"), h.score.highest, "high") : null },
   };
   for (const [key, title, vocab] of ST_RINGS) {
     T["ring:" + key] = { kind: "chart", label: L(title), render: () => homeRing(key, title, vocab) };
@@ -4392,6 +4417,27 @@ function homeTiles() {
       detail: c?.size ? size(c.size) : "", go: () => applySaved(f) }) };
   }
   return T;
+}
+// Tuiles du score de qualité : chaque ligne ouvre la Médiathèque filtrée ou la fiche du titre.
+function homeScoreTypes(sc) {
+  const row = (label, n, type) => n == null ? "" : el("li", {}, el("button", { type: "button", class: "link", onclick: () => goList("", "all", false, { type }) }, label),
+    scorePill(n));
+  return el("section", { class: "h-card", "aria-labelledby": "h-sct" }, el("h3", { id: "h-sct" }, L("Score moyen par type")),
+    el("ul", { class: "h-libs" }, row(L("Films"), sc.movies, "Movie"), row(L("Séries"), sc.series, "Series")));
+}
+function homeScoreReco(sc) {
+  const rows = Object.entries(sc.reco).filter(([, n]) => n);
+  return el("section", { class: "h-card", "aria-labelledby": "h-scr" }, el("h3", { id: "h-scr" }, L("À améliorer"),
+    " ", el("span", { class: "muted" }, nt(sc.to_improve, "{n} titre", "{n} titres"))),
+    rows.length ? el("ul", { class: "h-libs" }, ...rows.map(([k, n]) => el("li", {},
+      el("button", { type: "button", class: "link", onclick: () => goList("", "all", false, { reco: [k] }) }, RECO_NAMES[k] || k),
+      el("span", { class: "muted" }, fmt(n))))) : el("p", { class: "muted" }, L("Aucune recommandation.")));
+}
+function homeScoreList(title, rows, id) {
+  return el("section", { class: "h-card", "aria-labelledby": "h-sc-" + id }, el("h3", { id: "h-sc-" + id }, title),
+    el("ul", { class: "h-libs" }, ...rows.map((r) => el("li", {},
+      el("button", { type: "button", class: "link", onclick: () => openMedia(r.id) }, r.name, r.year ? el("span", { class: "muted" }, ` ${r.year}`) : ""),
+      scorePill(r.score)))));
 }
 function homeStatus(h) {
   const st = h.status, posters = st.todo + st.redhead + st.done + st.ignored;
@@ -4678,6 +4724,32 @@ function mfTiles(d) {
     tile(L("Taille attendue"), sm.over ? (series ? nt(sm.over, "{n} trop gros", "{n} trop gros") : L("Trop gros")) : sm.judged ? L("Dans la cible") : L("Non réglée"),
       fitSub, sm.over ? "warn" : sm.judged ? "ok" : "muted"));
 }
+// Score de qualité (règles de MyMediaLibrary) : le total, une barre par partie (vidéo, audio, langues, taille),
+// les saisons d'une série et les recommandations du titre.
+const SCORE_PARTS = /** @type {[string, string, [string, string][]][]} */ ([
+  ["video", "Vidéo", [["res", "résolution"], ["vcodec", "codec"], ["hdr", "HDR"]]], ["audio", "Audio", [["acodec", "codec"], ["ch", "canaux"]]],
+  ["languages", "Langues", []], ["size", "Taille", []]]);
+const pts = (v) => (Math.round(v * 10) / 10).toLocaleString(LOCALE);
+function mfScore(d) {
+  const sc = d.score, box = $("#mf-score");
+  box.hidden = !sc;
+  if (!sc) return $("#mf-score-b").replaceChildren();
+  const part = ([k, name, subs]) => {
+    const [v, max] = sc.parts[k];
+    const det = subs.map(([s, w]) => `${L(w)} ${pts(sc.detail[s])}`).join(" · ");
+    return el("li", {}, el("span", { class: "qp-n" }, L(name)), el("span", { class: "qp-v" }, L`${pts(v)} / ${max}`),
+      el("span", { class: "qp-bar", "aria-hidden": "true" }, el("i", { style: `width:${max ? Math.round(v / max * 100) : 0}%` })),
+      det ? el("small", { class: "qp-d" }, det) : "");
+  };
+  $("#mf-score-b").replaceChildren(
+    el("p", { class: "qs-big lv" + sc.level }, el("b", {}, String(sc.score)), el("span", {}, L(" / 100"))),
+    el("ul", { class: "qp" }, ...SCORE_PARTS.map(part)),
+    sc.seasons.length > 1 ? el("p", { class: "qs-seasons" }, ...sc.seasons.filter((s) => s.season != null).map((s) =>
+      el("span", {}, L`S${s.season}`, " ", scorePill(s.score)))) : "",
+    sc.recs.length ? el("ul", { class: "qs-recs", "aria-label": L("Recommandations") }, ...sc.recs.map((r) =>
+      el("li", {}, el("span", { class: "chip" }, RECO_NAMES[r.type] || r.type), el("span", {}, r.text))))
+      : el("p", { class: "muted" }, L("Aucune recommandation.")));
+}
 // Saisons et épisodes (série) ou fichiers (film en plusieurs fichiers) : une ligne par saison, dépliable en épisodes.
 function mfFiles(d) {
   const m = d.media, sec = $("#mf-files"), series = d.type === "Series";
@@ -4765,6 +4837,7 @@ async function openMedia(id, push = true, nav = false) {
   $("#mf-path").replaceChildren(el("span", { class: "mf-dir" }, path.slice(0, cut)), el("b", {}, path.slice(cut)));
   MF.path = path;
   mfTiles(d);
+  mfScore(d);
   $("#mf-state").replaceChildren(el("ul", { class: "mf-notes" }, ...[
     d.applied_count ? nt(d.applied_count, "{n} affiche posée par Postero", "{n} affiches posées par Postero") : L("Aucune affiche posée par Postero"),
     d.status === "redhead" ? nt(d.redhead.length, "{n} affiche importée correspond", "{n} affiches importées correspondent") : "",
@@ -5242,6 +5315,67 @@ function renderSizeTargets(map) {
         "aria-label": L`${title}, ${r} ${c} (Go)` })))))));
   $("#szt").replaceChildren(table("movie", L("Film")), table("episode", L("Épisode de série")));
 }
+// Réglages › Score de qualité : poids, barème et règles de recommandation (valeurs de MyMediaLibrary par défaut).
+const SC_TABLES = /** @type {[string, string, Record<string, string>][]} */ ([
+  ["res", "Résolution", { unknown: "Inconnue" }], ["vcodec", "Codec vidéo", { old: "Ancien (MPEG-2, MPEG-4, VC-1)", unknown: "Autre ou inconnu" }],
+  ["hdr", "HDR", { SDR: "SDR (sans HDR)", unknown: "Inconnu" }], ["acodec", "Codec audio", { atmos: "TrueHD ou Atmos", MP3: "MP3 ou MP2", unknown: "Autre ou inconnu" }],
+  ["ch", "Canaux audio", { unknown: "Inconnus" }], ["langs", "Langues audio", { VO: "VO seule", unknown: "Inconnues" }],
+  ["size", "Taille", { ok: "Cohérente", over: "Trop grande", under: "Trop petite (sous le quart de la taille attendue)", unknown: "Inconnue" }]]);
+const SC_WEIGHTS = { video: "Vidéo", audio: "Audio", languages: "Langues", size: "Taille" };
+const SC_RULES = /** @type {Record<string, [string, string?]>} */ ({
+  very_low_score: ["Score très faible, sous", "points"], low_score: ["Score faible, sous", "points"],
+  old_codec_hd: ["Ancien codec vidéo en 720p, 1080p ou 4K"], poor_audio_channels_hd: ["Audio mono ou stéréo en 1080p ou 4K"],
+  large_720p: ["Film 720p lourd, au-delà de", "Go"], very_large_720p: ["Film 720p excessivement lourd, au-delà de", "Go"],
+  large_1080p: ["Film 1080p lourd, au-delà de", "Go"], very_large_1080p: ["Film 1080p excessivement lourd, au-delà de", "Go"],
+  large_4k: ["Film 4K lourd, au-delà de", "Go"], very_large_4k: ["Film 4K excessivement lourd, au-delà de", "Go"],
+  old_codec_large: ["Film avec un ancien codec, au-delà de", "Go"], high_bitrate_1080p: ["Débit élevé en 1080p, au-delà de", "Mb/s"],
+  high_bitrate_4k: ["Débit élevé en 4K, au-delà de", "Mb/s"], no_french_audio: ["Aucune piste audio française"],
+  vo_only: ["Version originale seulement"], vo_without_french_subs: ["VO sans sous-titres français"],
+  missing_res: ["Résolution non détectée"], missing_vcodec: ["Codec vidéo non détecté"], missing_acodec: ["Codec audio non détecté"],
+  missing_ch: ["Canaux audio non détectés"], missing_langs: ["Langues audio non détectées"], missing_size: ["Taille non détectée"],
+  season_res: ["Saison dans une autre résolution que la série"], season_vcodec: ["Saison dans un autre codec vidéo que la série"],
+  season_ch: ["Saison avec d'autres canaux audio que la série"], season_langs: ["Saison dans d'autres langues audio que la série"],
+  season_low_score: ["Saison au score plus bas que les autres, d'au moins", "points"],
+  season_large: ["Saison plus lourde que les autres, au moins", "fois la moyenne"] });
+let SC = null;  // réponse de /api/score/settings (valeurs par défaut, bornes)
+function renderScoreSettings(d, points = d.points, rules = d.rules) {
+  SC = d;
+  const num = (attrs, value, label) => el("input", { type: "number", inputmode: "decimal", step: "any", value: String(value), "aria-label": label, ...attrs });
+  const weights = el("div", { class: "sc-grid" }, ...Object.entries(SC_WEIGHTS).map(([k, name]) =>
+    el("label", {}, el("span", {}, L(name)), num({ min: "0", max: "100", "data-scw": k }, points.weights[k], L`Poids : ${L(name)}`))));
+  const tables = SC_TABLES.map(([t, title, names]) => el("fieldset", { class: "sc-t" }, el("legend", {}, L(title)),
+    el("div", { class: "sc-grid" }, ...Object.keys(d.default_points[t]).map((k) =>
+      el("label", {}, el("span", {}, names[k] ? L(names[k]) : k), num({ min: "0", max: "100", "data-scp": `${t}|${k}` }, points[t][k],
+        L`${L(title)}, ${names[k] ? L(names[k]) : k} (points)`))))));
+  const groups = Object.entries(RECO_NAMES).filter(([t]) => t !== "none").map(([t, tname]) => el("fieldset", { class: "sc-t" }, el("legend", {}, tname),
+    ...Object.keys(d.meta).filter((id) => d.meta[id].type === t).map((id) => {
+      const [label, unit] = SC_RULES[id] || [id], p = d.meta[id].params[0];
+      return el("div", { class: "sc-rule" }, el("label", { class: "check" },
+        el("input", { type: "checkbox", class: "sw", role: "switch", "data-scr": id, checked: !!rules[id].on }), el("span", {}, L(label))),
+        p ? el("span", { class: "sc-v" }, num({ min: String(d.limits[p][0]), max: String(d.limits[p][1]), "data-scr-p": `${id}|${p}` }, rules[id][p],
+          L`${L(label)} (${L(unit || "")})`), el("span", { class: "muted" }, L(unit || ""))) : "");
+    })));
+  $("#sc-set").replaceChildren(
+    el("h4", { class: "sub-h" }, L("Poids des parties")), weights,
+    el("h4", { class: "sub-h" }, L("Barème (points)")), ...tables,
+    el("h4", { class: "sub-h" }, L("Recommandations")), el("p", { class: "muted note-tight" }, L("Trois au plus par titre, la plus grave d'abord.")), ...groups,
+    el("div", { class: "row-acts" }, el("button", { type: "button", onclick: () => renderScoreSettings(SC, SC.default_points, SC.default_rules) },
+      L("Valeurs par défaut"))));
+}
+function scorePatch() {
+  const points = { weights: {} }, rules = {};
+  for (const i of document.querySelectorAll("#sc-set [data-scw]")) points.weights[i.dataset.scw] = i.value;
+  for (const i of document.querySelectorAll("#sc-set [data-scp]")) {
+    const [t, k] = i.dataset.scp.split("|");
+    (points[t] ??= {})[k] = i.value;
+  }
+  for (const i of document.querySelectorAll("#sc-set [data-scr]")) rules[i.dataset.scr] = { on: i.checked };
+  for (const i of document.querySelectorAll("#sc-set [data-scr-p]")) {
+    const [id, p] = i.dataset.scrP.split("|");
+    rules[id][p] = i.value;
+  }
+  return { score_points: points, score_rules: rules };
+}
 function sizeTargetsPatch() {
   const out = { movie: {}, episode: {} };
   for (const i of document.querySelectorAll("#szt input[data-st]")) {
@@ -5597,6 +5731,7 @@ $("#cx-forget").addEventListener("click", () => { if (cxSvc) guard(cxForget)(cxS
 const ST = { kind: "all", by: "size", range: 365, data: /** @type {any} */ (null), timer: 0, f: /** @type {Record<string, string[]>} */ ({}),
   more: /** @type {Set<string>} */ (new Set()) };
 const ST_BARS_MAX = 6;  // lignes d'une carte en barres avant « Voir plus » (demande de Guillaume du 23 décembre 2026)
+const ST_LEVELS = ["5", "4", "3", "2", "1"];  // niveaux du score : couleurs du vert au rouge (--lv), pas la palette des séries
 const ST_RINGS = /** @type {[string, string, string[]][]} */ ([
   ["library", "Médiathèques", []],
   ["res", "Résolution", ["4K", "1080p", "720p", "SD"]],
@@ -5609,20 +5744,22 @@ const ST_RINGS = /** @type {[string, string, string[]][]} */ ([
   ["fit", "Taille attendue", ["over", "ok"]],
   ["decade", "Décennie", ["2020", "2010", "2000", "1990", "1980", "1970", "old"]],
   ["note", "Note du public", ["8", "7", "6", "lt6"]],
+  ["level", "Score de qualité", ST_LEVELS],
 ]);
-const ST_ORDINAL = new Set(["res", "gb", "fit", "decade", "note"]);
-const ST_OPTIONAL = new Set(["hdr", "gb", "fit", "decade", "note"]);  // carte cachée sans donnée
+const ST_ORDINAL = new Set(["res", "gb", "fit", "decade", "note", "level"]);
+const ST_OPTIONAL = new Set(["hdr", "gb", "fit", "decade", "note", "level"]);  // carte cachée sans donnée
 const ST_FNAMES = /** @type {Record<string, string>} */ ({ library: "Médiathèque", res: "Résolution", hdr: "HDR", vcodec: "Codec vidéo",
   acodec: "Codec audio", langs: "Langues audio", platform: "Plateforme", gb: "Taille", fit: "Taille attendue", decade: "Décennie",
-  note: "Note", genre: "Genre", tag: "Tag" });
+  note: "Note", genre: "Genre", tag: "Tag", level: "Score" });
 // Valeurs d'un graphique vers les filtres de la Médiathèque (« Voir dans la Médiathèque »).
 const ST_TO_LIST = { res: "res", hdr: "hdr", vcodec: "vcodec", acodec: "acodec", langs: "version", gb: "gb", fit: "fit", decade: "year",
-  note: "note", genre: "genre", tag: "tag", platform: "plat" };
+  note: "note", genre: "genre", tag: "tag", platform: "plat", level: "score" };
 function stLabel(k, key = "") {
   if (k === "?") return L("Inconnu");
   if (key === "decade") return /^\d+$/.test(k) ? k : fileValue("year", k);
   if (key === "gb") return ({ lt5: L("< 5 Go"), "5-20": L("5 – 20 Go"), "20-50": L("20 – 50 Go"), "50-100": L("50 – 100 Go"), gt100: L("> 100 Go") })[k] ?? k;
   if (["fit", "note"].includes(key)) return fileValue(key, k);
+  if (key === "level") return fileValue("score", k);
   if (key === "genre" && k === "none") return L("Sans genre");
   if (key === "tag" && k === NO_TAG) return L("sans tag");
   return ({ other: L("Autres"), none: L("Aucune"), VO: L("VO seule") })[k] ?? k;
@@ -5644,6 +5781,7 @@ function stSlices(list, vocab, ordinal = false) {
   for (const s of list) {
     const i = vocab.indexOf(s.key);
     if (s.key === "?" || s.key === "none") out.push({ ...s, color: "var(--s-none)" });
+    else if (vocab === ST_LEVELS) out.push({ ...s, color: `var(--lv${s.key})` });
     else if (i >= 0 && i < 7) out.push({ ...s, color: `var(--s${i + 1})` });
     else { rest.value += s.value; rest.pct += s.pct; }
   }

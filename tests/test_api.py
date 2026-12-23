@@ -2154,6 +2154,14 @@ def test_home_tiles_and_history_of_one_title(env):
     assert client.put("/api/home/layout", json={"groups": [{"name": "x" * 61}]}).status_code == 422
     assert client.delete("/api/home/layout").json() == {"layout": None}
     assert client.get("/api/home").json()["layout"] is None
+    # Disposition enregistrée avant les tuiles du score : le groupe « Qualité » est ajouté une fois, à la fin.
+    from app import db as appdb
+    appdb.meta_set("home_layout", copy.deepcopy(want))
+    appdb.meta_set("home_score_tiles", None)
+    got = client.get("/api/home").json()["layout"]
+    assert got["groups"][:2] == want["groups"] and got["groups"][2]["name"] == "Qualité"
+    assert [t["id"] for t in got["groups"][2]["tiles"]][:2] == ["score:avg", "score:types"]
+    assert client.get("/api/home").json()["layout"] == got
 
 
 def _fake_arr():
@@ -3077,3 +3085,57 @@ def test_suppression_de_medias(env, monkeypatch):
         assert config.load()["delete_allowed"] == ["radarr", "seerr"]
     finally:
         config.forget(["seerr_url", "seerr_key"])
+
+
+def test_score_filtres_fiche_accueil_statistiques(env):
+    """Score : filtres Score (niveau) et Recommandations de la Médiathèque, tuile de la fiche, Accueil, anneau des
+    Statistiques, Réglages › Score ; coupé, il disparaît partout."""
+    from app import config, db
+    client, *_ = env
+    client.post("/api/scan")
+    client.put("/api/settings", json={"score_enabled": True, "score_points": {}, "score_rules": {},
+                                      "size_targets": config.SIZE_TARGETS})
+    with db.conn() as c:
+        c.execute("DELETE FROM media_files")
+    db.file_put("/f/dune.mkv", "10", 20 * 10**9, 0, {"res": "4K", "vcodec": "H.265", "acodec": "TrueHD", "ch": "7.1",
+                                                     "hdr": "Dolby Vision", "langs": ["fre", "eng"]})
+    db.file_put("/s/Season 1/S01E01.mkv", "20", 10**6, 0, {"res": "SD", "vcodec": "MPEG-4", "acodec": "MP3", "ch": "2.0",
+                                                          "langs": ["eng"]})
+    fc = client.get("/api/items?status=all").json()["file_counts"]
+    assert fc["score"] == {"5": 1, "2": 1} and fc["reco"] == {"quality": 1, "languages": 1, "none": 1}
+    ids = lambda q: [i["id"] for i in client.get("/api/items?status=all&" + q).json()["items"]]  # noqa: E731
+    assert ids("score=5") == ["10"] and ids("reco=languages") == ["20"] and ids("reco=none") == ["10"]
+    d = client.get("/api/items/20").json()["score"]
+    assert d["score"] == 23 and d["level"] == 2 and any("française" in r["text"] for r in d["recs"])
+    h = client.get("/api/home").json()["score"]
+    assert h["avg"] == round((100 + 23) / 2) and h["movies"] == 100 and h["series"] == 23
+    assert [x["id"] for x in h["lowest"]] == ["20", "10"] and h["to_improve"] == 1 and h["reco"]["quality"] == 1
+    ring = client.get("/api/stats?by=count").json()["rings"]["level"]
+    assert [(r["key"], r["value"]) for r in ring] == [("5", 1), ("2", 1)]
+    # Claude (MCP) lit la même médiathèque : fiche technique, score, filtres, fiche d'un titre, statistiques
+    from app import mcp
+    from app.errors import UserError
+    lib = mcp.call("get_library", {}, False)["items"]
+    dune = next(i for i in lib if i["id"] == "10")
+    assert dune["res"] == "4K" and dune["langs"] == "MULTI" and dune["score"] == 100 and dune["level"] == 5 and dune["reco"] == []
+    assert [i["id"] for i in mcp.call("get_library", {"reco": "languages"}, False)["items"]] == ["20"]
+    assert [i["id"] for i in mcp.call("get_library", {"res": ["4k", "720p"], "level": 5}, False)["items"]] == ["10"]
+    assert [i["id"] for i in mcp.call("get_library", {"sort": "score"}, False)["items"]][:2] == ["20", "10"]
+    t = mcp.call("get_title", {"id": "20"}, False)
+    assert t["type"] == "serie" and t["summary"]["res"] == "SD" and t["seasons"][0]["season"] == 1 and t["files"] == []
+    assert t["score"]["score"] == 23 and any("française" in r["text"] for r in t["score"]["recs"])
+    assert mcp.call("get_title", {"id": "20", "season": 1}, False)["files"][0]["vcodec"] == "MPEG-4"
+    assert mcp.call("get_title", {"id": "10"}, False)["files"][0]["hdr"] == "Dolby Vision"
+    st = mcp.call("get_stats", {"by": "count"}, False)
+    assert st["titles"] == 2 and st["score"]["avg"] == h["avg"] and {"value": "4K", "count": 1, "pct": 50.0} in st["rings"]["res"]
+    with pytest.raises(mcp.ArgError):
+        mcp.call("get_library", {"level": {"x": 1}}, False)
+    with pytest.raises(UserError):
+        mcp.call("get_title", {"id": "nope"}, False)
+    s = client.get("/api/score/settings").json()
+    assert s["points"]["res"]["4K"] == 25 and s["rules"]["vo_only"] == {"on": True} and s["meta"]["low_score"]["params"] == ["score"]
+    assert client.put("/api/settings", json={"score_rules": {"vo_only": {"on": False}, "no_french_audio": {"on": False}}}).status_code == 200
+    assert client.get("/api/items?status=all").json()["file_counts"]["reco"] == {"quality": 1, "none": 1}
+    assert client.put("/api/settings", json={"score_enabled": False}).status_code == 200
+    assert client.get("/api/items/20").json()["score"] is None and client.get("/api/home").json()["score"] is None
+    assert client.get("/api/items?status=all").json()["file_counts"]["score"] == {}
