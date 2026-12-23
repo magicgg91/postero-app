@@ -4,7 +4,7 @@ from typing import Literal
 
 from fastapi import APIRouter
 
-from .. import analysis, stats
+from .. import analysis, config, score, stats
 
 router = APIRouter()
 
@@ -36,3 +36,12 @@ def streaming_info():
     """Réglages › Streaming : place récupérable, sources des offres, tags connus. (La page Streaming est devenue
     le filtre « Place récupérable » de la Médiathèque, PR 96.)"""
     return stats.streaming_info()
+
+
+@router.get("/api/score/settings")
+def score_settings():
+    """Réglages › Score : barème et règles en vigueur, valeurs par défaut, type et seuils de chaque règle."""
+    points, rules = score.settings(config.load())
+    return {"points": points, "rules": rules, "default_points": score.defaults(), "default_rules": score.rule_defaults(),
+            "meta": {k: {"type": r["type"], "params": list(r.get("params", {}))} for k, r in score.RULES.items()},
+            "limits": score.LIMITS}

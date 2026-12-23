@@ -1,0 +1,79 @@
+"""Score de qualité et recommandations (règles de MyMediaLibrary, cadrage du 23 décembre 2026)."""
+from app import analysis, config, score
+
+PTS, RULES, TG = score.clean_points({}), score.clean_rules({}), config.SIZE_TARGETS
+MOVIE, SERIES = {"type": "Movie"}, {"type": "Series"}
+
+
+def _f(path, size, **tech):
+    return {"path": path, "size": size, "tech": tech}
+
+
+def ids(r):
+    return [x["id"] for x in r["recs"]]
+
+
+def test_bareme_de_mymedialibrary():
+    """Film 1080p H.264 DTS 5.1 MULTI de 12 Go : vidéo 30/50, audio 23/30, langues 15/15, taille 15/15 → 75 (niveau 4).
+    Le meilleur fichier possible fait 100 ; un vieux SD en VO trop petit, 23 (niveau 2)."""
+    r = score.for_title(MOVIE, [_f("/m/a.mkv", 12e9, res="1080p", vcodec="H.264", acodec="DTS", ch="5.1",
+                                    langs=["fre", "eng"], subs=["fre"], bitrate=30e6)], None, None, PTS, RULES, TG)
+    assert (r["score"], r["level"]) == (75, 4)
+    assert r["parts"] == {"video": [30, 50], "audio": [23, 30], "languages": [15, 15], "size": [15, 15]}
+    assert ids(r) == ["high_bitrate_1080p"]
+    best = score.for_title(MOVIE, [], {"res": "4K", "vcodec": "H.265", "acodec": "TrueHD", "ch": "7.1",
+                                       "hdr": "Dolby Vision", "langs": ["fre", "eng"]}, 20e9, PTS, RULES, TG)
+    assert best["score"] == 100 and best["recs"] == []
+    old = score.for_title(MOVIE, [_f("/m/x.avi", 1e6, res="SD", vcodec="MPEG-4", acodec="MP3", ch="2.0", langs=["eng"])],
+                          None, None, PTS, RULES, TG)
+    assert (old["score"], old["level"], old["size_status"]) == (23, 2, "under")
+    assert ids(old) == ["very_low_score", "no_french_audio", "vo_only"]  # « faible » écarté : même groupe, moins grave
+
+
+def test_taille_trop_petite_et_codec_sans_taille():
+    """Trop petite : sous le quart de la taille réglée ; un codec sans taille réglée prend celle de H.264."""
+    assert score.size_status(1.9e9, "1080p", "H.265", "movie", TG) == ("under", 8)
+    assert score.size_status(2.1e9, "1080p", "H.265", "movie", TG) == ("ok", 8)
+    assert score.size_status(9e9, "1080p", "H.265", "movie", TG) == ("over", 8)
+    assert score.size_status(16e9, "1080p", "MPEG-4", "movie", TG) == ("over", 15)
+    assert score.size_status(None, "1080p", "H.265", "movie", TG) == ("unknown", 8)
+
+
+def test_serie_saisons_et_recommandations():
+    """Série : moyenne des épisodes ; la saison 3 en 720p et quatre fois plus lourde est signalée."""
+    eps = [_f(f"/s/Show/Season {s}/Show S0{s}E0{e}.mkv", 1.5e9 if s < 3 else 6e9, res="1080p" if s < 3 else "720p",
+              vcodec="H.265", acodec="E-AC3", ch="5.1", langs=["fre"]) for s in (1, 2, 3) for e in (1, 2, 3)]
+    r = score.for_title(SERIES, eps, None, None, PTS, RULES, TG)
+    assert [(s["season"], s["score"]) for s in r["seasons"]] == [(1, 73), (2, 73), (3, 56)]
+    assert r["score"] == round((73 * 6 + 56 * 3) / 9)
+    assert sorted(ids(r)) == ["season_large", "season_res"]
+    from app import db
+
+    db.init()
+    texts = [score.text(x) for x in r["recs"]]
+    assert "Saison 3 en 720p alors que la plupart de la série est en 1080p." in texts
+
+
+def test_reglages_bornes_et_regles_coupees():
+    """Barème et règles nettoyés : valeurs hors bornes refusées, règle coupée sans effet, poids changés."""
+    p = score.clean_points({"weights": {"video": 100, "audio": 0, "languages": 0, "size": 0}, "res": {"4K": "x", "SD": 500}})
+    assert p["res"]["4K"] == 25 and p["res"]["SD"] == 5 and p["weights"]["video"] == 100
+    rules = score.clean_rules({"vo_only": {"on": False}, "very_low_score": {"score": 1000}, "low_score": {"score": "70"}})
+    assert rules["vo_only"]["on"] is False and rules["very_low_score"]["score"] == 40 and rules["low_score"]["score"] == 70
+    f = [_f("/m/x.mkv", 1e9, res="720p", vcodec="H.264", acodec="AAC", ch="2.0", langs=["eng"])]
+    r = score.for_title(MOVIE, f, None, None, p, rules, TG)
+    assert r["score"] == round((10 + 10) / 50 * 100) and "vo_only" not in ids(r)
+    assert score.clean_points({"weights": {k: 0 for k in score.PARTS}})["weights"] == score.DEFAULT["weights"]
+
+
+def test_analyse_canaux_atmos_hdr10plus():
+    t = analysis.from_ffprobe({"streams": [
+        {"codec_type": "video", "codec_name": "hevc", "width": 3840, "height": 2160,
+         "side_data_list": [{"side_data_type": "HDR Dynamic Metadata SMPTE2094-40 (HDR10+)"}]},
+        {"codec_type": "audio", "codec_name": "eac3", "profile": "Dolby Digital Plus + Dolby Atmos", "channels": 6,
+         "disposition": {"default": 1}, "tags": {"language": "fre"}}]})
+    assert (t["hdr"], t["ch"], t["atmos"], t["acodec"]) == ("HDR10+", "5.1", True, "E-AC3")
+    assert [analysis.channels(n) for n in (1, 2, 5, 6, 7, 8, None)] == ["1.0", "2.0", "2.0", "5.1", "5.1", "7.1", None]
+    s = analysis.from_streams([{"Type": "Video", "Codec": "hevc", "Width": 1920, "Height": 1080, "VideoRangeType": "HDR10Plus"},
+                               {"Type": "Audio", "Codec": "truehd", "Channels": 8, "IsDefault": True, "DisplayTitle": "TrueHD Atmos 7.1"}])
+    assert (s["hdr"], s["ch"], s["atmos"]) == ("HDR10+", "7.1", True)

@@ -29,6 +29,7 @@ VIDEO_EXT = {".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".ts", ".m2ts", ".m
 PROBE_TIMEOUT = 60
 WORKERS = 2
 LOCK = threading.Lock()
+TECH_V = 2  # version des fiches : 2 ajoute canaux audio, Atmos et HDR10+ (les fiches plus anciennes sont relues une fois)
 STATE: dict = {"running": False, "phase": "", "done": 0, "total": 0}  # phase : list (titres parcourus), probe (fichiers lus)
 
 # --- valeurs lisibles (règles de MyMediaLibrary) -------------------------------------------------------------------
@@ -91,6 +92,8 @@ def hdr_of(text: str) -> str | None:
     t = text.upper()
     if re.search(r"DOLBY ?VISION|\bDOVI\b|\bDVHE\b|\bDVH1\b", t):
         return "Dolby Vision"
+    if re.search(r"HDR10\+|HDR10 ?PLUS|2094-40", t):
+        return "HDR10+"
     if "ARIB-STD-B67" in t or re.search(r"\bHLG\b", t):
         return "HLG"
     if re.search(r"SMPTE ?2084|\bPQ\b|HDR10", t):
@@ -98,6 +101,21 @@ def hdr_of(text: str) -> str | None:
     if re.search(r"\bHDR\b|BT2020", t):
         return "HDR"
     return None
+
+
+def channels(n) -> str | None:
+    """Canaux audio en 7.1, 5.1, 2.0 ou 1.0 (barème du score de MyMediaLibrary) ; 7 canaux : 5.1 (6.1), 3 à 5 : 2.0."""
+    try:
+        n = int(n or 0)
+    except (TypeError, ValueError):
+        return None
+    if n <= 0:
+        return None
+    return "7.1" if n >= 8 else "5.1" if n >= 6 else "2.0" if n >= 2 else "1.0"
+
+
+def is_atmos(*texts) -> bool:
+    return any("ATMOS" in str(t or "").upper() for t in texts)
 
 
 def from_streams(streams: list[dict]) -> dict:
@@ -109,9 +127,10 @@ def from_streams(streams: list[dict]) -> dict:
     main = next((a for a in audio if a.get("IsDefault")), audio[0] if audio else {})
     vtext = " ".join(str((video or {}).get(k) or "") for k in ("VideoRange", "VideoRangeType", "DisplayTitle", "Profile",
                                                                   "ExtendedVideoType", "ColorTransfer"))
+    aprof = " ".join(str(main.get(k) or "") for k in ("Profile", "DisplayTitle"))
     return {"res": resolution((video or {}).get("Width"), (video or {}).get("Height")),
-            "vcodec": vcodec((video or {}).get("Codec")),
-            "acodec": acodec(main.get("Codec"), " ".join(str(main.get(k) or "") for k in ("Profile", "DisplayTitle"))),
+            "vcodec": vcodec((video or {}).get("Codec")), "acodec": acodec(main.get("Codec"), aprof),
+            "ch": channels(main.get("Channels")), "atmos": is_atmos(aprof),
             "langs": sorted({str(a.get("Language")).lower() for a in audio if a.get("Language")}),
             "hdr": hdr_of(vtext)}
 
@@ -128,7 +147,8 @@ def from_ffprobe(payload: dict) -> dict:
     text += " " + json.dumps(video.get("side_data_list") or [])
     fmt = (payload or {}).get("format") or {}
     return {"res": resolution(video.get("width"), video.get("height")), "vcodec": vcodec(video.get("codec_name")),
-            "acodec": acodec(main.get("codec_name"), main.get("profile")),
+            "acodec": acodec(main.get("codec_name"), main.get("profile")), "ch": channels(main.get("channels")),
+            "atmos": is_atmos(main.get("profile"), (main.get("tags") or {}).get("title")),
             "langs": sorted({lang(a) for a in audio if lang(a) not in ("", "und")}),
             "subs": sorted({lang(s) for s in streams if s.get("codec_type") == "subtitle" and lang(s) not in ("", "und")}),
             "hdr": hdr_of(text), "bitrate": int(fmt.get("bit_rate") or 0) or None,
@@ -138,7 +158,7 @@ def from_ffprobe(payload: dict) -> dict:
 def probe(path: str) -> dict:
     cmd = ["ffprobe", "-v", "error", "-show_entries",
            "format=duration,bit_rate:stream=codec_type,codec_name,profile,width,height,color_transfer,color_primaries,"
-           "side_data_list,disposition:stream_tags=language", "-of", "json", "file:" + path]  # file: : jamais une URL ni une option
+           "channels,side_data_list,disposition:stream_tags=language,title", "-of", "json", "file:" + path]  # file: : jamais une URL ni une option
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=PROBE_TIMEOUT, check=False)
     if r.returncode != 0:
         raise ValueError((r.stderr or "ffprobe").strip().splitlines()[-1][:200] if r.stderr else "ffprobe")
@@ -221,7 +241,8 @@ def run(cfg: dict | None = None) -> dict:
             key = str(f)
             seen[key] = (it["id"], st.st_size, st.st_mtime)
             old = known.get(key)
-            if not old or old["size"] != st.st_size or abs((old["mtime"] or 0) - st.st_mtime) > 1 or old["tech"] is None:
+            if not old or old["size"] != st.st_size or abs((old["mtime"] or 0) - st.st_mtime) > 1 or old["tech"] is None \
+                    or (old["tech"] or {}).get("v", 1) < TECH_V:
                 todo.append((key, it["id"], st.st_size, st.st_mtime))
     ids = {i["id"] for i in items}
     db.files_forget([k for k, v in known.items() if k not in seen and (v["item_id"] not in ids or v["item_id"] not in unreachable)])
@@ -237,6 +258,7 @@ def run(cfg: dict | None = None) -> dict:
         except (ValueError, OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
             errors.append(f"{os.path.basename(key)} : {e}"[:300])
             tech = {"error": str(e)[:200]}
+        tech["v"] = TECH_V
         db.file_put(key, item_id, size, mtime, tech)
         STATE["done"] += 1
 

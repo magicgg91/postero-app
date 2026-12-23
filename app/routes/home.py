@@ -10,6 +10,7 @@ from .. import config, db, stats, tags
 from ..badges import state as badges_state
 from ..catalog import NEW_DAYS, TYPES, _by_id, _is_new, _next_scan, _status
 from ..repose import state as repose_state
+from ..i18n import tr
 
 router = APIRouter()
 MONTHS = 12  # courbes des tuiles : les 12 derniers mois, le mois en cours compris
@@ -90,8 +91,24 @@ def home():
         "next_scan": _next_scan(),
         "tags": _tags(),
         **_storage(),
-        "layout": db.meta_get("home_layout"),
+        "layout": _layout(),
     }
+
+
+SCORE_TILES = ("score:avg", "score:types", "score:reco", "score:low", "score:high")
+
+
+def _layout() -> dict | None:
+    """Disposition enregistrée ; une fois, le groupe « Qualité » (tuiles du score, PR du 23 décembre 2026) y est
+    ajouté à la fin s'il n'a aucune de ses tuiles : sans cela, un accueil déjà personnalisé ne les montrerait pas."""
+    layout = db.meta_get("home_layout")
+    if layout and not db.meta_get("home_score_tiles"):
+        have = {t["id"] for g in layout.get("groups") or [] for t in g.get("tiles") or []}
+        if not have & set(SCORE_TILES):
+            layout["groups"].append({"name": tr("Qualité"), "tiles": [{"id": t, "size": "n"} for t in SCORE_TILES]})
+            db.meta_set("home_layout", layout)
+        db.meta_set("home_score_tiles", True)
+    return layout
 
 
 def _storage() -> dict:
@@ -101,7 +118,8 @@ def _storage() -> dict:
     rows = stats.titles(cfg)
     known = [r for r in rows if r["size"]]
     rec = stats.recoverable(rows, stats.rules(cfg)) if cfg.get("streaming_tags") else None
-    return {"size": {"size": sum(r["size"] for r in known), "known": len(known), "total": len(rows)}, "rec": rec}
+    return {"size": {"size": sum(r["size"] for r in known), "known": len(known), "total": len(rows)}, "rec": rec,
+            "score": stats.score_summary(rows, cfg)}
 
 
 # Accueil personnalisable (maquette edit, décisions de Guillaume du 22 décembre 2026) : groupes renommables, tuiles
@@ -138,6 +156,7 @@ def home_layout_put(body: LayoutIn):
         groups.append({"name": " ".join(g.name.split())[:40], "tiles": tiles})
     layout = {"groups": groups}
     db.meta_set("home_layout", layout)
+    db.meta_set("home_score_tiles", True)  # disposition choisie avec les tuiles du score connues : rien à ajouter
     return {"layout": layout}
 
 

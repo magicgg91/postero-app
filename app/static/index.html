@@ -344,6 +344,7 @@
       <h2 class="sm-h">Réglages</h2><div class="sm-grp">
         <button type="button" data-go="set-conn"><span class="sm-ic" style="background:#22c55e"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"></path></svg></span><span class="sm-tx"><b>Connexions</b><i id="sum-conn"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-emby"><span class="sm-ic" style="background:#3b82f6"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg></span><span class="sm-tx"><b>Scan et médiathèques</b><i id="sum-emby"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <button type="button" data-go="set-score"><span class="sm-ic" style="background:#16a34a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path></svg></span><span class="sm-tx"><b>Score de qualité</b><i id="sum-score"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-stream"><span class="sm-ic" style="background:#6366f1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"></circle><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"></path></svg></span><span class="sm-tx"><b>Streaming</b><i id="sum-stream"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-tags"><span class="sm-ic" style="background:#d97706"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path><circle cx="7.5" cy="7.5" r="1.5"></circle></svg></span><span class="sm-tx"><b>Tags</b></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-delete"><span class="sm-ic" style="background:#dc2626"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg></span><span class="sm-tx"><b>Suppression</b><i id="sum-delete"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
@@ -366,6 +367,7 @@
       <nav class="set-toc" aria-label="Parties des réglages">
         <button type="button" data-go="set-conn">Connexions</button>
         <button type="button" data-go="set-emby">Scan et médiathèques</button>
+        <button type="button" data-go="set-score">Score de qualité</button>
         <button type="button" data-go="set-stream">Streaming</button>
         <button type="button" data-go="set-tags">Tags</button>
         <button type="button" data-go="set-delete">Suppression</button>
@@ -496,6 +498,12 @@
           <div class="row-acts"><button type="button" id="an-run">Analyser maintenant</button><span id="an-info" class="muted" role="status"></span></div>
           <h4 class="sub-h" id="szt-h">Taille attendue (Go)</h4>
           <div id="szt" class="szt"></div>
+        </section>
+        <section class="set-card" id="set-score">
+          <h3>Score de qualité</h3>
+          <p class="muted set-desc">Score de 0 à 100 et recommandations de chaque film et série, d'après les règles de MyMediaLibrary.</p>
+          <label class="check"><input type="checkbox" name="score_enabled" class="sw" role="switch"> <span>Calculer le score et les recommandations</span></label>
+          <div id="sc-set" class="sc-set"></div>
         </section>
         <section class="set-card" id="set-files">
           <h3>Fichiers et chemins</h3>
@@ -888,6 +896,7 @@
     <button type="button" id="mf-copy" class="mf-copy">Copier</button></div>
   <div id="mf-tiles" class="mf-tiles" hidden></div>
   <div class="mf-blocks">
+    <section class="mf-card" aria-labelledby="mf-score-h" id="mf-score" hidden><h3 id="mf-score-h">Score de qualité</h3><div id="mf-score-b"></div></section>
     <section class="mf-card" aria-labelledby="mf-tags-h" id="mf-tagbox" hidden><h3 id="mf-tags-h">Tags</h3><div id="mf-taglist" class="mf-taglist"></div>
       <form id="mf-tagadd" class="mf-tagadd"><input id="mf-tagin" list="tag-names" aria-label="Tag à ajouter" placeholder="Ajouter un tag" autocomplete="off" maxlength="40"><button type="submit">Ajouter</button></form></section>
     <section class="mf-card" aria-labelledby="mf-dl-h" id="mf-dl" hidden><h3 id="mf-dl-h">Téléchargement</h3><div id="mf-dl-b" class="mf-dl-b"></div></section>

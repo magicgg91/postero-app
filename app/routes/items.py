@@ -101,12 +101,13 @@ def list_items(type: str = "", library: list[str] = Query([]), q: str = "", stat
                vcodec: list[str] = Query([]), acodec: list[str] = Query([]), version: list[str] = Query([]),
                lang: list[str] = Query([]), sub: list[str] = Query([]), gb: list[str] = Query([]),
                year: list[str] = Query([]), genre: list[str] = Query([]), note: list[str] = Query([]),
-               plat: list[str] = Query([]), fit: list[str] = Query([]), ids: bool = False):
+               plat: list[str] = Query([]), fit: list[str] = Query([]), score: list[str] = Query([]),
+               reco: list[str] = Query([]), ids: bool = False):
     """Liste de la Médiathèque. Plusieurs valeurs d'un filtre : paramètre répété (library, status, tag, et les filtres
     Fichier res, hdr, vcodec, acodec, version, lang, sub) ; xstatus exclut les états cochés ; tag et notag : avec, sans ces tags.
     ids : tous les titres du filtre, sans page ni compteurs (« Tout le filtre » de la sélection) : [numéro, taille]."""
     by_id = _by_id()
-    fp = _file_params(res, hdr, vcodec, acodec, version, lang, sub, gb, year, genre, note, plat, fit)
+    fp = _file_params(res, hdr, vcodec, acodec, version, lang, sub, gb, year, genre, note, plat, fit, score, reco)
     # Les saisons ne sont pas une catégorie (choix du 9 décembre 2026) : la grille d'une médiathèque de séries
     # ne montre que les séries, les saisons sont comptées à côté (« 310 · 1 599 saisons ») et s'ouvrent depuis
     # la fiche de leur série. type=Season les liste encore (ancien lien, API).
@@ -176,6 +177,7 @@ def list_items(type: str = "", library: list[str] = Query([]), q: str = "", stat
             "file_counts": stats.file_counts(file_c) if fidx else {},
             "last_scan": db.meta_get("last_scan"),
             "tags": sorted({n for tn in tags.labels().values() for n in tn.values()}) if tags.configured() else [],
+            "score_on": bool(config.load().get("score_enabled", True)),
             "arr": bool(tags.configured()), "platforms": {k: v[0] for k, v in streaming.PLATFORMS.items()},
             "subs": [k for k in streaming.PLATFORMS if k in (config.load().get("streaming_tags") or {})]}
 
@@ -284,7 +286,7 @@ def item_detail(item_id: str):
     return {**it, "arr": arr, "can_delete": can_delete, "display": _display(it), "status": s, "redhead": matches, "target": target,
             "applied_count": len(db.active_history(item_id)), "badges_redo": redo,
             "repose": repose_state({item_id: it}).get(item_id), "links": _links(it, cfg),
-            "media": stats.media_files(it, cfg)}
+            "media": stats.media_files(it, cfg), "score": stats.title_score(it, cfg)}
 
 
 _SID_TRY = {"at": 0.0}
@@ -346,13 +348,14 @@ def item_neighbors(item_id: str, type: str = "", library: list[str] = Query([]),
                    hdr: list[str] = Query([]), vcodec: list[str] = Query([]), acodec: list[str] = Query([]),
                    version: list[str] = Query([]), lang: list[str] = Query([]), sub: list[str] = Query([]),
                    gb: list[str] = Query([]), year: list[str] = Query([]), genre: list[str] = Query([]),
-                   note: list[str] = Query([]), plat: list[str] = Query([]), fit: list[str] = Query([])):
+                   note: list[str] = Query([]), plat: list[str] = Query([]), fit: list[str] = Query([]),
+                   score: list[str] = Query([]), reco: list[str] = Query([])):
     """Titres précédent et suivant dans la liste filtrée (même ordre que la grille, toutes pages confondues).
     Le titre ouvert reste dans la liste même s'il ne passe plus le filtre (statut changé après un enregistrement)."""
     by_id = _by_id()
     if item_id not in by_id:
         raise HTTPException(404, tr("Titre inconnu"))
-    f = _filters(type, library, q, status, xstatus, tag, xtag, _file_params(res, hdr, vcodec, acodec, version, lang, sub, gb, year, genre, note, plat, fit),
+    f = _filters(type, library, q, status, xstatus, tag, xtag, _file_params(res, hdr, vcodec, acodec, version, lang, sub, gb, year, genre, note, plat, fit, score, reco),
                  notag=notag, missing=missing, new=new, badges=badges, notmdb=notmdb, repose=repose, sort=sort)
     idx = tags.index(by_id) if f.tags or f.notags else None
     if (sort == "size" or f.gb or f.plat) and idx is None:
