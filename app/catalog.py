@@ -9,7 +9,7 @@ import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel
 
-from . import analysis, badges, config, cron, db, deps, notify, repose, stats, tags
+from . import analysis, badges, config, cron, db, deps, notify, repose, servers, stats, tags
 from .deps import _cache, log
 from .errors import UserError
 from .i18n import tr
@@ -122,10 +122,12 @@ def _full_quality(it: dict, cfg: dict | None = None) -> dict:
     """Plex : le scan ne lit que la liste (4K seulement). HDR, Dolby Vision et Atmos sont lus dans la fiche du film
     quand il le faut (titre ouvert, lot avec badges), une fois, puis gardés tant que ses fichiers ne changent pas."""
     cfg = cfg or config.load()
-    if cfg["server_kind"] != "plex" or it.get("type") != "Movie" or not it.get("qkey") or it.get("qdone") == it["qkey"]:
+    if deps.item_server_kind(it["id"], cfg) != "plex" or it.get("type") != "Movie" or not it.get("qkey") \
+            or it.get("qdone") == it["qkey"]:
         return it
     try:
-        q = ",".join(_quality({"Type": "Movie", "MediaStreams": deps.make_emby(cfg).streams_of(it["id"])}))
+        srv, rid = deps.server_for(it["id"], cfg)
+        q = ",".join(_quality({"Type": "Movie", "MediaStreams": srv.streams_of(rid)}))
     except (httpx.HTTPError, ValueError, AttributeError):
         return it  # serveur injoignable : la qualité de la liste reste, relue à la prochaine ouverture
     db.set_quality(it["id"], q, it["qkey"])
@@ -156,6 +158,98 @@ def _read_libraries(emby) -> list[dict]:
     return libs
 
 
+def _keys(r: dict) -> list[tuple]:
+    """Clés de rapprochement d'un titre entre deux serveurs, de la plus sûre à la moins sûre."""
+    t = r["type"]
+    out = []
+    if t in ("Movie", "Series"):
+        if r.get("tmdb"):
+            out.append(("tmdb", t, r["tmdb"]))
+        if r.get("tvdb"):
+            out.append(("tvdb", t, r["tvdb"]))
+    if t in ("Movie", "Series", "BoxSet") and r.get("name"):
+        out.append(("name", t, r["name"].casefold(), r.get("year") if t != "BoxSet" else None))
+    return out
+
+
+def _scan_extras(rows: dict[str, dict]) -> None:
+    """Lit chaque serveur ajouté et rapproche ses titres de ceux déjà lus : un titre déjà connu n'est pas doublé
+    (rapprochement gardé : son affiche sera posée là aussi) ; un titre que ce serveur est seul à avoir est ajouté
+    (« server-2_<identifiant> »). Un serveur injoignable ne fait pas échouer le scan : ses titres d'avant restent."""
+    scans = db.meta_get("server_scans") or {}
+    names, kinds = list(db.meta_get("libraries") or []), dict(db.meta_get("library_kinds") or {})
+    sids = db.meta_get("server_ids") or {}
+    for inst in servers.extras():
+        sid = inst["id"]
+        if not (inst["url"] and inst["key"]):
+            continue
+        try:
+            srv = deps.make_server(sid)
+            libs = srv.libraries()
+            if not isinstance(libs, list):
+                raise UserError(tr("Réponse inattendue {de} pour les médiathèques", de=inst["name"], name=inst["name"]))
+            found: dict[str, dict] = {}
+            for lib in libs:
+                name, parent = lib.get("Name", ""), lib.get("ItemId") or lib.get("Id")
+                if name not in kinds:
+                    names.append(name)
+                    kinds[name] = (lib.get("CollectionType") or "").lower()
+                if parent:
+                    for it in srv.items(",".join(TYPES), parent_id=parent, streams=True):
+                        found.setdefault(str(it["Id"]), _row(it, name))
+            try:
+                sids[sid] = srv.server_id()
+            except Exception:  # noqa: BLE001 : seulement pour le lien de la fiche
+                pass
+        except Exception as e:  # noqa: BLE001 : ce serveur seulement ; ses titres d'avant restent
+            log.warning("Scan de %s : %s", inst["name"], e)
+            pre = sid + "_"
+            for r in db.all_items():
+                if r["id"].startswith(pre):
+                    rows.setdefault(r["id"], {**r, "tmdb": r.get("tmdb_emby", r["tmdb"])})
+            scans[sid] = {**scans.get(sid, {}), "error": _why(e), "at": time.time()}
+            continue
+        index: dict[tuple, str] = {}
+        for r in rows.values():
+            for k in _keys(r):
+                index.setdefault(k, r["id"])
+        pairs: list[tuple[str, str]] = []
+        taken: set[str] = set()  # titres déjà rapprochés d'un titre de ce serveur (un doublon sur ce serveur reste à part)
+        series: dict[str, str] = {}  # série de ce serveur → titre retenu
+        mine = 0
+        for rid, r in found.items():
+            if r["type"] == "Season":
+                continue
+            cid = next((index[k] for k in _keys(r) if k in index), None)
+            if cid is None or cid in taken:
+                cid = servers.item_id(sid, rid)
+                rows[cid] = {**r, "id": cid}
+            else:
+                pairs.append((cid, rid))
+                taken.add(cid)
+            if r["type"] == "Series":
+                series[rid] = cid
+            mine += r["type"] in ("Movie", "Series")
+        seasons = {(r["parent_id"], r["idx"]): r["id"] for r in rows.values() if r["type"] == "Season"}
+        for rid, r in found.items():
+            if r["type"] != "Season":
+                continue
+            parent = series.get(r["parent_id"], servers.item_id(sid, r["parent_id"]))
+            cid = seasons.get((parent, r["idx"])) if r["idx"] is not None else None
+            if cid is None or cid in taken:
+                cid = servers.item_id(sid, rid)
+                rows[cid] = {**r, "id": cid, "parent_id": parent}
+            else:
+                pairs.append((cid, rid))
+                taken.add(cid)
+        db.mirrors_set(sid, pairs)
+        scans[sid] = {"at": time.time(), "count": mine, "error": None}
+    db.meta_set("server_scans", scans)
+    db.meta_set("server_ids", sids)
+    db.meta_set("libraries", names)
+    db.meta_set("library_kinds", kinds)
+
+
 def _scan(auto: bool = False):
     """Relit les bibliothèques d'Emby. Chaque scan, réussi ou non, est noté (durée, titres ajoutés et retirés)."""
     t0 = time.time()
@@ -181,6 +275,7 @@ def _scan(auto: bool = False):
         for r in rows.values():
             if r["type"] == "BoxSet" and boxsets:
                 r["library"] = boxsets
+        _scan_extras(rows)  # serveurs ajoutés : titres rapprochés, ou ajoutés s'ils sont seuls à les avoir
         before = {i["id"] for i in db.all_items()}
         db.replace_items(list(rows.values()))
     except Exception as e:

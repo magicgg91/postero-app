@@ -461,7 +461,12 @@
   "7 jours": "7 days",
   "Couverture des affiches": "Poster coverage",
   "Type": "Type",
-  "Copier": "Copy"
+  "Copier": "Copy",
+  "Adresse": "Address",
+  "Ajouter un service": "Add a service",
+  "Chercher un service": "Search for a service",
+  "Nom": "Name",
+  "Settings › General › API Key": "Settings › General › API Key"
  },
  "same": [
   "1500 px",
@@ -1557,7 +1562,26 @@
   "{n} épisodes": "{n} episodes",
   "Écrite dans": "Written to",
   "Épisodes": "Episodes",
-  "Pour poser ou retirer un tag : sélection de la Médiathèque ou fiche d'un titre ; un nom nouveau crée le tag.": "To add or remove a tag: Library selection or a title's sheet; a new name creates the tag."
+  "Pour poser ou retirer un tag : sélection de la Médiathèque ou fiche d'un titre ; un nom nouveau crée le tag.": "To add or remove a tag: Library selection or a title's sheet; a new name creates the tag.",
+  "Autres actions": "More actions",
+  "Autres actions pour {0}": "More actions for {0}",
+  "Nouveau {0}": "New {0}",
+  "Sources et données": "Sources and data",
+  "Supprimer {0} ? La source est coupée.": "Remove {0}? The source is turned off.",
+  "Supprimer {0} ? Son adresse et sa clé sont effacées de Postero.": "Remove {0}? Its address and key are erased from Postero.",
+  "{0} supprimé": "{0} removed",
+  "{0} ajouté": "{0} added",
+  "{0} enregistré": "{0} saved",
+  "nouveau": "new",
+  "bientôt": "soon",
+  "déjà ajouté": "already added",
+  "films": "movies",
+  "séries": "series",
+  "streaming": "streaming",
+  "affiches": "posters",
+  "affiches, streaming": "posters, streaming",
+  "Lu au prochain scan": "Read at the next scan",
+  "titres, affiches": "titles, posters"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
@@ -1763,6 +1787,11 @@
   "{name} refuse de supprimer ce tag : il sert encore ailleurs (indexeur, profil, liste…)": "{name} refuses to delete this tag: it is still used elsewhere (indexer, profile, list…)",
   "Déjà annulée": "Already undone",
   "Cette entrée ne s'annule pas": "This entry can't be undone",
-  "{name} n'est plus configuré": "{name} is no longer configured"
+  "{name} n'est plus configuré": "{name} is no longer configured",
+  "Adresse et clé à renseigner": "Address and key required",
+  "Connexion introuvable": "Connection not found",
+  "Le nom {name} est déjà pris": "The name {name} is already taken",
+  "Service inconnu": "Unknown service",
+  "Titre de {name} seulement : l'affiche est envoyée par son API (pas de fichier), avec une sauvegarde de l'affiche actuelle.": "Title on {name} only: the poster is sent through its API (no file), with a backup of the current poster."
  }
 }

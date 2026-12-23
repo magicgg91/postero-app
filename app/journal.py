@@ -10,8 +10,8 @@ from . import db, tags
 from .errors import UserError
 from .i18n import tr
 
-CONN_KEYS = {"emby": ("emby_url", "emby_key"), "radarr": ("radarr_url", "radarr_key"),
-             "sonarr": ("sonarr_url", "sonarr_key"), "seerr": ("seerr_url", "seerr_key"),
+CONN_KEYS = {"emby": ("emby_url", "emby_key"), "radarr": ("radarr_url", "radarr_key", "radarr_name"),
+             "sonarr": ("sonarr_url", "sonarr_key", "sonarr_name"), "seerr": ("seerr_url", "seerr_key"),
              "tmdb": ("tmdb_key",), "fanart": ("fanart_key",)}
 QUIET = {"ui_lang", "theme"}  # réglages d'affichage : pas une modification à journaliser
 

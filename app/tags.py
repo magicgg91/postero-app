@@ -13,7 +13,7 @@ import time
 
 import httpx
 
-from . import config, db, deps, streaming
+from . import config, conns, db, deps, streaming
 from .arr import SERVICES, Arr
 from .errors import UserError
 from .i18n import tr
@@ -27,8 +27,8 @@ ITEMS_KEPT = 500  # titres détaillés dans le journal pour une pose en lot (le 
 
 
 def configured(cfg: dict | None = None) -> list[str]:
-    cfg = cfg or config.load()
-    return [k for k in SERVICES if cfg.get(k + "_url") and cfg.get(k + "_key")]
+    """Instances de Radarr et de Sonarr renseignées (« radarr », « sonarr-2 »…, conns.py)."""
+    return [i["id"] for i in conns.instances(cfg)]
 
 
 def make(kind: str, cfg: dict | None = None) -> Arr:
@@ -42,29 +42,37 @@ def labels() -> dict[str, dict[int, str]]:
 
 
 def index(by_id: dict) -> dict[str, dict]:
-    """Titre d'Emby (film ou série) → son film Radarr ou sa série Sonarr : service, numéro, noms des tags,
-    taille, adresse de la page."""
+    """Titre d'Emby (film ou série) → son film Radarr ou sa série Sonarr : instance, numéro, noms des tags, taille,
+    adresse de la page. Un titre présent dans plusieurs instances (« Radarr » et « Radarr 4K ») : la première en
+    tête, toutes dans « all » ([instance, numéro, tags]), tags réunis, tailles additionnées."""
     names, out = labels(), {}
-    by_key: dict[tuple, dict] = {}
+    by_key: dict[tuple, dict[str, dict]] = {}  # (service, tmdb|tvdb, numéro) → {instance: titre}
     for m in db.arr_media():
+        kind = conns.kind_of(m["service"])
         if m["tmdb"]:
-            by_key.setdefault((m["service"], "tmdb", m["tmdb"]), m)
+            by_key.setdefault((kind, "tmdb", m["tmdb"]), {}).setdefault(m["service"], m)
         if m["tvdb"]:
-            by_key.setdefault((m["service"], "tvdb", m["tvdb"]), m)
+            by_key.setdefault((kind, "tvdb", m["tvdb"]), {}).setdefault(m["service"], m)
     if not by_key:
         return out
+    order = {iid: n for n, iid in enumerate(configured())}
     for it in by_id.values():
         if it["type"] == "Movie":
-            m = it.get("tmdb") and by_key.get(("radarr", "tmdb", it["tmdb"]))
+            found = dict(it.get("tmdb") and by_key.get(("radarr", "tmdb", it["tmdb"])) or {})
         elif it["type"] == "Series":
-            m = (it.get("tvdb") and by_key.get(("sonarr", "tvdb", it["tvdb"]))) or (
-                it.get("tmdb") and by_key.get(("sonarr", "tmdb", it["tmdb"])))
+            found = dict(it.get("tmdb") and by_key.get(("sonarr", "tmdb", it["tmdb"])) or {})
+            found.update(it.get("tvdb") and by_key.get(("sonarr", "tvdb", it["tvdb"])) or {})  # TVDB d'abord
         else:
             continue
-        if m:
-            tn = names.get(m["service"], {})
-            out[it["id"]] = {"service": m["service"], "arr_id": m["arr_id"], "size": m["size"], "slug": m["slug"], "tmdb": m["tmdb"],
-                             "tags": sorted(tn.get(str(t), str(t)) for t in m["tags"])}
+        if not found:
+            continue
+        ms = sorted(found.values(), key=lambda m: order.get(m["service"], len(order)))
+        every = [[m["service"], m["arr_id"], sorted(names.get(m["service"], {}).get(str(t), str(t)) for t in m["tags"])]
+                 for m in ms]
+        m = ms[0]
+        out[it["id"]] = {"service": m["service"], "arr_id": m["arr_id"], "size": sum(x["size"] for x in ms),
+                         "slug": m["slug"], "tmdb": m["tmdb"], "tags": sorted({t for e in every for t in e[2]}),
+                         "all": every}
     return out
 
 
@@ -76,17 +84,23 @@ def overview() -> dict:
     rows: dict[str, dict] = {}
     none = {"count": 0, "size": 0}
     total = {"count": 0, "size": 0}
+    # Un titre présent dans deux instances (« Radarr » et « Radarr 4K ») compte une fois ; sa taille, les deux.
+    seen: dict[str, set] = {"total": set(), "none": set()}
     for m in db.arr_media():
         tn = names.get(m["service"], {})
-        total["count"] += 1
-        total["size"] += m["size"]
-        if not m["tags"]:
-            none["count"] += 1
-            none["size"] += m["size"]
-        for t in m["tags"]:
-            label = tn.get(str(t), str(t))
+        kind = conns.kind_of(m["service"])
+        key = (kind, "tmdb", m["tmdb"]) if m["tmdb"] else (kind, "tvdb", m["tvdb"]) if m["tvdb"] else (m["service"], m["arr_id"])
+        labels_ = {tn.get(str(t), str(t)) for t in m["tags"]}
+        for bucket, row, cond in (("total", total, True), ("none", none, not labels_)):
+            if cond:
+                row["count"] += key not in seen[bucket]
+                row["size"] += m["size"]
+                seen[bucket].add(key)
+        for label in labels_:
             r = rows.setdefault(label, {"label": label, "count": 0, "size": 0, "services": []})
-            r["count"] += 1
+            ks = seen.setdefault("t:" + label, set())
+            r["count"] += key not in ks
+            ks.add(key)
             r["size"] += m["size"]
             if m["service"] not in r["services"]:
                 r["services"].append(m["service"])
@@ -101,7 +115,8 @@ def overview() -> dict:
         p = auto.get(r["label"])
         out.append({**r, "auto": streaming.PLATFORMS[p][0] if p in streaming.PLATFORMS else None})
     out.sort(key=lambda r: (r["auto"] is None, -r["count"], r["label"]))
-    return {"services": {k: k in configured(cfg) for k in SERVICES}, "tags": out, "none": none, "total": total,
+    on = {conns.kind_of(i) for i in configured(cfg)}
+    return {"services": {k: k in on for k in SERVICES}, "tags": out, "none": none, "total": total,
             "include": cfg.get("recoverable_include") or [], "exclude": cfg.get("recoverable_exclude") or [],
             "sync": db.meta_get("tags_sync") or {}, "running": LOCK.locked()}
 
@@ -120,7 +135,7 @@ def _platform_tags(cfg: dict, service: str, arr: Arr, media: list[dict], sources
             return []
         if not m["tmdb"]:
             continue
-        names = streaming.offers([c for _, c in sources], _KIND[service], m["tmdb"], country)
+        names = streaming.offers([c for _, c in sources], _KIND[conns.kind_of(service)], m["tmdb"], country)
         if names is None:
             continue
         known.add(m["id"])
@@ -162,22 +177,24 @@ def sync() -> dict:
     sources = deps.stream_sources(cfg) if cfg.get("streaming_tags") else []
     if cfg.get("streaming_tags") and not sources:
         errors.append(tr("Tags de plateforme : TMDB ou Seerr à connecter (Réglages › Connexions)"))
-    for service in SERVICES:
-        if service not in configured(cfg):
-            db.arr_clear(service)
-            names.pop(service, None)
-            continue
+    ids = configured(cfg)
+    for gone in {m["service"] for m in db.arr_media()} | set(names):  # instance supprimée : ses titres et tags aussi
+        if gone not in ids:
+            db.arr_clear(gone)
+            names.pop(gone, None)
+    for service in ids:
+        label = conns.name_of(service, cfg)
         try:
             arr = make(service, cfg)
             media = arr.media()
             try:
                 changes += _platform_tags(cfg, service, arr, media, sources)
             except (ValueError, httpx.HTTPError) as e:
-                errors.append(f"{SERVICES[service]} : {_why(e)}")
+                errors.append(f"{label} : {_why(e)}")
             names[service] = {str(k): v for k, v in arr.tags().items()}
             db.arr_replace(service, media)
         except (ValueError, httpx.HTTPError) as e:
-            errors.append(f"{SERVICES[service]} : {_why(e)}")
+            errors.append(f"{label} : {_why(e)}")
     db.meta_set("arr_tags", names)
     state = {"at": t0, "duration": round(time.time() - t0, 1), "changes": changes, "error": " ; ".join(errors) or None}
     db.meta_set("tags_sync", state)
@@ -211,18 +228,21 @@ def preview(item_ids: list[str], label: str, add: bool, by_id: dict) -> dict:
         raise UserError(tr("Nom de tag invalide : minuscules, chiffres et tirets"))
     idx = index({i: by_id[i] for i in item_ids if i in by_id})
     per: dict[str, int] = {}
-    same = 0
+    same = changed = 0
     for i in item_ids:
         m = idx.get(i)
         if not m:
             continue
-        if (label in m["tags"]) == add:
+        todo = [e[0] for e in m["all"] if (label in e[2]) != add]  # instances où le titre change
+        if not todo:
             same += 1
-        else:
-            per[m["service"]] = per.get(m["service"], 0) + 1
+            continue
+        changed += 1
+        for s in todo:
+            per[s] = per.get(s, 0) + 1
     mapping = config.load().get("streaming_tags") or {}
-    return {"label": label, "change": per, "same": same, "missing": len(item_ids) - sum(per.values()) - same,
-            "platform": label in mapping.values()}
+    return {"label": label, "change": per, "same": same, "missing": len(item_ids) - changed - same,
+            "names": {s: conns.name_of(s) for s in per}, "platform": label in mapping.values()}
 
 
 def apply(item_ids: list[str], label: str, add: bool, by_id: dict) -> dict:
@@ -231,28 +251,27 @@ def apply(item_ids: list[str], label: str, add: bool, by_id: dict) -> dict:
     if not label:
         raise UserError(tr("Nom de tag invalide : minuscules, chiffres et tirets"))
     idx = index({i: by_id[i] for i in item_ids if i in by_id})
-    per: dict[str, list[int]] = {}
-    for i in item_ids:
-        if i in idx:
-            per.setdefault(idx[i]["service"], []).append(idx[i]["arr_id"])
-    cfg, names, done = config.load(), labels(), 0
-    rows = {(m["service"], m["arr_id"]): m for m in db.arr_media()}
+    cfg, names = config.load(), labels()
     from .catalog import _display  # import tardif : catalog importe ce module
-    tag_ids = {s: next((k for k, v in names.get(s, {}).items() if v == label), None) for s in per}
-    items, changed = [], {}
+    items, changed, per = [], {}, {}
+    done = 0
     for i in item_ids:
         m = idx.get(i)
         name = _display(by_id[i]) if i in by_id else i
         if not m:
             items.append([name, "", "missing"])
             continue
-        tid = tag_ids.get(m["service"])
-        has = tid is not None and int(tid) in rows.get((m["service"], m["arr_id"]), {}).get("tags", [])
-        if has == add:
-            items.append([name, m["service"], "same"])
-        else:
-            items.append([name, m["service"], "done"])
-            changed.setdefault(m["service"], []).append(m["arr_id"])
+        todo = [e for e in m["all"] if (label in e[2]) != add]  # chaque instance qui a le titre (choix du 22/12)
+        where = ", ".join(conns.name_of(e[0], cfg) for e in (todo or m["all"]))
+        if not todo:
+            items.append([name, where, "same"])
+            continue
+        done += 1
+        items.append([name, where, "done"])
+        for s, aid, _t in todo:
+            per.setdefault(s, []).append(aid)
+            changed.setdefault(s, []).append(aid)
+    rows = {(m["service"], m["arr_id"]): m for m in db.arr_media()}
     for service, ids in per.items():
         arr = make(service, cfg)
         tn = arr.tags()
@@ -264,12 +283,8 @@ def apply(item_ids: list[str], label: str, add: bool, by_id: dict) -> dict:
             tn[tag_id] = label
         arr.edit_tags(ids, [tag_id], add)
         names[service] = {str(k): v for k, v in tn.items()}
-        upd = {}
-        for i in ids:
-            cur = [t for t in rows[(service, i)]["tags"] if t != tag_id] + ([tag_id] if add else [])
-            upd[i] = sorted(cur)
-        db.arr_set_tags(service, upd)
-        done += len(ids)
+        db.arr_set_tags(service, {i: sorted([t for t in rows[(service, i)]["tags"] if t != tag_id] + ([tag_id] if add else []))
+                                  for i in ids if (service, i) in rows})
     db.meta_set("arr_tags", names)
     if changed:
         counts = {s: sum(1 for x in items if x[2] == s) for s in ("done", "same", "missing")}
@@ -285,7 +300,7 @@ def set_on(label: str, ids: dict[str, list[int]], add: bool) -> None:
     rows = {(m["service"], m["arr_id"]): m for m in db.arr_media()}
     for service, arr_ids in ids.items():
         if service not in configured(cfg):
-            raise UserError(tr("{name} n'est plus configuré", name=SERVICES.get(service, service)))
+            raise UserError(tr("{name} n'est plus configuré", name=conns.name_of(service, cfg)))
         arr = make(service, cfg)
         tn = arr.tags()
         tag_id = next((k for k, v in tn.items() if v == label), None)
@@ -365,7 +380,7 @@ def rename(old: str, new: str, record: bool = True) -> str:
     db.meta_set("arr_tags", names)
     _relabel_settings(old, new)
     if record:
-        db.add_event("tags", "rename", {"old": old, "new": new, "count": count, "services": [s for s, _a, _t in found]},
+        db.add_event("tags", "rename", {"old": old, "new": new, "count": count, "services": [conns.name_of(s) for s, _a, _t in found]},
                      {"op": "rename", "from": new, "to": old})
     return new
 
@@ -388,6 +403,6 @@ def delete(label: str) -> dict:
         arr.delete_tag(tid)
         names[s] = {str(k): v for k, v in arr.tags().items()}
     db.meta_set("arr_tags", names)
-    db.add_event("tags", "delete", {"label": label, "count": done, "services": [s for s, _a, _t in found]},
+    db.add_event("tags", "delete", {"label": label, "count": done, "services": [conns.name_of(s) for s, _a, _t in found]},
                  {"op": "recreate", "label": label, "ids": ids})
     return {"label": label, "removed": done}

@@ -2402,7 +2402,7 @@ def test_connexions_un_service_a_la_fois(env, monkeypatch):
     # « Tout tester » est passé en dernier : TMDB sans clé enregistrée y a échoué
     assert c["tmdb"]["last"]["ok"] is False and c["tmdb"]["set"] is False and c["fanart"]["last"]["detail"] == "clé valide"
     assert c["emby"]["last"]["detail"] == "S 1" and "at" in c["emby"]["last"]
-    assert c["radarr"] == {"set": False, "url": "", "read": None, "count": 0, "last": None}
+    assert c["arr"] == []  # ni Radarr ni Sonarr : aucune ligne
     assert "last" not in c["tpdb"] and c["tpdb"]["paused"] is None
     monkeypatch.setitem(tpdb.PAUSE, "until", time.time() + 600)
     assert client.get("/api/connections").json()["tpdb"]["paused"] > time.time()
@@ -2416,7 +2416,7 @@ def test_connexions_un_service_a_la_fois(env, monkeypatch):
     db.arr_replace("radarr", [{"id": 1, "tmdb": 603, "tvdb": None, "title": "M", "year": 1999, "tags": [], "size": 1, "path": "", "slug": "m"}])
     s = client.post("/api/connections/radarr/forget").json()
     assert s["radarr_url"] == "" and s["radarr_key_set"] is False and db.arr_media() == []
-    assert client.get("/api/connections").json()["radarr"]["last"] is None
+    assert client.get("/api/connections").json()["arr"] == []
     monkeypatch.setenv("TMDB_API_KEY", "cle-env")
     config.save({"tmdb_key": "k2"})
     client.post("/api/connections/tmdb/forget")
@@ -2788,3 +2788,148 @@ def test_titres_des_statistiques_gardes(env):
     config.save({"size_targets": {"movie": {"1080p|H.264": 9}}})  # un réglage qui compte : relus
     assert stats.titles() is not b
     assert client.get("/api/stats?filters=" + '{"res":["4K"]}').status_code == 200
+
+
+def test_plusieurs_sonarr(env, monkeypatch):
+    """« Ajouter un service » : un 2ᵉ Sonarr (« Sonarr 4K »), rangé dans la base, clé jamais renvoyée. Une série présente
+    dans les deux reçoit le tag dans chacun ; la fiche a un lien par instance ; supprimer l'instance retire ses titres."""
+    from app import arr, conns, tags
+    client, _tmp, _imp, calls = env
+    calls["items"]["L2"][0]["ProviderIds"] = {"Tvdb": "371980"}
+    client.post("/api/scan")
+    st, handler, _tm = _fake_arr()
+    st2, handler2, _tm2 = _fake_arr()
+    st2["sonarr"]["items"][0]["id"] = 7
+    st2["sonarr"]["items"][0]["statistics"]["sizeOnDisk"] = 5000
+
+    def client_for(kind, url, key, name=""):
+        h = handler2 if "4k" in url else handler
+        return arr.Arr(kind, url, key, name=name, transport=httpx.MockTransport(h(kind)))
+    monkeypatch.setattr(deps, "make_arr", lambda kind, cfg=None: client_for(
+        conns.kind_of(kind), conns.get(kind, cfg)["url"], "k-" + conns.kind_of(kind), conns.get(kind, cfg)["name"]))
+    monkeypatch.setattr(deps, "new_arr", client_for)
+    config.save({"sonarr_url": "http://sonarr:8989", "sonarr_key": "k-sonarr", "streaming_tags": {}})
+    config.forget(["radarr_url", "radarr_key"])  # Sonarr seulement
+    try:
+        # Test avant l'ajout, avec les valeurs tapées ; puis ajout et doublon de nom refusé
+        r = client.post("/api/connections/test", json={"kind": "sonarr", "url": "sonarr-4k:8989", "key": "k-sonarr"}).json()
+        assert r == {"ok": True, "detail": "Sonarr 7.0"}
+        c = client.post("/api/connections", json={"kind": "sonarr", "name": "Sonarr 4K", "url": "sonarr-4k:8989", "key": "k-sonarr"}).json()
+        assert c["id"] == "sonarr-2"
+        rows = {i["id"]: i for i in c["arr"]}
+        assert rows["sonarr-2"]["name"] == "Sonarr 4K" and rows["sonarr-2"]["url"] == "http://sonarr-4k:8989"
+        assert "key" not in rows["sonarr-2"] and "k-sonarr" not in json.dumps(c)
+        assert client.post("/api/connections", json={"kind": "sonarr", "name": "sonarr 4k", "url": "x:1", "key": "k"}).status_code == 400
+        assert client.post("/api/connections", json={"kind": "lidarr", "url": "x:1", "key": "k"}).status_code == 400
+        tags.sync()
+        assert {(m["service"], m["arr_id"]) for m in db.arr_media()} == {("sonarr", 5), ("sonarr-2", 7)}
+        # La série est dans les deux : un seul titre, tailles additionnées, un lien par instance
+        d = client.get("/api/items/20").json()
+        assert d["status"] == "todo"  # le statut du titre n'est pas remplacé par l'instance
+        assert d["arr"]["size"] == 7000 and [p["name"] for p in d["arr"]["pages"]] == ["Sonarr", "Sonarr 4K"]
+        assert d["arr"]["pages"][1]["url"] == "http://sonarr-4k:8989/series/severance"
+        assert tags.overview()["total"]["count"] == 1
+        # Tag posé : dans chaque instance ; aperçu par instance
+        pv = client.post("/api/tags/preview", json={"items": ["20"], "label": "keep"}).json()
+        assert pv["change"] == {"sonarr": 1, "sonarr-2": 1} and pv["names"]["sonarr-2"] == "Sonarr 4K"
+        assert client.post("/api/tags/apply", json={"items": ["20"], "label": "keep"}).json()["done"] == 1
+        assert st["sonarr"]["items"][0]["tags"] and st2["sonarr"]["items"][0]["tags"]
+        assert client.get("/api/items/20").json()["arr"]["tags"] == ["keep"]
+        ev = next(e for e in db.events(0) if e["action"] == "apply")
+        assert ev["detail"]["items"] == [["Severance", "Sonarr, Sonarr 4K", "done"]]
+        # Renommer et changer l'adresse ; une clé vide garde l'enregistrée
+        c = client.put("/api/connections/sonarr-2", json={"name": "Sonarr UHD", "url": "http://sonarr-4k:8990", "key": ""}).json()
+        assert next(i for i in c["arr"] if i["id"] == "sonarr-2")["name"] == "Sonarr UHD"
+        assert conns.get("sonarr-2")["key"] == "k-sonarr"
+        # Supprimer : ses titres et ses tags partent, la première instance reste
+        client.post("/api/connections/sonarr-2/forget")
+        assert conns.get("sonarr-2") is None and {m["service"] for m in db.arr_media()} == {"sonarr"}
+        assert [i["id"] for i in client.get("/api/connections").json()["arr"] if i["kind"] == "sonarr"] == ["sonarr"]
+        acts = sorted(((e["ts"], e["id"]), e["detail"].get("name"), e["detail"]["state"]) for e in db.events(0) if e["action"] == "connection")
+        assert [a[1:] for a in acts[-3:]] == [("Sonarr 4K", "added"), ("Sonarr UHD", "changed"), ("Sonarr UHD", "removed")]
+    finally:
+        for i in conns.listed():
+            if not i["primary"]:
+                db.conn_delete(i["id"])
+        config.forget(["sonarr_url", "sonarr_key", "sonarr_name"])
+        db.arr_clear("sonarr")
+        db.meta_set("arr_tags", None)
+
+
+def test_deux_serveurs(env, monkeypatch):
+    """Étape 2 de « Ajouter un service » : un 2ᵉ serveur (« Emby 4K »). Ses titres déjà connus ne sont pas doublés
+    (Dune par TMDB, Severance et sa saison par nom et année) ; Arrival, qu'il est seul à avoir, est ajouté.
+    L'affiche posée l'est sur les deux, avec une sauvegarde sur chacun ; le retour remet l'ancienne sur chacun."""
+    from app import servers
+    client, tmp, _imp, calls = env
+    posts2, info = [], {"Id": "srv4k", "ServerName": "Emby 4K", "Version": "4.9"}
+    items2 = {
+        "M": [{"Id": "a1", "Type": "Movie", "Name": "Dune", "ProductionYear": 2021, "Path": "/4k/Dune.mkv",
+               "ProviderIds": {"Tmdb": "438631"}, "ImageTags": {"Primary": "x"}},
+              {"Id": "c1", "Type": "Movie", "Name": "Arrival", "ProductionYear": 2016, "Path": "/4k/Arrival.mkv",
+               "ProviderIds": {"Tmdb": "329865"}}],
+        "S": [{"Id": "b1", "Type": "Series", "Name": "Severance", "ProductionYear": 2022, "Path": "/4k/Severance"},
+              {"Id": "b2", "Type": "Season", "Name": "Season 1", "IndexNumber": 1, "SeriesId": "b1", "ParentId": "b1",
+               "SeriesName": "Severance", "Path": "/4k/Severance/Season 1"},
+              {"Id": "b3", "Type": "Season", "Name": "Season 2", "IndexNumber": 2, "SeriesId": "b1", "ParentId": "b1",
+               "SeriesName": "Severance", "Path": "/4k/Severance/Season 2"}],
+    }
+
+    def handler2(req: httpx.Request) -> httpx.Response:
+        path = req.url.path
+        if path in ("/System/Info/Public", "/emby/System/Info/Public", "/emby/System/Info"):
+            return httpx.Response(200, json=info)
+        if path == "/emby/Library/VirtualFolders":
+            return httpx.Response(200, json=[{"Name": "Films 4K", "CollectionType": "movies", "ItemId": "M"},
+                                             {"Name": "Séries", "CollectionType": "tvshows", "ItemId": "S"}])
+        if path == "/emby/Items":
+            rows = items2[req.url.params["ParentId"]]
+            return httpx.Response(200, json={"Items": rows, "TotalRecordCount": len(rows)})
+        if path.startswith("/emby/Items/") and path.endswith("/Images/Primary"):
+            if req.method == "POST":
+                posts2.append(path)
+                return httpx.Response(204)
+            return httpx.Response(200, content=_jpeg(), headers={"content-type": "image/jpeg"})
+        if path.endswith("/Refresh"):
+            return httpx.Response(204)
+        return httpx.Response(404)
+    monkeypatch.setattr(deps, "new_server", lambda kind, url, key: Emby(url, key, transport=httpx.MockTransport(handler2), kind=kind))
+    client.post("/api/scan")
+    # Test avant l'ajout, puis ajout : nommé, rangé dans la base, clé jamais renvoyée
+    assert client.post("/api/connections/test", json={"kind": "emby", "url": "emby4k:8096", "key": "k4"}).json() == \
+        {"ok": True, "detail": "Emby 4K 4.9"}
+    assert client.post("/api/connections", json={"kind": "emby", "name": "emby", "url": "e:1", "key": "k"}).status_code == 400
+    c = client.post("/api/connections", json={"kind": "emby", "name": "Emby 4K", "url": "emby4k:8096", "key": "k4"}).json()
+    assert c["id"] == "server-2" and c["servers"][0]["name"] == "Emby 4K" and "k4" not in json.dumps(c)
+    r = client.post("/api/scan").json()
+    by = {i["id"]: i for i in db.all_items()}
+    assert {"10", "20", "21", "server-2_c1", "server-2_b3"} == set(by)  # pas de doublon ; Arrival et la saison 2 ajoutés
+    assert by["server-2_b3"]["parent_id"] == "20" and by["server-2_c1"]["library"] == "Films 4K"
+    assert r["total"] == 5
+    assert {m["rid"] for m in db.mirrors("10")} == {"a1"} and {m["rid"] for m in db.mirrors("21")} == {"b2"}
+    conn = client.get("/api/connections").json()
+    assert conn["servers"][0]["count"] == 3 and conn["servers"][0]["read"]  # Dune, Arrival, Severance
+    # Fiche : un lien par serveur
+    d = client.get("/api/items/10").json()
+    assert d["links"]["servers"][-1]["name"] == "Emby 4K"
+    assert "srv4k" in d["links"]["servers"][-1]["url"] and "a1" in d["links"]["servers"][-1]["url"]
+    # Pose : sur les deux serveurs, sauvegarde de l'ancienne affiche du 2ᵉ ; titre propre au 2ᵉ : sur lui seul
+    src = {"kind": "emby", "ref": "10"}
+    config.save({"write_mode": "api"})
+    out = client.post("/api/apply", json={"item_id": "10", "source": src, "style": None, "dry_run": False}).json()
+    assert posts2 == ["/emby/Items/a1/Images/Primary"]
+    m = out["detail"]["servers"][0]
+    assert m["ok"] and m["name"] == "Emby 4K" and Path(m["backup"]).is_file()
+    client.post("/api/apply", json={"item_id": "server-2_c1", "source": {"kind": "emby", "ref": "server-2_c1"},
+                                    "style": None, "dry_run": False})
+    assert posts2[-1] == "/emby/Items/c1/Images/Primary"
+    assert "api_only" in client.get("/api/items/server-2_c1").json()["target"]  # pas de fichier : chemins d'un autre serveur
+    assert client.get("/api/emby-image/server-2_c1").status_code == 200
+    # Retour : l'ancienne affiche renvoyée au 2ᵉ serveur aussi
+    n = len(posts2)
+    assert client.post(f"/api/history/{out['history_id']}/restore").status_code == 200
+    assert posts2[n:] == ["/emby/Items/a1/Images/Primary"]
+    # Suppression du serveur : ses titres propres et ses rapprochements retirés
+    assert client.post("/api/connections/server-2/forget").status_code == 200
+    assert {i["id"] for i in db.all_items()} == {"10", "20", "21"} and not db.mirrors("10")
+    assert servers.extras() == []

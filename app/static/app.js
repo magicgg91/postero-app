@@ -2465,7 +2465,7 @@ function jgText(e) {
   }
   if (e.kind === "settings") {
     if (e.action === "connection") {
-      const n = JG_SVC[d.service] || d.service;
+      const n = d.name || JG_SVC[d.service] || d.service;
       const title = { added: L`Connexion **${n}** ajoutée`, removed: L`Connexion **${n}** retirée` }[d.state] || L`Connexion **${n}** modifiée`;
       return { title, sub: d.url || "" };
     }
@@ -3299,10 +3299,11 @@ function openSub(id, push = true) {
   document.getElementById(id).classList.add("cur");
   const title = id === "set-news" ? L("Quoi de neuf") : $(`.set-menu [data-go="${id}"] b`).textContent;  // Quoi de neuf : sous-page d'À propos
   $("#sub-title").textContent = title;
-  $("#sub-save").hidden = !FORM_SECS.includes(id);
+  $("#sub-save").hidden = !FORM_SECS.includes(id) || id === "set-conn";  // Connexions : chaque bloc enregistre
   // En-tête de l'ordinateur
   $("#set-head-title").textContent = title;
-  $("#set-head-save").hidden = !FORM_SECS.includes(id);
+  $("#set-head-save").hidden = !FORM_SECS.includes(id) || id === "set-conn";
+  $("#set-head-add").hidden = id !== "set-conn";
   $("#set-head-test").hidden = !SET_TEST[id];
   if (SET_TEST[id]) $("#set-head-test").textContent = SET_TEST[id][0];
   $("#set-head-hint").hidden = id !== "set-look";
@@ -4422,6 +4423,9 @@ async function openMedia(id, push = true, nav = false) {
   const ln = d.links || {};
   $("#mf-srv").hidden = !ln.server;
   if (ln.server) { $("#mf-srv").href = ln.server.url; $("#mf-srv").textContent = ln.server.name; }
+  // Titre présent sur plusieurs serveurs (« Emby », « Emby 4K ») : un lien pour chacun
+  document.querySelectorAll(".mf-srv-x").forEach((x) => x.remove());
+  $("#mf-srv").after(...(ln.servers || []).slice(1).map((sv) => el("a", { class: "btn mf-srv-x", href: sv.url, target: "_blank", rel: "noopener noreferrer" }, sv.name)));
   $("#mf-seerr").hidden = !ln.seerr;
   if (ln.seerr) $("#mf-seerr").href = ln.seerr;
   // Fichier (film : le fichier ; série : son dossier) en pleine largeur
@@ -4652,11 +4656,14 @@ $("#sel-posters").addEventListener("click", () => {
 function renderMediaTags(d) {
   const a = d.arr;
   $("#mf-tagbox").hidden = !a;
-  $("#mf-arr").hidden = !a;
+  $("#mf-arr").hidden = !a?.url;
+  document.querySelectorAll(".mf-arr-x").forEach((x) => x.remove());
   if (!a) return;
   $("#mf-arr").href = a.url;
   $("#mf-arr").className = "btn";
   $("#mf-arr").textContent = a.name;
+  // Titre présent dans plusieurs instances (« Sonarr », « Sonarr 4K ») : un lien pour chacune
+  $("#mf-arr").after(...(a.pages || []).slice(1).map((pg) => el("a", { class: "btn mf-arr-x", href: pg.url, target: "_blank", rel: "noopener noreferrer" }, pg.name)));
   $("#mf-taglist").replaceChildren(...(a.tags.length ? a.tags.map((t) => el("span", { class: "chip tag" }, t,
     el("button", { type: "button", class: "x", "aria-label": L`Retirer le tag ${t}`, title: L`Retirer le tag ${t}`,
       onclick: guard(() => mediaTag(d.id, t, false)) }, "✕")))
@@ -4811,36 +4818,58 @@ function platformsPatch() {
   return out;
 }
 
-// --- Réglages › Connexions (maquette validée le 22 décembre 2026) -----------------------------------------------
-// Tous les services au même endroit, une ligne par service : état, test seul, modification. « Modifier » ouvre le
-// service dans le panneau à droite (une page sur téléphone). Les champs restent dans le formulaire des Réglages :
-// « Enregistrer » garde tout, comme ailleurs. ThePosterDB n'est jamais testé (une recherche à l'ouverture d'un titre,
-// rien d'autre : accord du 8 décembre 2026).
-/** @type {[string, string[]][]} */
-const CX_GROUPS = [[L("Serveur multimédia"), ["emby"]], [L("Gestion des médias"), ["radarr", "sonarr", "seerr", "prowlarr"]],
-  [L("Téléchargement"), ["transmission"]], [L("Sources d'affiches"), ["tmdb", "fanart", "tpdb"]]];
-/** @type {Record<string, {name: string, use: string, keys?: string[], forget?: boolean, soon?: boolean, test?: boolean}>} */
+// --- Réglages › Connexions (maquette cx2 validée le 22 décembre 2026) ---------------------------------------------
+// Les services ajoutés seulement, par groupe (un groupe vide n'est pas affiché) : état, « Tester », « ⋯ » (Modifier,
+// Supprimer). « Ajouter un service » ouvre la liste de tous les services ; Radarr et Sonarr peuvent avoir plusieurs
+// instances, chacune avec son nom (« Sonarr 4K »). Le bloc de configuration se déplie sous la ligne du service (une
+// page sur téléphone). TMDB, Fanart.tv, Seerr et ThePosterDB gardent leurs champs dans le formulaire des Réglages ;
+// une instance de Radarr ou de Sonarr s'enregistre à part (nom, adresse, clé). ThePosterDB n'est jamais testé (une
+// recherche à l'ouverture d'un titre, rien d'autre : accord du 8 décembre 2026).
+const ARR_KINDS = { radarr: "Radarr", sonarr: "Sonarr" };
+// Serveurs multimédia ajoutés à côté du principal (« emby ») : leurs titres sont lus au scan, rapprochés de ceux
+// déjà connus ; une affiche posée l'est sur chaque serveur qui a le titre.
+const SRV_KINDS = { emby: "Emby", jellyfin: "Jellyfin", plex: "Plex" };
+const INST_KINDS = { ...ARR_KINDS, ...SRV_KINDS };
+/** @type {Record<string, {name: string, use: string, keys?: string[], forget?: boolean, test?: boolean, tag?: string}>} */
 const CX = {
   emby: { get name() { return SRV; }, use: L("Titres, affiches, scan"), keys: ["emby_url", "emby_key"] },
-  radarr: { name: "Radarr", use: L("Films : tags, taille, lien depuis la fiche"), keys: ["radarr_url", "radarr_key"], forget: true },
-  sonarr: { name: "Sonarr", use: L("Séries : tags, taille, lien depuis la fiche"), keys: ["sonarr_url", "sonarr_key"], forget: true },
-  seerr: { name: "Seerr", use: L("Dispo en streaming, après TMDB"), keys: ["seerr_url", "seerr_key"], forget: true },
-  prowlarr: { name: "Prowlarr", use: L("Indexeurs"), soon: true },
-  transmission: { name: "Transmission", use: L("File de téléchargement"), soon: true },
-  tmdb: { name: "TMDB", use: L("Affiches, dispo en streaming"), keys: ["tmdb_key"], forget: true },
-  fanart: { name: "Fanart.tv", use: L("Affiches"), keys: ["fanart_key"], forget: true },
-  tpdb: { name: "ThePosterDB", use: L("Affiches, à l'ouverture d'un titre"), test: false },
+  seerr: { name: "Seerr", use: L("Dispo en streaming, après TMDB"), keys: ["seerr_url", "seerr_key"], forget: true, tag: L("streaming") },
+  tmdb: { name: "TMDB", use: L("Affiches, dispo en streaming"), keys: ["tmdb_key"], forget: true, tag: L("affiches, streaming") },
+  fanart: { name: "Fanart.tv", use: L("Affiches"), keys: ["fanart_key"], forget: true, tag: L("affiches") },
+  tpdb: { name: "ThePosterDB", use: L("Affiches, à l'ouverture d'un titre"), test: false, forget: true, tag: L("affiches") },
 };
+// Liste « Ajouter un service » : par groupe ; soon : pas encore branché.
+const CX_PICK = /** @type {[string, [string, string, boolean?][]][]} */ ([
+  [L("Serveur multimédia"), [["srv:emby", "Emby"], ["srv:jellyfin", "Jellyfin"], ["srv:plex", "Plex"]]],
+  [L("Gestion des médias"), [["radarr", "Radarr"], ["sonarr", "Sonarr"], ["seerr", "Seerr"], ["prowlarr", "Prowlarr", true]]],
+  [L("Téléchargement"), [["transmission", "Transmission", true], ["qbittorrent", "qBittorrent", true]]],
+  [L("Sources et données"), [["tmdb", "TMDB"], ["fanart", "Fanart.tv"], ["tpdb", "ThePosterDB"]]],
+]);
+const ARR_TAG = { radarr: L("films"), sonarr: L("séries") };
 /** @type {Record<string, any>} */
 let CONN = {};
-let cxSvc = "";
+let cxSvc = "";  // service ou instance ouvert ; « new:sonarr » : instance en cours d'ajout
+let cxFilled = "";  // instance dont les champs ont été remplis (les valeurs tapées restent ensuite)
+const CX_SHOWN = new Set();  // services pas encore enregistrés, montrés le temps de les renseigner
+const isArr = (k) => !!CONN[k]?.kind || k.startsWith("new:");  // une instance (Radarr, Sonarr, serveur ajouté)
+const arrKind = (k) => (k.startsWith("new:") ? k.slice(4) : CONN[k]?.kind || "");
+const isSrv = (k) => isArr(k) && !!SRV_KINDS[arrKind(k)];
+/** @typedef {{name: string, use: string, app?: string, keys?: string[], forget?: boolean, test?: boolean, tag?: string, arr?: boolean}} CxDef */
+/** Description d'une ligne : un service fixe (CX) ou une instance de Radarr ou de Sonarr. @returns {CxDef} */
+function cxDef(k) {
+  if (CX[k]) return CX[k];
+  const kind = arrKind(k), app = INST_KINDS[kind] || kind;
+  const name = k.startsWith("new:") ? ($("#cxa-name").value.trim() || L`Nouveau ${app}`) : CONN[k]?.name || app;
+  return { name, app, use: SRV_KINDS[kind] ? L("Titres, affiches, scan") : kind === "radarr" ? L("Films : tags, taille, lien depuis la fiche")
+    : L("Séries : tags, taille, lien depuis la fiche"), forget: !k.startsWith("new:"), arr: true };
+}
 const hm = (t) => new Date(t * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
 const cxWhen = (t) => new Date(t * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" });
 // État d'un service : couleur de la pastille (ok, ko, info, off), texte, et ✓ ou ✕ s'il vient d'un test.
 function cxState(k) {
-  const c = CONN[k] || {}, d = CX[k];
-  if (d.soon) return { tone: "off", text: L("Bientôt") };
+  const c = CONN[k] || {};
   if (c.busy) return { tone: "info", text: L("Test en cours…") };
+  if (k.startsWith("new:")) return c.last ? { tone: c.last.ok ? "ok" : "ko", text: c.last.detail, mark: true } : { tone: "off", text: L("Nouveau") };
   if (k === "tpdb") {
     if (!c.enabled) return { tone: "off", text: L("Source coupée") };
     if (c.paused) return { tone: "ko", text: L`En pause jusqu'à ${hm(c.paused)}`, mark: true };
@@ -4849,122 +4878,293 @@ function cxState(k) {
   const off = (k === "tmdb" || k === "fanart") && c.set && !c.enabled ? L(" · source coupée") : "";
   if (c.last) return { tone: c.last.ok ? "ok" : "ko", text: c.last.detail + off, mark: true };
   if (!c.set) return { tone: "off", text: L("Non connecté") };
+  if (c.error) return { tone: "ko", text: c.error, mark: true };  // serveur ajouté : échec de son dernier scan
   if (c.read) return { tone: "ok", text: nt(c.count, "{n} titre", "{n} titres") + " · " + L`lu ${ago(c.read)}` + off };
+  if (isSrv(k)) return { tone: "info", text: L("Lu au prochain scan") };
   return { tone: "info", text: L("Pas encore testé") + off };
 }
 const cxMark = (st) => (st.mark ? (st.tone === "ok" ? "✓ " : "✕ ") : "");
+// Un service est « ajouté » : renseigné (ou activé, pour ThePosterDB), ou en train de l'être.
+function cxAdded(k) {
+  if (k === "emby" || CX_SHOWN.has(k) || k === cxSvc) return true;
+  const c = CONN[k] || {};
+  return k === "tpdb" ? !!c.enabled : !!(c.set || c.url);
+}
+/** Lignes de chaque groupe, dans l'ordre. */
+function cxGroups() {
+  const arr = (CONN.arr || []).map((a) => a.id), srv = (CONN.servers || []).map((a) => a.id);
+  const adding = cxSvc.startsWith("new:") && !isSrv(cxSvc) ? [cxSvc] : [];
+  const addingSrv = cxSvc.startsWith("new:") && isSrv(cxSvc) ? [cxSvc] : [];
+  return /** @type {[string, string[]][]} */ ([[L("Serveur multimédia"), ["emby", ...srv, ...addingSrv]],
+    [L("Gestion des médias"), [...arr, ...adding, "seerr"].filter(cxAdded)],
+    [L("Sources et données"), ["tmdb", "fanart", "tpdb"].filter(cxAdded)]]).filter(([, ks]) => ks.length);
+}
 function cxRow(k) {
-  const d = CX[k], c = CONN[k] || {}, st = cxState(k), set = c.set || !!c.last;
-  const edit = set ? L("Modifier") : L("Connecter");
-  return el("div", { class: "cx-row" + (k === cxSvc ? " on" : "") + (d.soon ? " soon" : ""), "data-k": k },
+  const d = cxDef(k), c = CONN[k] || {}, st = cxState(k), set = c.set || !!c.last || k === "tpdb";
+  const isNew = k.startsWith("new:");
+  const more = el("button", { type: "button", class: "small cx-more", "data-cx-more": k, "aria-haspopup": "menu", "aria-expanded": "false",
+    "aria-label": L`Autres actions pour ${d.name}`, title: L("Autres actions") }, "⋯");
+  return el("div", { class: "cx-row" + (k === cxSvc ? " on" : ""), "data-k": k },
     el("span", { class: "cx-dot " + st.tone, "aria-hidden": "true" }),
-    el("span", { class: "cx-name" }, el("b", {}, d.name), el("small", {}, d.use)),
+    el("span", { class: "cx-name" }, el("b", {}, d.name, d.app && d.app !== d.name && !isNew ? el("small", {}, " · " + d.app) : "", isNew ? el("small", {}, " · " + L("nouveau")) : "")),
     el("span", { class: "cx-url" }, c.url || ""),
     el("span", { class: "cx-st " + st.tone }, cxMark(st) + st.text),
-    el("span", { class: "cx-btns" }, ...(d.soon ? [] : [
-      ...(d.test === false || !set ? [] : [el("button", { type: "button", class: "small cx-tbtn", "data-cx-test": k, "aria-label": L`Tester ${d.name}`, disabled: !!c.busy }, L("Tester"))]),
+    el("span", { class: "cx-btns" },
+      ...(d.test === false || !set || isNew ? [] : [el("button", { type: "button", class: "small cx-tbtn", "data-cx-test": k, "aria-label": L`Tester ${d.name}`, disabled: !!c.busy }, L("Tester"))]),
+      ...(isNew ? [] : [more]),
       el("button", { type: "button", class: "small cx-edit", "data-cx-toggle": k, "aria-expanded": String(k === cxSvc),
-        "aria-controls": "cx-ed", "aria-label": `${edit} ${d.name}` }, el("span", { class: "cx-etx" }, edit), svgIcon("M9 6l6 6-6 6"))])));
+        "aria-controls": "cx-ed", "aria-label": `${L("Modifier")} ${d.name}` }, el("span", { class: "cx-etx" }, L("Modifier")), svgIcon("M9 6l6 6-6 6"))));
 }
 // Bloc de configuration : un seul, déplié sous la ligne du service ouvert (toute la largeur). Toujours dans la
 // page, même replié, pour que ses champs restent dans le formulaire des Réglages.
 const CX_ED = $("#cx-ed");
 function renderConn() {
+  closeCxMenu();
   $(".cx").append(CX_ED);
-  $("#cx-list").replaceChildren(...CX_GROUPS.map(([g, ks]) => {
-    const real = ks.filter((k) => !CX[k].soon), ok = real.filter((k) => cxState(k).tone === "ok").length;
-    return el("div", { class: "cx-grp" }, el("h4", {}, g, real.length ? el("span", { class: "n" }, `${ok} / ${real.length}`) : ""), ...ks.map(cxRow));
+  const groups = cxGroups();
+  $("#cx-list").replaceChildren(...groups.map(([g, ks]) => {
+    const real = ks.filter((k) => !k.startsWith("new:")), ok = real.filter((k) => cxState(k).tone === "ok").length;
+    return el("div", { class: "cx-grp" }, el("h4", {}, g, el("span", { class: "n" }, `${ok} / ${real.length}`)), ...ks.map(cxRow));
   }));
   const row = cxSvc && $(`.cx-row[data-k="${cxSvc}"]`);
   if (row) row.after(CX_ED);
   CX_ED.hidden = !row;
-  const real = Object.keys(CX).filter((k) => !CX[k].soon), ko = real.filter((k) => cxState(k).tone === "ko").map((k) => CX[k].name);
-  const ok = real.filter((k) => cxState(k).tone === "ok").length;
+  const all = groups.flatMap(([, ks]) => ks).filter((k) => !k.startsWith("new:"));
+  const ko = all.filter((k) => cxState(k).tone === "ko").map((k) => cxDef(k).name);
+  const ok = all.filter((k) => cxState(k).tone === "ok").length;
   sum("conn", ko.length ? L`En échec : ${ko.join(", ")}` : nt(ok, "{n} service connecté", "{n} services connectés"));
   if (row) renderCxEd();
 }
 function renderCxEd() {
   if (!cxSvc) return;
-  const k = cxSvc, d = CX[k], c = CONN[k] || {}, st = cxState(k);
-  document.querySelectorAll(".cx-f").forEach((f) => (f.hidden = f.dataset.svc !== k));
-  $("#cx-ed-title").textContent = d.name;
+  const k = cxSvc, d = cxDef(k), c = CONN[k] || {}, st = cxState(k), arr = isArr(k), isNew = k.startsWith("new:");
+  document.querySelectorAll(".cx-f").forEach((f) => (f.hidden = f.dataset.svc !== (arr ? "arr" : k)));
+  if (arr && cxFilled !== k) {  // champs remplis à l'ouverture seulement : les valeurs tapées restent
+    cxFilled = k;
+    const kind = arrKind(k), app = INST_KINDS[kind];
+    const n = [...(CONN.arr || []), ...(CONN.servers || [])].filter((a) => a.kind === kind).length
+      + (SRV_KINDS[kind] && form.elements.server_kind.value === kind ? 1 : 0);
+    $("#cxa-name").value = isNew ? (n ? `${app} ${n + 1}` : app) : c.name || app;
+    $("#cxa-url").value = isNew ? "" : c.url || "";
+    $("#cxa-url").placeholder = { radarr: "http://radarr:7878", sonarr: "http://sonarr:8989", emby: "http://emby:8096",
+      jellyfin: "http://jellyfin:8096", plex: "http://plex:32400" }[kind] || "";
+    $("#cxa-key").value = "";
+    $("#cxa-key").placeholder = !isNew && c.set ? L("déjà enregistrée (laisser vide pour la conserver)")
+      : kind === "plex" ? "X-Plex-Token" : SRV_KINDS[kind] ? "" : "Settings › General › API Key";    const b = $(`.cx-row[data-k="${k}"] .cx-name b`);
+    if (isNew && b) b.firstChild.textContent = cxDef(k).name;  // nom proposé, aussi sur la ligne
+  }
+  $("#cx-ed-title").textContent = isNew ? L`Nouveau ${INST_KINDS[arrKind(k)]}` : d.name;
   $("#cx-ed-state").replaceChildren(el("span", { class: "test-pill " + (st.tone === "ok" || st.tone === "ko" ? st.tone : "busy") }, cxMark(st) + st.text));
   $("#cx-ed-use").textContent = d.use;
   $("#cx-test").hidden = d.test === false;
   $("#cx-test").disabled = !!c.busy;
-  $("#cx-forget").hidden = !d.forget || !c.set;
-  $("#cx-forget").textContent = L`Déconnecter ${d.name}`;
+  $("#cx-save").hidden = arr;
+  $("#cx-arr-save").hidden = !arr;
+  $("#cx-arr-save").textContent = isNew ? L("Ajouter") : L("Enregistrer");
+  $("#cx-cancel").hidden = !isNew && !CX_SHOWN.has(k);
+  $("#cx-forget").hidden = !d.forget || (!arr && k !== "tpdb" && !c.set) || (k === "tpdb" && !c.enabled);
+  $("#cx-forget").textContent = L`Supprimer ${d.name}`;
   $("#cx-last").replaceChildren(...[
-    c.last && L`Dernier test : ${ago(c.last.at)}`,
+    c.last && !isNew && L`Dernier test : ${ago(c.last.at)}`,
     c.read && L`Dernière lecture réussie : ${cxWhen(c.read)}`].filter(Boolean).map((t) => el("span", {}, t)));
 }
 async function loadConn() {
-  const busy = Object.fromEntries(Object.entries(CONN).filter(([, v]) => v.busy));
-  CONN = await api("/api/connections");
+  const busy = Object.fromEntries(Object.entries(CONN).filter(([, v]) => v?.busy));
+  const keep = Object.fromEntries(Object.entries(CONN).filter(([k]) => k.startsWith("new:")));
+  CONN = { ...(await api("/api/connections")), ...keep };
+  for (const a of [...(CONN.arr || []), ...(CONN.servers || [])]) CONN[a.id] = a;
   for (const k of Object.keys(busy)) CONN[k] = { ...CONN[k], busy: true };
+  if (cxSvc && !cxSvc.startsWith("new:") && !CONN[cxSvc]) cxSvc = "";  // instance supprimée
   renderConn();
 }
 // Partie ouverte : la liste, avec le bloc du premier service en échec déplié (aucun sinon).
 function connOpened() {
-  const pick = () => Object.keys(CX).find((k) => cxState(k).tone === "ko") || "";
+  const pick = () => cxGroups().flatMap(([, ks]) => ks).find((k) => cxState(k).tone === "ko") || "";
   cxSvc = cxSvc || pick();
   renderConn();
   loadConn().then(() => { if (!cxSvc && (cxSvc = pick())) renderConn(); }).catch(() => {});
 }
-/** Déplie le bloc d'un service (lien depuis une autre partie ou page : Sources, Scan, Tags…). */
+/** Déplie le bloc d'un service (lien depuis une autre partie ou page : Sources, Scan, Tags…). Radarr ou Sonarr :
+ * leur première instance, ou une nouvelle s'il n'y en a pas. */
 function openConn(k, push = true) {
   if (document.body.dataset.tab !== "settings") setTab("settings");
   if ($("#tab-settings").dataset.sub !== "set-conn") openSub("set-conn", push && !wide.matches);
+  if (ARR_KINDS[k] && !CONN[k]?.kind) k = (CONN.arr || []).find((a) => a.kind === k)?.id || "new:" + k;
+  if (!isArr(k) && !CX[k]) return;
+  if (CX[k] && !cxAdded(k)) CX_SHOWN.add(k);
   cxSvc = k;
   renderConn();
   $(`.cx-row[data-k="${k}"]`)?.scrollIntoView({ block: "nearest", behavior: push ? "smooth" : "auto" });
+  if (k.startsWith("new:") || CX_SHOWN.has(k)) $(k.startsWith("new:") ? "#cxa-url" : `.cx-f[data-svc="${k}"] input:not([type=checkbox])`)?.focus();
 }
 /** Clic sur la ligne d'un service ou sur son bouton : déplie son bloc, ou le replie s'il est déjà ouvert. */
 function toggleConn(k) {
+  if (cxSvc.startsWith("new:") && k !== cxSvc) delete CONN[cxSvc];
   cxSvc = cxSvc === k ? "" : k;
   renderConn();
   if (cxSvc) $(`.cx-row[data-k="${k}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
+/** Ferme le bloc d'un service pas encore enregistré (instance nouvelle, service montré pour l'ajouter). */
+function cxCancel() {
+  if (cxSvc.startsWith("new:")) delete CONN[cxSvc];
+  CX_SHOWN.delete(cxSvc);
+  cxSvc = "";
+  renderConn();
+}
+const arrTyped = () => ({ name: $("#cxa-name").value.trim(), url: $("#cxa-url").value.trim(), key: $("#cxa-key").value.trim() });
 async function cxTest(k) {
-  const typed = Object.fromEntries((CX[k].keys || []).map((n) => [n, form.elements[n].value]));
-  const kind = k === "emby" ? "&kind=" + encodeURIComponent(form.elements.server_kind.value) : "";
   CONN[k] = { ...CONN[k], busy: true };
   renderConn();
   try {
-    const r = await api(`/api/settings/test?part=${k}${kind}`, { method: "POST", json: typed });
-    CONN[k] = { ...CONN[k], last: { ...r[k], at: Date.now() / 1000 } };
-    if (k === "emby" && r.emby?.ok) guard(renderEmbyLibs)();  // médiathèques lues pendant le test
+    if (isArr(k)) {  // valeurs tapées si le bloc de l'instance est ouvert, sinon les enregistrées
+      const typed = cxSvc === k ? arrTyped() : {};
+      const r = await api(`/api/connections/test${k.startsWith("new:") ? "" : "?iid=" + encodeURIComponent(k)}`, { method: "POST", json: { kind: arrKind(k), ...typed } });
+      CONN[k] = { ...CONN[k], last: { ...r, at: Date.now() / 1000 } };
+    } else {
+      const typed = Object.fromEntries((CX[k].keys || []).map((n) => [n, form.elements[n].value]));
+      const kind = k === "emby" ? "&kind=" + encodeURIComponent(form.elements.server_kind.value) : "";
+      const r = await api(`/api/settings/test?part=${k}${kind}`, { method: "POST", json: typed });
+      CONN[k] = { ...CONN[k], last: { ...r[k], at: Date.now() / 1000 } };
+      if (k === "emby" && r.emby?.ok) guard(renderEmbyLibs)();  // médiathèques lues pendant le test
+    }
   } catch (e) { CONN[k] = { ...CONN[k], last: { ok: false, detail: e.message, at: Date.now() / 1000 } }; }
   finally { delete CONN[k].busy; renderConn(); }
 }
+/** Enregistre l'instance ouverte : ajout (nouvelle) ou modification. */
+async function cxArrSave() {
+  const k = cxSvc, t = arrTyped();
+  if (k.startsWith("new:")) {
+    const r = await api("/api/connections", { method: "POST", json: { kind: arrKind(k), ...t } });
+    delete CONN[k];
+    toast(L`${t.name || INST_KINDS[arrKind(k)]} ajouté`, true);
+    cxSvc = "";
+    CONN = { ...r };
+    if (SRV_KINDS[arrKind(k)]) {  // serveur ajouté : ses titres lus tout de suite (le principal, s'il n'y en avait pas)
+      if (r.id === "emby") await loadSettings();
+      guard(runScan)().then(() => loadConn()).catch(() => {});
+    }
+  } else {
+    CONN = { ...(await api(`/api/connections/${encodeURIComponent(k)}`, { method: "PUT", json: t })) };
+    toast(L`${t.name || cxDef(k).name} enregistré`, true);
+    cxSvc = "";
+  }
+  cxFilled = "";
+  for (const a of [...(CONN.arr || []), ...(CONN.servers || [])]) CONN[a.id] = a;
+  renderConn();
+}
+async function cxForget(k) {
+  const d = cxDef(k);
+  if (!confirm(k === "tpdb" ? L`Supprimer ${d.name} ? La source est coupée.` : L`Supprimer ${d.name} ? Son adresse et sa clé sont effacées de Postero.`)) return;
+  if (k === "tpdb") await api("/api/settings", { method: "PUT", json: { tpdb_enabled: false } });
+  else await api(`/api/connections/${encodeURIComponent(k)}/forget`, { method: "POST" });
+  toast(L`${d.name} supprimé`, true);
+  if (isSrv(k)) refreshMenuCounts().catch(() => {});  // ses titres propres sont retirés
+  CX_SHOWN.delete(k);
+  if (cxSvc === k) cxSvc = "";
+  await loadSettings();
+}
+// Menu « ⋯ » d'une ligne : Modifier, Supprimer.
+let cxMenu = /** @type {{el: HTMLElement, btn: HTMLElement} | null} */ (null);
+function closeCxMenu(focus = false) {
+  if (!cxMenu) return;
+  cxMenu.btn.setAttribute("aria-expanded", "false");
+  cxMenu.el.remove();
+  if (focus) cxMenu.btn.focus();
+  cxMenu = null;
+}
+function toggleCxMenu(btn, k) {
+  const again = cxMenu?.btn === btn;
+  closeCxMenu();
+  if (again) return;
+  const d = cxDef(k);
+  const item = (label, fn, cls = "") => el("button", { type: "button", role: "menuitem", class: cls,
+    onclick: () => { closeCxMenu(); guard(fn)(); } }, label);
+  const m = el("div", { class: "md-menu cx-menu", role: "menu", "aria-label": d.name,
+    onkeydown: (e) => { if (e.key === "Escape") { e.stopPropagation(); closeCxMenu(true); } } },
+    item(L("Modifier"), () => { if (cxSvc !== k) toggleConn(k); }),
+    ...(d.forget && (CONN[k]?.set || CONN[k]?.enabled) ? [item(L("Supprimer"), () => cxForget(k), "danger")] : []));
+  btn.closest(".cx-row").append(m);
+  btn.setAttribute("aria-expanded", "true");
+  cxMenu = { el: m, btn };
+  /** @type {HTMLElement} */ (m.firstChild).focus();
+}
+document.addEventListener("pointerdown", (e) => { if (cxMenu && !e.target.closest(".cx-menu, .cx-more")) closeCxMenu(); });
+// Liste « Ajouter un service » : Radarr et Sonarr toujours (une instance de plus), les autres tant qu'ils ne sont pas
+// ajoutés ; la recherche filtre par nom.
+function renderCxPick() {
+  const q = $("#cx-pick-q").value.trim().toLowerCase();
+  $("#cx-pick-list").replaceChildren(...CX_PICK.map(([g, items]) => {
+    const rows = items.filter(([, name]) => !q || name.toLowerCase().includes(q)).map(([k, name, soon]) => {
+      const done = !ARR_KINDS[k] && !k.startsWith("srv:") && !soon && cxAdded(k);
+      const tag = soon ? L("bientôt") : done ? L("déjà ajouté") : ARR_TAG[k] || CX[k]?.tag || (k.startsWith("srv:") ? L("titres, affiches") : "");
+      const on = !soon && !done;
+      return el("button", { type: "button", class: "cx-pk" + (on ? "" : " off"), disabled: !on, "data-pick": k },
+        el("b", {}, name), el("span", { class: "cx-pk-tag" }, tag), on ? el("span", { class: "cx-pk-add", "aria-hidden": "true" }, "+") : "");
+    });
+    return rows.length ? el("div", { class: "cx-pk-grp", role: "group", "aria-label": g }, el("h4", {}, g), ...rows) : "";
+  }).filter(Boolean));
+}
+function openCxPick() {
+  $("#cx-pick-q").value = "";
+  renderCxPick();
+  $("#cx-pick").showModal();
+  $("#cx-pick-q").focus();
+}
+$("#cx-pick-q").addEventListener("input", renderCxPick);
+$("#cx-pick-close").addEventListener("click", () => $("#cx-pick").close());
+$("#cx-pick").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) return $("#cx-pick").close();  // clic hors du panneau
+  const b = e.target.closest("[data-pick]:not([disabled])");
+  if (!b) return;
+  $("#cx-pick").close();
+  const k = b.dataset.pick;
+  if (cxSvc.startsWith("new:")) delete CONN[cxSvc];
+  cxFilled = "";
+  if (ARR_KINDS[k]) { cxSvc = ""; openConn("new:" + k); return; }
+  if (k.startsWith("srv:")) {  // serveur multimédia : le principal s'il n'y en a pas encore, sinon un de plus
+    const kind = k.slice(4);
+    cxSvc = "";
+    if (CONN.emby?.set) { openConn("new:" + kind); return; }
+    form.elements.server_kind.value = kind;
+    form.elements.server_kind.dispatchEvent(new Event("change", { bubbles: true }));
+    openConn("emby");
+    form.elements.emby_url.focus();
+    return;
+  }
+  if (k === "tpdb") form.elements.tpdb_enabled.checked = true;
+  openConn(k);
+});
+$("#set-head-add").addEventListener("click", openCxPick);
+$("#cx-add").addEventListener("click", openCxPick);
 document.addEventListener("click", (e) => {
-  const b = /** @type {HTMLElement} */ (e.target).closest?.("[data-cx], [data-cx-test]");
+  const b = /** @type {HTMLElement} */ (e.target).closest?.("[data-cx], [data-cx-test], [data-cx-more]");
   if (!(b instanceof HTMLElement)) return;
   if (b.dataset.cxTest) guard(cxTest)(b.dataset.cxTest);
+  else if (b.dataset.cxMore) toggleCxMenu(b, b.dataset.cxMore);
   else if (b.dataset.cx) guard(openConn)(b.dataset.cx);
 });
-// Un clic n'importe où sur la ligne d'un service (hors « Tester ») déplie ou replie son bloc.
+// Un clic n'importe où sur la ligne d'un service (hors « Tester » et « ⋯ ») déplie ou replie son bloc.
 $("#cx-list").addEventListener("click", (e) => {
   const row = e.target.closest(".cx-row");
-  if (!row || row.classList.contains("soon") || e.target.closest("button:not([data-cx-toggle]), a")) return;
+  if (!row || e.target.closest("button:not([data-cx-toggle]), a, .cx-menu")) return;
   toggleConn(row.dataset.k);
 });
 $("#cx-test").addEventListener("click", () => { if (cxSvc) guard(cxTest)(cxSvc); });
+$("#cx-arr-save").addEventListener("click", guard(cxArrSave));
+$("#cx-cancel").addEventListener("click", cxCancel);
+$(".cx-f[data-svc=arr]").addEventListener("keydown", (e) => {  // Entrée dans un champ : ajoute ou enregistre l'instance
+  if (e.key === "Enter") { e.preventDefault(); guard(cxArrSave)(); }
+});
+$("#cxa-name").addEventListener("input", () => { if (cxSvc.startsWith("new:")) $(`.cx-row[data-k="${cxSvc}"] .cx-name b`).firstChild.textContent = cxDef(cxSvc).name; });
 // Tout tester : les services renseignés, avec les valeurs enregistrées.
 $("#cx-all").addEventListener("click", guard(async () => {
-  const ks = Object.keys(CX).filter((k) => !CX[k].soon && CX[k].test !== false && CONN[k]?.set);
+  const ks = cxGroups().flatMap(([, ks]) => ks).filter((k) => !k.startsWith("new:") && cxDef(k).test !== false && CONN[k]?.set);
   ks.forEach((k) => (CONN[k] = { ...CONN[k], busy: true }));
   renderConn();
   try { await api("/api/settings/test", { method: "POST" }); }
   finally { ks.forEach((k) => delete CONN[k].busy); await loadConn(); }
 }));
-$("#cx-forget").addEventListener("click", guard(async () => {
-  const d = CX[cxSvc];
-  if (!confirm(L`Déconnecter ${d.name} ? Son adresse et sa clé sont effacées de Postero.`)) return;
-  await api(`/api/connections/${cxSvc}/forget`, { method: "POST" });
-  toast(L`${d.name} déconnecté`, true);
-  await loadSettings();
-}));
+$("#cx-forget").addEventListener("click", () => { if (cxSvc) guard(cxForget)(cxSvc); });
 
 // --- Statistiques (étape 3a, reprise de MyMediaLibrary) ------------------------------------------------------------
 // Anneaux : une couleur par valeur, toujours la même quel que soit le filtre (liste fixe par anneau ; médiathèques

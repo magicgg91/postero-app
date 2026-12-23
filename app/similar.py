@@ -169,7 +169,8 @@ def _current(it: dict, cfg: dict):
 
     def read() -> bytes:
         from . import deps
-        return deps.make_emby(cfg).get_image(it["id"], "Primary", CUR_WIDTH)[0]
+        srv, rid = deps.server_for(it["id"], cfg)
+        return srv.get_image(rid, "Primary", CUR_WIDTH)[0]
     return f"cur:{it['id']}:{it.get('ptag') or ''}", read
 
 

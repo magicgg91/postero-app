@@ -8,7 +8,7 @@ import httpx
 from PIL import Image
 from pydantic import BaseModel
 
-from . import badges, config, db, deps, fanart, manual, paths, render, repose, tpdb
+from . import badges, config, db, deps, fanart, manual, paths, render, repose, servers, tpdb
 from .catalog import _display, _import_path
 from .deps import STATIC, _cache
 from .emby import Emby
@@ -66,7 +66,8 @@ def fetch_source(src: Source, cfg: dict) -> bytes:
     else:
         if not manual.ID_RE.match(src.ref):  # identifiant Emby : le titre lui-même ou sa série
             raise UserError(tr("Référence Emby invalide"))
-        data, _ = deps.make_emby(cfg).get_image(src.ref, "Primary")
+        srv, rid = deps.server_for(src.ref, cfg)
+        data, _ = srv.get_image(rid, "Primary")
     if src.kind != "emby":
         _cache[key] = data
         while len(_cache) > 16:
@@ -129,11 +130,16 @@ def _apply_item(it: dict, by_id: dict, source: Source, style: dict | None, mode:
     out, ext, ctype = _prepare(data, style, cfg)
     if it["type"] == "BoxSet":
         mode = "api"  # une collection n'a pas de dossier dans la médiathèque : seulement l'API, avec sauvegarde
+    if servers.split(it["id"])[0] != servers.PRIMARY:
+        mode = "api"  # titre d'un serveur ajouté seulement : ses chemins ne sont pas ceux du principal
     do_file, do_api = mode in ("file", "both"), mode in ("api", "both")
 
+    kind = deps.item_server_kind(it["id"], cfg)  # type du serveur qui donne ce titre
+    rid = servers.split(it["id"])[1]
+    mirrors = db.mirrors(it["id"])  # le même titre sur d'autres serveurs : l'affiche y est posée aussi
     target = None
     if do_file:
-        target = paths.target_for(it, by_id, cfg["path_map"], cfg["movie_naming"], cfg["server_kind"])
+        target = paths.target_for(it, by_id, cfg["path_map"], cfg["movie_naming"], kind)
     if dry:
         plan = {"mode": mode, "bytes": len(out)}
         if target:
@@ -144,19 +150,21 @@ def _apply_item(it: dict, by_id: dict, source: Source, style: dict | None, mode:
                 conflicts=[str(p) for p in paths.existing_conflicts(target)],
             )
         if do_api:
-            plan["api"] = (f"POST /library/metadata/{it['id']}/posters ({ctype})" if cfg["server_kind"] == "plex"
-                           else f"POST /Items/{it['id']}/Images/Primary ({ctype})")
-            if cfg["server_kind"] == "plex" and cfg["plex_lock"]:
+            plan["api"] = (f"POST /library/metadata/{rid}/posters ({ctype})" if kind == "plex"
+                           else f"POST /Items/{rid}/Images/Primary ({ctype})")
+            if kind == "plex" and cfg["plex_lock"]:
                 plan["lock"] = True
+        if mirrors:
+            plan["servers"] = [servers.name_of(m["server"], cfg) for m in mirrors]
         return {"dry_run": True, "plan": plan}
 
     backup_dir = config.DATA_DIR / "backups" / it["id"]
     detail: dict = {"file": None, "emby_backup": None, "api": False, "had_primary": it["has_primary"], "retouches": _retouches(style)}
-    emby = deps.make_emby(cfg) if (do_api or cfg["refresh_after"]) else None
+    emby = deps.server_for(it["id"], cfg)[0] if (do_api or cfg["refresh_after"]) else None
     before = None  # l'affiche d'avant, telle qu'Emby la montrait, pour la miniature du journal
     if it["has_primary"] and not do_api:  # en mode API, l'image complète est lue plus bas pour la sauvegarde
         try:
-            before = (emby or deps.make_emby(cfg)).get_image(it["id"], "Primary", THUMB[0])[0]
+            before = (emby or deps.server_for(it["id"], cfg)[0]).get_image(rid, "Primary", THUMB[0])[0]
         except (ValueError, httpx.HTTPError):
             pass
     if do_file:
@@ -165,30 +173,32 @@ def _apply_item(it: dict, by_id: dict, source: Source, style: dict | None, mode:
             before = Path(detail["file"]["backups"][0]["backup"]).read_bytes()
     if do_api:
         try:
-            old, old_type = emby.get_image(it["id"], "Primary")
+            old, old_type = emby.get_image(rid, "Primary")
             before = old
             bp = paths.backup_path(backup_dir, f"emby-primary{'.png' if 'png' in old_type else '.jpg'}")
             bp.write_bytes(old)
             detail["emby_backup"] = str(bp)
         except httpx.HTTPError:
             pass  # pas d'image actuelle à sauvegarder
-        emby.put_image(it["id"], out, ctype)
+        emby.put_image(rid, out, ctype)
         detail["api"] = True
     refreshed = False
     if cfg["refresh_after"] and emby:
         try:
-            emby.refresh(it["id"])
+            emby.refresh(rid)
             refreshed = True
         except httpx.HTTPError:
             pass
     detail["refreshed"] = refreshed
     # Plex : verrou de l'affiche envoyée (après l'actualisation, qui ne la remplace donc plus). Levé au retour.
-    if do_api and cfg["server_kind"] == "plex" and cfg["plex_lock"]:
+    if do_api and kind == "plex" and cfg["plex_lock"]:
         try:
-            emby.lock_poster(it["id"], True)
+            emby.lock_poster(rid, True)
             detail["locked"] = True
         except (ValueError, httpx.HTTPError):
             detail["locked"] = False
+    if mirrors:
+        detail["servers"] = [_pose_on(m, out, ctype, backup_dir, cfg) for m in mirrors]
     if carry is None:
         detail.update(badges.on_apply(it, data, style, fresh))  # badges de qualité : de quoi les refaire
     else:
@@ -204,6 +214,54 @@ def _apply_item(it: dict, by_id: dict, source: Source, style: dict | None, mode:
         _save_thumb(h, "source", data)  # image d'origine, sans retouches : référence de la ressemblance
     db.set_has_primary(it["id"], 1)  # le titre a maintenant une affiche (filtre « sans affiche »)
     return {"dry_run": False, "history_id": hid, "detail": detail}
+
+
+def _pose_on(m: dict, out: bytes, ctype: str, backup_dir: Path, cfg: dict) -> dict:
+    """Pose l'affiche sur un autre serveur qui a le titre (choix de Guillaume : sur tous, avec la sauvegarde de
+    l'ancienne sur chacun). Un serveur injoignable n'empêche pas la pose : l'échec est noté dans le journal."""
+    d = {"server": m["server"], "rid": m["rid"], "name": servers.name_of(m["server"], cfg), "backup": None, "ok": False}
+    try:
+        srv = deps.make_server(m["server"], cfg)
+        try:
+            old, old_type = srv.get_image(m["rid"], "Primary")
+            bp = paths.backup_path(backup_dir, f"{m['server']}-primary{'.png' if 'png' in old_type else '.jpg'}")
+            bp.write_bytes(old)
+            d["backup"] = str(bp)
+        except httpx.HTTPError:
+            pass  # pas d'image actuelle à sauvegarder
+        srv.put_image(m["rid"], out, ctype)
+        d["ok"] = True
+        if cfg["refresh_after"]:
+            try:
+                srv.refresh(m["rid"])
+            except httpx.HTTPError:
+                pass
+        if srv.kind == "plex" and cfg["plex_lock"]:
+            try:
+                srv.lock_poster(m["rid"], True)
+                d["locked"] = True
+            except (ValueError, httpx.HTTPError):
+                pass
+    except (ValueError, OSError, httpx.HTTPError, UserError) as e:
+        d["error"] = str(e)[:200] or type(e).__name__
+    return d
+
+
+def _unpose_on(d: dict, cfg: dict) -> None:
+    """Retour sur un autre serveur : l'affiche d'avant renvoyée (sauvegardée à la pose), verrou levé."""
+    if not d.get("ok"):
+        return
+    try:
+        srv = deps.make_server(d["server"], cfg)
+        if d.get("backup") and Path(d["backup"]).exists():
+            p = Path(d["backup"])
+            srv.put_image(d["rid"], p.read_bytes(), "image/png" if p.suffix == ".png" else "image/jpeg")
+        if d.get("locked"):
+            srv.lock_poster(d["rid"], False)
+        if cfg["refresh_after"]:
+            srv.refresh(d["rid"])
+    except (ValueError, OSError, httpx.HTTPError, UserError, AttributeError):
+        pass  # serveur supprimé ou injoignable : rien d'autre à faire
 
 
 THUMB = (200, 300)  # miniatures avant / après du journal (et image d'origine, ressemblance), dans data/thumbs
@@ -250,7 +308,8 @@ def _thumb_from_emby(h: dict) -> bytes | None:
     if not (h["detail"].get("api") and _in_place(h)):
         return None
     try:
-        return deps.make_emby().get_image(h["item_id"], "Primary", THUMB[0])[0]
+        srv, rid = deps.server_for(h["item_id"])
+        return srv.get_image(rid, "Primary", THUMB[0])[0]
     except (ValueError, httpx.HTTPError):
         return None
 
@@ -262,12 +321,16 @@ def _undo(h: dict, cfg: dict, emby: Emby | None) -> None:
         paths.undo_write(d["file"])
     if d.get("emby_backup") and Path(d["emby_backup"]).exists():
         p = Path(d["emby_backup"])
-        (emby or deps.make_emby(cfg)).put_image(h["item_id"], p.read_bytes(), "image/png" if p.suffix == ".png" else "image/jpeg")
+        srv, rid = deps.server_for(h["item_id"], cfg, emby)
+        srv.put_image(rid, p.read_bytes(), "image/png" if p.suffix == ".png" else "image/jpeg")
     if d.get("locked"):  # Plex : l'affiche d'avant n'était pas verrouillée par Postero
         try:
-            (emby or deps.make_emby(cfg)).lock_poster(h["item_id"], False)
-        except (ValueError, httpx.HTTPError, AttributeError):
+            srv, rid = deps.server_for(h["item_id"], cfg, emby)
+            srv.lock_poster(rid, False)
+        except (ValueError, httpx.HTTPError, AttributeError, UserError):
             pass
+    for m in d.get("servers") or []:  # les autres serveurs du titre
+        _unpose_on(m, cfg)
     db.mark_restored(h["id"])
     badges.drop_copy(h)
     repose.drop_copy(h)
@@ -279,8 +342,9 @@ def _refresh(item_id: str, cfg: dict, emby: Emby | None) -> None:
     if not cfg["refresh_after"]:
         return
     try:
-        (emby or deps.make_emby(cfg)).refresh(item_id)
-    except httpx.HTTPError:
+        srv, rid = deps.server_for(item_id, cfg, emby)
+        srv.refresh(rid)
+    except (httpx.HTTPError, UserError):
         pass
 
 

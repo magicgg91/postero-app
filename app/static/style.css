@@ -966,8 +966,7 @@ label.inline { display:flex; gap:6px; align-items:center; }
   #set-notify .bar { display:none; }  /* Envoyer un test et son résultat : en haut de la partie */
   #tab-settings[data-sub="set-conn"] .set-layout { grid-template-columns:190px minmax(0, 1180px); }
   #tab-settings[data-sub="set-conn"] .set-body { max-width:none; }
-  #cx-all { display:none; }  /* « Tout tester » : en haut de la partie */
-  .cx-top { margin-top:0; }
+  #tab-settings .cx-top { display:none; }  /* « Tout tester » : en haut de la partie */
 }
 
 /* Réglages > Sauvegardes : titres disparus d'Emby */
@@ -1245,6 +1244,7 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
 .mf-close { position:absolute; top:12px; right:12px; z-index:2; width:40px; height:40px; padding:0; display:grid; place-items:center; border-radius:50%;
   background:color-mix(in srgb, var(--card) 75%, transparent); }
 .mf-nav { position:absolute; top:12px; right:60px; z-index:2; display:flex; align-items:center; gap:6px; }
+.mf-nav[hidden] { display:none; }
 .mf-nav .mf-close { position:static; }
 .mf-nav .mf-close:disabled { opacity:.35; cursor:default; }
 .mf-pos { font-size:13px; font-variant-numeric:tabular-nums; white-space:nowrap; padding:2px 8px; border-radius:8px;
@@ -1412,7 +1412,7 @@ body.selecting .tile[aria-pressed="true"]::after { content:"✓"; position:absol
    Requêtes de conteneur : panneau à droite si la partie fait 720 px ou plus (en dessous sinon), une ligne par
    service si la liste fait 620 px ou plus (nom et état l'un sous l'autre sinon). */
 .set-body { container:setbody / inline-size; }
-.cx-top { display:flex; align-items:center; gap:12px; margin:-8px 0 2px; } .cx-top .set-desc { margin:0; flex:1; }
+.cx-top { display:flex; align-items:center; justify-content:flex-end; gap:12px; margin:-8px 0 2px; } .cx-top .set-desc { margin:0; flex:1; }
 .cx { display:grid; gap:14px; align-items:start; }
 .cx-list { container:cxlist / inline-size; display:grid; gap:12px; min-width:0; }
 .cx-grp { border:1px solid var(--line); border-radius:12px; overflow:hidden; }
@@ -1446,10 +1446,36 @@ body.selecting .tile[aria-pressed="true"]::after { content:"✓"; position:absol
 .cx-acts [hidden] { display:none; }
 #cx-forget { margin-left:auto; color:var(--err); }
 #cx-last { display:grid; gap:2px; font-size:12.5px; } #cx-last:empty { display:none; }
+#cx-cancel { color:var(--muted); border:0; background:none; text-decoration:none; }
+.cx-name b small { font-weight:400; color:var(--muted); font-size:12.5px; display:inline; }
+.cx-more { width:34px; padding:0; font-size:17px; line-height:1; letter-spacing:1px; }
+.cx-edit { display:none; }  /* ordinateur : « ⋯ » (Modifier, Supprimer) ; un clic sur la ligne ouvre aussi le bloc */
+.cx-menu { top:calc(100% - 6px); bottom:auto; right:12px; }
+.cx-add { display:none; justify-self:stretch; }
+.cx-add svg, #set-head-add svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; }
+#set-head-add { display:inline-flex; align-items:center; gap:6px; }
+#set-head-add[hidden] { display:none; }
+/* « Ajouter un service » : panneau sous le bouton (ordinateur), page entière (téléphone). */
+.cx-pick { width:min(330px, calc(100vw - 24px)); max-height:min(620px, calc(100dvh - 90px)); margin:64px 24px auto auto; padding:10px;
+  border:1px solid var(--line); border-radius:14px; background:var(--card); color:var(--text); box-shadow:0 18px 50px rgba(0,0,0,.35); overflow:auto; }
+.cx-pick::backdrop { background:transparent; }
+.cx-pick-head { display:flex; align-items:center; justify-content:space-between; margin:0 0 6px; }
+.cx-pick-head h3 { margin:0 0 0 4px; font-size:15px; }
+.cx-pick-q { display:flex; margin:0 0 6px; }
+.cx-pick-list h4 { margin:10px 8px 4px; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+.cx-pk { display:flex; align-items:center; gap:10px; width:100%; min-height:38px; padding:0 8px; border:0; border-radius:8px; background:none; color:var(--text); text-align:left; }
+.cx-pk b { flex:1; font-weight:600; }
+.cx-pk-tag { color:var(--muted); font-size:12.5px; }
+.cx-pk-add { color:var(--accent); font-size:19px; line-height:1; width:14px; text-align:center; }
+.cx-pk:not(.off):hover, .cx-pk:focus-visible { background:var(--card2); }
+.cx-pk.off { opacity:1; cursor:default; } .cx-pk.off b { color:var(--muted); font-weight:500; }
 /* Téléphone : chevron à la place des boutons, toute la ligne déplie le bloc. */
 @media (max-width:999px) {
-  .cx-row .cx-tbtn { display:none; }
-  .cx-row .cx-edit { width:34px; padding:0; border:0; background:none; color:var(--muted); }
+  .cx-row .cx-tbtn, .cx-row .cx-more { display:none; }
+  .cx-add { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:46px; }
+  .cx-pick { width:100%; max-width:none; height:100%; max-height:none; inset:0; margin:0; border:0; border-radius:0; padding:calc(10px + env(safe-area-inset-top)) 16px 16px; }
+  .cx-pk { min-height:46px; font-size:16px; }
+  .cx-row .cx-edit { display:block; width:34px; padding:0; border:0; background:none; color:var(--muted); }
   .cx-row .cx-edit::after { content:""; position:absolute; inset:0; }
   .cx-row .cx-etx { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
   .cx-row .cx-edit svg { display:block; width:18px; height:18px; margin:auto; }

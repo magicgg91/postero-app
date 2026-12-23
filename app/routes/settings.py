@@ -4,8 +4,9 @@ from pathlib import Path
 
 import httpx
 from fastapi import APIRouter, Body
+from pydantic import BaseModel, Field
 
-from .. import changelog, config, db, deps, i18n, journal, tags, tpdb
+from .. import changelog, config, conns, db, deps, i18n, journal, servers, tags, tpdb
 from ..arr import NAMES, PORTS, SERVICES
 from ..catalog import _public, _read_libraries, _why
 from ..deps import _detect_other
@@ -120,20 +121,47 @@ def _test_key(make, cfg: dict) -> dict:
         return {"ok": False, "detail": _why(e)}
 
 
-def _test_arr(k: str, cfg: dict) -> dict:
+def _test_arr(k: str, cfg: dict, make=None, raw_url: str | None = None) -> dict:
+    """Test de Seerr, de la première instance de Radarr ou de Sonarr (k) ou d'une autre (make : son client)."""
     try:
-        info = (deps.make_seerr(cfg) if k == "seerr" else deps.make_arr(k, cfg)).ping()
+        if make is not None:
+            info = make().ping()
+        else:
+            info = (deps.make_seerr(cfg) if k == "seerr" else deps.make_arr(k, cfg)).ping()
         return {"ok": True, "detail": f"{info['name']} {info['version']}".strip()}
     except (ValueError, httpx.HTTPError) as e:
         detail = _why(e)
         try:
-            url = httpx.URL(cfg.get(f"{k}_url") or "")
+            url = httpx.URL(raw_url if raw_url is not None else cfg.get(f"{k}_url") or "")
         except httpx.InvalidURL:
             url = None
         # Adresse sans port qui ne répond pas : souvent le port oublié (http://192.168.1.10 au lieu de :7878)
         if isinstance(e, httpx.ConnectError | httpx.TimeoutException) and url is not None and url.host and url.port is None:
             detail = tr("{why} : port oublié ? ({name} : {port} par défaut)", why=detail, name=NAMES[k], port=PORTS[k])
         return {"ok": False, "detail": detail}
+
+
+def _test_server(kind: str, url: str, key: str) -> dict:
+    """Test d'un serveur ajouté (ou à ajouter) : il répond, et c'est bien le type choisi."""
+    if not (url and key):
+        return {"ok": False, "detail": tr("adresse et clé à renseigner")}
+    name = config.SERVERS[kind][0]
+    try:
+        srv = deps.new_server(kind, url, key)
+        found = srv.detect() or _detect_other({"emby_url": url}, srv)
+        if found and found != kind:
+            raise UserError(tr("Ce serveur est un {found}, pas un {name}", found=config.SERVERS[found][0], name=name))
+        info = srv.ping()
+        return {"ok": True, "detail": f"{info.get('ServerName', name)} {info.get('Version', '')}".strip()}
+    except (ValueError, httpx.HTTPError) as e:
+        return {"ok": False, "detail": _why(e)}
+
+
+def _test_instance(i: dict) -> dict:
+    """Test d'une instance de Radarr ou de Sonarr, avec son adresse et sa clé (peut-être pas encore enregistrées)."""
+    if not (i.get("url") and i.get("key")):
+        return {"ok": False, "detail": tr("adresse et clé à renseigner")}
+    return _test_arr(i["kind"], {}, lambda: deps.new_arr(i["kind"], i["url"], i["key"], i.get("name") or ""), i["url"])
 
 
 @router.post("/api/settings/test")
@@ -167,6 +195,13 @@ def test_settings(part: str = "", kind: str = "", typed: dict | None = Body(None
                     out[k] = {"ok": False, "detail": tr("adresse et clé à renseigner")}
                 continue  # service non renseigné : rien à tester
             out[k] = _test_arr(k, cfg)
+    if part in ("", "arr"):  # instances ajoutées (« Sonarr 4K »…)
+        for i in conns.listed(cfg):
+            if not i["primary"]:
+                out[i["id"]] = _test_instance(i)
+    if part in ("", "servers"):  # serveurs multimédia ajoutés
+        for i in servers.extras():
+            out[i["id"]] = _test_server(i["kind"], i["url"], i["key"])
     if part == "":
         root = Path(cfg["import_dir"])
         out["import"] = {"ok": root.is_dir(), "detail": tr("{n} affiche(s) indexée(s)", n=len(INDEX.local))
@@ -174,7 +209,7 @@ def test_settings(part: str = "", kind: str = "", typed: dict | None = Body(None
     last = db.meta_get("conn_tests") or {}
     now = time.time()
     for k, v in out.items():
-        if k in CONN:
+        if k in CONN or conns.kind_of(k) or servers.is_extra(k):
             last[k] = {**v, "at": now}
     db.meta_set("conn_tests", last)
     return out
@@ -201,19 +236,130 @@ def connections():
         "tpdb": {"set": True, "enabled": bool(cfg["tpdb_enabled"]), "cookie": bool(cfg["tpdb_cookie"]),
                  "paused": tpdb.PAUSE["until"] if tpdb.PAUSE["until"] > time.time() else None},
     }
-    for k, name in SERVICES.items():
-        ok = k in counts and not err.startswith(name) and f"; {name}" not in err
-        out[k] = {"set": bool(cfg[k + "_url"] and cfg[k + "_key"]), "url": cfg[k + "_url"],
-                  "read": sync.get("at") if ok else None, "count": counts.get(k, 0)}
+    # Instances de Radarr et de Sonarr, dans l'ordre (la première de chaque service, puis les ajoutées) ; jamais la clé
+    out["arr"] = []
+    for i in conns.listed(cfg):
+        name = i["name"]
+        ok = i["id"] in counts and not err.startswith(name + " :") and f"; {name} :" not in err
+        out["arr"].append({"id": i["id"], "kind": i["kind"], "name": name, "primary": i["primary"],
+                           "set": bool(i["url"] and i["key"]), "url": i["url"],
+                           "read": sync.get("at") if ok else None, "count": counts.get(i["id"], 0), "last": last.get(i["id"])})
+    # Serveurs multimédia ajoutés (le principal est « emby ») ; jamais la clé
+    scans = db.meta_get("server_scans") or {}
+    out["servers"] = []
+    for i in servers.extras():
+        sc = scans.get(i["id"]) or {}
+        out["servers"].append({"id": i["id"], "kind": i["kind"], "name": i["name"], "set": bool(i["url"] and i["key"]),
+                               "url": i["url"], "read": sc.get("at") if sc.get("at") and not sc.get("error") else None,
+                               "count": sc.get("count") or 0, "error": sc.get("error"), "last": last.get(i["id"])})
     out["seerr"] = {"set": bool(cfg["seerr_url"] and cfg["seerr_key"]), "url": cfg["seerr_url"]}
     for k in CONN:
-        out[k]["last"] = last.get(k)
+        if k in out:
+            out[k]["last"] = last.get(k)
     return out
+
+
+class ConnIn(BaseModel):
+    kind: str = Field("", max_length=10)
+    name: str | None = Field(None, max_length=conns.NAME_MAX)
+    url: str | None = Field(None, max_length=500)
+    key: str | None = Field(None, max_length=500)
+
+
+def _conn_event(state: str, i: dict) -> None:
+    journal.log("settings", "connection", {"service": i["kind"], "name": i["name"], "state": state,
+                                           "url": journal._host(i.get("url"))})
+
+
+@router.post("/api/connections")
+def conn_add(body: ConnIn):
+    """« Ajouter un service » : une instance de Radarr ou de Sonarr (la première, ou une de plus), ou un serveur
+    multimédia (le principal s'il n'y en a pas, sinon un de plus : ses titres sont lus au prochain scan)."""
+    if body.kind in config.SERVERS:
+        sid = servers.add(body.kind, body.name or "", body.url or "", body.key or "")
+        _conn_event("added", servers.get(sid))
+        return {"id": sid, **connections()}
+    iid = conns.add(body.kind, body.name or "", body.url or "", body.key or "")
+    _conn_event("added", conns.get(iid))
+    tags.start()  # titres et tags de la nouvelle instance relus tout de suite
+    return {"id": iid, **connections()}
+
+
+@router.put("/api/connections/{iid}")
+def conn_update(iid: str, body: ConnIn):
+    """Modifie une instance : nom, adresse, clé (vide : gardée)."""
+    if servers.is_extra(iid):
+        before = servers.get(iid)
+        after = servers.update(iid, body.name, body.url, body.key)
+        if before and any(before.get(k) != after.get(k) for k in ("name", "url", "key")):
+            _conn_event("changed", after)
+        if before and (before.get("url") != after["url"] or before.get("key") != after["key"]):
+            last = db.meta_get("conn_tests") or {}
+            last.pop(iid, None)
+            db.meta_set("conn_tests", last)
+        return connections()
+    if not conns.kind_of(iid):
+        raise UserError(tr("Connexion introuvable"))
+    before = conns.get(iid)
+    after = conns.update(iid, body.name, body.url, body.key)
+    if any(before.get(k) != after.get(k) for k in ("name", "url", "key")):
+        _conn_event("changed", after)
+    if before.get("url") != after["url"] or before.get("key") != after["key"]:
+        last = db.meta_get("conn_tests") or {}
+        last.pop(iid, None)
+        db.meta_set("conn_tests", last)
+        tags.start()
+    return connections()
+
+
+@router.post("/api/connections/test")
+def conn_test(body: ConnIn, iid: str = ""):
+    """Teste une instance avec les valeurs tapées (une clé vide : l'enregistrée) ; gardé si elle existe déjà."""
+    if body.kind in config.SERVERS or servers.is_extra(iid):
+        cur = servers.get(iid) if servers.is_extra(iid) else None
+        kind = cur["kind"] if cur else body.kind
+        url = config.arr_url(body.url) if body.url else (cur or {}).get("url") or ""
+        r = _test_server(kind, url, (body.key or "").strip() or (cur or {}).get("key") or "")
+        if cur:
+            last = db.meta_get("conn_tests") or {}
+            last[iid] = {**r, "at": time.time()}
+            db.meta_set("conn_tests", last)
+        return r
+    cur = conns.get(iid) if iid and conns.kind_of(iid) else None
+    kind = cur["kind"] if cur else body.kind
+    if kind not in SERVICES:
+        raise UserError(tr("Service inconnu"))
+    i = {"kind": kind, "name": body.name or (cur or {}).get("name") or "",
+         "url": config.arr_url(body.url) if body.url else (cur or {}).get("url") or "",
+         "key": (body.key or "").strip() or (cur or {}).get("key") or ""}
+    r = _test_arr(kind, {}, lambda: deps.new_arr(kind, i["url"], i["key"], i["name"]), i["url"]) if i["url"] and i["key"] \
+        else {"ok": False, "detail": tr("adresse et clé à renseigner")}
+    if cur and (cur["url"] or cur["key"]):
+        last = db.meta_get("conn_tests") or {}
+        last[iid] = {**r, "at": time.time()}
+        db.meta_set("conn_tests", last)
+    return r
 
 
 @router.post("/api/connections/{svc}/forget")
 def forget(svc: str):
-    """« Déconnecter » : adresse et clé effacées (le serveur multimédia, lui, ne se déconnecte pas)."""
+    """« Déconnecter » : adresse et clé effacées (le serveur multimédia principal, lui, ne se déconnecte pas)."""
+    if servers.is_extra(svc):  # un serveur ajouté : supprimé, avec les titres que lui seul donnait
+        gone = servers.remove(svc)
+        _conn_event("removed", gone)
+        last = db.meta_get("conn_tests") or {}
+        last.pop(svc, None)
+        db.meta_set("conn_tests", last)
+        return _public()
+    if conns.kind_of(svc):  # une instance de Radarr ou de Sonarr : supprimée
+        gone = conns.remove(svc)
+        _conn_event("removed", gone)
+        last = db.meta_get("conn_tests") or {}
+        last.pop(svc, None)
+        db.meta_set("conn_tests", last)
+        db.arr_clear(svc)  # ses titres et tags retirés tout de suite
+        tags.start()
+        return _public()
     if svc not in FORGET:
         raise UserError(tr("Ce service ne se déconnecte pas"))
     before = config.load()

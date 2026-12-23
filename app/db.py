@@ -50,6 +50,8 @@ def init() -> None:
             CREATE TABLE IF NOT EXISTS arr_media(
               service TEXT, arr_id INTEGER, tmdb INTEGER, tvdb INTEGER, title TEXT, year INTEGER, tags TEXT,
               size INTEGER, path TEXT, slug TEXT, PRIMARY KEY(service, arr_id));
+            CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY, kind TEXT, name TEXT, url TEXT, key TEXT, pos REAL);
+            CREATE TABLE IF NOT EXISTS server_items(item_id TEXT, server TEXT, rid TEXT, PRIMARY KEY(item_id, server));
             CREATE TABLE IF NOT EXISTS streaming_cache(key TEXT PRIMARY KEY, ts REAL, offers TEXT);
             CREATE TABLE IF NOT EXISTS media_files(path TEXT PRIMARY KEY, item_id TEXT, size INTEGER, mtime REAL, tech TEXT);
             CREATE INDEX IF NOT EXISTS media_files_item ON media_files(item_id);
@@ -461,6 +463,56 @@ def arr_media() -> list[dict]:
     for r in rows:
         r["tags"] = json.loads(r["tags"] or "[]")
     return rows
+
+
+# --- Connexions ajoutées (Réglages › Connexions, « Ajouter un service ») : 2ᵉ Radarr, 2ᵉ Sonarr… (conns.py) -------
+def conns() -> list[dict]:
+    with conn() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM connections ORDER BY pos, id")]
+
+
+def conn_put(row: dict) -> None:
+    with conn() as c:
+        c.execute("INSERT OR REPLACE INTO connections VALUES(?,?,?,?,?,?)",
+                  (row["id"], row["kind"], row["name"], row["url"], row["key"], row.get("pos") or time.time()))
+
+
+def conn_delete(cid: str) -> None:
+    with conn() as c:
+        c.execute("DELETE FROM connections WHERE id=?", (cid,))
+
+
+# --- Serveurs multimédia ajoutés (servers.py) : un titre connu aussi d'un autre serveur, et son identifiant là-bas ---
+def mirrors(item_id: str) -> list[dict]:
+    with conn() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT s.server, s.rid FROM server_items s JOIN connections k ON k.id = s.server "
+            "WHERE s.item_id=? ORDER BY k.pos, k.id", (item_id,))]
+
+
+def mirrors_all() -> dict[str, list[dict]]:
+    """Rapprochements de tous les titres : {titre: [{server, rid}]}, dans l'ordre des serveurs."""
+    out: dict[str, list[dict]] = {}
+    with conn() as c:
+        for r in c.execute("SELECT s.item_id, s.server, s.rid FROM server_items s JOIN connections k ON k.id = s.server "
+                           "ORDER BY k.pos, k.id"):
+            out.setdefault(r[0], []).append({"server": r[1], "rid": r[2]})
+    return out
+
+
+def mirrors_set(server: str, pairs: list[tuple[str, str]]) -> None:
+    """Remplace les rapprochements d'un serveur par ceux du scan : [(titre, identifiant sur ce serveur)]."""
+    with conn() as c:
+        c.execute("DELETE FROM server_items WHERE server=?", (server,))
+        c.executemany("INSERT OR REPLACE INTO server_items VALUES(?,?,?)", [(i, server, r) for i, r in pairs])
+
+
+def server_forget(server: str) -> None:
+    """Serveur supprimé : ses rapprochements et les titres que lui seul donnait (« server-2_… »)."""
+    pre = server + "_"
+    with conn() as c:
+        c.execute("DELETE FROM server_items WHERE server=?", (server,))
+        c.execute("DELETE FROM items WHERE substr(id, 1, ?) = ?", (len(pre), pre))
 
 
 def arr_set_tags(service: str, changes: dict[int, list[int]]) -> None:

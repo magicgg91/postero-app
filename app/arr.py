@@ -16,14 +16,15 @@ _MEDIA = {"radarr": ("movie", "movieIds"), "sonarr": ("series", "seriesIds")}
 
 
 class Arr:
-    def __init__(self, kind: str, url: str, key: str, transport=None):
+    def __init__(self, kind: str, url: str, key: str, transport=None, name: str = ""):
         if kind not in NAMES:
             raise ValueError(kind)
+        name = name or NAMES[kind]  # nom de l'instance (« Sonarr 4K »), dans les messages
         if not url or not key:
-            raise UserError(tr("{name} n'est pas configuré", name=NAMES[kind]))
+            raise UserError(tr("{name} n'est pas configuré", name=name))
         if not url.lower().startswith(("http://", "https://")):
-            raise UserError(tr("Adresse de {name} invalide (http:// ou https://)", name=NAMES[kind]))
-        self.kind, self.name = kind, NAMES[kind]
+            raise UserError(tr("Adresse de {name} invalide (http:// ou https://)", name=name))
+        self.kind, self.name = kind, name
         self.api = "/api/v1" if kind == "seerr" else "/api/v3"
         self.url = url.rstrip("/")
         self.c = httpx.Client(headers={"X-Api-Key": key.strip()}, timeout=30, transport=transport)
@@ -63,9 +64,10 @@ class Arr:
     def ping(self) -> dict:
         """Nom et version du service (vérifie aussi que l'adresse est bien celle d'un Radarr ou d'un Sonarr)."""
         s = self._req("GET", "/system/status")
-        if not isinstance(s, dict) or self.name.lower() not in str(s.get("appName", self.name)).lower():
-            raise UserError(tr("Ce service n'est pas un {name}", name=self.name))
-        return {"name": s.get("appName") or self.name, "version": s.get("version") or ""}
+        app = NAMES[self.kind]
+        if not isinstance(s, dict) or app.lower() not in str(s.get("appName", app)).lower():
+            raise UserError(tr("Ce service n'est pas un {name}", name=app))
+        return {"name": s.get("appName") or app, "version": s.get("version") or ""}
 
     def tags(self) -> dict[int, str]:
         return {int(t["id"]): str(t["label"]) for t in self._req("GET", "/tag") or []}

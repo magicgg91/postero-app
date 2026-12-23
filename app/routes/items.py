@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from collections import Counter
 
-from .. import config, db, deps, fanart, notify, paths, similar, stats, streaming, tags, tpdb
+from .. import config, conns, db, deps, fanart, notify, paths, servers, similar, stats, streaming, tags, tpdb
 from ..badges import state as badges_state  # « badges » est aussi un paramètre de la liste
 from ..repose import state as repose_state  # « repose » aussi
 from ..catalog import (
@@ -246,7 +246,11 @@ def item_detail(item_id: str):
             raise LookupError(tr("Collection {name} : l'affiche est envoyée par l'API {de} seulement (pas de fichier), "
                                  "avec une sauvegarde de l'affiche actuelle.",
                                  name=config.server_name(cfg), de=config.server_de(cfg)))
-        t = paths.target_for(it, by_id, cfg["path_map"], cfg["movie_naming"], cfg["server_kind"])
+        home = servers.split(item_id)[0]
+        if home != servers.PRIMARY:
+            raise LookupError(tr("Titre de {name} seulement : l'affiche est envoyée par son API (pas de fichier), "
+                                 "avec une sauvegarde de l'affiche actuelle.", name=servers.name_of(home, cfg)))
+        t = paths.target_for(it, by_id, cfg["path_map"], cfg["movie_naming"], deps.item_server_kind(item_id, cfg))
         target = {"dir": str(t["dir"]), "file": t["base"] + ".jpg", "reason": t["reason"], "dir_exists": t["dir"].is_dir()}
     except ValueError as e:
         target = {"error": str(e)}
@@ -254,8 +258,16 @@ def item_detail(item_id: str):
         target = {"api_only": str(e)}
     redo = badges_state({item_id: it}, cfg).get(item_id)
     a = tags.index({item_id: it}).get(item_id)
-    arr = {**a, "name": tags.SERVICES[a["service"]],
-           "url": f"{cfg[a['service'] + '_url']}/{'movie' if a['service'] == 'radarr' else 'series'}/{a['slug']}"} if a else None
+    arr = None
+    if a:  # un lien par instance qui a le titre (« Radarr », « Radarr 4K »)
+        rows = {(m["service"], m["arr_id"]): m for m in db.arr_media()}
+        pages = []
+        for svc, aid, _t in a["all"]:
+            inst, m = conns.get(svc, cfg), rows.get((svc, aid))
+            if inst and m and inst["url"]:
+                pages.append({"name": inst["name"],
+                              "url": f"{inst['url']}/{'movie' if inst['kind'] == 'radarr' else 'series'}/{m['slug']}"})
+        arr = {**a, "name": pages[0]["name"] if pages else "", "url": pages[0]["url"] if pages else "", "pages": pages}
     return {**it, "arr": arr, "display": _display(it), "status": s, "redhead": matches, "target": target,
             "applied_count": len(db.active_history(item_id)), "badges_redo": redo,
             "repose": repose_state({item_id: it}).get(item_id), "links": _links(it, cfg),
@@ -281,16 +293,32 @@ def _server_id(cfg: dict) -> str | None:
     return sid
 
 
+def _server_link(inst: dict, sid: str | None, rid: str) -> dict | None:
+    base, kind = (inst.get("url") or "").rstrip("/"), inst["kind"]
+    if not (base and sid):
+        return None
+    iid = urllib.parse.quote(str(rid), safe="")
+    return {"name": inst["name"], "url": (
+        f"{base}/web/index.html#!/server/{sid}/details?key=%2Flibrary%2Fmetadata%2F{iid}" if kind == "plex"
+        else f"{base}/web/#/details?id={iid}&serverId={sid}" if kind == "jellyfin"
+        else f"{base}/web/index.html#!/item?id={iid}&serverId={sid}")}
+
+
 def _links(it: dict, cfg: dict) -> dict:
-    """Liens de la fiche vers le titre dans le serveur multimédia et dans Seerr."""
+    """Liens de la fiche vers le titre dans chaque serveur multimédia qui l'a, et dans Seerr."""
     out = {}
-    base, sid, kind = (cfg.get("emby_url") or "").rstrip("/"), _server_id(cfg), config.server_kind(cfg.get("server_kind"))
-    if base and sid:
-        iid = urllib.parse.quote(str(it["id"]), safe="")
-        out["server"] = {"name": config.server_name(cfg), "url": (
-            f"{base}/web/index.html#!/server/{sid}/details?key=%2Flibrary%2Fmetadata%2F{iid}" if kind == "plex"
-            else f"{base}/web/#/details?id={iid}&serverId={sid}" if kind == "jellyfin"
-            else f"{base}/web/index.html#!/item?id={iid}&serverId={sid}")}
+    home, rid = servers.split(it["id"])
+    ids = db.meta_get("server_ids") or {}
+    places = [(home, rid)] + [(m["server"], m["rid"]) for m in db.mirrors(it["id"])]
+    links = []
+    for sid, r in places:
+        inst = servers.get(sid, cfg)
+        if inst:
+            link = _server_link(inst, _server_id(cfg) if sid == servers.PRIMARY else ids.get(sid), r)
+            if link:
+                links.append(link)
+    if links:
+        out["server"], out["servers"] = links[0], links
     seerr, tmdb = (cfg.get("seerr_url") or "").rstrip("/"), it.get("tmdb")
     if seerr and cfg.get("seerr_key") and str(tmdb or "").isdigit() and it["type"] in ("Movie", "Series"):
         out["seerr"] = f"{seerr}/{'movie' if it['type'] == 'Movie' else 'tv'}/{int(tmdb)}"
@@ -528,8 +556,9 @@ def tmdb_set(item_id: str, body: TmdbMatchIn):
 @router.get("/api/emby-image/{item_id}")
 def emby_image(item_id: str, w: int = 200):
     try:
-        data, ctype = deps.make_emby().get_image(item_id, "Primary", max(50, min(w, 1000)))
-    except (ValueError, httpx.HTTPError):
+        srv, rid = deps.server_for(item_id)
+        data, ctype = srv.get_image(rid, "Primary", max(50, min(w, 1000)))
+    except (ValueError, httpx.HTTPError, UserError):
         raise HTTPException(404, tr("Pas d'image")) from None
     return Response(data, media_type=ctype, headers={"Cache-Control": "max-age=60"})
 
