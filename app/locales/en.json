@@ -339,7 +339,6 @@
   "Affiches": "Posters",
   "Changer l'affiche": "Change the poster",
   "Collections": "Collections",
-  "Fermer le menu": "Close the menu",
   "Fichier": "File",
   "Films": "Movies",
   "Historique": "History",
@@ -516,7 +515,13 @@
   "Indexeur": "Indexer",
   "Sortie": "Release",
   "Recommandations": "Recommendations",
-  "Médias": "Media"
+  "Médias": "Media",
+  "Dans la barre (5 au plus)": "In the bar (5 at most)",
+  "Dans « Plus »": "In “More”",
+  "Modifier la barre": "Edit the bar",
+  "Navigation": "Navigation",
+  "Plus": "More",
+  "Revenir au défaut": "Reset to default"
  },
  "same": [
   "1500 px",
@@ -2253,7 +2258,14 @@
   "{n} titre sans fiche technique": "{n} title without technical details",
   "{n} titres sans fiche technique": "{n} titles without technical details",
   "Recherche manuelle": "Manual search",
-  "Manuelle": "Manual"
+  "Manuelle": "Manual",
+  "Barre du bas": "Bottom bar",
+  "Descendre": "Move down",
+  "Monter": "Move up",
+  "Plus": "More",
+  "Rechercher": "Search",
+  "Recos": "Recs",
+  "Suivi": "Monitor"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

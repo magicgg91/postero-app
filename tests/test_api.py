@@ -2196,6 +2196,19 @@ def test_home_tiles_and_history_of_one_title(env):
     assert client.get("/api/home").json()["layout"] == got
 
 
+def test_home_tabbar(env):
+    """Barre du bas : pages connues, sans doublon, 5 au plus, dans l'ordre ; défaut rendu par l'oubli du choix."""
+    client, *_ = env
+    assert client.get("/api/home").json()["tabbar"] is None
+    r = client.put("/api/home/tabbar", json={"pages": ["reco", "home", "nope", "reco", "lib", "stats", "history", "health", "posters"]})
+    assert r.status_code == 200 and r.json()["tabbar"] == ["reco", "home", "lib", "stats", "history"]
+    assert client.get("/api/home").json()["tabbar"] == ["reco", "home", "lib", "stats", "history"]
+    assert client.put("/api/home/tabbar", json={"pages": []}).json()["tabbar"] == []
+    assert client.put("/api/home/tabbar", json={"pages": ["x"] * 20}).status_code == 422
+    assert client.delete("/api/home/tabbar").json() == {"tabbar": None}
+    assert client.get("/api/home").json()["tabbar"] is None
+
+
 def _fake_arr():
     """Faux Radarr et Sonarr (API v3) et faux TMDB (offres de streaming), avec leur état modifiable."""
     st = {
@@ -2526,6 +2539,7 @@ def test_analyse_valeurs_lisibles():
     from app import analysis as a
     assert [a.resolution(*r) for r in ((3840, 1600), (2100, 2100), (1920, 800), (1280, 1024), (1280, 536), (720, 576))] == \
         ["4K", "1080p", "1080p", "720p", "720p", "SD"]
+    assert [a.resolution(*r) for r in ((1800, 1080), (1440, 1080), (1920, 768), (960, 720))] == ["1080p", "1080p", "1080p", "720p"]
     assert (a.langs_simple(["fre"]), a.langs_simple(["fra", "eng"]), a.langs_simple(["eng"]), a.langs_simple(["und"])) == \
         ("VF", "MULTI", "VO", None)
     t = a.from_ffprobe({"streams": [

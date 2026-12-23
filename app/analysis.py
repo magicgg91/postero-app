@@ -29,7 +29,7 @@ VIDEO_EXT = {".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".ts", ".m2ts", ".m
 PROBE_TIMEOUT = 60
 WORKERS = 2
 LOCK = threading.Lock()
-TECH_V = 2  # version des fiches : 2 ajoute canaux audio, Atmos et HDR10+ (les fiches plus anciennes sont relues une fois)
+TECH_V = 3  # version des fiches : 2 ajoute canaux audio, Atmos et HDR10+ ; 3 corrige la résolution (1800 × 1080) ; les fiches plus anciennes sont relues une fois
 STATE: dict = {"running": False, "phase": "", "done": 0, "total": 0}  # phase : list (titres parcourus), probe (fichiers lus)
 
 # --- valeurs lisibles (règles de MyMediaLibrary) -------------------------------------------------------------------
@@ -50,9 +50,11 @@ def resolution(width, height) -> str | None:
     long, short = max(w, h), min(w, h)
     if short >= 2160 or (long >= 3800 and short >= 1500):
         return "4K"
-    if long >= 1880 and short >= 800:
+    # Films recadrés (1920 × 768) et images plus étroites (1800 × 1080, 1440 × 1080) : retour du 23 décembre 2026,
+    # un 1800 × 1080 tombait en 720p.
+    if (long >= 1880 and short >= 700) or (long >= 1400 and short >= 1000):
         return "1080p"
-    if long >= 1240 and short >= 520:
+    if (long >= 1240 and short >= 520) or (long >= 900 and short >= 700):
         return "720p"
     return "SD"
 
