@@ -2539,6 +2539,7 @@ def test_analyse_valeurs_lisibles():
     from app import analysis as a
     assert [a.resolution(*r) for r in ((3840, 1600), (2100, 2100), (1920, 800), (1280, 1024), (1280, 536), (720, 576))] == \
         ["4K", "1080p", "1080p", "720p", "720p", "SD"]
+    assert [a.resolution(*r) for r in ((1800, 1080), (1440, 1080), (1920, 768), (960, 720))] == ["1080p", "1080p", "1080p", "720p"]
     assert (a.langs_simple(["fre"]), a.langs_simple(["fra", "eng"]), a.langs_simple(["eng"]), a.langs_simple(["und"])) == \
         ("VF", "MULTI", "VO", None)
     t = a.from_ffprobe({"streams": [

@@ -61,11 +61,19 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await audit(page, `${tag}, accueil`);
     const menu = async (sel) => {  // téléphone : la barre du bas, sinon la feuille « Plus »
       if (dev === "ordinateur") return visible(page, sel).click();
+      // La barre peut changer pendant le chargement (Activité ou Rechercher paraissent) : choix et clic d'un seul coup.
       const key = sel.match(/=(\w+)/)[1];
-      if (await page.locator(`#tabbar [data-key=${key}]`).count()) return page.click(`#tabbar [data-key=${key}]`);
-      await page.click("#tb-more-open");
-      await page.waitForSelector("#tb-more[open]");
-      await page.click(`#tb-grid [data-key=${key}]`);
+      await page.waitForSelector(`#nav ${sel}:not([hidden])`, { state: "attached" });
+      const where = await page.evaluate((k) => {
+        const b = document.querySelector(`#tabbar [data-key=${k}]`);
+        if (b) { b.click(); return "bar"; }
+        document.querySelector("#tb-more-open").click();
+        return "more";
+      }, key);
+      if (where === "more") {
+        await page.waitForSelector(`#tb-more[open] #tb-grid [data-key=${key}]`);
+        await page.evaluate((k) => document.querySelector(`#tb-grid [data-key=${k}]`).click(), key);
+      }
     };
     if (dev !== "ordinateur") {  // barre du bas : « Plus », puis « Modifier la barre »
       await audit(page, `${tag}, barre du bas`);
