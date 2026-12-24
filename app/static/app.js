@@ -7917,6 +7917,12 @@ const ARR_LANG = { French: "fr", English: "en", German: "de", Spanish: "es", Ita
   Korean: "ko", Chinese: "zh", Russian: "ru", Polish: "pl", Swedish: "sv", Danish: "da", Norwegian: "no", Finnish: "fi", Turkish: "tr",
   Czech: "cs", Hungarian: "hu" };
 const REL_SORT = [["profile", "Selon le profil"], ["size", "Taille"], ["seeders", "Sources"], ["age", "Plus récentes"], ["score", "Score"], ["quality", "Qualité"], ["indexer", "Indexeur"]];
+// Résolution d'une sortie : celle de sa qualité (« WEBDL-1080p »), sinon celle de son nom ; « ? » si aucune (BR-DISK…).
+const relRes = (/** @type {{quality: string, title: string}} */ x) => {
+  const m = /(\d{3,4})p\b/i.exec(x.quality || "") || /\b(2160|1080|720|576|480)[pi]\b/i.exec(x.title || "");
+  return m ? `${m[1]}p` : /\b(4k|uhd)\b/i.test(x.title || "") ? "2160p" : "?";
+};
+const relResN = (/** @type {string} */ v) => parseInt(v, 10) || 0;
 // Fenêtre « Sorties » (recherche manuelle). Retour du 23 décembre 2026 : plus large, boutons Saison 1, Saison 2…,
 // filtres (acceptées, saison entière ou épisodes, qualité, langue, indexeur) et colonnes triables.
 /** @param {{season?: number|null, episode?: number|null}} [scope] */
@@ -7966,7 +7972,7 @@ async function acReleases(iid, aid, d, scope = {}) {
       $("#ac-dlg-body").replaceChildren(seasons, el("p", { class: "muted rel-empty" }, L("Recherche auprès des indexeurs… (jusqu'à une minute)")));
       return;
     }
-    const base = r.items.filter((x) => (!st.q || x.quality === st.q) && (!st.lang || x.languages.includes(st.lang)) && (!st.ix || x.indexer === st.ix)
+    const base = r.items.filter((x) => (!st.q || relRes(x) === st.q) && (!st.lang || x.languages.includes(st.lang)) && (!st.ix || x.indexer === st.ix)
       && (!st.pack || (st.pack === "pack") === isPack(x)));
     const rej = base.filter((x) => x.rejected).length;
     let items = base.filter((x) => st.show === "all" || (st.show === "ok") !== x.rejected);
@@ -7981,7 +7987,9 @@ async function acReleases(iid, aid, d, scope = {}) {
         packs && packs < r.items.length ? chip(L("Saison entière"), st.pack === "pack", () => { st.pack = st.pack === "pack" ? "" : "pack"; }, packs) : "",
         packs && packs < r.items.length ? chip(L("Épisodes"), st.pack === "ep", () => { st.pack = st.pack === "ep" ? "" : "ep"; }, r.items.length - packs) : ""),
       el("span", { class: "sp" }),
-      pickSel(L("Qualité"), L("Qualité"), st.q, uniq((x) => [x.quality]).map((v) => [v, v]), (v) => { st.q = v; }),
+      // Résolution plutôt que qualité (retour du 24 décembre 2026 : « plus facile à utiliser ») : 2160p, 1080p…
+      pickSel(L("Résolution"), L("Résolution"), st.q, [...new Set(r.items.map(relRes))].sort((a, b) => relResN(b) - relResN(a))
+        .map((v) => [v, v === "?" ? L("Autre") : v]), (v) => { st.q = v; }),
       pickSel(L("Langue"), L("Langue"), st.lang, uniq((x) => x.languages).map((v) => [v, lname(v)]), (v) => { st.lang = v; }),
       pickSel(L("Indexeur"), L("Indexeur"), st.ix, uniq((x) => [x.indexer]).map((v) => [v, v]), (v) => { st.ix = v; }),
       el("select", { class: "rel-sort", "aria-label": L("Trier"), onchange: (e) => { st.sort = e.target.value; st.desc = !["quality", "indexer"].includes(st.sort); draw(); } },

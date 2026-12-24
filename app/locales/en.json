@@ -2264,7 +2264,8 @@
   "{n} titre analysé": "{n} title analysed",
   "{n} titres analysés": "{n} titles analysed",
   "{n} titre de la Médiathèque": "{n} Library title",
-  "{n} titres de la Médiathèque": "{n} Library titles"
+  "{n} titres de la Médiathèque": "{n} Library titles",
+  "Autre": "Other"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
