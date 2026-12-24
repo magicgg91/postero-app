@@ -878,12 +878,6 @@ label.inline { display:flex; gap:6px; align-items:center; }
   #slot-opts .list-opts { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
   #slot-opts label { display:block; min-width:0; font-size:0; }
   #slot-opts select { width:100%; height:44px; padding:0 4px 0 10px; font-size:16px; background:var(--bg); text-overflow:ellipsis; }
-  /* Emby : une ligne, le dernier scan et le bouton. */
-  #filters .g-scan h2 { display:none; }
-  #slot-scan { display:flex; align-items:center; gap:12px; padding:10px 10px 10px 14px; border:1px solid var(--line); border-radius:12px; background:var(--bg); }
-  .sr-tx { flex:1; min-width:0; display:grid; gap:2px; } .sr-tx b { font-size:15px; font-weight:600; } .sr-tx small { color:var(--muted); font-size:13px; }
-  #slot-scan #scan { flex:none; height:38px; padding:0 14px; background:var(--card2); color:var(--text); border-color:var(--line); font-weight:600; font-size:15px; }
-  #slot-scan #scan .opt { display:none; }
   .sheet-foot { display:block; position:sticky; bottom:0; padding:14px 0 calc(14px + env(safe-area-inset-bottom)); background:linear-gradient(#0000, var(--card) 30%); margin-top:8px; }
   .sheet-foot button { width:100%; height:48px; border-radius:12px; font-size:16px; }
   /* Fiche : le choix de l'affiche se replie à la main en une ligne (vignette choisie, source, « Changer »). */
@@ -2702,3 +2696,18 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
   #tab-history .jg-head { display:flex; align-items:center; gap:8px; }
 }
 @media (max-width:600px) { .ac-sum { gap:0 6px; font-size:12.5px; } }
+@media (hover:none) and (pointer:coarse) { input, select, textarea { font-size:16px !important; } }  /* pas de zoom à la saisie sur iPhone */
+@media (max-width:759px) {  /* fiche (retour du 24 décembre 2026) : « Changer l'affiche » sous le titre ; Relire et Copier à droite de l'ID */
+  .mf-id #mf-edit { display:inline-flex; align-items:center; gap:8px; height:36px; padding:0 14px; margin-top:10px; border-radius:10px; font-weight:600; font-size:14.5px; }
+  .mf-id #mf-edit svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .mf-pathbar .mf-ids { order:4; flex:1 1 auto; }
+  .mf-pathbar .mf-copy { order:5; margin-left:0; }
+  #mf-reread:not([hidden]) { margin-left:auto; }
+  #mf-reread[hidden] + #mf-copy { margin-left:auto; }
+}
+@media (max-width:999px) {  /* Médiathèque : « Scanner » en icône au bout de la ligne des outils (retour du 24 décembre 2026) */
+  .tools > #scan { margin-left:auto; width:44px; height:44px; padding:0; display:grid; place-items:center; font-size:0; border-radius:12px;
+    background:none; color:var(--text); border:1px solid transparent; }
+  .tools > #scan svg { display:block; width:21px; height:21px; }
+  .tools > #scan:disabled svg { animation:spin 1s linear infinite; }
+}

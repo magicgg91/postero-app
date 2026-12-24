@@ -1715,8 +1715,6 @@
   "Demandes": "Requests",
   "Demandes, dispo en streaming après TMDB": "Requests, streaming availability after TMDB",
   "Derniers événements": "Latest events",
-  "Diagnostic": "Diagnosis",
-  "Diagnostic : {0}": "Diagnosis: {0}",
   "Disques": "Disks",
   "Envoyé au téléchargement : {0}": "Sent to download: {0}",
   "Fermer": "Close",
@@ -2264,7 +2262,9 @@
   "Poser un tag : sélection de la Médiathèque ou fiche d'un titre.": "To add a tag: Library selection or a title's page.",
   "posé et retiré par le scan.": "added and removed by the scan.",
   "{n} filtre": "{n} filter",
-  "{n} filtres": "{n} filters"
+  "{n} filtres": "{n} filters",
+  "Vérification : {0}": "Check: {0}",
+  "Vérifier": "Check"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

@@ -1048,6 +1048,11 @@ function showRoute() {
 window.matchMedia("(max-width: 600px)").addEventListener("change", () => guard(loadItems)());
 // Échap (retour du 24 décembre 2026) : ferme la fenêtre du dessus, et elle seule, même là où le navigateur ne le fait pas.
 // Les fenêtres s'empilent dans l'ordre d'ouverture ; « cancel » garde la fermeture propre à chacune (fiche, sauvegarde…).
+// iPhone : ni zoom au pincement ni au double toucher (demandes du 24 décembre 2026 ; le double toucher : touch-action
+// dans la feuille de style). Les champs passent en 16 px sur écran tactile : sinon l'iPhone zoome à la saisie et on
+// ne pourrait plus revenir en arrière.
+for (const t of ["gesturestart", "gesturechange"]) document.addEventListener(t, (e) => e.preventDefault(), { passive: false });
+document.addEventListener("touchmove", (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 // Feuille « Filtres » du téléphone : Activité y range ses filtres à chaque dessin ; le Journal y prête ses listes, rendues
 // à la fermeture.
 const phone = matchMedia("(max-width:600px)");
@@ -1136,7 +1141,7 @@ function ago(t) {
 function showScanAgo() {
   $("#scan-ago").textContent = lastScan ? ago(lastScan) : L("jamais scanné");
   $("#scan-ago").title = lastScan ? L("Dernier scan : ") + new Date(lastScan * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" }) : "";
-  $("#scan-when").textContent = lastScan ? L("Dernier scan ") + ago(lastScan) : L("Jamais scanné");
+  $("#scan").title = matchMedia("(max-width:999px)").matches ? (lastScan ? L("Dernier scan ") + ago(lastScan) : L("Jamais scanné")) : "";
 }
 setInterval(() => { if (!$("#tab-items").hidden) showScanAgo(); }, 60000);
 
@@ -3732,7 +3737,7 @@ function placeListControls() {
     $(".sheet-more").before($("#fbar"));
     $(".list-opts").prepend(sortLabel);
     $("#slot-opts").append($(".list-opts"));
-    $("#slot-scan").append($("#scan"));
+    $("#f-type").before($("#scan"));  // une action, pas un filtre (retour du 24 décembre 2026) : en icône au bout de la ligne
     closeViewPop(false);
     limitLabels();
   } else {
@@ -3748,7 +3753,7 @@ function placeListControls() {
   }
 }
 $("#slot-badges").append(badgePick());
-small.addEventListener("change", () => { placeListControls(); if (!$("#tab-items").hidden) guard(loadItems)(); });  // pages : en ligne ou en bas
+small.addEventListener("change", () => { placeListControls(); showScanAgo(); if (!$("#tab-items").hidden) guard(loadItems)(); });  // pages : en ligne ou en bas
 placeListControls();
 
 function renderQuick(total, pages) {
@@ -5157,6 +5162,12 @@ function mfFiles(d) {
 }
 // « Relire » (retour du 23 décembre 2026) : relit les fichiers de ce seul titre, après un remplacement ou pour vérifier
 // une valeur, sans attendre l'analyse de toute la médiathèque.
+// Téléphone (retour du 24 décembre 2026) : « Changer l'affiche » sous le titre, à côté de l'affiche, plutôt qu'une
+// rangée entière pour un seul bouton.
+const mfNarrow = matchMedia("(max-width:759px)");
+const mfEditPlace = () => { const b = $("#mf-edit"); if (mfNarrow.matches) $(".mf-id").append(b); else $(".mf-actions").prepend(b); };
+mfNarrow.addEventListener("change", mfEditPlace);
+mfEditPlace();
 $("#mf-reread").addEventListener("click", guard(async () => {
   const b = /** @type {HTMLButtonElement} */ ($("#mf-reread"));
   b.disabled = true; b.textContent = L("Lecture…");
@@ -7760,7 +7771,7 @@ function acFiche(d) {
       toast(series ? L("Recherche lancée pour les épisodes manquants") : L("Recherche lancée"), true);
     }), { cls: "", short: L("Chercher") }),
     icAct(L("Recherche manuelle"), IC.list, guard(() => acReleases(iid, aid, d)), { cls: "", short: L("Manuelle") }),
-    icAct(L("Diagnostic"), IC.pulse, guard(() => acDiagnose(iid, aid, d.display)), { cls: "", short: L("Diagnostic") }),
+    icAct(L("Vérifier"), IC.pulse, guard(() => acDiagnose(iid, aid, d.display)), { cls: "", short: L("Vérifier") }),  // « Diagnostic » renommé (retour du 24 décembre 2026)
     icAct(L("Suivi oui / non"), IC.eye, guard(async () => {
       const r = await api(`/api/activity/diagnose?instance=${encodeURIComponent(iid)}&arr_id=${aid}`);
       await api("/api/activity/monitor", { json: { instance: iid, arr_id: aid, on: !r.monitored } });
@@ -7873,7 +7884,7 @@ async function acReleases(iid, aid, d, scope = {}) {
 acDlg.addEventListener("close", () => acDlg.classList.remove("ac-wide"));
 async function acDiagnose(iid, aid, title) {
   const r = await api(`/api/activity/diagnose?instance=${encodeURIComponent(iid)}&arr_id=${aid}`);
-  acOpen(L`Diagnostic : ${title}`, r.by, [el("ul", { class: "ac-diag" }, ...r.findings.map((f) => el("li", { class: f.level }, el("span", { class: "cx-dot " + (f.level === "ok" ? "ok" : f.level === "info" ? "info" : "ko"), "aria-hidden": "true" }), f.text))),
+  acOpen(L`Vérification : ${title}`, r.by, [el("ul", { class: "ac-diag" }, ...r.findings.map((f) => el("li", { class: f.level }, el("span", { class: "cx-dot " + (f.level === "ok" ? "ok" : f.level === "info" ? "info" : "ko"), "aria-hidden": "true" }), f.text))),
     r.history.length ? el("h3", { class: "ac-sub-h" }, L("Derniers événements")) : "",
     r.history.length ? el("ul", { class: "ac-list" }, ...r.history.map((h) => { const [t, tone] = AC_EVENT[h.event] || [h.event, "muted"];
       return el("li", {}, el("span", { class: "ac-ev " + tone }, L(t)), " ", el("span", { class: "ac-ht" }, h.release || h.title, h.reason ? el("small", { class: "muted" }, " · " + h.reason) : ""), el("small", { class: "muted ac-when" }, acAgo(h.date))); })) : ""],
