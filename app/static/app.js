@@ -1326,8 +1326,10 @@ function thumb(kind, ref, src, caption) {
 // La fiche remplace la liste sous le menu ; ?item= dans l'adresse la rouvre au rechargement
 // et le bouton Précédent du navigateur la ferme. La position dans la grille est restaurée.
 // Hauteur réelle du menu (il passe sur deux lignes sur petit écran) : l'en-tête de la fiche se colle dessous.
+// Bordure comprise (retour du 25 décembre 2026) : la marge de l'encoche (env(safe-area-inset-top)) arrive parfois
+// après le premier calcul sur iPhone ; sans elle, la barre des filtres se collait à moitié sous le menu.
 new ResizeObserver(([e]) => document.documentElement.style.setProperty("--head-h", /** @type {HTMLElement} */ (e.target).offsetHeight + "px"))
-  .observe($("header"));
+  .observe($("header"), { box: "border-box" });
 let scrollBefore = 0;
 // La fiche remplace la grille (le menu reste à côté sur ordinateur) : le focus va sur son titre à l'ouverture,
 // puis revient à la vignette (ou au bouton) d'où elle a été ouverte, sinon au début de la grille.
