@@ -228,6 +228,13 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.click("#jg-list button.jg-t");
     await page.waitForSelector("#jg-list .jg-more");
     await audit(page, `${tag}, Journal`);
+    if (dev !== "ordinateur") {  // téléphone : feuille « Filtres » du Journal (type, par, période)
+      await page.click("#jg-fb");
+      await page.waitForSelector("#fl-dlg[open] #jg-days");
+      await audit(page, `${tag}, Journal, filtres`);
+      await page.keyboard.press("Escape");
+      if (await page.locator(".jg-bar #jg-days").count() !== 1) throw new Error("listes du Journal non rendues à la fermeture des filtres");
+    }
 
     // Filtre Tag de la Médiathèque (—, avec, sans), qui remplace la page Streaming
     await page.goto(BASE + "/?status=all&notag=keep");
@@ -267,6 +274,10 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
       await page.waitForSelector("#ac-dlg[open] .ac-act-b");
       await audit(page, `${tag}, Activité, actions`);
       await page.click("#ac-dlg-close");
+      await page.click("#ac-act .ac-ovb");  // « ⋯ » : Nettoyer, Tout mettre en pause
+      await page.waitForSelector("dialog.ac-menu[open]");
+      await audit(page, `${tag}, Activité, menu ⋯`);
+      await page.keyboard.press("Escape");
     } else {
       await page.locator("#ac-view button").nth(1).click();  // vue Cartes, ordinateur seulement
       await page.waitForSelector("#ac-body .ac-q.cards");
@@ -298,11 +309,15 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await audit(page, `${tag}, Activité, Demandes`);
     // Filtres des demandes : demandé par, puis Tout effacer
     const nReq = await page.locator("#ac-body .ac-row").count();
-    await page.locator("#ac-filt .ac-fb", { hasText: "Léo" }).click();
+    // (téléphone : dans la feuille « Filtres »)
+    const fbar = dev !== "ordinateur" ? "#fl-body" : "#ac-filt";
+    if (dev !== "ordinateur") { await page.click("#ac-filt .fl-btn"); await page.waitForSelector("#fl-dlg[open]"); }
+    await page.locator(`${fbar} .ac-fb`, { hasText: "Léo" }).click();
     if (await page.locator("#ac-body .ac-row").count() !== 1) throw new Error("filtre « demandé par » sans effet");
     await audit(page, `${tag}, Activité, Demandes filtrées`);
-    await page.locator("#ac-filt .fx-reset").click();
+    await page.locator(`${fbar} .fx-reset`).click();
     if (await page.locator("#ac-body .ac-row").count() !== nReq) throw new Error("« Tout effacer » ne remet pas toutes les demandes");
+    if (dev !== "ordinateur") await page.click("#fl-x");
     // Rechercher : Titres (par Seerr), fiche de découverte, Trackers (Prowlarr)
     await page.goto(BASE + "/");
     await menu("[data-tab=search]");

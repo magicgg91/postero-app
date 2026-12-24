@@ -2,6 +2,7 @@
 
 Le nom est analysé : titre, année « (2019) », saison « Season 1 » / « S01 » / « Saison 2 » / « Specials »,
 identifiant TMDB « {tmdb-123} ». Le dossier parent sert de titre si le nom du fichier est générique."""
+import functools
 import re
 import unicodedata
 from pathlib import Path
@@ -18,6 +19,7 @@ SEASON_RE = re.compile(
 SPECIAL_RE = re.compile(r"(?i:(?<![a-z])(?:specials?|speciaux|spéciaux)(?![a-z]))")
 
 
+@functools.lru_cache(maxsize=65536)  # appelée pour chaque titre à chaque liste : le même nom revient sans cesse
 def norm(s: str) -> str:
     s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
     return re.sub(r"[^a-z0-9]+", " ", s).strip()

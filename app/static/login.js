@@ -42,3 +42,7 @@
   }
   $("#login-or").hidden = !(m.password && m.oidc);
 })();
+
+// iPhone : ni zoom au pincement ni au double toucher (demandes du 24 décembre 2026), comme dans l'application.
+for (const t of ["gesturestart", "gesturechange"]) document.addEventListener(t, (e) => e.preventDefault(), { passive: false });
+document.addEventListener("touchmove", (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });

@@ -198,7 +198,14 @@ hqIn.addEventListener("blur", () => setTimeout(() => hqSync(), 150));  // champ 
 // Téléphone et tablette : barre du bas (maquette du 23 décembre 2026, choix de Guillaume) : 5 pages choisies, puis
 // « Plus », une feuille avec les autres pages et « Modifier la barre ». Le menu, caché, reste la source : entrées
 // montrées, page en cours et nombres ; un clic sur la barre est un clic sur son entrée du menu.
-const TB = { pages: /** @type {string[] | null} */ (null), edit: false, raf: 0, went: false, sig: "" };
+const TB = { pages: /** @type {string[] | null} */ (null), edit: false, raf: 0, went: false, sig: "", home: false, svc: false };
+// Ouverture (vidéo du 24 décembre 2026) : la barre passait par trois états, celui par défaut, puis sans les services pas
+// encore connus, puis le choix de la personne. Elle garde la dernière barre montrée (stockage du navigateur) et ne
+// change qu'une fois le choix et les services connus.
+const TB_LAST = (() => { try { return /** @type {string[] | null} */ (JSON.parse(localStorage.getItem("postero.tabbar") || "null")); } catch (_) { return null; } })();
+const tbLive = () => TB.home && TB.svc;
+// Si le serveur tarde ou échoue, la barre se montre quand même au bout de 4 secondes.
+setTimeout(() => { if (!tbLive()) { TB.home = TB.svc = true; requestAnimationFrame(renderTabbar); } }, 4000);
 const TB_MAX = 5;
 const TB_DEFAULT = ["home", "lib", "posters", "activity", "search", "stats", "reco", "collections", "history", "health", "settings"];
 const TB_BADGE = new Set(["activity", "health"]);  // pastilles : ce qui demande de l'attention, pas le nombre de titres
@@ -210,6 +217,10 @@ const tbLabel = (/** @type {HTMLElement} */ b) => TB_SHORT[tbKey(b)]?.() || b.qu
 const tbShown = () => [.../** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("#nav > button[data-tab], #nav > button[data-list]"))].filter((b) => !b.hidden);
 function tbBar() {
   const shown = tbShown(), by = (/** @type {string} */ k) => shown.find((b) => tbKey(b) === k);
+  if (!tbLive()) {
+    const all = [.../** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("#nav > button[data-tab], #nav > button[data-list]"))];
+    return /** @type {HTMLElement[]} */ ((TB_LAST || []).map((k) => all.find((b) => tbKey(b) === k)).filter(Boolean));
+  }
   if (TB.pages) return /** @type {HTMLElement[]} */ (TB.pages.map(by).filter(Boolean));
   return /** @type {HTMLElement[]} */ (TB_DEFAULT.map(by).filter(Boolean)).slice(0, TB_MAX);
 }
@@ -229,6 +240,7 @@ function renderTabbar() {
     b.getAttribute("aria-current")]));
   if (sig === TB.sig) return;
   TB.sig = sig;
+  if (tbLive()) try { localStorage.setItem("postero.tabbar", JSON.stringify(bar.map(tbKey))); } catch (_) { /* stockage indisponible */ }
   if ($("#tb-more").open) renderTbMore();
   const dots = svgPath("M5 12h.01M12 12h.01M19 12h.01");
   $("#tabbar").replaceChildren(...bar.map((b) => tbItem(b, "tb-b")),
@@ -332,7 +344,7 @@ const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", 
 // Activité (reprise d'arr-mcp) : déclarée tôt, loadConn et setTab la lisent (voir la fin du fichier).
 const AC = { sub: "file", svc: /** @type {any} */ (null), cal: { view: "week", at: new Date(), day: "", hide: false }, timer: 0, q: /** @type {any} */ (null),
   kind: "all", qst: "", rby: "", rst: "", req: /** @type {any[]} */ ([]), qview: (() => { try { return localStorage.getItem("postero.acview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
-  qextra: /** @type {any[]} */ ([]), calData: /** @type {any} */ (null), missData: /** @type {any} */ (null),
+  qextra: /** @type {any[]} */ ([]), bar: /** @type {any} */ (null), calData: /** @type {any} */ (null), missData: /** @type {any} */ (null),
   miss: { when: "aired", sort: "recent", page: 1, open: new Set(), sel: new Map() } };
 const HOME = { h: /** @type {any} */ (null), edit: false, draft: /** @type {any} */ (null), reset: false,
   filters: /** @type {Record<string, {n: number, size: number}>} */ ({}), stats: /** @type {any} */ (null), addOpen: false, q: "" };
@@ -646,6 +658,10 @@ function openFx(key) {
     g.querySelector(".fx-btn").setAttribute("aria-expanded", String(on));
     g.querySelector(".fx-pop").hidden = !on;
   }
+  // Feuille (téléphone) : la partie ouverte monte en haut de la feuille, pour que ses choix ne restent pas sous le
+  // bouton du bas (comme à l'ouverture sur un filtre).
+  const g = key && document.body.classList.contains("sheet-open") && $(`#fbar .fx[data-k="${key}"]`);
+  if (g) requestAnimationFrame(() => { $("#filters").scrollTop = g.offsetTop - ($(".sheet-head")?.offsetHeight || 0) - 6; });
 }
 // Ordinateur : un clic ailleurs ou Échap ferme la liste ouverte.
 document.addEventListener("click", (e) => { if (FX.open && !small.matches && !e.target.closest?.("#fbar .fx")) openFx(""); });
@@ -803,8 +819,17 @@ function resetFilters() {
 }
 
 // Cases animées le temps du chargement (seulement si la grille est vide : sinon on garde l'ancienne page en place).
+// Vue Liste (vidéo du 24 décembre 2026) : des lignes, pas la grille, pour ne pas changer de forme une fois chargé.
 function skeletons(n) {
+  syncView();
+  if (VIEW === "table") {
+    if ($("#ltable").children.length) return;
+    $("#grid").hidden = true; $("#ltable").hidden = false;
+    $("#ltable").replaceChildren(...Array.from({ length: Math.min(n, 12) }, () => el("div", { class: "lt-skel skel", "aria-hidden": "true" })));
+    return;
+  }
   if ($("#grid").children.length && !$("#grid .empty")) return;
+  $("#ltable").hidden = true; $("#grid").hidden = false;
   $("#grid").replaceChildren(...Array.from({ length: Math.min(n, 18) }, () => el("div", { class: "tile skel", "aria-hidden": "true" })));
 }
 
@@ -938,10 +963,24 @@ function tile(it) {
   return t;
 }
 
+// Feuille des filtres ouverte (téléphone, vidéo du 24 décembre 2026) : un appui ne compte que les titres (filtres et
+// « Voir 2 351 titres ») ; la liste est refaite une fois la feuille fermée, pas à chaque appui. Seule la dernière
+// réponse compte, si plusieurs appuis se suivent.
+let itemsSeq = 0, itemsStale = false;
 async function loadItems() {
-  const p = listParams({ limit: F.n, offset: (F.page - 1) * F.n });
-  skeletons(F.n);
+  const seq = ++itemsSeq, counting = document.body.classList.contains("sheet-open");
+  const p = listParams({ limit: counting ? 0 : F.n, offset: (F.page - 1) * F.n });
+  if (!counting) skeletons(F.n);
   const d = await api("/api/items?" + p);
+  if (seq !== itemsSeq) return;
+  if (counting) {
+    itemsStale = true;
+    lastTotal = d.total;
+    renderFilters(d);
+    renderQuick(d.total, 0);
+    return;
+  }
+  itemsStale = false;
   const pages = Math.max(1, Math.ceil(d.total / F.n));
   if (F.page > pages) { F.page = pages; writeUrl(false); return loadItems(); }
   lastTotal = d.total;
@@ -1046,9 +1085,41 @@ function showRoute() {
   guard(loadItems)();
 }
 window.matchMedia("(max-width: 600px)").addEventListener("change", () => guard(loadItems)());
+// Échap (retour du 24 décembre 2026) : ferme la fenêtre du dessus, et elle seule, même là où le navigateur ne le fait pas.
+// Les fenêtres s'empilent dans l'ordre d'ouverture ; « cancel » garde la fermeture propre à chacune (fiche, sauvegarde…).
+// iPhone : ni zoom au pincement ni au double toucher (demandes du 24 décembre 2026 ; le double toucher : touch-action
+// dans la feuille de style). Les champs passent en 16 px sur écran tactile : sinon l'iPhone zoome à la saisie et on
+// ne pourrait plus revenir en arrière.
+for (const t of ["gesturestart", "gesturechange"]) document.addEventListener(t, (e) => e.preventDefault(), { passive: false });
+document.addEventListener("touchmove", (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+// Feuille « Filtres » du téléphone : Activité y range ses filtres à chaque dessin ; le Journal y prête ses listes, rendues
+// à la fermeture.
+const phone = matchMedia("(max-width:600px)");
+const flDlg = /** @type {HTMLDialogElement} */ ($("#fl-dlg"));
+let flBack = /** @type {[HTMLElement[], HTMLElement] | null} */ (null);
+/** @param {HTMLElement[]} nodes @param {HTMLElement} [back] */
+function flOpen(nodes, back) { $("#fl-body").replaceChildren(...nodes); flBack = back ? [nodes, back] : null; flDlg.showModal(); }
+flDlg.addEventListener("close", () => { if (flBack) { flBack[1].append(...flBack[0]); flBack = null; } });
+flDlg.addEventListener("click", (e) => { if (e.target === flDlg) flDlg.close(); });  // toucher le voile ferme
+$("#fl-x").addEventListener("click", () => flDlg.close());
+const DLG_STACK = /** @type {HTMLDialogElement[]} */ ([]);
+const dlgShow = HTMLDialogElement.prototype.showModal;
+HTMLDialogElement.prototype.showModal = function () {
+  dlgShow.call(this);
+  const i = DLG_STACK.indexOf(this); if (i >= 0) DLG_STACK.splice(i, 1);
+  DLG_STACK.push(this);
+};
+function escTopDialog() {
+  for (let i = DLG_STACK.length - 1; i >= 0; i--) if (!DLG_STACK[i].open) DLG_STACK.splice(i, 1);
+  const top = DLG_STACK[DLG_STACK.length - 1];
+  if (!top) return false;
+  if (top.dispatchEvent(new Event("cancel", { cancelable: true }))) top.close();
+  return true;
+}
 // Flèches gauche et droite : page précédente ou suivante (hors saisie, tiroir fermé).
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && mdMenu) { closeMdMenu(true); return; }
+  if (e.key === "Escape" && !e.defaultPrevented && escTopDialog()) { e.preventDefault(); return; }
   if (document.querySelector("dialog[open]")) return;  // une fenêtre ouverte garde ses touches
   if (e.key === "Escape" && !$("#drawer").hidden) { closeDrawer(); return; }
   if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !$("#drawer").hidden) {
@@ -1109,7 +1180,7 @@ function ago(t) {
 function showScanAgo() {
   $("#scan-ago").textContent = lastScan ? ago(lastScan) : L("jamais scanné");
   $("#scan-ago").title = lastScan ? L("Dernier scan : ") + new Date(lastScan * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" }) : "";
-  $("#scan-when").textContent = lastScan ? L("Dernier scan ") + ago(lastScan) : L("Jamais scanné");
+  $("#scan").title = matchMedia("(max-width:999px)").matches ? (lastScan ? L("Dernier scan ") + ago(lastScan) : L("Jamais scanné")) : "";
 }
 setInterval(() => { if (!$("#tab-items").hidden) showScanAgo(); }, 60000);
 
@@ -2869,14 +2940,28 @@ async function loadJournal() {
 function jgKind(v) {
   JG.kind = v; JG.shown = 100;
   $("#jg-kind").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.v === v)));
+  /** @type {HTMLSelectElement} */ ($("#jg-kind-m")).value = v;
+  jgFbSync();
 }
+$("#jg-kind-m").addEventListener("change", (ev) => { jgKind(/** @type {HTMLSelectElement} */ (ev.target).value); renderJournal(); });
 $("#jg-kind").addEventListener("click", (ev) => {
   const b = ev.target.closest("button");
   if (b) { jgKind(b.dataset.v || ""); renderJournal(); }
 });
 $("#jg-more").addEventListener("click", () => { JG.shown += 100; renderJournal(); });
-$("#jg-by").addEventListener("change", () => { JG.shown = 100; renderJournal(); });
-$("#jg-days").addEventListener("change", guard(loadJournal));
+$("#jg-by").addEventListener("change", () => { JG.shown = 100; renderJournal(); jgFbSync(); });
+$("#jg-days").addEventListener("change", () => { guard(loadJournal)(); jgFbSync(); });
+// Téléphone : « 30 jours » ouvre la feuille des filtres (type, par, période) ; le chiffre compte les filtres posés.
+function jgFbSync() {
+  const d = /** @type {HTMLSelectElement} */ ($("#jg-days"));
+  const n = (JG.kind ? 1 : 0) + (/** @type {HTMLSelectElement} */ ($("#jg-by")).value ? 1 : 0);
+  $("#jg-fb-t").textContent = d.options[d.selectedIndex].text;
+  $("#jg-fb .fl-n")?.remove();
+  if (n) $("#jg-fb").append(el("span", { class: "fl-n" }, String(n)));
+  $("#jg-fb").setAttribute("aria-label", L("Filtres") + " · " + d.options[d.selectedIndex].text + (n ? " · " + nt(n, "{n} filtre", "{n} filtres") : ""));
+}
+jgFbSync();
+$("#jg-fb").addEventListener("click", () => flOpen(["#jg-kind-m", "#jg-by", "#jg-days"].map((s) => $(s)), $(".jg-bar")));
 $("#jg-q").addEventListener("input", () => { JG.shown = 100; renderJournal(); });
 
 // --- apparence : sombre, clair ou comme le système, retenu sur cet appareil ------
@@ -3414,7 +3499,7 @@ function showScanInfo(sc = {}) {
   $("#scan-info").replaceChildren(
     sc.last ? L`Dernier scan : ${when(sc.last)}` : L("Aucun scan pour l'instant."),
     sc.next ? L` · prochain vers ${when(Math.max(sc.next, Date.now() / 1000))}` : "",
-    L(". Les titres apparus depuis moins de 7 jours sont marqués « Nouveau »."),
+    ".",
     sc.auto_error ? el("span", { class: "err" }, L` Dernier scan automatique en échec (${when(sc.auto_error.at)}) : ${sc.auto_error.message}`) : "");
 }
 // Réglages > Emby : les médiathèques vues au dernier scan (choix E2 du 9 décembre 2026). Une médiathèque gérée
@@ -3448,7 +3533,7 @@ async function renderEmbyLibs() {
       await runScan();
     }) }, scanLabel[0].cloneNode(true), L("Scanner"));
   box.replaceChildren(el("div", { class: "elibs-h" }, el("h4", {}, L`Médiathèques ${SRV_DE}`), scanBtn),
-    el("p", { class: "muted sub" }, L("Relues à chaque scan. Coupez une médiathèque pour que Postero l'ignore (elle disparaît des filtres).")),
+    el("p", { class: "muted sub" }, L("Coupez une médiathèque pour que Postero l'ignore.")),
     ...(off.length ? [el("p", { class: "egrp" }, L("Gérées"))] : []), ...on.map(row),
     ...(off.length ? [el("p", { class: "egrp" }, L("Non gérées")), ...off.map(row)] : []));
   box.dataset.ready = "";
@@ -3611,6 +3696,7 @@ function openSub(id, push = true) {
   const title = id === "set-news" ? L("Quoi de neuf") : $(`.set-menu [data-go="${id}"] b`).textContent;  // Quoi de neuf : sous-page d'À propos
   $("#sub-title").textContent = title;
   $("#sub-save").hidden = !FORM_SECS.includes(id) || id === "set-conn";  // Connexions : chaque bloc enregistre
+  $("#sub-test").hidden = id !== "set-conn";  // téléphone : « Tout tester » en haut, à la place d'Enregistrer
   // En-tête de l'ordinateur
   $("#set-head-title").textContent = title;
   $("#set-head-save").hidden = !FORM_SECS.includes(id) || id === "set-conn";
@@ -3639,6 +3725,7 @@ document.querySelectorAll(".sub-back").forEach((b) => b.addEventListener("click"
   openSub(null, false);
 }));
 $("#sub-save").addEventListener("click", () => form.requestSubmit());
+$("#sub-test").addEventListener("click", () => $("#cx-all").click());
 addEventListener("popstate", () => {
   const sub = history.state?.sub, tab = document.body.dataset.tab;
   if (sub) {
@@ -3689,7 +3776,7 @@ function placeListControls() {
     $(".sheet-more").before($("#fbar"));
     $(".list-opts").prepend(sortLabel);
     $("#slot-opts").append($(".list-opts"));
-    $("#slot-scan").append($("#scan"));
+    $("#f-type").before($("#scan"));  // une action, pas un filtre (retour du 24 décembre 2026) : en icône au bout de la ligne
     closeViewPop(false);
     limitLabels();
   } else {
@@ -3705,7 +3792,7 @@ function placeListControls() {
   }
 }
 $("#slot-badges").append(badgePick());
-small.addEventListener("change", () => { placeListControls(); if (!$("#tab-items").hidden) guard(loadItems)(); });  // pages : en ligne ou en bas
+small.addEventListener("change", () => { placeListControls(); showScanAgo(); if (!$("#tab-items").hidden) guard(loadItems)(); });  // pages : en ligne ou en bas
 placeListControls();
 
 function renderQuick(total, pages) {
@@ -3750,6 +3837,7 @@ function closeSheet() {
   $("#filters").style.removeProperty("--drag");
   document.body.style.minHeight = "";
   if (location.search !== sheetFrom) window.scrollTo(0, 0);  // nouveaux filtres : la liste depuis le début
+  if (itemsStale) guard(loadItems)();
   if (sheetReturn && small.matches) sheetReturn.focus({ preventScroll: true });
 }
 $("#filters-open").addEventListener("click", () => openSheet());
@@ -3887,7 +3975,7 @@ const svgPath = (d) => { const s = document.createElementNS("http://www.w3.org/2
 // avec un libellé court dessous (short) ; le libellé entier reste le nom du bouton, et le texte affiché sur ordinateur.
 const IC = {
   add: "M12 5v14M5 12h14", clean: "M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14", pause: "M8 5v14M16 5v14", play: "M7 4l13 8-13 8z",
-  search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4", list: "M4 6h16M4 12h16M4 18h10", pulse: "M3 12h4l3-8 4 16 3-8h4",
+  search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4", list: "M4 6h16M4 12h16M4 18h10", pulse: "M3 12h4l3-8 4 16 3-8h4", filt: "M4 6h16M7 12h10M10 18h4",
   eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
   eyeOff: "M3 3l18 18M10.6 5.1A10 10 0 0 1 22 12a17 17 0 0 1-3 3.6M6.6 6.6A17 17 0 0 0 2 12s4 7 10 7a9.7 9.7 0 0 0 5.4-1.6",
 };
@@ -4545,7 +4633,7 @@ function renderMenuCounts(h) {
   $('#nav [data-list="lib"] .n').textContent = total ? fmt(total) : "";
   $('#nav [data-tab="collections"]').hidden = !h.types.BoxSet;
   $('#nav [data-tab="reco"]').hidden = !h.score;
-  if ("tabbar" in h) { TB.pages = h.tabbar; renderTabbar(); }
+  if ("tabbar" in h) { TB.pages = h.tabbar; TB.home = true; renderTabbar(); }
   // Tags : l'entrée n'apparaît qu'avec Radarr ou Sonarr ; le nombre est celui des titres sans aucun tag.
 }
 async function refreshMenuCounts() { renderMenuCounts(await api("/api/home")); }
@@ -5083,6 +5171,20 @@ function mfFiles(d) {
     $("#mf-unfold").hidden = true;
     return $("#mf-files-body").replaceChildren(el("ul", { class: "mf-eps" }, ...m.files.map(fileRow)));
   }
+  // Téléphone, une seule saison (maquette B du 24 décembre 2026) : ses épisodes directement, sans ligne de saison ;
+  // le titre la nomme, la recherche de sorties est en icône à côté.
+  const phoneOne = m.seasons.length === 1 && matchMedia("(max-width:759px)").matches;
+  $("#mf-files .mf-files-head .mf-find")?.remove();
+  if (phoneOne) {
+    const x = m.seasons[0];
+    $("#mf-unfold").hidden = true;
+    if (x.season != null) $("#mf-files-h").textContent = L`Épisodes · ${mfSeason(x.season)}`;
+    if (dl && x.season != null) $("#mf-files-h").after(find(L`Chercher une sortie pour la ${mfSeason(x.season).toLowerCase()}`, "", { season: x.season }));
+    const fit = x.over ? el("span", { class: "warn" }, nt(x.over, "{n} trop gros", "{n} trop gros")) : x.judged ? el("span", { class: "ok" }, L("Dans la cible")) : "";
+    return $("#mf-files-body").replaceChildren(
+      el("p", { class: "mf-s1 muted" }, [nt(x.files, "{n} ép.", "{n} ép."), size(x.size)].join(" · "), fit ? [" · ", fit] : ""),
+      el("ul", { class: "mf-eps mf-eps1" + (dl ? " dl" : "") }, ...m.files.map(fileRow)));
+  }
   const keys = m.seasons.map((x) => String(x.season));
   const all = keys.every((k) => MF.open.has(k));
   $("#mf-unfold").hidden = m.seasons.length < 2;
@@ -5096,7 +5198,7 @@ function mfFiles(d) {
     const ssc = (d.score?.seasons || []).find((s) => s.season === x.season && s.season != null && s.parts);
     const part = (/** @type {[string, string, any]} */ [pk, name]) => {
       const [v, mx] = ssc.parts[pk];
-      return el("span", { class: "mf-spart" + (mx && v < mx * 0.6 ? " lost" : "") }, el("span", {}, L(name), " ", pts(v), "/", String(mx)),
+      return el("span", { class: "mf-spart" + (mx && v < mx * 0.6 ? " lost" : "") }, el("span", {}, L(name), " ", el("b", {}, pts(v), "/", String(mx))),
         el("span", { class: "qp-bar", "aria-hidden": "true" }, el("i", { style: `width:${mx ? Math.round(v / mx * 100) : 0}%` })));
     };
     const scored = ssc ? [el("span", { class: "mf-sscore" }, scorePill(ssc.score)), el("span", { class: "mf-sparts lv" + scoreLevel(ssc.score) }, ...SCORE_PARTS.map(part)),
@@ -5106,14 +5208,20 @@ function mfFiles(d) {
         el("span", { class: "mf-chev", "aria-hidden": "true" }, open ? "▾" : "▸"),
         el("span", { class: "mf-sname" }, el("b", {}, mfSeason(x.season)), el("span", { class: "muted" }, " · " + nt(x.files, "{n} ép.", "{n} ép."))),
         ...scored, el("span", { class: "mf-ep-s" }, size(x.size)), el("span", { class: "mf-sfit" }, fit),
-        el("span", { class: "mf-ep-m" }, cells.filter(Boolean).join(" · "), fit ? [" · ", fit.cloneNode(true)] : ""));
-    return el("div", { class: "mf-season" },
+        el("span", { class: "mf-ep-m" }, [...cells, size(x.size)].filter(Boolean).join(" · "), fit ? [" · ", fit.cloneNode(true)] : ""));
+    return el("div", { class: "mf-season" + (open ? " open" : "") },
       dl && x.season != null ? el("div", { class: "mf-shead" }, head, find(L`Chercher une sortie pour la ${mfSeason(x.season).toLowerCase()}`, mfSeason(x.season), { season: x.season })) : head,
       open ? el("ul", { class: "mf-eps" + (dl ? " dl" : ""), id }, ...m.files.filter((f) => f.season === x.season).map(fileRow)) : "");
   }));
 }
 // « Relire » (retour du 23 décembre 2026) : relit les fichiers de ce seul titre, après un remplacement ou pour vérifier
 // une valeur, sans attendre l'analyse de toute la médiathèque.
+// Téléphone (retour du 24 décembre 2026) : « Changer l'affiche » sous le titre, à côté de l'affiche, plutôt qu'une
+// rangée entière pour un seul bouton.
+const mfNarrow = matchMedia("(max-width:759px)");
+const mfEditPlace = () => { const b = $("#mf-edit"); if (mfNarrow.matches) $(".mf-id").append(b); else $(".mf-actions").prepend(b); };
+mfNarrow.addEventListener("change", mfEditPlace);
+mfEditPlace();
 $("#mf-reread").addEventListener("click", guard(async () => {
   const b = /** @type {HTMLButtonElement} */ ($("#mf-reread"));
   b.disabled = true; b.textContent = L("Lecture…");
@@ -5630,7 +5738,7 @@ function renderTags(o) {
       el("td", { class: "num" }, fmt(t.count)),
       el("td", { class: "num" }, t.count ? size(t.size) : "—"),
       el("td", { class: "tg-act" }, el("div", { class: "tg-acts" },
-        el("button", { type: "button", class: "link", disabled: !t.count, onclick: () => goList("", "all", false, { tag: t.label }) }, L("Voir dans la Médiathèque")),
+        t.count ? el("button", { type: "button", class: "link", onclick: () => goList("", "all", false, { tag: t.label }) }, L("Voir dans la Médiathèque")) : "",
         el("button", { type: "button", class: "tg-btn", title: L("Renommer"), "aria-label": L`Renommer ${t.label}`,
           onclick: () => { TG.edit = t.label; renderTags(o); $("#tags-body .tg-ren input")?.focus(); } }, ICO_EDIT()),
         el("button", { type: "button", class: "tg-btn danger", title: L("Supprimer"), "aria-label": L`Supprimer ${t.label}`, onclick: remove(t) }, ICO_DEL()))));
@@ -5639,8 +5747,8 @@ function renderTags(o) {
     el("thead", {}, el("tr", {}, el("th", { scope: "col" }, L("Tag")), el("th", { scope: "col", class: "num" }, L("Titres")),
       el("th", { scope: "col", class: "num" }, L("Taille")), el("th", { scope: "col" }, el("span", { class: "sr-only" }, L("Actions"))))),
     el("tbody", {}, ...o.tags.map(row)));
-  const note = el("p", { class: "muted tags-note" }, L("Pour poser ou retirer un tag : sélection de la Médiathèque ou fiche d'un titre ; un nom nouveau crée le tag."),
-    o.tags.some((t) => t.auto) ? el("span", {}, " ", ICO_STREAM(), " ", L("Tag de plateforme : posé et retiré par le scan d'après la dispo en streaming.")) : "",
+  const note = el("p", { class: "muted tags-note" }, L("Poser un tag : sélection de la Médiathèque ou fiche d'un titre."),
+    o.tags.some((t) => t.auto) ? el("span", {}, " ", ICO_STREAM(), " ", L("posé et retiré par le scan.")) : "",
     s.error ? el("span", { class: "err" }, " ", s.error) : "");
   $("#tags-body").replaceChildren(o.tags.length ? el("div", { class: "tags-wrap" }, table) : el("p", { class: "muted" }, L("Aucun tag.")), note);
   if (o.running) setTimeout(() => { if ($("#tab-settings").dataset.sub === "set-tags") guard(loadTags)(); }, 3000);
@@ -5715,7 +5823,7 @@ function renderScoreSettings(d, points = d.points, rules = d.rules) {
   $("#sc-set").replaceChildren(
     el("h4", { class: "sub-h" }, L("Poids des parties")), weights,
     el("h4", { class: "sub-h" }, L("Barème (points)")), ...tables,
-    el("h4", { class: "sub-h" }, L("Recommandations")), el("p", { class: "muted note-tight" }, L("Trois au plus par titre, la plus grave d'abord.")), ...groups,
+    el("h4", { class: "sub-h" }, L("Recommandations")), ...groups,
     el("div", { class: "row-acts" }, el("button", { type: "button", onclick: () => renderScoreSettings(SC, SC.default_points, SC.default_rules) },
       L("Valeurs par défaut"))));
 }
@@ -6462,13 +6570,24 @@ function renderStats() {
   clearTimeout(ST.timer);
   if (a.running) ST.timer = setTimeout(() => { if (document.body.dataset.tab === "stats") guard(loadStats)(); }, 4000);
 }
+// Premier affichage (vidéo du 24 décembre 2026) : les cartes Historique et Couverture, fixes, s'affichaient seules,
+// puis les tuiles arrivaient au-dessus et poussaient tout. Des tuiles grises tiennent la place jusqu'aux nombres.
 async function loadStats() {
-  const [d, h] = await Promise.all([api(`/api/stats?kind=${ST.kind}&by=count&filters=${encodeURIComponent(JSON.stringify(ST.f))}`),
+  if (!ST.data) {
+    $("#tab-stats").classList.add("st-wait");
+    $("#st-home").replaceChildren(el("div", { class: "h-tiles st-tiles", "aria-hidden": "true" },
+      ...Array.from({ length: 8 }, () => el("div", { class: "h-tile skel" }))));
+  }
+  let d, h;
+  try {
+    [d, h] = await Promise.all([api(`/api/stats?kind=${ST.kind}&by=count&filters=${encodeURIComponent(JSON.stringify(ST.f))}`),
     api("/api/home").catch(() => null)]);
+  } catch (e) { $("#tab-stats").classList.remove("st-wait"); $("#st-home").replaceChildren(); throw e; }
   if (h) HOME.h = h;
   ST.data = d;
   renderStatsTiles(d);
   renderStats();
+  $("#tab-stats").classList.remove("st-wait");
 }
 // Tags en puces (Réglages › Suppression : tags protégés).
 function renderTagsets() {
@@ -6552,7 +6671,7 @@ const acDlg = /** @type {HTMLDialogElement} */ ($("#ac-dlg"));
 const acSvcs = () => AC.svc || { arr: [], seerr: false, prowlarr: false, clients: [] };
 
 async function loadAcServices() {
-  AC.svc = await api("/api/activity/services");
+  try { AC.svc = await api("/api/activity/services"); } finally { if (!TB.svc) { TB.svc = true; requestAnimationFrame(renderTabbar); } }
   const s = acSvcs(), act = !!(s.arr.length || s.clients.length);
   /** @type {HTMLElement} */ ($('#nav [data-tab="activity"]')).hidden = !act;
   /** @type {HTMLElement} */ ($('#nav [data-tab="health"]')).hidden = !(act || s.prowlarr || s.seerr);
@@ -6597,7 +6716,8 @@ function acOpen(title, sub, body, buttons) {
   $("#ac-dlg-sub").textContent = sub || "";
   $("#ac-dlg-sub").hidden = !sub;
   $("#ac-dlg-body").replaceChildren(...(Array.isArray(body) ? body : [body]).filter(Boolean));
-  $("#ac-dlg-bt").replaceChildren(...buttons);
+  const lone = buttons.length === 1 && buttons[0].textContent === L("Fermer");  // la croix du haut suffit
+  $("#ac-dlg-bt").replaceChildren(...(lone ? [] : buttons));
   if (!acDlg.open) acDlg.showModal();
 }
 const acClose = () => acDlg.open && acDlg.close();
@@ -6650,10 +6770,47 @@ function acKindSeg(counts, onPick) {
       L(t), counts && counts[k] != null ? el("span", { class: "ac-n" }, fmtN(counts[k])) : "")));
 }
 const acBadge = (media) => el("span", { class: "ac-badge " + (media === "series" ? "s" : "f") }, media === "series" ? L("Série") : L("Film"));
+// Téléphone (choix B du 24 décembre 2026) : les choix en segments restent sur la ligne, les autres filtres passent
+// dans la feuille « Filtres » ; le chiffre du bouton compte les filtres posés (hors Sortis / Pas encore sortis).
 function acBar(filters, view = null) {
+  AC.bar = [filters, view];
   $("#ac-view").replaceChildren(...(view ? [view] : []));
-  $("#ac-filt").replaceChildren(...filters.filter(Boolean));
+  const f = filters.filter(Boolean);
+  if (!phone.matches) { $("#ac-filt").replaceChildren(...f); if (flDlg.open && !flBack) flDlg.close(); return; }
+  const keep = f.filter((x) => x.classList?.contains("seg")), rest = f.filter((x) => !keep.includes(x) && !x.classList?.contains("ac-sep"));
+  const n = rest.filter((x) => x.getAttribute?.("aria-pressed") === "true" && !x.classList.contains("fl-mode")).length;
+  $("#ac-filt").replaceChildren(...keep, rest.length ? el("button", { type: "button", class: "ac-fb fl-btn", "aria-haspopup": "dialog",
+    "aria-label": L("Filtres") + (n ? " · " + nt(n, "{n} filtre", "{n} filtres") : ""), onclick: () => flOpen(rest) },
+  svgPath(IC.filt), L("Filtres"), n ? el("span", { class: "fl-n" }, String(n)) : "") : "");
+  if (flDlg.open && !flBack) $("#fl-body").replaceChildren(...rest);
 }
+phone.addEventListener("change", () => { if (AC.bar) acBar(...AC.bar); acActFit(); });
+// « ⋯ » (téléphone) : au-delà de deux boutons d'action, le premier reste, les autres passent dans un menu.
+function acActFit() {
+  const box = $("#ac-act");
+  box.querySelector(":scope > .ac-ovb")?.remove();
+  const bs = [...box.children].filter((b) => b.tagName === "BUTTON" && !b.classList.contains("ac-hide-m"));
+  bs.forEach((b) => b.classList.remove("ac-ov"));
+  if (!phone.matches || bs.length < 3) return;
+  const more = bs.slice(1);
+  more.forEach((b) => b.classList.add("ac-ov"));
+  box.append(icAct(L("Plus d'actions"), "M5 12h.01M12 12h.01M19 12h.01", (e) => {
+    // Une fenêtre sous le bouton : le reste de la page passe derrière ; Échap ou un toucher à côté la ferme.
+    const btn = /** @type {HTMLElement} */ (e.currentTarget), r = btn.getBoundingClientRect();
+    const d = /** @type {HTMLDialogElement} */ (el("dialog", { class: "md-menu ac-menu", "aria-label": L("Plus d'actions"),
+      style: `top:${Math.round(r.bottom + 6)}px;right:${Math.round(innerWidth - r.right)}px` }, ...more.map((b) => el("button", { type: "button",
+      onclick: () => { d.close(); /** @type {HTMLElement} */ (b).click(); } }, b.querySelector("svg")?.cloneNode(true) || "", b.querySelector(".ic-l")?.textContent || b.textContent))));
+    d.addEventListener("click", (ev) => { if (ev.target === d) d.close(); });
+    d.addEventListener("close", () => { d.remove(); btn.setAttribute("aria-expanded", "false"); if (btn.isConnected) btn.focus(); });
+    document.body.append(d);
+    btn.setAttribute("aria-expanded", "true");
+    d.showModal();
+  }, { cls: "small ac-ovb", attrs: { "aria-haspopup": "menu", "aria-expanded": "false" } }));
+}
+new MutationObserver((recs) => {
+  if (recs.every((r) => [...r.addedNodes, ...r.removedNodes].every((x) => x instanceof Element && x.matches(".ac-ovb")))) return;
+  acActFit();
+}).observe($("#ac-act"), { childList: true });
 const acToggle = (label, on, onclick, cls = "") => el("button", { type: "button", class: "ac-fb " + cls, "aria-pressed": String(!!on), onclick }, label);
 
 // --- File -------------------------------------------------------------------------------------------------------
@@ -7015,8 +7172,8 @@ function acDrawMissing() {
     }) }, L("Tout chercher")) : "");
   const reload = () => { m.page = 1; m.sel.clear(); guard(loadMissing)(); };
   acBar([acKindSeg({ all: c.movie + c.episodes, movie: c.movie, series: c.episodes }, reload),
-    acToggle(L("Sortis"), !up, () => { if (up) { m.when = "aired"; reload(); } }),
-    acToggle(el("span", {}, L("Pas encore sortis"), c.upcoming ? el("span", { class: "ac-n" }, " " + fmtN(c.upcoming)) : ""), up, () => { if (!up) { m.when = "upcoming"; reload(); } }),
+    acToggle(L("Sortis"), !up, () => { if (up) { m.when = "aired"; reload(); } }, "fl-mode"),
+    acToggle(el("span", {}, L("Pas encore sortis"), c.upcoming ? el("span", { class: "ac-n" }, " " + fmtN(c.upcoming)) : ""), up, () => { if (!up) { m.when = "upcoming"; reload(); } }, "fl-mode"),
     el("label", { class: "ac-sort" }, el("span", { class: "sr-only" }, L("Trier")), el("select", { onchange: (e) => { m.sort = e.target.value; reload(); } },
       ...AC_MSORT.map(([k, t]) => el("option", { value: k, selected: m.sort === k }, L(t)))))]);
   if (!d.items.length) {
@@ -7136,7 +7293,7 @@ function acDrawRequests() {
           el("small", { class: "muted" }, [r.year, r.kind === "tv" ? (r.seasons.length ? nt(r.seasons.length, "{n} saison", "{n} saisons") : L("série")) : L("film"), r.is4k ? "4K" : "",
             r.by ? L`par ${r.by}` : "", acAgo(r.date)].filter(Boolean).join(" · "))),
           el("span", { class: "ac-c-st " + tone }, L(st)),
-          el("span", { class: "ac-rb" }, ...(r.status === "pending" ? [act(r, "approve", L("Accepter"), "small primary"), act(r, "decline", L("Refuser"))] : []),
+          el("span", { class: "ac-rb" }, r.status === "pending" ? el("span", { class: "ac-rq-ok" }, act(r, "approve", L("Accepter"), "small primary"), act(r, "decline", L("Refuser"))) : "",
             el("button", { type: "button", class: "icon-btn", "aria-label": L`Supprimer la demande de ${r.title}`, title: L("Supprimer"), onclick: () => act(r, "delete", "").click() }, svgIcon("M6 6l12 12M18 6L6 18"))));
       })));
 }
@@ -7439,7 +7596,7 @@ async function loadGenres() {
   const pair = (p) => [el("span", { class: "gn-g" }, p.src), num(p.src_n), el("span", { class: "gn-ar", "aria-label": L("dans") }, "→"), el("span", { class: "gn-g" }, p.dst), num(p.dst_n)];
   body.replaceChildren(
     d.pairs.length ? el("section", { class: "gn-c", "aria-labelledby": "gn-h1" }, el("h4", { id: "gn-h1" }, L("Doublons probables")),
-      el("p", { class: "muted" }, L`Même genre en anglais et en français, ou écrit autrement. La fusion remplace le premier par le second sur tous les titres et le verrouille dans ${SRV} : une actualisation des métadonnées ne le remet pas.`),
+      el("p", { class: "muted" }, L`La fusion remplace le premier par le second sur tous les titres, et le verrouille dans ${SRV}.`),
       ...d.pairs.map((p) => el("div", { class: "gn-row" }, ...pair(p), el("span", { class: "gn-sp" }),
         el("button", { type: "button", class: "small primary", "aria-label": L`Fusionner ${p.src} dans ${p.dst}`, onclick: () => gnConfirm([p]) }, L("Fusionner")),
         el("button", { type: "button", class: "small", "aria-label": L`Ignorer ${p.src} et ${p.dst}`, onclick: guard(async () => {
@@ -7449,7 +7606,7 @@ async function loadGenres() {
     el("section", { class: "gn-c", "aria-labelledby": "gn-h2" }, el("h4", { id: "gn-h2" }, L("Tous les genres")),
       d.genres.length ? el("div", { class: "gn-list" }, ...d.genres.map((g) => el("div", { class: "gn-row" },
         el("span", { class: "gn-g" }, g.name), g.dup ? el("span", { class: "gn-dup" }, L("doublon")) : "", el("span", { class: "gn-sp" }), num(g.count),
-        el("button", { type: "button", class: "small", "aria-label": `${L("Fusionner dans…")} ${g.name}`, onclick: () => gnPick(g, d.genres) }, L("Fusionner dans…")))))
+        icAct(L("Fusionner dans…"), "M6 4v6a4 4 0 0 0 4 4h8M14 10l4 4-4 4", () => gnPick(g, d.genres), { attrs: { "aria-label": `${L("Fusionner dans…")} ${g.name}`, title: L("Fusionner dans…") } }))))
         : el("p", { class: "muted" }, L("Aucun genre : lancez un scan."))));
 }
 // « Fusionner dans… » : le genre cible au choix, puis la même confirmation.
@@ -7679,7 +7836,7 @@ function acFiche(d) {
       toast(series ? L("Recherche lancée pour les épisodes manquants") : L("Recherche lancée"), true);
     }), { cls: "", short: L("Chercher") }),
     icAct(L("Recherche manuelle"), IC.list, guard(() => acReleases(iid, aid, d)), { cls: "", short: L("Manuelle") }),
-    icAct(L("Diagnostic"), IC.pulse, guard(() => acDiagnose(iid, aid, d.display)), { cls: "", short: L("Diagnostic") }),
+    icAct(L("Vérifier"), IC.pulse, guard(() => acDiagnose(iid, aid, d.display)), { cls: "", short: L("Vérifier") }),  // « Diagnostic » renommé (retour du 24 décembre 2026)
     icAct(L("Suivi oui / non"), IC.eye, guard(async () => {
       const r = await api(`/api/activity/diagnose?instance=${encodeURIComponent(iid)}&arr_id=${aid}`);
       await api("/api/activity/monitor", { json: { instance: iid, arr_id: aid, on: !r.monitored } });
@@ -7700,7 +7857,7 @@ const REL_SORT = [["profile", "Selon le profil"], ["size", "Taille"], ["seeders"
 async function acReleases(iid, aid, d, scope = {}) {
   const series = d.type === "Series";
   const st = { show: "all", pack: "", q: "", lang: "", ix: "", sort: "profile", desc: true, season: scope.season ?? null, episode: scope.episode ?? null };
-  acOpen(L`Sorties : ${d.display}`, L("Recherche auprès des indexeurs… (jusqu'à une minute)"), null, [el("button", { type: "button", onclick: acClose }, L("Fermer"))]);
+  acOpen(L`Sorties : ${d.display}`, "", null, [el("button", { type: "button", onclick: acClose }, L("Fermer"))]);
   acDlg.classList.add("ac-wide");
   let r = null, seq = 0, known = [];
   const load = async () => {
@@ -7739,7 +7896,7 @@ async function acReleases(iid, aid, d, scope = {}) {
       el("button", { type: "button", class: "ac-fb", "aria-pressed": String(st.season === n && st.episode == null), onclick: () => {
         st.season = n; st.episode = null; st.pack = ""; guard(load)(); } }, mfSeason(n)))) : "";
     if (!r) {
-      $("#ac-dlg-sub").textContent = L("Recherche auprès des indexeurs… (jusqu'à une minute)");
+      $("#ac-dlg-sub").hidden = true;
       $("#ac-dlg-body").replaceChildren(seasons, el("p", { class: "muted rel-empty" }, L("Recherche auprès des indexeurs… (jusqu'à une minute)")));
       return;
     }
@@ -7792,7 +7949,7 @@ async function acReleases(iid, aid, d, scope = {}) {
 acDlg.addEventListener("close", () => acDlg.classList.remove("ac-wide"));
 async function acDiagnose(iid, aid, title) {
   const r = await api(`/api/activity/diagnose?instance=${encodeURIComponent(iid)}&arr_id=${aid}`);
-  acOpen(L`Diagnostic : ${title}`, r.by, [el("ul", { class: "ac-diag" }, ...r.findings.map((f) => el("li", { class: f.level }, el("span", { class: "cx-dot " + (f.level === "ok" ? "ok" : f.level === "info" ? "info" : "ko"), "aria-hidden": "true" }), f.text))),
+  acOpen(L`Vérification : ${title}`, r.by, [el("ul", { class: "ac-diag" }, ...r.findings.map((f) => el("li", { class: f.level }, el("span", { class: "cx-dot " + (f.level === "ok" ? "ok" : f.level === "info" ? "info" : "ko"), "aria-hidden": "true" }), f.text))),
     r.history.length ? el("h3", { class: "ac-sub-h" }, L("Derniers événements")) : "",
     r.history.length ? el("ul", { class: "ac-list" }, ...r.history.map((h) => { const [t, tone] = AC_EVENT[h.event] || [h.event, "muted"];
       return el("li", {}, el("span", { class: "ac-ev " + tone }, L(t)), " ", el("span", { class: "ac-ht" }, h.release || h.title, h.reason ? el("small", { class: "muted" }, " · " + h.reason) : ""), el("small", { class: "muted ac-when" }, acAgo(h.date))); })) : ""],
@@ -7814,9 +7971,9 @@ async function loadHealth() {
     card("hl-svc", L("Services"), el("ul", { class: "ac-rows hl-svc" }, ...h.services.map((x) => el("li", { class: "ac-row" },
       el("span", { class: "cx-dot " + (x.ok ? "ok" : "ko"), "aria-hidden": "true" }), el("b", {}, x.name),
       el("span", { class: x.ok ? "muted" : "err" }, x.ok ? (x.version ? L`version ${x.version}` : L("répond")) : x.detail))))),
-    card("hl-al", L("Alertes"), h.alerts.length ? scroll(L("Liste des alertes"), el("ul", { class: "ac-rows" }, ...h.alerts.map((a) => el("li", { class: "ac-row" },
+    card("hl-al", L("Alertes"), h.alerts.length ? scroll(L("Liste des alertes"), el("ul", { class: "ac-rows" }, ...h.alerts.map((a) => el("li", { class: "ac-row hl-al" },
       el("span", { class: "ac-ev " + (a.level === "error" ? "err" : a.level === "warning" ? "warn" : "muted") }, a.service),
-      el("span", { class: "ac-rt" }, a.message), a.url && /^https:\/\//.test(a.url) ? el("a", { href: a.url, target: "_blank", rel: "noopener noreferrer", class: "small btn" }, L("Aide")) : ""))))
+      el("span", { class: "ac-rt" }, a.message.replace(/\s*\((?:tmdb|tvdb|imdb)id:?\s*\w+\)/gi, "")), a.url && /^https:\/\//.test(a.url) ? el("a", { href: a.url, target: "_blank", rel: "noopener noreferrer", class: "small btn" }, L("Aide")) : ""))))
       : el("p", { class: "muted" }, L("Aucune alerte."))),
     h.disks.length ? card("hl-dk", L("Disques"), el("ul", { class: "ac-rows" }, ...h.disks.map((dk) => el("li", { class: "ac-row hl-disk" }, el("b", {}, dk.path),
       dk.total ? el("span", { class: "ac-bar " + (dk.free / dk.total < 0.1 ? "err" : "ok"), role: "img", "aria-label": L`${Math.round((1 - dk.free / dk.total) * 100)} % occupés` },

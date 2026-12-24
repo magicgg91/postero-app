@@ -213,11 +213,32 @@ def _with_matches(c, rows: list[dict]) -> list[dict]:
     return rows
 
 
+_ITEMS_CACHE: dict = {}
+
+
+def _db_stamp() -> tuple:
+    """Heure de modification et taille de app.db et de son journal : changées par toute écriture, d'un autre processus aussi."""
+    out = []
+    for name in ("app.db", "app.db-wal"):
+        try:
+            st = (config.DATA_DIR / name).stat()
+            out.append((st.st_mtime_ns, st.st_size) if st.st_size else None)  # journal vide : rien n'a changé
+        except OSError:
+            out.append(None)
+    return str(config.DATA_DIR), WRITES[0], tuple(out)
+
+
 def all_items() -> list[dict]:
-    with conn() as c:
-        # Ordre de la grille : alphabétique ; une série juste avant ses saisons, rangées par numéro.
-        order = "series_name COLLATE NOCASE, CASE type WHEN 'Season' THEN 1 ELSE 0 END, idx, name COLLATE NOCASE"
-        return _with_matches(c, [dict(r) for r in c.execute(f"SELECT * FROM items ORDER BY {order}")])
+    """Tous les titres. Gardés tant que la base n'a pas changé (chaque page et chaque filtre les relisaient) ; chaque
+    appel rend des copies, que l'appelant peut modifier."""
+    key = _db_stamp()
+    if _ITEMS_CACHE.get("key") != key:
+        with conn() as c:
+            # Ordre de la grille : alphabétique ; une série juste avant ses saisons, rangées par numéro.
+            order = "series_name COLLATE NOCASE, CASE type WHEN 'Season' THEN 1 ELSE 0 END, idx, name COLLATE NOCASE"
+            rows = _with_matches(c, [dict(r) for r in c.execute(f"SELECT * FROM items ORDER BY {order}")])
+        _ITEMS_CACHE.update(key=key, rows=rows)
+    return [dict(r) for r in _ITEMS_CACHE["rows"]]
 
 
 def get_item(item_id: str) -> dict | None:
