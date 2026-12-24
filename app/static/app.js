@@ -5171,6 +5171,20 @@ function mfFiles(d) {
     $("#mf-unfold").hidden = true;
     return $("#mf-files-body").replaceChildren(el("ul", { class: "mf-eps" }, ...m.files.map(fileRow)));
   }
+  // Téléphone, une seule saison (maquette B du 24 décembre 2026) : ses épisodes directement, sans ligne de saison ;
+  // le titre la nomme, la recherche de sorties est en icône à côté.
+  const phoneOne = m.seasons.length === 1 && matchMedia("(max-width:759px)").matches;
+  $("#mf-files .mf-files-head .mf-find")?.remove();
+  if (phoneOne) {
+    const x = m.seasons[0];
+    $("#mf-unfold").hidden = true;
+    if (x.season != null) $("#mf-files-h").textContent = L`Épisodes · ${mfSeason(x.season)}`;
+    if (dl && x.season != null) $("#mf-files-h").after(find(L`Chercher une sortie pour la ${mfSeason(x.season).toLowerCase()}`, "", { season: x.season }));
+    const fit = x.over ? el("span", { class: "warn" }, nt(x.over, "{n} trop gros", "{n} trop gros")) : x.judged ? el("span", { class: "ok" }, L("Dans la cible")) : "";
+    return $("#mf-files-body").replaceChildren(
+      el("p", { class: "mf-s1 muted" }, [nt(x.files, "{n} ép.", "{n} ép."), size(x.size)].join(" · "), fit ? [" · ", fit] : ""),
+      el("ul", { class: "mf-eps mf-eps1" + (dl ? " dl" : "") }, ...m.files.map(fileRow)));
+  }
   const keys = m.seasons.map((x) => String(x.season));
   const all = keys.every((k) => MF.open.has(k));
   $("#mf-unfold").hidden = m.seasons.length < 2;
@@ -5184,7 +5198,7 @@ function mfFiles(d) {
     const ssc = (d.score?.seasons || []).find((s) => s.season === x.season && s.season != null && s.parts);
     const part = (/** @type {[string, string, any]} */ [pk, name]) => {
       const [v, mx] = ssc.parts[pk];
-      return el("span", { class: "mf-spart" + (mx && v < mx * 0.6 ? " lost" : "") }, el("span", {}, L(name), " ", pts(v), "/", String(mx)),
+      return el("span", { class: "mf-spart" + (mx && v < mx * 0.6 ? " lost" : "") }, el("span", {}, L(name), " ", el("b", {}, pts(v), "/", String(mx))),
         el("span", { class: "qp-bar", "aria-hidden": "true" }, el("i", { style: `width:${mx ? Math.round(v / mx * 100) : 0}%` })));
     };
     const scored = ssc ? [el("span", { class: "mf-sscore" }, scorePill(ssc.score)), el("span", { class: "mf-sparts lv" + scoreLevel(ssc.score) }, ...SCORE_PARTS.map(part)),
@@ -5194,8 +5208,8 @@ function mfFiles(d) {
         el("span", { class: "mf-chev", "aria-hidden": "true" }, open ? "▾" : "▸"),
         el("span", { class: "mf-sname" }, el("b", {}, mfSeason(x.season)), el("span", { class: "muted" }, " · " + nt(x.files, "{n} ép.", "{n} ép."))),
         ...scored, el("span", { class: "mf-ep-s" }, size(x.size)), el("span", { class: "mf-sfit" }, fit),
-        el("span", { class: "mf-ep-m" }, cells.filter(Boolean).join(" · "), fit ? [" · ", fit.cloneNode(true)] : ""));
-    return el("div", { class: "mf-season" },
+        el("span", { class: "mf-ep-m" }, [...cells, size(x.size)].filter(Boolean).join(" · "), fit ? [" · ", fit.cloneNode(true)] : ""));
+    return el("div", { class: "mf-season" + (open ? " open" : "") },
       dl && x.season != null ? el("div", { class: "mf-shead" }, head, find(L`Chercher une sortie pour la ${mfSeason(x.season).toLowerCase()}`, mfSeason(x.season), { season: x.season })) : head,
       open ? el("ul", { class: "mf-eps" + (dl ? " dl" : ""), id }, ...m.files.filter((f) => f.season === x.season).map(fileRow)) : "");
   }));

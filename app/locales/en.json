@@ -2263,7 +2263,8 @@
   "{n} filtre": "{n} filter",
   "{n} filtres": "{n} filters",
   "Vérification : {0}": "Check: {0}",
-  "Vérifier": "Check"
+  "Vérifier": "Check",
+  "Épisodes · {0}": "Episodes · {0}"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
