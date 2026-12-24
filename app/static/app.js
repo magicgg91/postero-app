@@ -129,13 +129,15 @@ function setTab(tab) {
   if (tab === "reco") guard(rcShow)();
   if (tab === "health") guard(loadHealth)();
   if (tab === "settings") { openSub(wide.matches ? pcPart : null, false); guard(loadSettings)(); guard(loadAbout)(); }
-  if (tab === "import") guard(loadImportInfo)();
+  if (tab === "import" || tab === "posters") {  // anciennes pages (24 décembre 2026) : l'Import est dans Réglages › Fichiers
+    if (tab === "import") { setTab("settings"); openSub("set-files", false); } else goList();  // la page Affiches n'existe plus
+    return;
+  }
   if (tab === "lot") guard(loadLot)();
   if (tab === "tags") { setTab("settings"); openSub("set-tags"); return; }  // ancienne page Tags (liens gardés)
-  if (tab === "posters") guard(loadPosters)();
   if (tab === "stats") { guard(loadStats)(); guard(loadCoverage)(); }
   if (tab !== "items" && SEL.on) setSel(false);
-  if (tab !== "lot" && SEL.lot) lqDropSel();
+  if (tab === "items") guard(lotCheck)();
   pageUrl();
 }
 // Page affichée dans l'adresse (retour du 24 décembre 2026 : recharger ramenait à la Médiathèque) : « ?tab=activity&sub=calendar »,
@@ -164,7 +166,7 @@ $(".side").addEventListener("click", (e) => {
   else goList();
 });
 // Entrée allumée : l'onglet ; Remplir en lot et Import sont des outils de la page Affiches.
-const TAB_OF = { items: "lib", lot: "posters", import: "posters" };
+const TAB_OF = { items: "lib", lot: "lib" };
 function markMenu() {
   const tab = document.body.dataset.tab, cur = TAB_OF[tab] || tab;
   document.querySelectorAll("#nav button[data-tab], #nav button[data-list]").forEach((x) => {
@@ -225,7 +227,7 @@ const tbLive = () => TB.home && TB.svc;
 // Si le serveur tarde ou échoue, la barre se montre quand même au bout de 4 secondes.
 setTimeout(() => { if (!tbLive()) { TB.home = TB.svc = true; requestAnimationFrame(renderTabbar); } }, 4000);
 const TB_MAX = 5;
-const TB_DEFAULT = ["home", "lib", "posters", "activity", "search", "stats", "reco", "collections", "history", "health", "settings"];
+const TB_DEFAULT = ["home", "lib", "activity", "search", "stats", "reco", "collections", "history", "health", "settings"];
 const TB_BADGE = new Set(["activity", "health"]);  // pastilles : ce qui demande de l'attention, pas le nombre de titres
 const TB_SHORT = { reco: () => L("Recos") };  // libellé court (retour du 23 décembre 2026)
 /** @param {HTMLElement} b */
@@ -2610,7 +2612,6 @@ $("#a-original").addEventListener("click", guard(async () => {
 async function loadImportInfo() {
   const s = await api("/api/import/stats");
   $("#import-info").textContent = L`${s.count} fichier(s) indexé(s) dans ${s.dir}`;
-  IB.refresh().catch(() => {});
 }
 
 // Dépôt de fichiers (glisser ou choisir) et réindexation du dossier.
@@ -3137,38 +3138,6 @@ $("#ra-go").addEventListener("click", guard(async () => {
 }));
 
 // Appliquer en lot les affiches importées (onglet Import).
-const IB = makeJob("ib", "/api/import/batch", (n) => nt(n, "{n} affiche posée", "{n} affiches posées"));
-IB.refresh = async () => {
-  const d = await IB.load();
-  $("#ib-info").textContent = (d.titles
-    ? L`${plural(d.titles, "titre")} à poser`
-    : L("Aucune affiche importée à poser")) + (d.skipped ? nt(d.skipped, ", {n} laissé de côté (plusieurs affiches possibles).", ", {n} laissés de côté (plusieurs affiches possibles).") : ".")
-    + (d.dry_run ? L(" Mode simulation activé : « Appliquer » ne fera qu'une simulation.") : "");
-  $("#ib-go").disabled = $("#ib-sim").disabled = !d.titles || d.state.running;
-};
-function showBatchPlan(r) {
-  const rows = r.plan.map((x) => el("li", { class: x.error ? "err" : "" }, el("b", {}, x.name), " ← ", el("code", {}, x.file),
-    x.target ? el("div", { class: "muted" }, "→ " + x.target) : "", x.error ? el("div", {}, L("Écriture impossible : ") + x.error) : ""));
-  const skip = r.skipped.map((x) => el("li", {}, el("b", {}, x.name), L` : ${x.count} affiches possibles (${x.files.join(", ")})`));
-  $("#ib-plan").replaceChildren(
-    el("p", {}, L("Simulation ({mode}) : {what}. Rien n'a été écrit.", { mode: { file: L("fichier"), api: L("API {srv}"), both: L("fichier et API") }[r.mode] || r.mode,
-      what: nt(r.titles, "{n} affiche serait posée", "{n} affiches seraient posées") })),
-    el("ul", { class: "ib-list" }, ...rows),
-    ...(skip.length ? [el("p", {}, L("Laissés de côté, à choisir dans la fiche :")), el("ul", { class: "ib-list" }, ...skip)] : []));
-}
-$("#ib-lib").addEventListener("change", guard(() => { $("#ib-plan").replaceChildren(); return IB.refresh(); }));
-$("#ib-sim").addEventListener("click", guard(async () => showBatchPlan(await IB.run({ dry_run: true }))));
-$("#ib-go").addEventListener("click", guard(async () => {
-  const d = IB.info;
-  if (!d?.titles) return;
-  if (!d.dry_run && !confirm(nt(d.titles, "Poser telle quelle {n} affiche importée ?\n\nLes anciennes affiches sont sauvegardées et chaque pose va au journal.",
-    "Poser telles quelles {n} affiches importées ?\n\nLes anciennes affiches sont sauvegardées et chaque pose va au journal."))) return;
-  $("#ib-plan").replaceChildren();
-  const r = await IB.run({});
-  if (r.dry_run) showBatchPlan(r); else $("#ib-go").disabled = $("#ib-sim").disabled = true;
-}));
-
-
 // --- Badges de qualité à refaire (choix du 13 décembre 2026) ------------------------------
 // Un film dont la qualité a changé depuis la pose de son affiche (passé en 4K, en Dolby Vision…) : les badges
 // écrits dans l'image ne sont plus les bons. Ceux posés depuis cette version se refont d'un clic (même image
@@ -3528,7 +3497,6 @@ async function loadSettings() {
   recPreview();
   syncSegs();
   settingsSummaries(s);
-  toolSummaries().catch(() => {});
   savedKind = s.server_kind;
   showScanInfo(s.scan);
   renderEmbyLibs().catch(() => {});
@@ -3635,7 +3603,7 @@ $("#notify-test").addEventListener("click", guard(async () => {
   api("/api/settings").then((s) => { setServer(s.server_kind); DEL_ON = s.delete_allowed || []; }).catch(() => {});
   try {
     S.fonts = await api("/api/fonts"); await loadPresets();
-    if (list) await loadItems();
+    if (list) { await loadItems(); guard(lotCheck)(); }
   } catch (e) { toast(e.message); }
   const item = new URLSearchParams(location.search).get("item");
   if (item) {
@@ -3797,12 +3765,6 @@ function settingsSummaries(s) {
   sum("write", { file: L("Fichier"), api: L`Envoi à ${SRV}`, both: L`Fichier et envoi à ${SRV}` }[s.write_mode] + (s.dry_run ? L(" · simulation") : ""));
   sum("notify", s.notify_url_set ? [s.notify_new && L("nouveaux titres"), s.notify_badges && L("badges à refaire"), s.notify_repose && L("affiches à reposer"), s.notify_errors && L("erreurs")].filter(Boolean).join(L(" et ")) || L("adresse enregistrée") : L("aucune adresse"));
 }
-// Nombre de fichiers en attente dans le dossier d'import, à côté d'« Import » dans le menu.
-async function toolSummaries() {
-  const st = await api("/api/import/stats");
-  $('#nav [data-tab="import"] .n').textContent = st.count ? fmt(st.count) : "";
-}
-
 // --- réglages : sommaire (ordinateur) -------------------------------------------
 // Un clic ouvre la partie, seule, à droite.
 $(".set-toc").addEventListener("click", (e) => {
@@ -4161,6 +4123,7 @@ function onSubOpen(id) {
   if (id === "set-tags") guard(loadTags)();
   if (id === "set-genres") guard(loadGenres)();
   if (id === "set-mcp") guard(loadMcp)();
+  if (id === "set-files") guard(loadImportInfo)();  // affiches importées (l'ancienne page Import)
   if (id === "set-news" && NEWS) {
     renderNews();
     if (NEWS.latest > NEWS.seen) guard(markNews)({ seen: NEWS.latest });  // la page est lue : bandeau et pastilles s'en vont
@@ -4185,27 +4148,21 @@ addEventListener("offline", renderAbout);
 guard(loadNews)();
 guard(loadSaved)();
 
-// --- remplir en lot ------------------------------------------------------------------
-// Paramètres (version A du 10 décembre 2026) : type, puis médiathèques qui en contiennent, puis statut ;
-// moteur, langue, largeur minimale ; modèle. L'analyse tourne sur le serveur ; la revue montre, pour chaque titre,
-// l'affiche actuelle et la proposée (avec le modèle), à cocher avant de poser. ThePosterDB n'est jamais proposé.
-const LQ = { type: "Movie", libs: [], status: "todo", engine: "tmdb", language: "settings", min: 1000, pick: "rating", preset: "", opts: null, req: 0, pv: 0,
-  ...(store.get("postero.lot") || {}), ids: /** @type {string[] | null} */ (null), keep: "todo" };
-// Sélection de la Médiathèque quittée : la page Lot reprend ses propres titres et son statut.
-function lqDropSel() {
-  SEL.lot = false;
-  if (!LQ.ids) return;
-  LQ.ids = null;
-  LQ.status = LQ.keep;
-}
+// --- affiches en lot (maquette du 24 décembre 2026) --------------------------------------------------------------------
+// Depuis la sélection de la Médiathèque (bouton « Affiches ») : une feuille (source, langue, largeur minimale, affiche
+// choisie, modèle). TMDB, Fanart.tv ou les deux : l'analyse tourne sur le serveur, puis la revue (page « Affiches en
+// lot », hors du menu) montre pour chaque titre l'affiche actuelle et la proposée, à cocher avant de poser.
+// « Importées » pose telles quelles les affiches déposées (Réglages › Fichiers et chemins). ThePosterDB n'est jamais
+// interrogé en lot. (Avant : une page « Remplir en lot » qui choisissait aussi les titres ; la Médiathèque le fait mieux.)
+const LQ = { engine: "tmdb", language: "settings", min: 1000, pick: "rating", preset: "", ...(store.get("postero.lot") || {}),
+  ids: /** @type {string[]} */ ([]), opts: /** @type {any} */ (null), imp: /** @type {any} */ (null), req: 0, pv: 0, back: "", poll: 0 };
 const lqStatus = () => [["todo", L("À traiter")], ["missing", L`Sans affiche dans ${SRV}`], ["all", L("Tous")]];
-const LQ_ENGINES = [["tmdb", "TMDB"], ["fanart", "Fanart.tv"], ["both", L("Les deux")], ["tpdb", "ThePosterDB"]];
+const LQ_ENGINES = [["tmdb", "TMDB"], ["fanart", "Fanart.tv"], ["both", L("Les deux")], ["import", L("Importées")]];
 const LQ_LANGS = [["settings", L("Réglages")], ["null", L("Sans texte")], ["fr", L("Français")], ["en", L("Anglais")]];
 const LQ_MINS = [[0, L("Aucune")], [1000, "1000 px"], [1500, "1500 px"], [2000, "2000 px"]];
 const LQ_PICKS = [["rating", L("La mieux notée")], ["similar", L("La plus proche de l'actuelle")]];
 const langName = (c) => LANG_NAMES[c] || String(c).toUpperCase();
-const saveLq = () => store.set("postero.lot", { type: LQ.type, libs: LQ.libs, status: LQ.ids ? LQ.keep : LQ.status, engine: LQ.engine,
-  language: LQ.language, min: LQ.min, pick: LQ.pick, preset: LQ.preset });
+const saveLq = () => store.set("postero.lot", { engine: LQ.engine, language: LQ.language, min: LQ.min, pick: LQ.pick, preset: LQ.preset });
 
 function lotStyle(row, name) {
   const p = S.presets[name];
@@ -4220,143 +4177,150 @@ const presetLogo = (name) => !!S.presets[name]?.logo?.enabled;
 const presetBadges = (name) => !!S.presets[name]?.badges?.enabled;
 
 function engineOk(k) {
-  const o = LQ.opts || {};
-  if (k === "tpdb") return false;
+  const o = LQ.opts || {}, boxes = o.fanart_collections === false;
+  if (k === "import") return true;
   if (k === "tmdb") return !!o.tmdb;
-  if (k === "fanart") return !!o.fanart && LQ.type !== "BoxSet";
-  return !!o.tmdb && !!o.fanart && LQ.type !== "BoxSet";
+  if (k === "fanart") return !!o.fanart && !boxes;
+  return !!o.tmdb && !!o.fanart && !boxes;
 }
 function engineWhy(k) {
   const o = LQ.opts || {};
-  if (k === "tpdb") return L("Jamais en lot");
-  if (k !== "tmdb" && LQ.type === "BoxSet") return L("Pas de collections");
+  if (k === "import") return "";
+  if (k !== "tmdb" && o.fanart_collections === false) return L("Pas de collections");
   if ((k === "tmdb" || k === "both") && !o.tmdb) return L("TMDB coupé ou sans clé");
   if ((k === "fanart" || k === "both") && !o.fanart) return L("Sans clé Fanart.tv");
   return "";
-}
-function lqSane() {
-  const o = LQ.opts;
-  if (!o || LQ.ids) return;
-  if (!o.types[LQ.type]) LQ.type = Object.keys(KINDS).find((t) => o.types[t]) || LQ.type;
-  LQ.libs = LQ.libs.filter((n) => o.libraries.some((l) => l.name === n));
-  if (!engineOk(LQ.engine)) LQ.engine = ["tmdb", "both", "fanart"].find(engineOk) || LQ.engine;
-  if (LQ.preset && !S.presets[LQ.preset]) LQ.preset = "";
 }
 function lqPill(label, n, on, pick, dis = false, title = "") {
   return el("button", { type: "button", class: "lq-pill" + (on ? " on" : ""), disabled: dis, title: title || false,
     "aria-pressed": on ? "true" : "false", onclick: pick }, label, n == null ? "" : el("span", { class: "lq-pn" }, fmt(n)));
 }
-// Une ligne : intitulé et pastilles ; sur téléphone, les lignes « tap » montrent la valeur et ouvrent une feuille.
-function lqRow(key, label, pills, tap = null) {
-  const r = el("div", { class: "lq-row" + (tap ? " lq-tap" : " lq-blk") }, el("span", { class: "lq-k" }, label),
-    el("span", { class: "lq-v" }, pills));
-  if (tap) {
-    r.append(el("span", { class: "lq-val" }, tap.value), el("span", { class: "lq-chev", "aria-hidden": "true" }, "›"));
-    r.addEventListener("click", (e) => { if (!e.target.closest(".lq-pill") && !wide.matches) openLqSheet(label, tap.options); });
-    r.setAttribute("data-key", key);
-  }
-  return r;
+/** Un choix de la feuille : son intitulé, puis une barre de boutons. */
+function lqSeg(key, list, label, ok = (_k) => true, why = (_k) => "") {
+  const id = "lq-h-" + key;
+  return [el("h3", { class: "lq-h", id }, label),
+    el("div", { class: "seg lq-seg", role: "group", "aria-labelledby": id }, ...list.map(([k, l]) => {
+      const w = why(k);
+      return el("button", { type: "button", "aria-pressed": String(LQ[key] === k), disabled: !ok(k), title: w || false,
+        "aria-label": w ? `${l}, ${w}` : false, onclick: () => { LQ[key] = k; saveLq(); renderLotDlg(); if (key === "engine") guard(lqImport)(); } }, l);
+    }))];
 }
-function lqSet(k, v) { LQ[k] = v; saveLq(); renderLq(); if (["type", "libs", "status"].includes(k)) guard(loadLqOptions)(); }
 
-async function loadLqOptions() {
+// Bouton « Affiches » de la sélection : la feuille, avec les compteurs de la sélection.
+async function openLotDlg() {
+  LQ.ids = [...SEL.ids];
+  LQ.imp = null;
+  $("#lot-plan").replaceChildren();
+  $("#lot-dlg-h").textContent = nt(LQ.ids.length, "Affiches pour {n} titre", "Affiches pour {n} titres");
   const n = ++LQ.req;
-  const q = new URLSearchParams({ type: LQ.type, libraries: LQ.libs.join("|"), status: LQ.status });
-  const o = LQ.ids ? await api("/api/lot/options", { json: { ids: LQ.ids, status: LQ.status } }) : await api("/api/lot/options?" + q);
+  LQ.opts = await api("/api/lot/options", { json: { ids: LQ.ids, status: "all" } });
   if (n !== LQ.req) return;
-  LQ.opts = o;
-  const before = JSON.stringify([LQ.type, LQ.libs]);
-  lqSane();
-  if (JSON.stringify([LQ.type, LQ.libs]) !== before) return loadLqOptions();  // type ou médiathèque disparus : on recompte
-  renderLq();
-  lqPreview();
+  renderLotDlg();
+  /** @type {HTMLDialogElement} */ ($("#lot-dlg")).showModal();
+  await lqImport();
 }
-
-function renderLq() {
+// Source « Importées » : ce qui serait posé pour la sélection (une simulation, rien n'est écrit).
+async function lqImport() {
+  if (LQ.engine !== "import" || LQ.imp) return renderLotDlg();
+  LQ.imp = await api("/api/import/batch", { json: { ids: LQ.ids, dry_run: true } });
+  renderLotDlg();
+}
+function renderLotDlg() {
   const o = LQ.opts;
   if (!o) return;
-  const typePills = Object.keys(KINDS).filter((t) => o.types[t]).map((t) => lqPill(KINDS[t], o.types[t], LQ.type === t, () => {
-    if (LQ.type !== t) { LQ.libs = []; lqSet("type", t); }
-  }));
-  const total = o.libraries.reduce((a, l) => a + l.n, 0);
-  const libPills = [lqPill(L("Toutes"), total, !LQ.libs.length, () => lqSet("libs", [])),
-    ...o.libraries.map((l) => lqPill(l.name, l.n, LQ.libs.includes(l.name), () =>
-      lqSet("libs", LQ.libs.includes(l.name) ? LQ.libs.filter((x) => x !== l.name) : [...LQ.libs, l.name])))];
-  const stPills = lqStatus().map(([k, label]) => lqPill(label, o.counts[k], LQ.status === k, () => lqSet("status", k)));
-  $("#lq-titres-note").hidden = !!LQ.ids;
-  if (LQ.ids) {
-    $("#lq-titres").replaceChildren(lqRow("sel", L("Sélection"), [lqPill(L("Médiathèque"), LQ.ids.length, true, () => {}),
-      el("button", { type: "button", class: "linkish", onclick: guard(async () => { lqDropSel(); await loadLqOptions(); }) }, L("Retirer"))]),
-    lqRow("status", L("Statut"), stPills));
-  } else {
-    $("#lq-titres").replaceChildren(lqRow("type", L("Type"), typePills), lqRow("libs", L("Médiathèques"), libPills), lqRow("status", L("Statut"), stPills));
-  }
-
-  const choice = (key, list, cur, label, why = (_k) => "", ok = (_k) => true) => {
-    const opts = list.map(([k, l]) => ({ label: l, on: cur === k, dis: !ok(k), why: why(k), pick: () => lqSet(key, k) }));
-    const pills = opts.map((x) => lqPill(x.label, null, x.on, x.pick, x.dis, x.why));
-    return lqRow(key, label, pills, { value: (list.find(([k]) => k === cur) || [, ""])[1], options: opts });
-  };
+  if (!engineOk(LQ.engine)) LQ.engine = ["tmdb", "both", "fanart"].find(engineOk) || "import";
+  if (LQ.preset && !S.presets[LQ.preset]) LQ.preset = "";
+  const imp = LQ.engine === "import";
   const langs = String(o.languages || "").split(",").map(langName).join(", ");
-  $("#lq-search").replaceChildren(
-    choice("engine", LQ_ENGINES, LQ.engine, L("Moteur"), engineWhy, engineOk),
-    choice("language", LQ_LANGS.map(([k, l]) => [k, k === "settings" ? L`Réglages` : l]), LQ.language, L("Langue"),
-      (k) => (k === "settings" ? langs : "")),
-    choice("min", LQ_MINS, LQ.min, L("Largeur minimale"), (k) => (k && LQ.engine !== "tmdb" && k > 1000 ? L("Écarte Fanart.tv (1000 px)") : "")),
-    choice("pick", LQ_PICKS, LQ.pick, L("Affiche choisie"),
-      (k) => (k === "similar" ? L("Celle qui ressemble le plus à l'affiche actuelle du titre") : "")));
-  const names = Object.keys(S.presets);
-  $("#lq-model").replaceChildren(choice("preset", [["", L("Aucun : telle quelle")], ...names.map((n) => [n, n])], LQ.preset, L("Modèle")));
-
-  const n = o.counts[LQ.status] || 0;
-  const engines = { tmdb: "TMDB", fanart: "Fanart.tv", both: L("TMDB puis Fanart.tv") }[LQ.engine];
+  const body = [...lqSeg("engine", LQ_ENGINES, L("Source"), engineOk, engineWhy),
+    el("p", { class: "lq-note" }, imp ? L("Vos fichiers déposés (Réglages › Fichiers et chemins), posés tels quels.")
+      : L("ThePosterDB n'est jamais interrogé en lot."))];
+  if (!imp) {
+    const names = Object.keys(S.presets);
+    const sel = /** @type {HTMLSelectElement} */ (el("select", { id: "lq-preset", "aria-labelledby": "lq-h-preset" },
+      el("option", { value: "" }, L("Aucun : telle quelle")), ...names.map((x) => el("option", { value: x }, x))));
+    sel.value = LQ.preset;
+    sel.addEventListener("change", () => { LQ.preset = sel.value; saveLq(); lqPreview(); });
+    body.push(...lqSeg("language", LQ_LANGS, L("Langue"), undefined, (k) => (k === "settings" ? langs : "")),
+      ...lqSeg("min", LQ_MINS, L("Largeur minimale"), undefined, (k) => (k && LQ.engine !== "tmdb" && k > 1000 ? L("Écarte Fanart.tv (1000 px)") : "")),
+      ...lqSeg("pick", LQ_PICKS, L("Affiche choisie")),
+      el("h3", { class: "lq-h", id: "lq-h-preset" }, L("Modèle")),
+      el("div", { class: "lq-model" }, el("img", { id: "lq-pv", alt: "", hidden: true }), sel),
+      el("p", { class: "lq-note" }, L("Le texte reprend le nom de chaque titre. Les modèles s'enregistrent depuis la fiche d'un titre.")));
+  }
+  $("#lot-dlg-body").replaceChildren(...body);
+  if (!imp) lqPreview();
+  const go = /** @type {HTMLButtonElement} */ ($("#lot-go")), sim = $("#lot-sim");
+  sim.hidden = !imp || !!o.dry_run;  // en mode simulation, le bouton principal simule déjà
+  if (imp) {
+    const d = LQ.imp;
+    go.textContent = LQ.opts?.dry_run ? L("Simuler la pose") : d ? L`Poser ${plural(d.titles, "affiche")}…` : L("Poser…");
+    go.disabled = /** @type {HTMLButtonElement} */ (sim).disabled = !d?.titles;
+    $("#lot-sum").replaceChildren(!d ? L("Recherche des affiches importées…") : d.titles
+      ? el("span", {}, el("b", {}, nt(d.titles, "{n} affiche importée", "{n} affiches importées")), L(" à poser"),
+        d.skipped.length ? nt(d.skipped.length, " · {n} à choisir dans sa fiche (plusieurs possibles)", " · {n} à choisir dans leur fiche (plusieurs possibles)") : "")
+      : L("Aucun titre de la sélection n'a d'affiche importée à poser."));
+    return;
+  }
+  const n = o.counts.all || 0;
   const secs = n * (LQ.engine === "both" ? 0.7 : 0.35);
   const dur = secs < 60 ? L("moins d'une minute") : L`environ ${Math.round(secs / 60)} min`;
-  $("#lq-n").textContent = fmt(n);
-  $("#lq-n-lbl").textContent = n > 1 ? L("titres à analyser") : L("titre à analyser");
-  const where = LQ.libs.length ? LQ.libs.join(", ") : L("Toutes les médiathèques");
-  const st = lqStatus().find(([k]) => k === LQ.status)[1];
-  $("#lq-facts").replaceChildren(el("span", {}, LQ.ids ? `${L("Sélection de la Médiathèque")} · ${st}` : `${where} · ${KINDS[LQ.type]} · ${st}`),
-    el("span", {}, `${engines} · ${dur}`));
-  $("#lq-bar-txt").replaceChildren(el("b", {}, plural(n, "titre")), ` · ${dur}`);
-  for (const b of [$("#lq-go"), $("#lq-go-m")]) b.disabled = !n || !engineOk(LQ.engine);
+  go.textContent = L("Lancer l'analyse");
+  go.disabled = !n || !engineOk(LQ.engine);
+  $("#lot-sum").replaceChildren(el("b", {}, plural(n, "titre")), ` · ${dur} · `, L("rien n'est écrit avant votre validation"));
 }
-
+// Aperçu du modèle sur le premier titre de la sélection qui a une affiche.
 let lqPvTimer;
 function lqPreview() {
   clearTimeout(lqPvTimer);
   lqPvTimer = setTimeout(guard(async () => {
-    const o = LQ.opts, n = ++LQ.pv;
-    const sample = o?.sample || [];
-    $("#lq-cap").textContent = !sample.length ? L`Aucun titre de la sélection n'a d'affiche dans ${SRV} pour l'aperçu.`
-      : LQ.preset ? L("Sur des titres de la sélection, avec leur nom, sur leur affiche actuelle.") : L("Sans modèle : les affiches sont posées telles quelles.");
-    $("#lq-prev").replaceChildren(...sample.map((r) => el("img", { alt: r.display, title: r.display, src: `/api/emby-image/${r.id}?w=300` })));
-    if (!LQ.preset) return;
-    for (const [i, r] of sample.entries()) {
-      const res = await api("/api/preview", { json: { source: { kind: "emby", ref: r.id }, style: lotStyle(r, LQ.preset) } });
-      const url = URL.createObjectURL(await res.blob());
-      if (LQ.pv !== n) return;
-      const img = $("#lq-prev").children[i];
-      if (img) img.src = url;
-    }
-  }), 200);
+    const r = LQ.opts?.sample?.[0], img = /** @type {HTMLImageElement | null} */ ($("#lq-pv")), n = ++LQ.pv;
+    if (!img) return;
+    img.hidden = !r;
+    if (!r) return;
+    img.alt = LQ.preset ? L`Aperçu du modèle sur ${r.display}` : r.display;
+    if (!LQ.preset) { img.src = `/api/emby-image/${r.id}?w=200`; return; }
+    const res = await api("/api/preview", { json: { source: { kind: "emby", ref: r.id }, style: lotStyle(r, LQ.preset) } });
+    const url = URL.createObjectURL(await res.blob());
+    if (LQ.pv === n && img.isConnected) img.src = url;
+  }), 150);
 }
+$("#lot-dlg-x").addEventListener("click", () => /** @type {HTMLDialogElement} */ ($("#lot-dlg")).close());
+$("#lot-dlg").addEventListener("click", (e) => { if (e.target === e.currentTarget) /** @type {HTMLDialogElement} */ (e.currentTarget).close(); });
+$("#lot-go").addEventListener("click", guard(async () => (LQ.engine === "import" ? lqImportGo(false) : startLot())));
+$("#lot-sim").addEventListener("click", guard(() => lqImportGo(true)));
 
-// Feuille du bas (téléphone) : les choix d'une ligne « Recherche » ou « Modèle ».
-function openLqSheet(title, options) {
-  $("#lq-sheet-t").textContent = title;
-  $("#lq-sheet-opts").replaceChildren(...options.map((x) => el("button", { type: "button", class: "lq-opt" + (x.on ? " on" : ""),
-    disabled: x.dis, onclick: () => { closeLqSheet(); x.pick(); } },
-  el("i", {}, x.label, x.why ? el("small", {}, x.why) : ""), el("span", { class: "lq-ok", "aria-hidden": "true" }, x.on ? "✓" : ""))));
-  $("#lq-sheet").hidden = $("#lq-sheet-bg").hidden = false;
-  document.body.classList.add("lq-sheet-open");
+// « Importées » : simulation (liste de ce qui serait posé) ou pose en tâche de fond, suivie jusqu'au bout.
+async function lqImportGo(dry) {
+  const d = LQ.imp;
+  if (!d?.titles) return;
+  if (!dry && !LQ.opts?.dry_run && !confirm(nt(d.titles, "Poser telle quelle {n} affiche importée ?\n\nLes anciennes affiches sont sauvegardées et chaque pose va au journal.",
+    "Poser telles quelles {n} affiches importées ?\n\nLes anciennes affiches sont sauvegardées et chaque pose va au journal."))) return;
+  const r = await api("/api/import/batch", { json: { ids: LQ.ids, dry_run: dry ? true : null } });
+  if (r.dry_run) { showBatchPlan(r, $("#lot-plan")); return; }
+  /** @type {HTMLDialogElement} */ ($("#lot-dlg")).close();
+  toast(nt(r.titles, "Pose de {n} affiche importée…", "Pose de {n} affiches importées…"), true);
+  setSel(false);
+  const poll = guard(async () => {
+    const st = (await api("/api/import/batch")).state;
+    if (st.running) { LQ.poll = setTimeout(poll, 1000); return; }
+    const ok = st.done - st.errors.length;
+    toast(nt(ok, "{n} affiche posée", "{n} affiches posées") + (st.errors.length ? L` ; ${st.errors.length} en échec` : ""), !st.errors.length);
+    loadItems().catch(() => {});
+  });
+  clearTimeout(LQ.poll);
+  LQ.poll = setTimeout(poll, 800);
 }
-function closeLqSheet() {
-  $("#lq-sheet").hidden = $("#lq-sheet-bg").hidden = true;
-  document.body.classList.remove("lq-sheet-open");
+function showBatchPlan(r, box) {
+  const rows = r.plan.map((x) => el("li", { class: x.error ? "err" : "" }, el("b", {}, x.name), " ← ", el("code", {}, x.file),
+    x.target ? el("div", { class: "muted" }, "→ " + x.target) : "", x.error ? el("div", {}, L("Écriture impossible : ") + x.error) : ""));
+  const skip = r.skipped.map((x) => el("li", {}, el("b", {}, x.name), L` : ${x.count} affiches possibles (${x.files.join(", ")})`));
+  box.replaceChildren(
+    el("p", {}, L("Simulation ({mode}) : {what}. Rien n'a été écrit.", { mode: { file: L("fichier"), api: L("API {srv}"), both: L("fichier et API") }[r.mode] || r.mode,
+      what: nt(r.titles, "{n} affiche serait posée", "{n} affiches seraient posées") })),
+    el("ul", { class: "ib-list" }, ...rows),
+    ...(skip.length ? [el("p", {}, L("Laissés de côté, à choisir dans la fiche :")), el("ul", { class: "ib-list" }, ...skip)] : []));
 }
-$("#lq-sheet-bg").addEventListener("click", closeLqSheet);
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#lq-sheet").hidden) closeLqSheet(); });
 
 // --- revue ---
 const LR = { rows: [], by: {}, posted: new Set(), filter: "all", shown: 48, params: null, poll: 0, applying: false, cache: new Map(), queue: [], busy: 0 };
@@ -4364,40 +4328,71 @@ const SRC_SHORT = { tmdb: "TMDB", fanart: "Fanart.tv" };
 const cand = (r) => r.cands[r.i] || null;
 
 async function startLot() {
-  const body = { type: LQ.type, libraries: LQ.libs, status: LQ.status, engine: LQ.engine, language: LQ.language,
-    min_width: LQ.min, pick: LQ.pick, logo: presetLogo(LQ.preset), badges: presetBadges(LQ.preset), preset: LQ.preset, ids: LQ.ids || [] };
+  const body = { type: "Movie", libraries: [], status: "all", engine: LQ.engine, language: LQ.language,
+    min_width: LQ.min, pick: LQ.pick, logo: presetLogo(LQ.preset), badges: presetBadges(LQ.preset), preset: LQ.preset, ids: LQ.ids };
   await api("/api/lot/analyse", { json: body });
+  /** @type {HTMLDialogElement} */ ($("#lot-dlg")).close();
   LR.rows = []; LR.by = {}; LR.posted = new Set(); LR.filter = "all"; LR.shown = 48;
   $("#lr-out").replaceChildren(); $("#lr-out").className = "msg lr-out";
-  showLotView("review");
-  await pollLot();
+  setSel(false);
+  openLotReview();
 }
-$("#lq-go").addEventListener("click", guard(startLot));
-$("#lq-go-m").addEventListener("click", guard(startLot));
-$("#lr-back").addEventListener("click", () => { showLotView("params"); guard(loadLqOptions)(); });
-
-function showLotView(v) {
-  $("#lot-params").hidden = v !== "params";
-  $("#lot-review").hidden = v !== "review";
-  document.body.dataset.lot = v;
+// Bandeau en tête de la Médiathèque (maquette du 24 décembre 2026) : l'analyse ou la pose en cours, puis l'analyse
+// terminée tant que sa revue n'a pas été ouverte (une fois par analyse, sur l'appareil). « Voir » ouvre la revue.
+const lotSeenKey = "postero.lot-seen";
+const lotSeen = (s) => { try { localStorage.setItem(lotSeenKey, String(s.analyse.started || "")); } catch (_) { /* rien */ } };
+function lotBanner(s) {
+  let ban = $("#lot-ban");
+  if (!ban) {
+    ban = el("div", { id: "lot-ban", class: "lot-ban", role: "status", hidden: true });
+    $("#tab-items .tools").after(ban);
+  }
+  const a = s.analyse, w = s.apply;
+  let seen = "";
+  try { seen = localStorage.getItem(lotSeenKey) || ""; } catch (_) { /* rien */ }
+  const fresh = !a.running && !w.running && s.count > 0 && String(a.started || "") !== seen;
+  ban.hidden = !(a.running || w.running || fresh);
+  if (ban.hidden) return;
+  const job = a.running ? a : w.running ? w : null;
+  const view = el("button", { type: "button", class: "small", onclick: openLotReview }, L("Voir"));
+  ban.replaceChildren(el("span", { class: "lot-ban-t" }, job ? (a.running ? L("Affiches en lot : analyse") : L("Affiches en lot : pose"))
+    : L`Affiches en lot : ${nt(s.count, "{n} titre analysé", "{n} titres analysés")}`),
+  job ? el("progress", { max: job.total || 1, value: job.done, "aria-label": L("Avancement") }) : "",
+  job ? el("b", {}, `${fmt(job.done)} / ${fmt(job.total)}`) : "", view,
+  job ? "" : el("button", { type: "button", class: "icon-btn small", "aria-label": L("Masquer"), title: L("Masquer"),
+    onclick: () => { lotSeen(s); ban.hidden = true; } }, strokeIcon("M6 6l12 12M18 6L6 18")));
+}
+let lotTimer = 0;
+async function lotCheck() {
+  clearTimeout(lotTimer);
+  const s = await api("/api/lot?since=999999");
+  lotBanner(s);
+  if ((s.analyse.running || s.apply.running) && document.body.dataset.tab === "items") lotTimer = setTimeout(guard(lotCheck), 2000);
+}
+// La revue : une page hors du menu ; « ‹ Médiathèque » ramène à la liste telle qu'on l'a quittée (filtres compris).
+function openLotReview() {
+  if (document.body.dataset.tab === "items") LQ.back = location.search;
+  setTab("lot");
+}
+function leaveLot() {
+  const back = LQ.back && LQ.back.includes("status=") ? LQ.back : "?status=all";
+  history.replaceState(null, "", location.pathname + back);
+  listSearch = "";
+  showRoute();
   window.scrollTo(0, 0);
 }
+$("#lr-back").addEventListener("click", leaveLot);
+$("#lr-empty-go").addEventListener("click", leaveLot);
 
 async function loadLot() {
-  closeLqSheet();
-  const s = await api("/api/lot");
-  if (s.analyse.running || s.apply.running) {
-    showLotView("review");
-    LR.rows = []; LR.by = {};
-    return pollLot();
-  }
-  showLotView("params");
-  const n = s.rows.length;
-  const last = $("#lq-last");
-  last.hidden = !n;
-  if (n) last.replaceChildren(L`Dernière analyse : ${plural(n, "titre")}. `, el("button", { type: "button", class: "linkish",
-    onclick: guard(async () => { LR.rows = []; LR.by = {}; showLotView("review"); await pollLot(); }) }, L("La revoir")));
-  await loadLqOptions();
+  window.scrollTo(0, 0);
+  const s = await api("/api/lot?since=999999");
+  const any = s.analyse.running || s.apply.running || s.count > 0;
+  $("#lot-review").hidden = !any;
+  $("#lr-empty").hidden = any;
+  if (!any) return;
+  LR.rows = []; LR.by = {};
+  await pollLot();
 }
 
 async function pollLot() {
@@ -4434,6 +4429,8 @@ async function pollLot() {
   if (w.running) LR.applying = true;
   renderReview();
   if ((a.running || w.running) && document.body.dataset.tab === "lot") LR.poll = setTimeout(guard(pollLot), 900);
+  if (document.body.dataset.tab === "lot" && !a.running && s.count) lotSeen(s);  // la revue complète a été vue
+  lotBanner(s);
 }
 
 function lrMatch(r, f) {
@@ -4450,8 +4447,9 @@ function renderReview() {
   LR.preset = preset;
   const eng = { tmdb: "TMDB", fanart: "Fanart.tv", both: L("TMDB et Fanart.tv") }[p.engine] || "";
   const lang = p.language === "settings" ? L("langue des Réglages") : langName(p.language);
-  $("#lr-sub").textContent = [(p.libraries || []).join(", ") || L("Toutes les médiathèques"), KINDS[p.type],
-    (lqStatus().find(([k]) => k === p.status) || [, ""])[1], eng, lang, preset ? L`modèle « ${preset} »` : L("sans modèle")].filter(Boolean).join(" · ");
+  const what = p.ids?.length ? [nt(p.ids.length, "{n} titre de la Médiathèque", "{n} titres de la Médiathèque")]
+    : [(p.libraries || []).join(", ") || L("Toutes les médiathèques"), KINDS[p.type], (lqStatus().find(([k]) => k === p.status) || [, ""])[1]];
+  $("#lr-sub").textContent = [...what, eng, lang, preset ? L`modèle « ${preset} »` : L("sans modèle")].filter(Boolean).join(" · ");
   const withC = LR.rows.filter((r) => r.cands.length);
   const chips = [["all", L("Toutes")], ["tmdb", "TMDB"], ["fanart", "Fanart.tv"], ["null", L("Sans texte")], ["fr", L("Français")], ["en", L("Anglais")], ["small", L("Petites")]];
   const counts = Object.fromEntries(chips.map(([k]) => [k, withC.filter((r) => lrMatch(r, k)).length]));
@@ -4684,26 +4682,6 @@ function renderMenuCounts(h) {
   // Tags : l'entrée n'apparaît qu'avec Radarr ou Sonarr ; le nombre est celui des titres sans aucun tag.
 }
 async function refreshMenuCounts() { renderMenuCounts(await api("/api/home")); }
-// Page Affiches : l'état des affiches (chaque tuile ouvre la Médiathèque filtrée) et les outils.
-async function loadPosters() {
-  const h = await api("/api/home");
-  renderMenuCounts(h);
-  const st = h.status;
-  $("#posters-sub").textContent = h.last_scan ? L`Dernier scan ${lowerDay(ago(h.last_scan))}` : L("Aucun scan pour l'instant");
-  $("#posters-states").replaceChildren(
-    homeTile({ label: L("À traiter"), n: st.todo + st.redhead, detail: st.redhead ? nt(st.redhead, "dont {n} importée", "dont {n} importées") : "", go: () => goList("", "todo") }),
-    homeTile({ label: L("Remplacées"), n: st.done, detail: L("posées par Postero"), go: () => goList("", "done") }),
-    homeTile({ label: L("Ignorées"), n: st.ignored, detail: L("gardées telles quelles"), go: () => goList("", "ignored") }),
-    homeTile({ label: L("Sans affiche"), n: h.missing, detail: L`aucune affiche dans ${SRV}`, go: () => goList("", "", true) }),
-    ...(h.repose ? [homeTile({ label: L("À reposer"), n: h.repose, go: () => goList("", "", false, { repose: true }) })] : []),
-    ...(h.badges ? [homeTile({ label: L("Badges à refaire"), n: h.badges, go: () => goList("", "", false, { badges: true }) })] : []));
-}
-$("#tab-posters").addEventListener("click", (e) => {
-  const b = e.target.closest("button[data-go-tab]");
-  if (b) setTab(b.dataset.goTab);
-});
-$("#posters-log").addEventListener("click", () => { jgKind("poster"); setTab("history"); });
-$("#posters-models").addEventListener("click", () => { setTab("settings"); openSub("set-models", false); });
 // --- accueil personnalisable (maquette edit, décisions de Guillaume du 22 décembre 2026) --------------------------
 // Groupes de tuiles renommables, tuiles déplaçables dans un groupe et d'un groupe à l'autre, deux tailles (normale,
 // large), retrait, « Revenir au défaut ». La disposition est gardée par le serveur ; sans elle, celle par défaut.
@@ -5559,13 +5537,7 @@ $("#sel-apply").addEventListener("click", guard(async () => {
 // Supprimer la sélection : récapitulatif d'abord (titres protégés et instances coupées écartés).
 $("#sel-del").addEventListener("click", () => guard(openDelete)([...SEL.ids], null, "sel"));
 // Affiches en lot : la page Remplir en lot, avec la sélection pour titres.
-$("#sel-posters").addEventListener("click", () => {
-  if (!LQ.ids) LQ.keep = LQ.status;
-  LQ.ids = [...SEL.ids];
-  LQ.status = "all";
-  SEL.lot = true;
-  setTab("lot");
-});
+$("#sel-posters").addEventListener("click", guard(openLotDlg));
 
 // --- Suppression de médias (maquette validée le 22 décembre 2026) ---------------------------------------------------
 // Instances où la suppression est autorisée (Réglages › Suppression) : sans elles, pas de bouton « Supprimer ».
@@ -8174,7 +8146,7 @@ async function loadMcp() {
 const PTR_LOAD = {
   home: () => loadHome(), items: () => loadItems(), activity: () => loadActivity(), stats: () => Promise.all([loadStats(), loadCoverage()]),
   reco: () => rcShow(), collections: () => clShow(CL.cur), history: () => loadJournal(), health: () => loadHealth(),
-  posters: () => loadPosters(), import: () => loadImportInfo(), lot: () => loadLot(),
+  lot: () => loadLot(),
   search: () => (/** @type {HTMLInputElement} */ ($("#rq-in")).value.trim().length >= 2 ? rqRun() : Promise.resolve(rqShow())),
   settings: () => Promise.all([loadSettings(), loadAbout()]),
 };

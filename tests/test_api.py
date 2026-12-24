@@ -995,6 +995,13 @@ def test_import_batch(env, monkeypatch):
     dune = tmp / "films" / "Dune (2021)" / "poster.jpg"
     assert not dune.exists() and client.get("/api/history").json() == []
 
+    # Sélection de la Médiathèque (source « Importées ») : ces titres seulement ; une série emmène ses saisons.
+    items = {i["name"]: i["id"] for i in client.get("/api/items?status=all&n=100").json()["items"]}
+    sel = client.post("/api/import/batch", json={"dry_run": True, "ids": [items["Severance"]]}).json()
+    assert (sel["titles"], sel["skipped"][0]["name"]) == (0, "Severance — Season 1")
+    assert client.post("/api/import/batch", json={"dry_run": True, "ids": [items["Dune"]]}).json()["titles"] == 1
+    assert client.post("/api/import/batch", json={"dry_run": False, "ids": [items["Severance"]]}).status_code == 400
+
     r = client.post("/api/import/batch", json={"dry_run": False}).json()
     assert r == {"dry_run": False, "started": True, "titles": 1, "skipped": 1}
     st = _wait_job(client, "/api/import/batch")
@@ -2200,7 +2207,7 @@ def test_home_tabbar(env):
     """Barre du bas : pages connues, sans doublon, 5 au plus, dans l'ordre ; défaut rendu par l'oubli du choix."""
     client, *_ = env
     assert client.get("/api/home").json()["tabbar"] is None
-    r = client.put("/api/home/tabbar", json={"pages": ["reco", "home", "nope", "reco", "lib", "stats", "history", "health", "posters"]})
+    r = client.put("/api/home/tabbar", json={"pages": ["reco", "home", "nope", "reco", "lib", "stats", "history", "health", "collections"]})
     assert r.status_code == 200 and r.json()["tabbar"] == ["reco", "home", "lib", "stats", "history"]
     assert client.get("/api/home").json()["tabbar"] == ["reco", "home", "lib", "stats", "history"]
     assert client.put("/api/home/tabbar", json={"pages": []}).json()["tabbar"] == []

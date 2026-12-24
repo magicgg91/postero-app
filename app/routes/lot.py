@@ -248,7 +248,8 @@ def lot_state(since: int = 0):
     with LOT_ANALYSE.lock:
         rows = [LOT["rows"][i] for i in LOT["order"][max(0, since):]]
         posted = [i for i in LOT["order"] if LOT["rows"][i]["posted"]]
-    return {"params": LOT["params"], "analyse": LOT_ANALYSE.snapshot(), "rows": rows, "posted": posted,
+        count = len(LOT["order"])
+    return {"params": LOT["params"], "analyse": LOT_ANALYSE.snapshot(), "rows": rows, "posted": posted, "count": count,
             "apply": LOT_JOB.snapshot(), "dry_run": config.load()["dry_run"]}
 
 

@@ -4,7 +4,7 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .. import config, db, deps, journal, manual, paths
 from ..catalog import Filters, _by_id, _display, _walk
@@ -164,13 +164,19 @@ def restore_all(body: LibraryJobIn):
 IMPORT_JOB = BgJob("import en lot")
 
 
-def _batch_plan(library: str) -> tuple[list[dict], list[dict], dict]:
-    """(à poser, laissés de côté, titres) : titres « avec affiche importée » de la bibliothèque. Un titre qui a
-    plusieurs affiches importées possibles est laissé de côté, à choisir à la main."""
+class ImportBatchIn(LibraryJobIn):
+    ids: list[str] = Field([], max_length=20000)  # sélection de la Médiathèque (source « Importées ») : ces titres-là
+
+
+def _batch_plan(library: str, ids: list[str] | None = None) -> tuple[list[dict], list[dict], dict]:
+    """(à poser, laissés de côté, titres) : titres « avec affiche importée » de la bibliothèque, ou de la sélection
+    (ids). Un titre qui a plusieurs affiches importées possibles est laissé de côté, à choisir à la main."""
     by_id = _by_id()
     todo, skipped = [], []
+    keep = set(ids) if ids else None
     for it, s, matches, lib_ok, _f, _st in _walk(by_id, Filters(library=[library] if library else [], status=["redhead"])):
-        if not lib_ok or s != "redhead":
+        # Une série sélectionnée emmène ses saisons (la Médiathèque ne montre pas les saisons).
+        if not lib_ok or s != "redhead" or (keep is not None and it["id"] not in keep and it.get("parent_id") not in keep):
             continue
         row = {"id": it["id"], "name": _display(it)}
         if len(matches) == 1:
@@ -188,9 +194,9 @@ def import_batch_info(library: str = ""):
 
 
 @router.post("/api/import/batch")
-def import_batch(body: LibraryJobIn):
+def import_batch(body: ImportBatchIn):
     cfg = config.load()
-    todo, skipped, by_id = _batch_plan(body.library)
+    todo, skipped, by_id = _batch_plan(body.library, body.ids)
     dry = cfg["dry_run"] if body.dry_run is None else body.dry_run
     mode = cfg["write_mode"]
     if dry:
@@ -206,7 +212,8 @@ def import_batch(body: LibraryJobIn):
             plan.append(row)
         return {"dry_run": True, "mode": mode, "titles": len(todo), "plan": plan, "skipped": skipped}
     if not todo:
-        raise UserError(tr("Aucune affiche importée à poser dans cette médiathèque"))
+        raise UserError(tr("Aucune affiche importée à poser pour ces titres") if body.ids
+                        else tr("Aucune affiche importée à poser dans cette médiathèque"))
 
     def work(t):
         _apply_item(by_id[t["id"]], by_id, Source(kind="import", ref=t["rel"]), None, mode, False, cfg)
