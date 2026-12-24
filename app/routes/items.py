@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from collections import Counter
 
-from .. import config, conns, db, delete, deps, journal, fanart, notify, paths, servers, similar, stats, streaming, tags, tpdb
+from .. import analysis, config, conns, db, delete, deps, journal, fanart, notify, paths, servers, similar, stats, streaming, tags, tpdb
 from ..badges import state as badges_state  # « badges » est aussi un paramètre de la liste
 from ..repose import state as repose_state  # « repose » aussi
 from ..catalog import (
@@ -417,6 +417,17 @@ def coverage():
 
 class DecisionIn(BaseModel):
     status: Literal["ignored", "todo"]
+
+
+@router.post("/api/items/{item_id}/reanalyse")
+def reanalyse(item_id: str):
+    """Relit les fichiers d'un seul titre (après un remplacement, ou pour vérifier une valeur) : ffprobe sur chacun."""
+    it = _by_id().get(item_id)
+    if not it or it["type"] not in ("Movie", "Series"):
+        raise HTTPException(404, tr("Titre inconnu : lancer un scan"))
+    r = analysis.run_one(it)
+    journal.log("scan", "analysis_one", {"id": item_id, "title": journal.title_of(item_id), **{k: r[k] for k in ("files", "errors")}})
+    return r
 
 
 @router.post("/api/items/{item_id}/decision")

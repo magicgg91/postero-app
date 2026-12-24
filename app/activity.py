@@ -648,6 +648,27 @@ def monitor(instance: str, arr_id: int, on: bool, cfg: dict | None = None) -> di
 
 
 # --- diagnostic ---------------------------------------------------------------------------------------------------
+_IDS_RE = re.compile(r"\b(tmdb|tvdb|imdb)(?:id)?[\s:=]*(tt\d+|\d+)", re.I)
+
+
+def _health_for(health: list[dict], m: dict, has_file: bool) -> list[dict]:
+    """Alertes du service utiles au diagnostic d'un titre : celles qui le nomment ; celles du service lui-même
+    (indexeur, client de téléchargement…) seulement s'il manque quelque chose. Jamais celles d'autres titres."""
+    ours = {str(m.get(k) or "").lower() for k in ("tmdbId", "tvdbId", "imdbId")} - {"", "0"}
+    title = (m.get("title") or "").strip().lower()
+    out = []
+    for h in health:
+        if h["level"] not in ("error", "warning"):
+            continue
+        msg = h["message"] or ""
+        ids = {v.lower() for _, v in _IDS_RE.findall(msg)}
+        if ids & ours or (title and len(title) > 2 and title in msg.lower()):
+            out.append(h)
+        elif not ids and not has_file and not re.search(r"(movie|series|collection)", h.get("source") or "", re.I):
+            out.append(h)
+    return out
+
+
 def diagnose(instance: str, arr_id: int, cfg: dict | None = None) -> dict:
     """Pourquoi un titre n'est pas là : suivi, fichier, file, derniers événements, alertes du service."""
     cfg = _cfg(cfg)
@@ -681,9 +702,8 @@ def diagnose(instance: str, arr_id: int, cfg: dict | None = None) -> dict:
     fails = [h for h in hist if h["event"] == "failed"]
     if fails:
         found.append({"level": "error", "text": tr("Dernier échec : {why}", why=fails[0]["reason"] or fails[0]["release"])})
-    for h in a.health():
-        if h["level"] in ("error", "warning"):
-            found.append({"level": h["level"], "text": f"{a.name} : {h['message']}"})
+    for h in _health_for(a.health(), m, has_file):
+        found.append({"level": h["level"], "text": f"{a.name} : {h['message']}"})
     return {"title": title, "instance": instance, "by": a.name, "monitored": bool(m.get("monitored")), "has_file": has_file,
             "findings": found, "history": hist, "queue": q}
 

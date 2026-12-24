@@ -2649,6 +2649,11 @@ function jgText(e) {
         el("span", { class: "h-arrow", "aria-hidden": "true" }, "→"), histThumb({ ...e, id: e.hid }, "after")),
         el("button", { type: "button", class: "jg-link", onclick: () => openDrawer(e.item_id) }, L("Voir le titre"))) };
   }
+  if (e.kind === "scan" && e.action === "analysis_one") {
+    return { title: L`Fichiers relus : **${d.title || "?"}**`, sub: [nt(d.files || 0, "{n} fichier lu", "{n} fichiers lus"),
+      d.errors ? nt(d.errors, "{n} erreur", "{n} erreurs") : ""].filter(Boolean).join(" · "),
+      more: d.id ? () => el("button", { type: "button", class: "jg-link", onclick: () => openDrawer(d.id) }, L("Voir le titre")) : undefined };
+  }
   if (e.kind === "scan" && e.action === "analysis") {
     return { title: L("Analyse des fichiers terminée"), sub: [nt(d.probed || 0, "{n} fichier lu", "{n} fichiers lus"), d.files != null ? nt(d.files, "sur {n}", "sur {n}") : "",
       d.errors ? nt(d.errors, "{n} erreur", "{n} erreurs") : "", d.duration != null ? dur(d.duration) : ""].filter(Boolean).join(" · ") };
@@ -4996,14 +5001,16 @@ function mfScore(d) {
       el("span", { class: "qp-bar", "aria-hidden": "true" }, el("i", { style: `width:${max ? Math.round(v / max * 100) : 0}%` })),
       det ? el("small", { class: "qp-d" }, det) : "");
   };
+  // Bandeau (maquette B du 23 décembre 2026, retouchée) : le total sur toute la hauteur, les parties, puis les
+  // recommandations, les plus larges ; empilés sur téléphone.
   $("#mf-score-b").replaceChildren(
-    el("p", { class: "qs-big lv" + sc.level }, el("b", {}, String(sc.score)), el("span", {}, L(" / 100"))),
-    el("ul", { class: "qp" }, ...SCORE_PARTS.map(part)),
-    mfSeasonScores(d),
-    sc.recs.length ? el("ul", { class: "qs-recs", "aria-label": L("Recommandations") }, ...sc.recs.map((r) => mfReco(d, r, true)))
-      : el("p", { class: "muted" }, L("Aucune recommandation.")),
-    (sc.ignored || []).length ? el("details", { class: "qs-ign" }, el("summary", {}, nt(sc.ignored.length, "{n} recommandation ignorée", "{n} recommandations ignorées")),
-      el("ul", { class: "qs-recs" }, ...sc.ignored.map((r) => mfReco(d, r, false)))) : "");
+    el("div", { class: "qs-main" }, el("p", { class: "qs-big lv" + sc.level }, el("b", {}, String(sc.score)), el("span", {}, L(" / 100")))),
+    el("div", { class: "qs-parts" }, el("ul", { class: "qp" }, ...SCORE_PARTS.map(part)), mfSeasonScores(d)),
+    el("div", { class: "qs-side" },
+      sc.recs.length ? el("ul", { class: "qs-recs", "aria-label": L("Recommandations") }, ...sc.recs.map((r) => mfReco(d, r, true)))
+        : el("p", { class: "muted" }, L("Aucune recommandation.")),
+      (sc.ignored || []).length ? el("details", { class: "qs-ign" }, el("summary", {}, nt(sc.ignored.length, "{n} recommandation ignorée", "{n} recommandations ignorées")),
+        el("ul", { class: "qs-recs" }, ...sc.ignored.map((r) => mfReco(d, r, false)))) : ""));
 }
 // « Je suis au courant, j'ignore » (retour du 23/12) : la recommandation sort des comptes, se reprend ici ou dans
 // Recommandations › Ignorées.
@@ -5105,6 +5112,18 @@ function mfFiles(d) {
       open ? el("ul", { class: "mf-eps" + (dl ? " dl" : ""), id }, ...m.files.filter((f) => f.season === x.season).map(fileRow)) : "");
   }));
 }
+// « Relire » (retour du 23 décembre 2026) : relit les fichiers de ce seul titre, après un remplacement ou pour vérifier
+// une valeur, sans attendre l'analyse de toute la médiathèque.
+$("#mf-reread").addEventListener("click", guard(async () => {
+  const b = /** @type {HTMLButtonElement} */ ($("#mf-reread"));
+  b.disabled = true; b.textContent = L("Lecture…");
+  try {
+    const r = await api(`/api/items/${MF.id}/reanalyse`, { method: "POST" });
+    toast(r.errors ? nt(r.errors, "{n} fichier illisible", "{n} fichiers illisibles") + " : " + r.last_errors.join(" ; ")
+      : nt(r.files, "{n} fichier relu", "{n} fichiers relus"), !r.errors);
+    await openMedia(MF.id, false, MF.nav);
+  } finally { b.disabled = false; b.textContent = L("Relire"); }
+}));
 $("#mf-copy").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(MF.path); toast(L("Chemin copié"), true); }
   catch { const r = document.createRange(); r.selectNodeContents($("#mf-path")); getSelection()?.removeAllRanges(); getSelection()?.addRange(r); }
@@ -5146,10 +5165,15 @@ async function openMedia(id, push = true, nav = false) {
   // Fichier (film : le fichier ; série : son dossier) en pleine largeur
   const one = !series && m?.files.length === 1 ? m.files[0].path : "", path = one || d.path || "";
   $("#mf-pathbar").hidden = !path;
-  $("#mf-path-k").textContent = one || (!series && d.type === "Movie" && /\.\w{2,4}$/.test(path)) ? L("Fichier") : L("Dossier");
-  const cut = path.lastIndexOf("/") + 1;
-  $("#mf-path").replaceChildren(el("span", { class: "mf-dir" }, path.slice(0, cut)), el("b", {}, path.slice(cut)));
+  // Dossier et nom du fichier sur deux lignes (retour du 23 décembre 2026) ; une série : son dossier seul.
+  const isFile = !!one || (!series && d.type === "Movie" && /\.\w{2,4}$/.test(path));
+  const cut = isFile ? path.lastIndexOf("/") + 1 : path.length;
+  $("#mf-path").replaceChildren(
+    el("dt", { class: "mf-path-k" }, L("Dossier")), el("dd", {}, el("code", { class: "mf-dir" }, path.slice(0, cut))),
+    ...(isFile ? [el("dt", { class: "mf-path-k" }, L("Fichier")), el("dd", {}, el("code", {}, el("b", {}, path.slice(cut))))] : []));
   MF.path = path;
+  $("#mf-reread").hidden = !path || !(d.type === "Movie" || d.type === "Series");
+  $("#mf-reread").setAttribute("aria-label", L`Relire les fichiers de ${d.display}`);
   // Identifiant du titre dans chaque serveur qui l'a (« ID Emby 391949 »), pour le retrouver dans le serveur
   $("#mf-ids").replaceChildren(...(ln.ids || []).map((x) => el("span", { class: "mf-id" },
     el("span", { class: "mf-path-k" }, L`ID ${x.name}`), " ", el("code", {}, x.id))));
