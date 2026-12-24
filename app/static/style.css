@@ -1413,7 +1413,7 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
 .mf-pathbar { position:relative; display:flex; align-items:center; gap:14px; margin:18px 28px 0; padding:12px 16px; border-radius:14px; background:var(--card2); border:1px solid var(--line); }
 .mf-path-k { font-size:12px; letter-spacing:1px; text-transform:uppercase; color:var(--muted); font-weight:600; flex:none; }
 .mf-path { flex:1; min-width:0; margin:0; display:grid; grid-template-columns:auto minmax(0, 1fr); gap:6px 14px; align-items:baseline; }
-.mf-path dd { margin:0; min-width:0; } .mf-path code { font-size:13.5px; overflow-wrap:anywhere; background:none; padding:0; }
+.mf-path dd { margin:0; min-width:0; display:flex; align-items:center; gap:6px; } .mf-path code { font-size:13.5px; overflow-wrap:anywhere; background:none; padding:0; }
 .mf-path .mf-dir { color:var(--muted); } .mf-path b { color:var(--text); }
 .mf-pathbar { flex-wrap:wrap; }
 .mf-ids { flex-basis:100%; display:flex; flex-wrap:wrap; gap:4px 20px; }
@@ -1512,7 +1512,6 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
   .mf-pathbar { margin:14px 16px 0; flex-wrap:wrap; gap:6px 12px; }
   .mf-path { flex-basis:100%; order:3; }
   .mf-ids { order:4; }
-  .mf-copy { margin-left:auto; }
   .mf-tiles { grid-template-columns:repeat(2, minmax(0, 1fr)); margin:12px 16px 0; }
   .mf-files { margin:0 16px 24px; }
   .mf-srow { grid-template-columns:18px minmax(0, 1fr) auto; grid-template-areas:"c n s" ". m m"; row-gap:2px; }
@@ -2701,9 +2700,8 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
   .mf-id #mf-edit { display:inline-flex; align-items:center; gap:8px; height:36px; padding:0 14px; margin-top:10px; border-radius:10px; font-weight:600; font-size:14.5px; }
   .mf-id #mf-edit svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   .mf-pathbar .mf-ids { order:4; flex:1 1 auto; }
-  .mf-pathbar .mf-copy { order:5; margin-left:0; }
+  .mf-pathbar .mf-copy { order:5; }
   #mf-reread:not([hidden]) { margin-left:auto; }
-  #mf-reread[hidden] + #mf-copy { margin-left:auto; }
 }
 @media (max-width:999px) {  /* Médiathèque : « Scanner » en icône au bout de la ligne des outils (retour du 24 décembre 2026) */
   .tools > #scan { margin-left:auto; width:44px; height:44px; padding:0; display:grid; place-items:center; font-size:0; border-radius:12px;
@@ -2738,3 +2736,7 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
   .mf-eps1 { margin:0; padding:0; border-left:0; }
   .mf-s1 { margin:2px 0 6px; font-size:13px; }
 }
+/* Fiche : icône Copier au bout des lignes Dossier et Fichier. */
+.mf-cp { flex:none; width:30px; height:30px; padding:0; display:inline-grid; place-items:center; border-radius:8px; }
+@media (max-width:759px) { .mf-cp { margin-left:auto; } }  /* téléphone : au bout de la ligne */
+.mf-cp .ico { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:2; stroke-linejoin:round; }
