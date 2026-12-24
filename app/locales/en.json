@@ -509,7 +509,8 @@
   "Seuls les fichiers nouveaux ou modifiés sont relus.": "Only new or changed files are read again.",
   "Toujours gardé : de quoi revenir à l'affiche d'avant Postero, pour chaque titre.": "Always kept: what is needed to go back to the poster from before Postero, for each title.",
   "« 0 4 * * * » : tous les jours à 4 h, heure du serveur.": "\"0 4 * * *\": every day at 4 am, server time.",
-  "À chaque scan, un titre disponible sur une plateforme cochée reçoit son tag dans Radarr ou Sonarr, et le perd quand il n'y est plus.": "On each scan, a title available on a ticked platform gets its tag in Radarr or Sonarr, and loses it when it is gone."
+  "À chaque scan, un titre disponible sur une plateforme cochée reçoit son tag dans Radarr ou Sonarr, et le perd quand il n'y est plus.": "On each scan, a title available on a ticked platform gets its tag in Radarr or Sonarr, and loses it when it is gone.",
+  "Tout déplier": "Expand all"
  },
  "same": [
   "1500 px",
@@ -2269,7 +2270,8 @@
   "Dossier copié": "Folder copied",
   "Taille ajoutée à la médiathèque, 12 derniers mois": "Size added to the library, last 12 months",
   "To": "TB",
-  "Taille ajoutée à la médiathèque en {0}, 12 derniers mois": "Size added to the library in {0}, last 12 months"
+  "Taille ajoutée à la médiathèque en {0}, 12 derniers mois": "Size added to the library in {0}, last 12 months",
+  "Affiche : {0}": "Poster: {0}"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

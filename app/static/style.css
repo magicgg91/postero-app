@@ -826,10 +826,8 @@ label.inline { display:flex; gap:6px; align-items:center; }
   #filters-open { display:grid; margin-left:4px; }
   #sel-open:not([hidden]) { display:grid; border-color:transparent; background:none; }
   #sel-open[aria-pressed="true"] { background:var(--accent); color:var(--accent-ink); }
-  #f-type { display:flex; flex:none; width:calc(100% + 28px); gap:20px; overflow-x:auto; scrollbar-width:none; margin:4px -14px 0; padding:0 16px; background:none; border:0; border-radius:0;
-    border-bottom:1px solid var(--line); } #f-type::-webkit-scrollbar { display:none; }
-  #f-type button { flex:none; padding:10px 0; border-radius:0; background:none; color:var(--muted); font-size:15px; border-bottom:2px solid transparent; margin-bottom:-1px; }
-  #f-type button[aria-pressed="true"] { background:none; color:var(--text); font-weight:600; border-color:var(--accent); }
+  /* Types en icônes dans la barre (maquette du 24 décembre 2026) : plus de rangée d'onglets */
+  .tools #f-type { flex:none; margin:0 0 0 6px; }
   #g-type { display:none; }
   #filters-open .count { position:absolute; top:-6px; right:-6px; min-width:19px; height:19px; padding:0 5px; border-radius:10px;
     background:var(--accent); color:var(--accent-ink); font-size:11px; font-weight:700; display:grid; place-items:center; }
@@ -1830,10 +1828,16 @@ body:not([data-tab="items"]) #f-view { display:none; }
   .ltable td { padding:0; border:0; }
   .ltable .c-type, .ltable .c-res, .ltable .c-size, .ltable .c-stream, .ltable .c-tags { display:none; }
   .ltable .c-sel { grid-area:sel; display:none; } body.selecting .ltable .c-sel { display:block; }
-  .ltable .c-title { grid-area:title; min-width:0; } .ltable .c-poster { grid-area:poster; text-align:right; }
+  .ltable .c-title { grid-area:title; min-width:0; } .ltable .c-poster { display:none; }
+  .ltable tr { grid-template-columns:auto 1fr; grid-template-areas:"sel title"; }
   .ltable .rsel { width:22px; height:22px; }
   .r-open { width:100%; gap:14px; }
-  .r-open img, .r-noimg { width:46px; height:68px; border-radius:6px; }
+  .r-open img, .r-noimg { width:46px; height:68px; border-radius:6px; display:block; }
+  /* État de l'affiche en pastille sur la vignette (maquette du 24 décembre 2026) */
+  .r-thumb { position:relative; flex:none; }
+  .r-dot { position:absolute; right:-5px; bottom:-5px; width:19px; height:19px; border-radius:50%; display:grid; place-items:center;
+    border:2px solid var(--bg); background:currentColor; }
+  .r-dot svg { width:11px; height:11px; fill:none; stroke:var(--bg); stroke-width:3.2; stroke-linecap:round; stroke-linejoin:round; }
   .r-t b { font-size:16px; } .r-y { display:none; }
   .r-meta { display:block; color:var(--muted); font-size:14px; margin-top:2px; }
   .r-tags { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
@@ -2740,3 +2744,45 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
 .mf-cp { flex:none; width:30px; height:30px; padding:0; display:inline-grid; place-items:center; border-radius:8px; }
 @media (max-width:759px) { .mf-cp { margin-left:auto; } }  /* téléphone : au bout de la ligne */
 .mf-cp .ico { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:2; stroke-linejoin:round; }
+
+/* --- Tout / Films / Séries en icônes (maquette du 24 décembre 2026) : l'icône seule sur téléphone, avec le mot sur ordinateur */
+.kseg button { display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+.kseg svg { width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.r-dot { display:none; }
+@media (max-width:999px) { .r-dot { display:grid; } }
+@media (max-width:759px) {
+  .kseg .lbl, .ac-filt .fl-btn .lbl { display:none; }
+  .kseg button { min-width:38px; padding-left:9px; padding-right:9px; }
+  .ac-filt .fl-btn { padding:0 10px; min-width:38px; justify-content:center; }
+  .ac-filt .kseg button { min-width:34px; padding:0 7px; }
+  .ac-filt .seg:not(.kseg) button { padding:0 8px; }
+  .cl-bar.hscroll #rc-sort { max-width:132px; }  /* tri sur la ligne des filtres (maquette du 24 décembre 2026) */
+}
+@media (max-width:759px) {  /* saison dépliée : un épisode par ligne (maquette du 24 décembre 2026) */
+  .mf-eps .mf-ep-m { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+}
+.mf-files-head:has(#mf-unfold:not([hidden])) { align-items:center; }
+
+/* --- Recommandations (maquette du 24 décembre 2026) : une ligne par titre, détail au toucher sur téléphone ------------- */
+.rc-tog { display:none; }
+.rc-det { display:flex; flex-direction:column; gap:6px; }
+.rc-all { align-self:flex-end; display:inline-flex; align-items:center; gap:6px; height:34px; padding:0 12px; border-radius:9px; font-size:13.5px; }
+.rc-all svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.rc-chip { flex:none; font-size:12px; line-height:1.5; border:1px solid var(--line); border-radius:999px; padding:0 8px; color:var(--muted); white-space:nowrap; }
+.rc-chip.hi { color:var(--warn); border-color:color-mix(in srgb, var(--warn) 60%, var(--line)); }
+@media (max-width:759px) {
+  .rc-row { display:grid; grid-template-columns:40px minmax(0, 1fr) auto; gap:0 12px; padding:10px 12px; align-items:start; }
+  .rc-img { grid-row:auto; }
+  .rc-main { gap:2px; }
+  .rc-h { display:grid; gap:2px; }
+  .rc-h .rc-open { font-weight:700; font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; }
+  .rc-side { grid-column:3; grid-row:1; flex-direction:row; padding-top:1px; }
+  .rc-tog { display:flex; align-items:center; gap:6px; width:100%; min-height:30px; padding:2px 0; margin:0; border:0; background:none; color:inherit; font:inherit; cursor:pointer; overflow:hidden; }
+  .rc-chev { margin-left:auto; color:var(--muted); font-size:11px; transition:transform .15s; }
+  .rc-row.open .rc-chev { transform:rotate(90deg); }
+  .rc-row:not(.open) .rc-det { display:none; }
+  .rc-det { margin-top:6px; padding-top:6px; border-top:1px solid var(--line); }
+  .rc-det .rc-k { display:none; }
+  .rc-recs li { grid-template-columns:minmax(0, 1fr) auto; }
+  .rc-recs .rc-x { grid-row:auto; }
+}
