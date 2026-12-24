@@ -270,9 +270,25 @@ def fit(files: list | None, kind: str, targets: dict) -> tuple[str | None, int]:
     return ("over" if excess else "ok"), excess
 
 
+_FIDX_CACHE: dict = {}
+_FIDX_LOCK = threading.Lock()
+
+
 def filter_index(by_id: dict, tag_idx: dict | None, cfg: dict) -> dict[str, dict]:
     """Fiche de chaque film et série pour les filtres de « + filtre » : celle de file_index, plus la taille par
-    tranche, la décennie, les genres, la note par tranche et les plateformes (None : offre jamais lue)."""
+    tranche, la décennie, les genres, la note par tranche et les plateformes (None : offre jamais lue).
+    Gardée tant que la base et les réglages n'ont pas changé (au plus 10 min, comme les titres) : chaque appui sur un
+    filtre de la Médiathèque la refaisait (vidéo du 24 décembre 2026). Le dictionnaire rendu est partagé : ne pas le modifier."""
+    key = (_titles_key(cfg), db.files_version(), len(by_id), tag_idx is None, len(tag_idx or ()))
+    with _FIDX_LOCK:
+        if _fresh(_FIDX_CACHE, key) and time.time() - _FIDX_CACHE["ts"] < TITLES_TTL:
+            return _FIDX_CACHE["idx"]
+        out = _filter_index(by_id, tag_idx, cfg)
+        _FIDX_CACHE.update(key=key, ts=time.time(), at=time.time(), idx=out)
+        return out
+
+
+def _filter_index(by_id: dict, tag_idx: dict | None, cfg: dict) -> dict[str, dict]:
     fidx = file_index(by_id)
     offers = db.stream_all(OFFERS_MAX_AGE)
     country = cfg.get("streaming_country") or "FR"

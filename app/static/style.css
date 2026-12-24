@@ -2711,3 +2711,10 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
   .tools > #scan svg { display:block; width:21px; height:21px; }
   .tools > #scan:disabled svg { animation:spin 1s linear infinite; }
 }
+
+/* Chargement de la vue Liste : des lignes grises à la place des titres. */
+.lt-skel { height:64px; border-radius:10px; margin:0 0 8px; }
+/* Statistiques : rien d'autre que les tuiles grises tant que les nombres ne sont pas arrivés. */
+#tab-stats.st-wait > :not(.st-head):not(#st-home) { display:none; }
+#st-home .h-tile.skel { min-height:84px; border:0; }
+#st-sub:empty::before { content:"\a0"; }  /* la ligne garde sa hauteur avant les nombres */

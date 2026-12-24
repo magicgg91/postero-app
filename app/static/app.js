@@ -198,7 +198,14 @@ hqIn.addEventListener("blur", () => setTimeout(() => hqSync(), 150));  // champ 
 // Téléphone et tablette : barre du bas (maquette du 23 décembre 2026, choix de Guillaume) : 5 pages choisies, puis
 // « Plus », une feuille avec les autres pages et « Modifier la barre ». Le menu, caché, reste la source : entrées
 // montrées, page en cours et nombres ; un clic sur la barre est un clic sur son entrée du menu.
-const TB = { pages: /** @type {string[] | null} */ (null), edit: false, raf: 0, went: false, sig: "" };
+const TB = { pages: /** @type {string[] | null} */ (null), edit: false, raf: 0, went: false, sig: "", home: false, svc: false };
+// Ouverture (vidéo du 24 décembre 2026) : la barre passait par trois états, celui par défaut, puis sans les services pas
+// encore connus, puis le choix de la personne. Elle garde la dernière barre montrée (stockage du navigateur) et ne
+// change qu'une fois le choix et les services connus.
+const TB_LAST = (() => { try { return /** @type {string[] | null} */ (JSON.parse(localStorage.getItem("postero.tabbar") || "null")); } catch (_) { return null; } })();
+const tbLive = () => TB.home && TB.svc;
+// Si le serveur tarde ou échoue, la barre se montre quand même au bout de 4 secondes.
+setTimeout(() => { if (!tbLive()) { TB.home = TB.svc = true; requestAnimationFrame(renderTabbar); } }, 4000);
 const TB_MAX = 5;
 const TB_DEFAULT = ["home", "lib", "posters", "activity", "search", "stats", "reco", "collections", "history", "health", "settings"];
 const TB_BADGE = new Set(["activity", "health"]);  // pastilles : ce qui demande de l'attention, pas le nombre de titres
@@ -210,6 +217,10 @@ const tbLabel = (/** @type {HTMLElement} */ b) => TB_SHORT[tbKey(b)]?.() || b.qu
 const tbShown = () => [.../** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("#nav > button[data-tab], #nav > button[data-list]"))].filter((b) => !b.hidden);
 function tbBar() {
   const shown = tbShown(), by = (/** @type {string} */ k) => shown.find((b) => tbKey(b) === k);
+  if (!tbLive()) {
+    const all = [.../** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("#nav > button[data-tab], #nav > button[data-list]"))];
+    return /** @type {HTMLElement[]} */ ((TB_LAST || []).map((k) => all.find((b) => tbKey(b) === k)).filter(Boolean));
+  }
   if (TB.pages) return /** @type {HTMLElement[]} */ (TB.pages.map(by).filter(Boolean));
   return /** @type {HTMLElement[]} */ (TB_DEFAULT.map(by).filter(Boolean)).slice(0, TB_MAX);
 }
@@ -229,6 +240,7 @@ function renderTabbar() {
     b.getAttribute("aria-current")]));
   if (sig === TB.sig) return;
   TB.sig = sig;
+  if (tbLive()) try { localStorage.setItem("postero.tabbar", JSON.stringify(bar.map(tbKey))); } catch (_) { /* stockage indisponible */ }
   if ($("#tb-more").open) renderTbMore();
   const dots = svgPath("M5 12h.01M12 12h.01M19 12h.01");
   $("#tabbar").replaceChildren(...bar.map((b) => tbItem(b, "tb-b")),
@@ -803,8 +815,17 @@ function resetFilters() {
 }
 
 // Cases animées le temps du chargement (seulement si la grille est vide : sinon on garde l'ancienne page en place).
+// Vue Liste (vidéo du 24 décembre 2026) : des lignes, pas la grille, pour ne pas changer de forme une fois chargé.
 function skeletons(n) {
+  syncView();
+  if (VIEW === "table") {
+    if ($("#ltable").children.length) return;
+    $("#grid").hidden = true; $("#ltable").hidden = false;
+    $("#ltable").replaceChildren(...Array.from({ length: Math.min(n, 12) }, () => el("div", { class: "lt-skel skel", "aria-hidden": "true" })));
+    return;
+  }
   if ($("#grid").children.length && !$("#grid .empty")) return;
+  $("#ltable").hidden = true; $("#grid").hidden = false;
   $("#grid").replaceChildren(...Array.from({ length: Math.min(n, 18) }, () => el("div", { class: "tile skel", "aria-hidden": "true" })));
 }
 
@@ -938,10 +959,24 @@ function tile(it) {
   return t;
 }
 
+// Feuille des filtres ouverte (téléphone, vidéo du 24 décembre 2026) : un appui ne compte que les titres (filtres et
+// « Voir 2 351 titres ») ; la liste est refaite une fois la feuille fermée, pas à chaque appui. Seule la dernière
+// réponse compte, si plusieurs appuis se suivent.
+let itemsSeq = 0, itemsStale = false;
 async function loadItems() {
-  const p = listParams({ limit: F.n, offset: (F.page - 1) * F.n });
-  skeletons(F.n);
+  const seq = ++itemsSeq, counting = document.body.classList.contains("sheet-open");
+  const p = listParams({ limit: counting ? 0 : F.n, offset: (F.page - 1) * F.n });
+  if (!counting) skeletons(F.n);
   const d = await api("/api/items?" + p);
+  if (seq !== itemsSeq) return;
+  if (counting) {
+    itemsStale = true;
+    lastTotal = d.total;
+    renderFilters(d);
+    renderQuick(d.total, 0);
+    return;
+  }
+  itemsStale = false;
   const pages = Math.max(1, Math.ceil(d.total / F.n));
   if (F.page > pages) { F.page = pages; writeUrl(false); return loadItems(); }
   lastTotal = d.total;
@@ -3798,6 +3833,7 @@ function closeSheet() {
   $("#filters").style.removeProperty("--drag");
   document.body.style.minHeight = "";
   if (location.search !== sheetFrom) window.scrollTo(0, 0);  // nouveaux filtres : la liste depuis le début
+  if (itemsStale) guard(loadItems)();
   if (sheetReturn && small.matches) sheetReturn.focus({ preventScroll: true });
 }
 $("#filters-open").addEventListener("click", () => openSheet());
@@ -4593,7 +4629,7 @@ function renderMenuCounts(h) {
   $('#nav [data-list="lib"] .n').textContent = total ? fmt(total) : "";
   $('#nav [data-tab="collections"]').hidden = !h.types.BoxSet;
   $('#nav [data-tab="reco"]').hidden = !h.score;
-  if ("tabbar" in h) { TB.pages = h.tabbar; renderTabbar(); }
+  if ("tabbar" in h) { TB.pages = h.tabbar; TB.home = true; renderTabbar(); }
   // Tags : l'entrée n'apparaît qu'avec Radarr ou Sonarr ; le nombre est celui des titres sans aucun tag.
 }
 async function refreshMenuCounts() { renderMenuCounts(await api("/api/home")); }
@@ -6516,13 +6552,24 @@ function renderStats() {
   clearTimeout(ST.timer);
   if (a.running) ST.timer = setTimeout(() => { if (document.body.dataset.tab === "stats") guard(loadStats)(); }, 4000);
 }
+// Premier affichage (vidéo du 24 décembre 2026) : les cartes Historique et Couverture, fixes, s'affichaient seules,
+// puis les tuiles arrivaient au-dessus et poussaient tout. Des tuiles grises tiennent la place jusqu'aux nombres.
 async function loadStats() {
-  const [d, h] = await Promise.all([api(`/api/stats?kind=${ST.kind}&by=count&filters=${encodeURIComponent(JSON.stringify(ST.f))}`),
+  if (!ST.data) {
+    $("#tab-stats").classList.add("st-wait");
+    $("#st-home").replaceChildren(el("div", { class: "h-tiles st-tiles", "aria-hidden": "true" },
+      ...Array.from({ length: 8 }, () => el("div", { class: "h-tile skel" }))));
+  }
+  let d, h;
+  try {
+    [d, h] = await Promise.all([api(`/api/stats?kind=${ST.kind}&by=count&filters=${encodeURIComponent(JSON.stringify(ST.f))}`),
     api("/api/home").catch(() => null)]);
+  } catch (e) { $("#tab-stats").classList.remove("st-wait"); $("#st-home").replaceChildren(); throw e; }
   if (h) HOME.h = h;
   ST.data = d;
   renderStatsTiles(d);
   renderStats();
+  $("#tab-stats").classList.remove("st-wait");
 }
 // Tags en puces (Réglages › Suppression : tags protégés).
 function renderTagsets() {
@@ -6606,7 +6653,7 @@ const acDlg = /** @type {HTMLDialogElement} */ ($("#ac-dlg"));
 const acSvcs = () => AC.svc || { arr: [], seerr: false, prowlarr: false, clients: [] };
 
 async function loadAcServices() {
-  AC.svc = await api("/api/activity/services");
+  try { AC.svc = await api("/api/activity/services"); } finally { if (!TB.svc) { TB.svc = true; requestAnimationFrame(renderTabbar); } }
   const s = acSvcs(), act = !!(s.arr.length || s.clients.length);
   /** @type {HTMLElement} */ ($('#nav [data-tab="activity"]')).hidden = !act;
   /** @type {HTMLElement} */ ($('#nav [data-tab="health"]')).hidden = !(act || s.prowlarr || s.seerr);
