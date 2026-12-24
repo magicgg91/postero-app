@@ -2266,7 +2266,10 @@
   "Chemin du fichier copié": "File path copied",
   "Copier le chemin du fichier": "Copy the file path",
   "Copier le dossier": "Copy the folder",
-  "Dossier copié": "Folder copied"
+  "Dossier copié": "Folder copied",
+  "Taille ajoutée à la médiathèque, 12 derniers mois": "Size added to the library, last 12 months",
+  "To": "TB",
+  "Taille ajoutée à la médiathèque en {0}, 12 derniers mois": "Size added to the library in {0}, last 12 months"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

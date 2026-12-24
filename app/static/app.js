@@ -6518,8 +6518,22 @@ function stMore(o) {
   }
   if (m.added) {
     const lab = (ym) => new Date(`${ym}-15T12:00:00`).toLocaleDateString(LOCALE, { month: innerWidth < 600 ? "narrow" : "short" });
-    out.push(stMoreCard("st-added st-w2", L("Ajouts par mois"), L("Titres ajoutés à la médiathèque, 12 derniers mois"),
-      stVBars(m.added.map((a) => ({ label: lab(a.month), full: new Date(`${a.month}-15T12:00:00`).toLocaleDateString(LOCALE, { month: "long", year: "numeric" }), value: a.n, text: nt(a.n, "{n} titre", "{n} titres"), short: innerWidth < 600 && a.n >= 1000 ? a.n.toLocaleString(LOCALE, { notation: "compact", maximumFractionDigits: 1 }) : fmt(a.n), color: "var(--s1)" })), L("Ajouts par mois"))));
+    // Titres ou Taille (retour du 24 décembre 2026 : le choix des autres graphiques manquait ici)
+    // Sur téléphone, 12 barres étroites : le nombre seul sur la barre, l'unité dans le sous-titre
+    const by = stBy("added"), sz = by === "size", narrow = innerWidth < 600;
+    const tera = Math.max(...m.added.map((a) => a.size || 0)) >= 1e12, unit = tera ? L("To") : L("Go");
+    const num = (v) => (v / (tera ? 1e12 : 1e9)).toLocaleString(LOCALE, { maximumFractionDigits: tera ? 1 : 0 });
+    const card = stMoreCard("st-added st-w2", L("Ajouts par mois"), !sz ? L("Titres ajoutés à la médiathèque, 12 derniers mois")
+      : narrow ? L`Taille ajoutée à la médiathèque en ${unit}, 12 derniers mois` : L("Taille ajoutée à la médiathèque, 12 derniers mois"),
+      stVBars(m.added.map((a) => {
+        const v = sz ? a.size || 0 : a.n;
+        const txt = sz ? (v ? size(v) : "—") : nt(a.n, "{n} titre", "{n} titres");
+        return { label: lab(a.month), full: new Date(`${a.month}-15T12:00:00`).toLocaleDateString(LOCALE, { month: "long", year: "numeric" }), value: v,
+          text: sz ? `${txt} (${nt(a.n, "{n} titre", "{n} titres")})` : txt,
+          short: sz ? (v ? (narrow ? num(v) : size(v)) : "") : narrow && a.n >= 1000 ? a.n.toLocaleString(LOCALE, { notation: "compact", maximumFractionDigits: 1 }) : fmt(a.n), color: "var(--s1)" };
+      }), L("Ajouts par mois")));
+    card.querySelector(".st-card-head")?.append(stBySw("added", L("Ajouts par mois")));
+    out.push(card);
   }
   if (m.biggest?.length) {
     out.push(stMoreCard("st-big", L("Plus gros titres"), L("Taille sur le disque"),

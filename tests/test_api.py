@@ -3421,7 +3421,7 @@ def test_statistiques_maquette_7(env):
     m = stats.more(rows)
     assert m["series"] == {"full": 1, "some": 1, "gone": 1}
     assert m["profile"] == {"films": {"met": 1, "below": 1}, "episodes": {"met": 23, "below": 5}}
-    assert len(m["added"]) == 12 and m["added"][-1] == {"month": month, "n": 1}
+    assert len(m["added"]) == 12 and m["added"][-1] == {"month": month, "n": 1, "size": 9e9}  # taille ajoutée : choix Titres / Taille
     assert [b["id"] for b in m["biggest"]] == ["a", "b"]
     assert m["bitrate"] == [{"res": "4K", "kbps": 30000, "n": 2}, {"res": "1080p", "kbps": 8000, "n": 1}]
     assert m["frsub"] == {"with": 1, "without": 1}  # « c » est en VF : pas compté
