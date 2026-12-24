@@ -2269,7 +2269,7 @@
   "Fichiers relus : **{0}**": "Files read again: **{0}**",
   "Lecture…": "Reading…",
   "Relire": "Read again",
-  "Relire les fichiers de {0}": "Read the files of {0} again",
+  "Relire les fichiers de {0}": "Read again the files of {0}",
   "{n} fichier illisible": "{n} unreadable file",
   "{n} fichiers illisibles": "{n} unreadable files",
   "{n} fichier relu": "{n} file read again",
