@@ -658,6 +658,10 @@ function openFx(key) {
     g.querySelector(".fx-btn").setAttribute("aria-expanded", String(on));
     g.querySelector(".fx-pop").hidden = !on;
   }
+  // Feuille (téléphone) : la partie ouverte monte en haut de la feuille, pour que ses choix ne restent pas sous le
+  // bouton du bas (comme à l'ouverture sur un filtre).
+  const g = key && document.body.classList.contains("sheet-open") && $(`#fbar .fx[data-k="${key}"]`);
+  if (g) requestAnimationFrame(() => { $("#filters").scrollTop = g.offsetTop - ($(".sheet-head")?.offsetHeight || 0) - 6; });
 }
 // Ordinateur : un clic ailleurs ou Échap ferme la liste ouverte.
 document.addEventListener("click", (e) => { if (FX.open && !small.matches && !e.target.closest?.("#fbar .fx")) openFx(""); });
