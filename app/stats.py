@@ -502,6 +502,10 @@ def more(rows: list[dict]) -> dict:
     episodes = {"met": max(0, have - sum(unmet)), "below": sum(unmet)} if unmet else None
     months = _months()
     added = Counter(r["added"] for r in rows if r.get("added") in months)
+    added_size = Counter()  # taille ajoutée par mois (choix Titres / Taille de la carte, retour du 24 décembre 2026)
+    for r in rows:
+        if r.get("added") in months:
+            added_size[r["added"]] += r["size"] or 0
     biggest = sorted((r for r in rows if r["size"]), key=lambda r: -r["size"])[:8]
     rate: dict[str, list[int]] = {}
     for r in rows:
@@ -510,7 +514,7 @@ def more(rows: list[dict]) -> dict:
     vo = [r for r in rows if r.get("langs") == "VO" and r.get("frsub") is not None]
     return {"series": dict(series) if series else None,
             "profile": {"films": dict(films) if films else None, "episodes": episodes} if films or episodes else None,
-            "added": [{"month": m, "n": added.get(m, 0)} for m in months] if added else None,
+            "added": [{"month": m, "n": added.get(m, 0), "size": added_size.get(m, 0)} for m in months] if added else None,
             "biggest": [{"id": r["id"], "name": r["name"], "year": r["year"], "size": r["size"]} for r in biggest],
             "bitrate": [{"res": k, "kbps": round(sum(rate[k]) / len(rate[k])), "n": len(rate[k])} for k in ORDER["res"] if k in rate],
             "frsub": {"with": sum(1 for r in vo if r["frsub"]), "without": sum(1 for r in vo if not r["frsub"])} if vo else None}

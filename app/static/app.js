@@ -129,13 +129,33 @@ function setTab(tab) {
   if (tab === "reco") guard(rcShow)();
   if (tab === "health") guard(loadHealth)();
   if (tab === "settings") { openSub(wide.matches ? pcPart : null, false); guard(loadSettings)(); guard(loadAbout)(); }
-  if (tab === "import") guard(loadImportInfo)();
+  if (tab === "import" || tab === "posters") {  // anciennes pages (24 décembre 2026) : l'Import est dans Réglages › Fichiers
+    if (tab === "import") { setTab("settings"); openSub("set-files", false); } else goList();  // la page Affiches n'existe plus
+    return;
+  }
   if (tab === "lot") guard(loadLot)();
   if (tab === "tags") { setTab("settings"); openSub("set-tags"); return; }  // ancienne page Tags (liens gardés)
-  if (tab === "posters") guard(loadPosters)();
   if (tab === "stats") { guard(loadStats)(); guard(loadCoverage)(); }
   if (tab !== "items" && SEL.on) setSel(false);
-  if (tab !== "lot" && SEL.lot) lqDropSel();
+  if (tab === "items") guard(lotCheck)();
+  pageUrl();
+}
+// Page affichée dans l'adresse (retour du 24 décembre 2026 : recharger ramenait à la Médiathèque) : « ?tab=activity&sub=calendar »,
+// « ?tab=settings&sub=set-emby ». La Médiathèque garde ses filtres dans l'adresse, l'accueil est « / ».
+// replaceState : changer de page n'ajoute pas d'entrée à l'historique, comme avant.
+function pageUrl() {
+  const tab = document.body.dataset.tab || "items", here = location.pathname + location.search;
+  const had = new URLSearchParams(location.search).has("tab");
+  if (tab === "items") { if (had) writeUrl(false); return; }
+  let url = location.pathname;
+  if (tab !== "home") {
+    const u = new URLSearchParams({ tab });
+    const sub = tab === "activity" ? AC.sub : tab === "settings" ? $("#tab-settings").dataset.sub : "";
+    if (sub) u.set("sub", sub);
+    url += "?" + u;
+  } else if (!had) return;  // accueil : l'adresse est déjà « / » (ou une fiche s'y ouvre)
+  if (url !== here) history.replaceState(history.state, "", url);
+  listSearch = listPart(location.search);
 }
 // Entrée Médiathèque : la liste des titres, sans filtre.
 $(".side").addEventListener("click", (e) => {
@@ -146,7 +166,7 @@ $(".side").addEventListener("click", (e) => {
   else goList();
 });
 // Entrée allumée : l'onglet ; Remplir en lot et Import sont des outils de la page Affiches.
-const TAB_OF = { items: "lib", lot: "posters", import: "posters" };
+const TAB_OF = { items: "lib", lot: "lib" };
 function markMenu() {
   const tab = document.body.dataset.tab, cur = TAB_OF[tab] || tab;
   document.querySelectorAll("#nav button[data-tab], #nav button[data-list]").forEach((x) => {
@@ -207,7 +227,7 @@ const tbLive = () => TB.home && TB.svc;
 // Si le serveur tarde ou échoue, la barre se montre quand même au bout de 4 secondes.
 setTimeout(() => { if (!tbLive()) { TB.home = TB.svc = true; requestAnimationFrame(renderTabbar); } }, 4000);
 const TB_MAX = 5;
-const TB_DEFAULT = ["home", "lib", "posters", "activity", "search", "stats", "reco", "collections", "history", "health", "settings"];
+const TB_DEFAULT = ["home", "lib", "activity", "search", "stats", "reco", "collections", "history", "health", "settings"];
 const TB_BADGE = new Set(["activity", "health"]);  // pastilles : ce qui demande de l'attention, pas le nombre de titres
 const TB_SHORT = { reco: () => L("Recos") };  // libellé court (retour du 23 décembre 2026)
 /** @param {HTMLElement} b */
@@ -326,6 +346,26 @@ const STATUS = { todo: L("à traiter"), redhead: L("importée"), done: L("rempla
 const KIND = { Movie: L("film"), Series: L("série"), Season: L("saison"), BoxSet: L("collection") };
 // Libellés des types et catégories de médiathèques ; les types affichés sont ceux qu'Emby renvoie.
 const KINDS = { Movie: L("Films"), Series: L("Séries"), Season: L("Saisons"), BoxSet: L("Collections") };
+// Tout / Films / Séries en icônes (retour du 24 décembre 2026) : l'icône seule sur téléphone, avec le mot sur ordinateur ;
+// le mot reste le nom du bouton (aria-label, avec le nombre affiché à côté s'il y en a un).
+const KIND_IC = { all: "M12 3 21 8l-9 5-9-5 9-5zM3 13l9 5 9-5M3 17.5l9 5 9-5", movie: "M4 4h16v16H4zM8 4v16M16 4v16M4 8.5h4M4 15.5h4M16 8.5h4M16 15.5h4",
+  series: "M3 7h18v13H3zM8 2.5l4 4 4-4", box: "M4 9h16v11H4zM6 6h12M8 3h8" };
+const KIND_OF = { "": "all", all: "all", Movie: "movie", movie: "movie", Series: "series", series: "series", tv: "series", Season: "series", BoxSet: "box" };
+/** Contenu d'un bouton de type : icône, mot (caché sur téléphone), nombre ; pose le nom du bouton. @param {HTMLElement} b */
+function kindFace(b, v, label, n = "") {
+  const d = KIND_IC[KIND_OF[v]];
+  if (!d) { b.replaceChildren(label, n ? el("span", { class: "ac-n" }, n) : ""); return b; }
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true");
+  const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", d); s.append(p);
+  b.replaceChildren(s, el("span", { class: "lbl" }, label), ...(n ? [" ", el("span", { class: "ac-n" }, n)] : []));  // l'espace : « Tout 5 » lu comme affiché
+  b.setAttribute("aria-label", n ? `${label} ${n}` : label); b.title = label;
+  b.closest(".seg")?.classList.add("kseg");
+  return b;
+}
+const kindBtn = (v, label, n, attrs) => {
+  const b = el("button", { type: "button", "data-v": v, ...attrs });
+  b.classList.add("kb"); kindFace(b, v, label, n); return b;
+};
 // Filtres de la Médiathèque (refonte du 22 décembre 2026) : état d'affiche et médiathèques en listes (vide : tout),
 // xstatus pour exclure les états cochés ; tags : avec (tag) et sans (notag) ; les autres filtres sont des cases.
 const F = { type: "", lib: /** @type {string[]} */ ([]), status: /** @type {string[]} */ ([]), xstatus: false, q: "", page: 1, rows: 10, cols: 6, n: 60,
@@ -716,8 +756,9 @@ function fileValue(k, v) {
 function renderFilters(d) {
   // Types : ceux que contient Emby (au dernier scan), plus celui qui est choisi s'il a disparu.
   const types = [...(d.types || []), ...(F.type && !(d.types || []).includes(F.type) ? [F.type] : [])];
+  $("#f-type").classList.add("kseg");
   $("#f-type").replaceChildren(...[["", L("Tout")], ...types.map((t) => [t, KINDS[t] || t])].map(([v, label]) =>
-    el("button", { type: "button", "data-v": v, "aria-pressed": String(F.type === v) }, label)));
+    kindBtn(v, label, "", { "aria-pressed": String(F.type === v) })));
   setTagNames(d.tags || []);
   // Sélection : toujours (Affiches en lot) ; Tags seulement avec Radarr ou Sonarr.
   SEL.arr = !!d.arr;
@@ -849,6 +890,8 @@ $("#f-view").addEventListener("click", (e) => {
   guard(loadItems)();
 });
 // État de l'affiche, en mots : manquante (aucune dans le serveur), à remplacer, importée, remplacée, ignorée.
+// Sur téléphone et tablette, une pastille de couleur et son icône (maquette du 24 décembre 2026).
+const PS_IC = { done: "M5 12.5l4.5 4.5L19 7", redhead: "M12 5v10M7.5 11l4.5 4.5 4.5-4.5", todo: "M4 8h13l-3-3M20 16H7l3 3", miss: "M12 6v8M12 18.5v.5", ignored: "M7 12h10" };
 function posterState(it) {
   if (!it.has_primary && it.status !== "ignored") return ["miss", L("manquante")];
   return [it.status, { todo: L("à remplacer"), redhead: L("importée"), done: L("remplacée"), ignored: L("ignorée") }[it.status] || ""];
@@ -870,7 +913,9 @@ function tableRow(it) {
         selBar();
       } })),
     el("td", { class: "c-title" }, el("button", { type: "button", class: "r-open", onclick: () => (SEL.on ? toggleRow(it.id) : open()) },
-      el("img", { loading: "lazy", alt: "", src: `/api/emby-image/${it.id}?w=120`, onerror: (e) => { e.target.replaceWith(el("span", { class: "r-noimg", "aria-hidden": "true" })); } }),
+      // Téléphone et tablette (maquette du 24 décembre 2026) : l'état de l'affiche en pastille sur la vignette, pas en mots
+      el("span", { class: "r-thumb" }, el("img", { loading: "lazy", alt: "", src: `/api/emby-image/${it.id}?w=120`, onerror: (e) => { e.target.replaceWith(el("span", { class: "r-noimg", "aria-hidden": "true" })); } }),
+        el("span", { class: "r-dot ps-" + pk, title: L`Affiche : ${ptxt}` }, svgPath(PS_IC[pk] || PS_IC.ignored), el("span", { class: "sr-only" }, L`Affiche : ${ptxt}`))),
       el("span", { class: "r-t" }, el("b", {}, it.display), el("span", { class: "r-y" }, it.year || ""),
         el("span", { class: "r-meta" }, meta),
         tagChips.length ? el("span", { class: "r-tags" }, ...tagChips.map((c) => c.cloneNode(true))) : ""))),
@@ -1060,9 +1105,10 @@ $("#f-q-clear").addEventListener("click", () => {
 });
 let listSearch = listPart(location.search);
 function listPart(search) {
-  const u = new URLSearchParams(search);
-  u.delete("item");
-  return u.toString();
+  const u = new URLSearchParams(search), tab = u.get("tab");
+  if (tab && tab !== "items") return "";  // une autre page que la Médiathèque
+  for (const k of ["item", "tab", "sub"]) u.delete(k);
+  return u.toString() || (tab ? "status=all" : "");  // « ?tab=items » : la Médiathèque sans filtre
 }
 window.addEventListener("popstate", () => {
   const item = new URLSearchParams(location.search).get("item");
@@ -1080,6 +1126,8 @@ window.addEventListener("popstate", () => {
 // Accueil : l'adresse sans filtre de liste (« / ») ; la liste des titres a toujours au moins son statut dans l'adresse.
 function showRoute() {
   readUrl();
+  const pg = new URLSearchParams(location.search).get("tab");
+  if (pg && pg !== "items" && $("#tab-" + pg)) { if (document.body.dataset.tab !== pg) setTab(pg); return; }
   if (!listPart(location.search)) { if (document.body.dataset.tab !== "home") setTab("home"); return; }
   if (document.body.dataset.tab !== "items") setTab("items");
   guard(loadItems)();
@@ -2564,7 +2612,6 @@ $("#a-original").addEventListener("click", guard(async () => {
 async function loadImportInfo() {
   const s = await api("/api/import/stats");
   $("#import-info").textContent = L`${s.count} fichier(s) indexé(s) dans ${s.dir}`;
-  IB.refresh().catch(() => {});
 }
 
 // Dépôt de fichiers (glisser ou choisir) et réindexation du dossier.
@@ -3091,38 +3138,6 @@ $("#ra-go").addEventListener("click", guard(async () => {
 }));
 
 // Appliquer en lot les affiches importées (onglet Import).
-const IB = makeJob("ib", "/api/import/batch", (n) => nt(n, "{n} affiche posée", "{n} affiches posées"));
-IB.refresh = async () => {
-  const d = await IB.load();
-  $("#ib-info").textContent = (d.titles
-    ? L`${plural(d.titles, "titre")} à poser`
-    : L("Aucune affiche importée à poser")) + (d.skipped ? nt(d.skipped, ", {n} laissé de côté (plusieurs affiches possibles).", ", {n} laissés de côté (plusieurs affiches possibles).") : ".")
-    + (d.dry_run ? L(" Mode simulation activé : « Appliquer » ne fera qu'une simulation.") : "");
-  $("#ib-go").disabled = $("#ib-sim").disabled = !d.titles || d.state.running;
-};
-function showBatchPlan(r) {
-  const rows = r.plan.map((x) => el("li", { class: x.error ? "err" : "" }, el("b", {}, x.name), " ← ", el("code", {}, x.file),
-    x.target ? el("div", { class: "muted" }, "→ " + x.target) : "", x.error ? el("div", {}, L("Écriture impossible : ") + x.error) : ""));
-  const skip = r.skipped.map((x) => el("li", {}, el("b", {}, x.name), L` : ${x.count} affiches possibles (${x.files.join(", ")})`));
-  $("#ib-plan").replaceChildren(
-    el("p", {}, L("Simulation ({mode}) : {what}. Rien n'a été écrit.", { mode: { file: L("fichier"), api: L("API {srv}"), both: L("fichier et API") }[r.mode] || r.mode,
-      what: nt(r.titles, "{n} affiche serait posée", "{n} affiches seraient posées") })),
-    el("ul", { class: "ib-list" }, ...rows),
-    ...(skip.length ? [el("p", {}, L("Laissés de côté, à choisir dans la fiche :")), el("ul", { class: "ib-list" }, ...skip)] : []));
-}
-$("#ib-lib").addEventListener("change", guard(() => { $("#ib-plan").replaceChildren(); return IB.refresh(); }));
-$("#ib-sim").addEventListener("click", guard(async () => showBatchPlan(await IB.run({ dry_run: true }))));
-$("#ib-go").addEventListener("click", guard(async () => {
-  const d = IB.info;
-  if (!d?.titles) return;
-  if (!d.dry_run && !confirm(nt(d.titles, "Poser telle quelle {n} affiche importée ?\n\nLes anciennes affiches sont sauvegardées et chaque pose va au journal.",
-    "Poser telles quelles {n} affiches importées ?\n\nLes anciennes affiches sont sauvegardées et chaque pose va au journal."))) return;
-  $("#ib-plan").replaceChildren();
-  const r = await IB.run({});
-  if (r.dry_run) showBatchPlan(r); else $("#ib-go").disabled = $("#ib-sim").disabled = true;
-}));
-
-
 // --- Badges de qualité à refaire (choix du 13 décembre 2026) ------------------------------
 // Un film dont la qualité a changé depuis la pose de son affiche (passé en 4K, en Dolby Vision…) : les badges
 // écrits dans l'image ne sont plus les bons. Ceux posés depuis cette version se refont d'un clic (même image
@@ -3482,7 +3497,6 @@ async function loadSettings() {
   recPreview();
   syncSegs();
   settingsSummaries(s);
-  toolSummaries().catch(() => {});
   savedKind = s.server_kind;
   showScanInfo(s.scan);
   renderEmbyLibs().catch(() => {});
@@ -3584,12 +3598,12 @@ $("#notify-test").addEventListener("click", guard(async () => {
 (async () => {
   readUrl();
   // Accueil tout de suite (sans attendre les polices) : un clic dans le menu pendant le chargement n'est pas annulé.
-  const list = !!listPart(location.search);
-  if (!list) setTab("home");
+  const list = !!listPart(location.search), page = list ? null : new URLSearchParams(location.search).get("tab");
+  if (!list && !(page && $("#tab-" + page))) setTab("home");  // une autre page : rouverte en fin de script (pageFromUrl)
   api("/api/settings").then((s) => { setServer(s.server_kind); DEL_ON = s.delete_allowed || []; }).catch(() => {});
   try {
     S.fonts = await api("/api/fonts"); await loadPresets();
-    if (list) await loadItems();
+    if (list) { await loadItems(); guard(lotCheck)(); }
   } catch (e) { toast(e.message); }
   const item = new URLSearchParams(location.search).get("item");
   if (item) {
@@ -3689,7 +3703,7 @@ function openSub(id, push = true) {
   if (id && (!document.getElementById(id) || document.getElementById(id)?.hidden)) id = "set-conn";  // partie retirée (Radarr et Sonarr) ou masquée (Compte sans connexion)
   // Repris sur <body> : Safari sur iPhone ne réévalue pas toujours le :has() qui masquait la barre du site.
   document.body.toggleAttribute("data-setsub", !!id);
-  if (!id) { delete t.dataset.sub; delete t.dataset.form; return; }
+  if (!id) { delete t.dataset.sub; delete t.dataset.form; if (document.body.dataset.tab === "settings") pageUrl(); return; }
   t.dataset.sub = id;
   if (FORM_SECS.includes(id)) t.dataset.form = ""; else delete t.dataset.form;
   document.getElementById(id).classList.add("cur");
@@ -3709,6 +3723,7 @@ function openSub(id, push = true) {
   tocBtns.forEach((b) => b.classList.toggle("on", b.dataset.go === part));
   if (wide.matches) { pcPart = part; try { localStorage.setItem("postero.setPart", part); } catch { /* stockage indisponible */ } }
   if (push) history.pushState({ sub: id }, "");
+  if (document.body.dataset.tab === "settings") pageUrl();
   scrollTo(0, 0);
   onSubOpen(id);
 }
@@ -3750,12 +3765,6 @@ function settingsSummaries(s) {
   sum("write", { file: L("Fichier"), api: L`Envoi à ${SRV}`, both: L`Fichier et envoi à ${SRV}` }[s.write_mode] + (s.dry_run ? L(" · simulation") : ""));
   sum("notify", s.notify_url_set ? [s.notify_new && L("nouveaux titres"), s.notify_badges && L("badges à refaire"), s.notify_repose && L("affiches à reposer"), s.notify_errors && L("erreurs")].filter(Boolean).join(L(" et ")) || L("adresse enregistrée") : L("aucune adresse"));
 }
-// Nombre de fichiers en attente dans le dossier d'import, à côté d'« Import » dans le menu.
-async function toolSummaries() {
-  const st = await api("/api/import/stats");
-  $('#nav [data-tab="import"] .n').textContent = st.count ? fmt(st.count) : "";
-}
-
 // --- réglages : sommaire (ordinateur) -------------------------------------------
 // Un clic ouvre la partie, seule, à droite.
 $(".set-toc").addEventListener("click", (e) => {
@@ -3776,7 +3785,7 @@ function placeListControls() {
     $(".sheet-more").before($("#fbar"));
     $(".list-opts").prepend(sortLabel);
     $("#slot-opts").append($(".list-opts"));
-    $("#f-type").before($("#scan"));  // une action, pas un filtre (retour du 24 décembre 2026) : en icône au bout de la ligne
+    $("#f-type").after($("#scan"));  // une action, pas un filtre (retour du 24 décembre 2026) : en icône au bout de la ligne, après les types
     closeViewPop(false);
     limitLabels();
   } else {
@@ -4114,6 +4123,7 @@ function onSubOpen(id) {
   if (id === "set-tags") guard(loadTags)();
   if (id === "set-genres") guard(loadGenres)();
   if (id === "set-mcp") guard(loadMcp)();
+  if (id === "set-files") guard(loadImportInfo)();  // affiches importées (l'ancienne page Import)
   if (id === "set-news" && NEWS) {
     renderNews();
     if (NEWS.latest > NEWS.seen) guard(markNews)({ seen: NEWS.latest });  // la page est lue : bandeau et pastilles s'en vont
@@ -4138,27 +4148,21 @@ addEventListener("offline", renderAbout);
 guard(loadNews)();
 guard(loadSaved)();
 
-// --- remplir en lot ------------------------------------------------------------------
-// Paramètres (version A du 10 décembre 2026) : type, puis médiathèques qui en contiennent, puis statut ;
-// moteur, langue, largeur minimale ; modèle. L'analyse tourne sur le serveur ; la revue montre, pour chaque titre,
-// l'affiche actuelle et la proposée (avec le modèle), à cocher avant de poser. ThePosterDB n'est jamais proposé.
-const LQ = { type: "Movie", libs: [], status: "todo", engine: "tmdb", language: "settings", min: 1000, pick: "rating", preset: "", opts: null, req: 0, pv: 0,
-  ...(store.get("postero.lot") || {}), ids: /** @type {string[] | null} */ (null), keep: "todo" };
-// Sélection de la Médiathèque quittée : la page Lot reprend ses propres titres et son statut.
-function lqDropSel() {
-  SEL.lot = false;
-  if (!LQ.ids) return;
-  LQ.ids = null;
-  LQ.status = LQ.keep;
-}
+// --- affiches en lot (maquette du 24 décembre 2026) --------------------------------------------------------------------
+// Depuis la sélection de la Médiathèque (bouton « Affiches ») : une feuille (source, langue, largeur minimale, affiche
+// choisie, modèle). TMDB, Fanart.tv ou les deux : l'analyse tourne sur le serveur, puis la revue (page « Affiches en
+// lot », hors du menu) montre pour chaque titre l'affiche actuelle et la proposée, à cocher avant de poser.
+// « Importées » pose telles quelles les affiches déposées (Réglages › Fichiers et chemins). ThePosterDB n'est jamais
+// interrogé en lot. (Avant : une page « Remplir en lot » qui choisissait aussi les titres ; la Médiathèque le fait mieux.)
+const LQ = { engine: "tmdb", language: "settings", min: 1000, pick: "rating", preset: "", ...(store.get("postero.lot") || {}),
+  ids: /** @type {string[]} */ ([]), opts: /** @type {any} */ (null), imp: /** @type {any} */ (null), req: 0, pv: 0, back: "", poll: 0 };
 const lqStatus = () => [["todo", L("À traiter")], ["missing", L`Sans affiche dans ${SRV}`], ["all", L("Tous")]];
-const LQ_ENGINES = [["tmdb", "TMDB"], ["fanart", "Fanart.tv"], ["both", L("Les deux")], ["tpdb", "ThePosterDB"]];
+const LQ_ENGINES = [["tmdb", "TMDB"], ["fanart", "Fanart.tv"], ["both", L("Les deux")], ["import", L("Importées")]];
 const LQ_LANGS = [["settings", L("Réglages")], ["null", L("Sans texte")], ["fr", L("Français")], ["en", L("Anglais")]];
 const LQ_MINS = [[0, L("Aucune")], [1000, "1000 px"], [1500, "1500 px"], [2000, "2000 px"]];
 const LQ_PICKS = [["rating", L("La mieux notée")], ["similar", L("La plus proche de l'actuelle")]];
 const langName = (c) => LANG_NAMES[c] || String(c).toUpperCase();
-const saveLq = () => store.set("postero.lot", { type: LQ.type, libs: LQ.libs, status: LQ.ids ? LQ.keep : LQ.status, engine: LQ.engine,
-  language: LQ.language, min: LQ.min, pick: LQ.pick, preset: LQ.preset });
+const saveLq = () => store.set("postero.lot", { engine: LQ.engine, language: LQ.language, min: LQ.min, pick: LQ.pick, preset: LQ.preset });
 
 function lotStyle(row, name) {
   const p = S.presets[name];
@@ -4173,143 +4177,150 @@ const presetLogo = (name) => !!S.presets[name]?.logo?.enabled;
 const presetBadges = (name) => !!S.presets[name]?.badges?.enabled;
 
 function engineOk(k) {
-  const o = LQ.opts || {};
-  if (k === "tpdb") return false;
+  const o = LQ.opts || {}, boxes = o.fanart_collections === false;
+  if (k === "import") return true;
   if (k === "tmdb") return !!o.tmdb;
-  if (k === "fanart") return !!o.fanart && LQ.type !== "BoxSet";
-  return !!o.tmdb && !!o.fanart && LQ.type !== "BoxSet";
+  if (k === "fanart") return !!o.fanart && !boxes;
+  return !!o.tmdb && !!o.fanart && !boxes;
 }
 function engineWhy(k) {
   const o = LQ.opts || {};
-  if (k === "tpdb") return L("Jamais en lot");
-  if (k !== "tmdb" && LQ.type === "BoxSet") return L("Pas de collections");
+  if (k === "import") return "";
+  if (k !== "tmdb" && o.fanart_collections === false) return L("Pas de collections");
   if ((k === "tmdb" || k === "both") && !o.tmdb) return L("TMDB coupé ou sans clé");
   if ((k === "fanart" || k === "both") && !o.fanart) return L("Sans clé Fanart.tv");
   return "";
-}
-function lqSane() {
-  const o = LQ.opts;
-  if (!o || LQ.ids) return;
-  if (!o.types[LQ.type]) LQ.type = Object.keys(KINDS).find((t) => o.types[t]) || LQ.type;
-  LQ.libs = LQ.libs.filter((n) => o.libraries.some((l) => l.name === n));
-  if (!engineOk(LQ.engine)) LQ.engine = ["tmdb", "both", "fanart"].find(engineOk) || LQ.engine;
-  if (LQ.preset && !S.presets[LQ.preset]) LQ.preset = "";
 }
 function lqPill(label, n, on, pick, dis = false, title = "") {
   return el("button", { type: "button", class: "lq-pill" + (on ? " on" : ""), disabled: dis, title: title || false,
     "aria-pressed": on ? "true" : "false", onclick: pick }, label, n == null ? "" : el("span", { class: "lq-pn" }, fmt(n)));
 }
-// Une ligne : intitulé et pastilles ; sur téléphone, les lignes « tap » montrent la valeur et ouvrent une feuille.
-function lqRow(key, label, pills, tap = null) {
-  const r = el("div", { class: "lq-row" + (tap ? " lq-tap" : " lq-blk") }, el("span", { class: "lq-k" }, label),
-    el("span", { class: "lq-v" }, pills));
-  if (tap) {
-    r.append(el("span", { class: "lq-val" }, tap.value), el("span", { class: "lq-chev", "aria-hidden": "true" }, "›"));
-    r.addEventListener("click", (e) => { if (!e.target.closest(".lq-pill") && !wide.matches) openLqSheet(label, tap.options); });
-    r.setAttribute("data-key", key);
-  }
-  return r;
+/** Un choix de la feuille : son intitulé, puis une barre de boutons. */
+function lqSeg(key, list, label, ok = (_k) => true, why = (_k) => "") {
+  const id = "lq-h-" + key;
+  return [el("h3", { class: "lq-h", id }, label),
+    el("div", { class: "seg lq-seg", role: "group", "aria-labelledby": id }, ...list.map(([k, l]) => {
+      const w = why(k);
+      return el("button", { type: "button", "aria-pressed": String(LQ[key] === k), disabled: !ok(k), title: w || false,
+        "aria-label": w ? `${l}, ${w}` : false, onclick: () => { LQ[key] = k; saveLq(); renderLotDlg(); if (key === "engine") guard(lqImport)(); } }, l);
+    }))];
 }
-function lqSet(k, v) { LQ[k] = v; saveLq(); renderLq(); if (["type", "libs", "status"].includes(k)) guard(loadLqOptions)(); }
 
-async function loadLqOptions() {
+// Bouton « Affiches » de la sélection : la feuille, avec les compteurs de la sélection.
+async function openLotDlg() {
+  LQ.ids = [...SEL.ids];
+  LQ.imp = null;
+  $("#lot-plan").replaceChildren();
+  $("#lot-dlg-h").textContent = nt(LQ.ids.length, "Affiches pour {n} titre", "Affiches pour {n} titres");
   const n = ++LQ.req;
-  const q = new URLSearchParams({ type: LQ.type, libraries: LQ.libs.join("|"), status: LQ.status });
-  const o = LQ.ids ? await api("/api/lot/options", { json: { ids: LQ.ids, status: LQ.status } }) : await api("/api/lot/options?" + q);
+  LQ.opts = await api("/api/lot/options", { json: { ids: LQ.ids, status: "all" } });
   if (n !== LQ.req) return;
-  LQ.opts = o;
-  const before = JSON.stringify([LQ.type, LQ.libs]);
-  lqSane();
-  if (JSON.stringify([LQ.type, LQ.libs]) !== before) return loadLqOptions();  // type ou médiathèque disparus : on recompte
-  renderLq();
-  lqPreview();
+  renderLotDlg();
+  /** @type {HTMLDialogElement} */ ($("#lot-dlg")).showModal();
+  await lqImport();
 }
-
-function renderLq() {
+// Source « Importées » : ce qui serait posé pour la sélection (une simulation, rien n'est écrit).
+async function lqImport() {
+  if (LQ.engine !== "import" || LQ.imp) return renderLotDlg();
+  LQ.imp = await api("/api/import/batch", { json: { ids: LQ.ids, dry_run: true } });
+  renderLotDlg();
+}
+function renderLotDlg() {
   const o = LQ.opts;
   if (!o) return;
-  const typePills = Object.keys(KINDS).filter((t) => o.types[t]).map((t) => lqPill(KINDS[t], o.types[t], LQ.type === t, () => {
-    if (LQ.type !== t) { LQ.libs = []; lqSet("type", t); }
-  }));
-  const total = o.libraries.reduce((a, l) => a + l.n, 0);
-  const libPills = [lqPill(L("Toutes"), total, !LQ.libs.length, () => lqSet("libs", [])),
-    ...o.libraries.map((l) => lqPill(l.name, l.n, LQ.libs.includes(l.name), () =>
-      lqSet("libs", LQ.libs.includes(l.name) ? LQ.libs.filter((x) => x !== l.name) : [...LQ.libs, l.name])))];
-  const stPills = lqStatus().map(([k, label]) => lqPill(label, o.counts[k], LQ.status === k, () => lqSet("status", k)));
-  $("#lq-titres-note").hidden = !!LQ.ids;
-  if (LQ.ids) {
-    $("#lq-titres").replaceChildren(lqRow("sel", L("Sélection"), [lqPill(L("Médiathèque"), LQ.ids.length, true, () => {}),
-      el("button", { type: "button", class: "linkish", onclick: guard(async () => { lqDropSel(); await loadLqOptions(); }) }, L("Retirer"))]),
-    lqRow("status", L("Statut"), stPills));
-  } else {
-    $("#lq-titres").replaceChildren(lqRow("type", L("Type"), typePills), lqRow("libs", L("Médiathèques"), libPills), lqRow("status", L("Statut"), stPills));
-  }
-
-  const choice = (key, list, cur, label, why = (_k) => "", ok = (_k) => true) => {
-    const opts = list.map(([k, l]) => ({ label: l, on: cur === k, dis: !ok(k), why: why(k), pick: () => lqSet(key, k) }));
-    const pills = opts.map((x) => lqPill(x.label, null, x.on, x.pick, x.dis, x.why));
-    return lqRow(key, label, pills, { value: (list.find(([k]) => k === cur) || [, ""])[1], options: opts });
-  };
+  if (!engineOk(LQ.engine)) LQ.engine = ["tmdb", "both", "fanart"].find(engineOk) || "import";
+  if (LQ.preset && !S.presets[LQ.preset]) LQ.preset = "";
+  const imp = LQ.engine === "import";
   const langs = String(o.languages || "").split(",").map(langName).join(", ");
-  $("#lq-search").replaceChildren(
-    choice("engine", LQ_ENGINES, LQ.engine, L("Moteur"), engineWhy, engineOk),
-    choice("language", LQ_LANGS.map(([k, l]) => [k, k === "settings" ? L`Réglages` : l]), LQ.language, L("Langue"),
-      (k) => (k === "settings" ? langs : "")),
-    choice("min", LQ_MINS, LQ.min, L("Largeur minimale"), (k) => (k && LQ.engine !== "tmdb" && k > 1000 ? L("Écarte Fanart.tv (1000 px)") : "")),
-    choice("pick", LQ_PICKS, LQ.pick, L("Affiche choisie"),
-      (k) => (k === "similar" ? L("Celle qui ressemble le plus à l'affiche actuelle du titre") : "")));
-  const names = Object.keys(S.presets);
-  $("#lq-model").replaceChildren(choice("preset", [["", L("Aucun : telle quelle")], ...names.map((n) => [n, n])], LQ.preset, L("Modèle")));
-
-  const n = o.counts[LQ.status] || 0;
-  const engines = { tmdb: "TMDB", fanart: "Fanart.tv", both: L("TMDB puis Fanart.tv") }[LQ.engine];
+  const body = [...lqSeg("engine", LQ_ENGINES, L("Source"), engineOk, engineWhy),
+    el("p", { class: "lq-note" }, imp ? L("Vos fichiers déposés (Réglages › Fichiers et chemins), posés tels quels.")
+      : L("ThePosterDB n'est jamais interrogé en lot."))];
+  if (!imp) {
+    const names = Object.keys(S.presets);
+    const sel = /** @type {HTMLSelectElement} */ (el("select", { id: "lq-preset", "aria-labelledby": "lq-h-preset" },
+      el("option", { value: "" }, L("Aucun : telle quelle")), ...names.map((x) => el("option", { value: x }, x))));
+    sel.value = LQ.preset;
+    sel.addEventListener("change", () => { LQ.preset = sel.value; saveLq(); lqPreview(); });
+    body.push(...lqSeg("language", LQ_LANGS, L("Langue"), undefined, (k) => (k === "settings" ? langs : "")),
+      ...lqSeg("min", LQ_MINS, L("Largeur minimale"), undefined, (k) => (k && LQ.engine !== "tmdb" && k > 1000 ? L("Écarte Fanart.tv (1000 px)") : "")),
+      ...lqSeg("pick", LQ_PICKS, L("Affiche choisie")),
+      el("h3", { class: "lq-h", id: "lq-h-preset" }, L("Modèle")),
+      el("div", { class: "lq-model" }, el("img", { id: "lq-pv", alt: "", hidden: true }), sel),
+      el("p", { class: "lq-note" }, L("Le texte reprend le nom de chaque titre. Les modèles s'enregistrent depuis la fiche d'un titre.")));
+  }
+  $("#lot-dlg-body").replaceChildren(...body);
+  if (!imp) lqPreview();
+  const go = /** @type {HTMLButtonElement} */ ($("#lot-go")), sim = $("#lot-sim");
+  sim.hidden = !imp || !!o.dry_run;  // en mode simulation, le bouton principal simule déjà
+  if (imp) {
+    const d = LQ.imp;
+    go.textContent = LQ.opts?.dry_run ? L("Simuler la pose") : d ? L`Poser ${plural(d.titles, "affiche")}…` : L("Poser…");
+    go.disabled = /** @type {HTMLButtonElement} */ (sim).disabled = !d?.titles;
+    $("#lot-sum").replaceChildren(!d ? L("Recherche des affiches importées…") : d.titles
+      ? el("span", {}, el("b", {}, nt(d.titles, "{n} affiche importée", "{n} affiches importées")), L(" à poser"),
+        d.skipped.length ? nt(d.skipped.length, " · {n} à choisir dans sa fiche (plusieurs possibles)", " · {n} à choisir dans leur fiche (plusieurs possibles)") : "")
+      : L("Aucun titre de la sélection n'a d'affiche importée à poser."));
+    return;
+  }
+  const n = o.counts.all || 0;
   const secs = n * (LQ.engine === "both" ? 0.7 : 0.35);
   const dur = secs < 60 ? L("moins d'une minute") : L`environ ${Math.round(secs / 60)} min`;
-  $("#lq-n").textContent = fmt(n);
-  $("#lq-n-lbl").textContent = n > 1 ? L("titres à analyser") : L("titre à analyser");
-  const where = LQ.libs.length ? LQ.libs.join(", ") : L("Toutes les médiathèques");
-  const st = lqStatus().find(([k]) => k === LQ.status)[1];
-  $("#lq-facts").replaceChildren(el("span", {}, LQ.ids ? `${L("Sélection de la Médiathèque")} · ${st}` : `${where} · ${KINDS[LQ.type]} · ${st}`),
-    el("span", {}, `${engines} · ${dur}`));
-  $("#lq-bar-txt").replaceChildren(el("b", {}, plural(n, "titre")), ` · ${dur}`);
-  for (const b of [$("#lq-go"), $("#lq-go-m")]) b.disabled = !n || !engineOk(LQ.engine);
+  go.textContent = L("Lancer l'analyse");
+  go.disabled = !n || !engineOk(LQ.engine);
+  $("#lot-sum").replaceChildren(el("b", {}, plural(n, "titre")), ` · ${dur} · `, L("rien n'est écrit avant votre validation"));
 }
-
+// Aperçu du modèle sur le premier titre de la sélection qui a une affiche.
 let lqPvTimer;
 function lqPreview() {
   clearTimeout(lqPvTimer);
   lqPvTimer = setTimeout(guard(async () => {
-    const o = LQ.opts, n = ++LQ.pv;
-    const sample = o?.sample || [];
-    $("#lq-cap").textContent = !sample.length ? L`Aucun titre de la sélection n'a d'affiche dans ${SRV} pour l'aperçu.`
-      : LQ.preset ? L("Sur des titres de la sélection, avec leur nom, sur leur affiche actuelle.") : L("Sans modèle : les affiches sont posées telles quelles.");
-    $("#lq-prev").replaceChildren(...sample.map((r) => el("img", { alt: r.display, title: r.display, src: `/api/emby-image/${r.id}?w=300` })));
-    if (!LQ.preset) return;
-    for (const [i, r] of sample.entries()) {
-      const res = await api("/api/preview", { json: { source: { kind: "emby", ref: r.id }, style: lotStyle(r, LQ.preset) } });
-      const url = URL.createObjectURL(await res.blob());
-      if (LQ.pv !== n) return;
-      const img = $("#lq-prev").children[i];
-      if (img) img.src = url;
-    }
-  }), 200);
+    const r = LQ.opts?.sample?.[0], img = /** @type {HTMLImageElement | null} */ ($("#lq-pv")), n = ++LQ.pv;
+    if (!img) return;
+    img.hidden = !r;
+    if (!r) return;
+    img.alt = LQ.preset ? L`Aperçu du modèle sur ${r.display}` : r.display;
+    if (!LQ.preset) { img.src = `/api/emby-image/${r.id}?w=200`; return; }
+    const res = await api("/api/preview", { json: { source: { kind: "emby", ref: r.id }, style: lotStyle(r, LQ.preset) } });
+    const url = URL.createObjectURL(await res.blob());
+    if (LQ.pv === n && img.isConnected) img.src = url;
+  }), 150);
 }
+$("#lot-dlg-x").addEventListener("click", () => /** @type {HTMLDialogElement} */ ($("#lot-dlg")).close());
+$("#lot-dlg").addEventListener("click", (e) => { if (e.target === e.currentTarget) /** @type {HTMLDialogElement} */ (e.currentTarget).close(); });
+$("#lot-go").addEventListener("click", guard(async () => (LQ.engine === "import" ? lqImportGo(false) : startLot())));
+$("#lot-sim").addEventListener("click", guard(() => lqImportGo(true)));
 
-// Feuille du bas (téléphone) : les choix d'une ligne « Recherche » ou « Modèle ».
-function openLqSheet(title, options) {
-  $("#lq-sheet-t").textContent = title;
-  $("#lq-sheet-opts").replaceChildren(...options.map((x) => el("button", { type: "button", class: "lq-opt" + (x.on ? " on" : ""),
-    disabled: x.dis, onclick: () => { closeLqSheet(); x.pick(); } },
-  el("i", {}, x.label, x.why ? el("small", {}, x.why) : ""), el("span", { class: "lq-ok", "aria-hidden": "true" }, x.on ? "✓" : ""))));
-  $("#lq-sheet").hidden = $("#lq-sheet-bg").hidden = false;
-  document.body.classList.add("lq-sheet-open");
+// « Importées » : simulation (liste de ce qui serait posé) ou pose en tâche de fond, suivie jusqu'au bout.
+async function lqImportGo(dry) {
+  const d = LQ.imp;
+  if (!d?.titles) return;
+  if (!dry && !LQ.opts?.dry_run && !confirm(nt(d.titles, "Poser telle quelle {n} affiche importée ?\n\nLes anciennes affiches sont sauvegardées et chaque pose va au journal.",
+    "Poser telles quelles {n} affiches importées ?\n\nLes anciennes affiches sont sauvegardées et chaque pose va au journal."))) return;
+  const r = await api("/api/import/batch", { json: { ids: LQ.ids, dry_run: dry ? true : null } });
+  if (r.dry_run) { showBatchPlan(r, $("#lot-plan")); return; }
+  /** @type {HTMLDialogElement} */ ($("#lot-dlg")).close();
+  toast(nt(r.titles, "Pose de {n} affiche importée…", "Pose de {n} affiches importées…"), true);
+  setSel(false);
+  const poll = guard(async () => {
+    const st = (await api("/api/import/batch")).state;
+    if (st.running) { LQ.poll = setTimeout(poll, 1000); return; }
+    const ok = st.done - st.errors.length;
+    toast(nt(ok, "{n} affiche posée", "{n} affiches posées") + (st.errors.length ? L` ; ${st.errors.length} en échec` : ""), !st.errors.length);
+    loadItems().catch(() => {});
+  });
+  clearTimeout(LQ.poll);
+  LQ.poll = setTimeout(poll, 800);
 }
-function closeLqSheet() {
-  $("#lq-sheet").hidden = $("#lq-sheet-bg").hidden = true;
-  document.body.classList.remove("lq-sheet-open");
+function showBatchPlan(r, box) {
+  const rows = r.plan.map((x) => el("li", { class: x.error ? "err" : "" }, el("b", {}, x.name), " ← ", el("code", {}, x.file),
+    x.target ? el("div", { class: "muted" }, "→ " + x.target) : "", x.error ? el("div", {}, L("Écriture impossible : ") + x.error) : ""));
+  const skip = r.skipped.map((x) => el("li", {}, el("b", {}, x.name), L` : ${x.count} affiches possibles (${x.files.join(", ")})`));
+  box.replaceChildren(
+    el("p", {}, L("Simulation ({mode}) : {what}. Rien n'a été écrit.", { mode: { file: L("fichier"), api: L("API {srv}"), both: L("fichier et API") }[r.mode] || r.mode,
+      what: nt(r.titles, "{n} affiche serait posée", "{n} affiches seraient posées") })),
+    el("ul", { class: "ib-list" }, ...rows),
+    ...(skip.length ? [el("p", {}, L("Laissés de côté, à choisir dans la fiche :")), el("ul", { class: "ib-list" }, ...skip)] : []));
 }
-$("#lq-sheet-bg").addEventListener("click", closeLqSheet);
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#lq-sheet").hidden) closeLqSheet(); });
 
 // --- revue ---
 const LR = { rows: [], by: {}, posted: new Set(), filter: "all", shown: 48, params: null, poll: 0, applying: false, cache: new Map(), queue: [], busy: 0 };
@@ -4317,40 +4328,71 @@ const SRC_SHORT = { tmdb: "TMDB", fanart: "Fanart.tv" };
 const cand = (r) => r.cands[r.i] || null;
 
 async function startLot() {
-  const body = { type: LQ.type, libraries: LQ.libs, status: LQ.status, engine: LQ.engine, language: LQ.language,
-    min_width: LQ.min, pick: LQ.pick, logo: presetLogo(LQ.preset), badges: presetBadges(LQ.preset), preset: LQ.preset, ids: LQ.ids || [] };
+  const body = { type: "Movie", libraries: [], status: "all", engine: LQ.engine, language: LQ.language,
+    min_width: LQ.min, pick: LQ.pick, logo: presetLogo(LQ.preset), badges: presetBadges(LQ.preset), preset: LQ.preset, ids: LQ.ids };
   await api("/api/lot/analyse", { json: body });
+  /** @type {HTMLDialogElement} */ ($("#lot-dlg")).close();
   LR.rows = []; LR.by = {}; LR.posted = new Set(); LR.filter = "all"; LR.shown = 48;
   $("#lr-out").replaceChildren(); $("#lr-out").className = "msg lr-out";
-  showLotView("review");
-  await pollLot();
+  setSel(false);
+  openLotReview();
 }
-$("#lq-go").addEventListener("click", guard(startLot));
-$("#lq-go-m").addEventListener("click", guard(startLot));
-$("#lr-back").addEventListener("click", () => { showLotView("params"); guard(loadLqOptions)(); });
-
-function showLotView(v) {
-  $("#lot-params").hidden = v !== "params";
-  $("#lot-review").hidden = v !== "review";
-  document.body.dataset.lot = v;
+// Bandeau en tête de la Médiathèque (maquette du 24 décembre 2026) : l'analyse ou la pose en cours, puis l'analyse
+// terminée tant que sa revue n'a pas été ouverte (une fois par analyse, sur l'appareil). « Voir » ouvre la revue.
+const lotSeenKey = "postero.lot-seen";
+const lotSeen = (s) => { try { localStorage.setItem(lotSeenKey, String(s.analyse.started || "")); } catch (_) { /* rien */ } };
+function lotBanner(s) {
+  let ban = $("#lot-ban");
+  if (!ban) {
+    ban = el("div", { id: "lot-ban", class: "lot-ban", role: "status", hidden: true });
+    $("#tab-items .tools").after(ban);
+  }
+  const a = s.analyse, w = s.apply;
+  let seen = "";
+  try { seen = localStorage.getItem(lotSeenKey) || ""; } catch (_) { /* rien */ }
+  const fresh = !a.running && !w.running && s.count > 0 && String(a.started || "") !== seen;
+  ban.hidden = !(a.running || w.running || fresh);
+  if (ban.hidden) return;
+  const job = a.running ? a : w.running ? w : null;
+  const view = el("button", { type: "button", class: "small", onclick: openLotReview }, L("Voir"));
+  ban.replaceChildren(el("span", { class: "lot-ban-t" }, job ? (a.running ? L("Affiches en lot : analyse") : L("Affiches en lot : pose"))
+    : L`Affiches en lot : ${nt(s.count, "{n} titre analysé", "{n} titres analysés")}`),
+  job ? el("progress", { max: job.total || 1, value: job.done, "aria-label": L("Avancement") }) : "",
+  job ? el("b", {}, `${fmt(job.done)} / ${fmt(job.total)}`) : "", view,
+  job ? "" : el("button", { type: "button", class: "icon-btn small", "aria-label": L("Masquer"), title: L("Masquer"),
+    onclick: () => { lotSeen(s); ban.hidden = true; } }, strokeIcon("M6 6l12 12M18 6L6 18")));
+}
+let lotTimer = 0;
+async function lotCheck() {
+  clearTimeout(lotTimer);
+  const s = await api("/api/lot?since=999999");
+  lotBanner(s);
+  if ((s.analyse.running || s.apply.running) && document.body.dataset.tab === "items") lotTimer = setTimeout(guard(lotCheck), 2000);
+}
+// La revue : une page hors du menu ; « ‹ Médiathèque » ramène à la liste telle qu'on l'a quittée (filtres compris).
+function openLotReview() {
+  if (document.body.dataset.tab === "items") LQ.back = location.search;
+  setTab("lot");
+}
+function leaveLot() {
+  const back = LQ.back && LQ.back.includes("status=") ? LQ.back : "?status=all";
+  history.replaceState(null, "", location.pathname + back);
+  listSearch = "";
+  showRoute();
   window.scrollTo(0, 0);
 }
+$("#lr-back").addEventListener("click", leaveLot);
+$("#lr-empty-go").addEventListener("click", leaveLot);
 
 async function loadLot() {
-  closeLqSheet();
-  const s = await api("/api/lot");
-  if (s.analyse.running || s.apply.running) {
-    showLotView("review");
-    LR.rows = []; LR.by = {};
-    return pollLot();
-  }
-  showLotView("params");
-  const n = s.rows.length;
-  const last = $("#lq-last");
-  last.hidden = !n;
-  if (n) last.replaceChildren(L`Dernière analyse : ${plural(n, "titre")}. `, el("button", { type: "button", class: "linkish",
-    onclick: guard(async () => { LR.rows = []; LR.by = {}; showLotView("review"); await pollLot(); }) }, L("La revoir")));
-  await loadLqOptions();
+  window.scrollTo(0, 0);
+  const s = await api("/api/lot?since=999999");
+  const any = s.analyse.running || s.apply.running || s.count > 0;
+  $("#lot-review").hidden = !any;
+  $("#lr-empty").hidden = any;
+  if (!any) return;
+  LR.rows = []; LR.by = {};
+  await pollLot();
 }
 
 async function pollLot() {
@@ -4387,6 +4429,8 @@ async function pollLot() {
   if (w.running) LR.applying = true;
   renderReview();
   if ((a.running || w.running) && document.body.dataset.tab === "lot") LR.poll = setTimeout(guard(pollLot), 900);
+  if (document.body.dataset.tab === "lot" && !a.running && s.count) lotSeen(s);  // la revue complète a été vue
+  lotBanner(s);
 }
 
 function lrMatch(r, f) {
@@ -4403,8 +4447,9 @@ function renderReview() {
   LR.preset = preset;
   const eng = { tmdb: "TMDB", fanart: "Fanart.tv", both: L("TMDB et Fanart.tv") }[p.engine] || "";
   const lang = p.language === "settings" ? L("langue des Réglages") : langName(p.language);
-  $("#lr-sub").textContent = [(p.libraries || []).join(", ") || L("Toutes les médiathèques"), KINDS[p.type],
-    (lqStatus().find(([k]) => k === p.status) || [, ""])[1], eng, lang, preset ? L`modèle « ${preset} »` : L("sans modèle")].filter(Boolean).join(" · ");
+  const what = p.ids?.length ? [nt(p.ids.length, "{n} titre de la Médiathèque", "{n} titres de la Médiathèque")]
+    : [(p.libraries || []).join(", ") || L("Toutes les médiathèques"), KINDS[p.type], (lqStatus().find(([k]) => k === p.status) || [, ""])[1]];
+  $("#lr-sub").textContent = [...what, eng, lang, preset ? L`modèle « ${preset} »` : L("sans modèle")].filter(Boolean).join(" · ");
   const withC = LR.rows.filter((r) => r.cands.length);
   const chips = [["all", L("Toutes")], ["tmdb", "TMDB"], ["fanart", "Fanart.tv"], ["null", L("Sans texte")], ["fr", L("Français")], ["en", L("Anglais")], ["small", L("Petites")]];
   const counts = Object.fromEntries(chips.map(([k]) => [k, withC.filter((r) => lrMatch(r, k)).length]));
@@ -4637,26 +4682,6 @@ function renderMenuCounts(h) {
   // Tags : l'entrée n'apparaît qu'avec Radarr ou Sonarr ; le nombre est celui des titres sans aucun tag.
 }
 async function refreshMenuCounts() { renderMenuCounts(await api("/api/home")); }
-// Page Affiches : l'état des affiches (chaque tuile ouvre la Médiathèque filtrée) et les outils.
-async function loadPosters() {
-  const h = await api("/api/home");
-  renderMenuCounts(h);
-  const st = h.status;
-  $("#posters-sub").textContent = h.last_scan ? L`Dernier scan ${lowerDay(ago(h.last_scan))}` : L("Aucun scan pour l'instant");
-  $("#posters-states").replaceChildren(
-    homeTile({ label: L("À traiter"), n: st.todo + st.redhead, detail: st.redhead ? nt(st.redhead, "dont {n} importée", "dont {n} importées") : "", go: () => goList("", "todo") }),
-    homeTile({ label: L("Remplacées"), n: st.done, detail: L("posées par Postero"), go: () => goList("", "done") }),
-    homeTile({ label: L("Ignorées"), n: st.ignored, detail: L("gardées telles quelles"), go: () => goList("", "ignored") }),
-    homeTile({ label: L("Sans affiche"), n: h.missing, detail: L`aucune affiche dans ${SRV}`, go: () => goList("", "", true) }),
-    ...(h.repose ? [homeTile({ label: L("À reposer"), n: h.repose, go: () => goList("", "", false, { repose: true }) })] : []),
-    ...(h.badges ? [homeTile({ label: L("Badges à refaire"), n: h.badges, go: () => goList("", "", false, { badges: true }) })] : []));
-}
-$("#tab-posters").addEventListener("click", (e) => {
-  const b = e.target.closest("button[data-go-tab]");
-  if (b) setTab(b.dataset.goTab);
-});
-$("#posters-log").addEventListener("click", () => { jgKind("poster"); setTab("history"); });
-$("#posters-models").addEventListener("click", () => { setTab("settings"); openSub("set-models", false); });
 // --- accueil personnalisable (maquette edit, décisions de Guillaume du 22 décembre 2026) --------------------------
 // Groupes de tuiles renommables, tuiles déplaçables dans un groupe et d'un groupe à l'autre, deux tailles (normale,
 // large), retrait, « Revenir au défaut ». La disposition est gardée par le serveur ; sans elle, celle par défaut.
@@ -5156,20 +5181,25 @@ function mfFiles(d) {
     onclick: guard(() => acReleases(dl[0], dl[1], d, scope)) }, strokeIcon("m20 20-4.5-4.5", [11, 11, 6.5]), el("span", { class: "mf-find-l" }, text));
   // Codec audio et canaux ensemble (« E-AC3 5.1 ») : les canaux comptent dans la note Audio (23 décembre 2026).
   const aud = (x) => [x.acodec, x.ch].filter(Boolean).join(" ");
-  const fileRow = (f) => {
+  // Saison dépliée (maquette du 24 décembre 2026) : sur téléphone, l'épisode tient sur une ligne ; la ligne de la saison
+  // donne déjà sa résolution et son audio, l'épisode ne les répète que s'ils diffèrent (en orange).
+  const fileRow = (f, season = null) => {
     const name = f.path.slice(f.path.lastIndexOf("/") + 1);
     const tech = f.analysed ? [f.res, f.vcodec, aud(f), f.duration ? mfDur(f.duration) : ""] : [f.error ? L("Illisible") : L("Pas encore analysé")];
+    const diff = season && f.analysed ? [f.res !== season.res ? f.res : "", aud(f) !== aud(season) ? aud(f) : ""].filter(Boolean) : null;
+    const meta = diff ? [...diff.flatMap((t) => [el("span", { class: "warn" }, t), " · "]), f.duration ? mfDur(f.duration) : ""]
+      : [(f.analysed ? [f.res, aud(f), f.duration ? mfDur(f.duration) : ""] : tech).filter(Boolean).join(" · ")];
+    if (diff && !f.duration && diff.length) meta.splice(-2, 1);
     return el("li", { class: "mf-ep" }, el("b", { class: "mf-ep-n" }, f.episode != null ? "E" + String(f.episode).padStart(2, "0") : "—"),
       el("span", { class: "mf-ep-f", title: f.path }, name),
       ...tech.map((t) => el("span", { class: "mf-ep-t" }, t || "")),
       el("span", { class: "mf-ep-s" }, f.size ? size(f.size) : ""), el("span", { class: "mf-ep-fit" }, fitCell(f)),
-      el("span", { class: "mf-ep-m" }, (f.analysed ? [f.res, aud(f), f.duration ? mfDur(f.duration) : ""] : tech).filter(Boolean).join(" · "),
-        f.fit === "over" ? [" · ", fitCell(f)] : ""),
+      el("span", { class: "mf-ep-m" }, ...meta, f.fit === "over" ? [" · ", fitCell(f)] : ""),
       dl ? (f.season != null && f.episode != null ? find(L`Chercher une sortie pour l'épisode ${f.episode}`, L("Chercher"), { season: f.season, episode: f.episode }) : el("span", {})) : "");
   };
   if (!series) {
     $("#mf-unfold").hidden = true;
-    return $("#mf-files-body").replaceChildren(el("ul", { class: "mf-eps" }, ...m.files.map(fileRow)));
+    return $("#mf-files-body").replaceChildren(el("ul", { class: "mf-eps" }, ...m.files.map((f) => fileRow(f))));
   }
   // Téléphone, une seule saison (maquette B du 24 décembre 2026) : ses épisodes directement, sans ligne de saison ;
   // le titre la nomme, la recherche de sorties est en icône à côté.
@@ -5183,12 +5213,15 @@ function mfFiles(d) {
     const fit = x.over ? el("span", { class: "warn" }, nt(x.over, "{n} trop gros", "{n} trop gros")) : x.judged ? el("span", { class: "ok" }, L("Dans la cible")) : "";
     return $("#mf-files-body").replaceChildren(
       el("p", { class: "mf-s1 muted" }, [nt(x.files, "{n} ép.", "{n} ép."), size(x.size)].join(" · "), fit ? [" · ", fit] : ""),
-      el("ul", { class: "mf-eps mf-eps1" + (dl ? " dl" : "") }, ...m.files.map(fileRow)));
+      el("ul", { class: "mf-eps mf-eps1" + (dl ? " dl" : "") }, ...m.files.map((f) => fileRow(f))));
   }
   const keys = m.seasons.map((x) => String(x.season));
   const all = keys.every((k) => MF.open.has(k));
   $("#mf-unfold").hidden = m.seasons.length < 2;
-  $("#mf-unfold").textContent = all ? L("Tout replier") : L("Tout déplier");
+  // En icône (maquette du 24 décembre 2026) : deux flèches qui s'écartent pour déplier, qui se rejoignent pour replier
+  const ul = all ? L("Tout replier") : L("Tout déplier");
+  $("#mf-unfold").replaceChildren(strokeIcon(all ? "M7 4l5 5 5-5M7 20l5-5 5 5" : "M7 9l5-5 5 5M7 15l5 5 5-5"));
+  $("#mf-unfold").setAttribute("aria-label", ul); $("#mf-unfold").title = ul;
   $("#mf-unfold").onclick = () => { for (const k of keys) { if (all) MF.open.delete(k); else MF.open.add(k); } mfFiles(d); };
   $("#mf-files-body").replaceChildren(...m.seasons.map((x) => {
     const k = String(x.season), open = MF.open.has(k), id = "mf-s-" + (x.season ?? "x");
@@ -5208,10 +5241,10 @@ function mfFiles(d) {
         el("span", { class: "mf-chev", "aria-hidden": "true" }, open ? "▾" : "▸"),
         el("span", { class: "mf-sname" }, el("b", {}, mfSeason(x.season)), el("span", { class: "muted" }, " · " + nt(x.files, "{n} ép.", "{n} ép."))),
         ...scored, el("span", { class: "mf-ep-s" }, size(x.size)), el("span", { class: "mf-sfit" }, fit),
-        el("span", { class: "mf-ep-m" }, [...cells, size(x.size)].filter(Boolean).join(" · "), fit ? [" · ", fit.cloneNode(true)] : ""));
+        el("span", { class: "mf-ep-m" }, [...cells, size(x.size).replace(" ", "\u00a0")].filter(Boolean).join(" · "), fit ? [" · ", fit.cloneNode(true)] : ""));
     return el("div", { class: "mf-season" + (open ? " open" : "") },
       dl && x.season != null ? el("div", { class: "mf-shead" }, head, find(L`Chercher une sortie pour la ${mfSeason(x.season).toLowerCase()}`, mfSeason(x.season), { season: x.season })) : head,
-      open ? el("ul", { class: "mf-eps" + (dl ? " dl" : ""), id }, ...m.files.filter((f) => f.season === x.season).map(fileRow)) : "");
+      open ? el("ul", { class: "mf-eps" + (dl ? " dl" : ""), id }, ...m.files.filter((f) => f.season === x.season).map((f) => fileRow(f, x))) : "");
   }));
 }
 // « Relire » (retour du 23 décembre 2026) : relit les fichiers de ce seul titre, après un remplacement ou pour vérifier
@@ -5504,13 +5537,7 @@ $("#sel-apply").addEventListener("click", guard(async () => {
 // Supprimer la sélection : récapitulatif d'abord (titres protégés et instances coupées écartés).
 $("#sel-del").addEventListener("click", () => guard(openDelete)([...SEL.ids], null, "sel"));
 // Affiches en lot : la page Remplir en lot, avec la sélection pour titres.
-$("#sel-posters").addEventListener("click", () => {
-  if (!LQ.ids) LQ.keep = LQ.status;
-  LQ.ids = [...SEL.ids];
-  LQ.status = "all";
-  SEL.lot = true;
-  setTab("lot");
-});
+$("#sel-posters").addEventListener("click", guard(openLotDlg));
 
 // --- Suppression de médias (maquette validée le 22 décembre 2026) ---------------------------------------------------
 // Instances où la suppression est autorisée (Réglages › Suppression) : sans elles, pas de bouton « Supprimer ».
@@ -6518,8 +6545,22 @@ function stMore(o) {
   }
   if (m.added) {
     const lab = (ym) => new Date(`${ym}-15T12:00:00`).toLocaleDateString(LOCALE, { month: innerWidth < 600 ? "narrow" : "short" });
-    out.push(stMoreCard("st-added st-w2", L("Ajouts par mois"), L("Titres ajoutés à la médiathèque, 12 derniers mois"),
-      stVBars(m.added.map((a) => ({ label: lab(a.month), full: new Date(`${a.month}-15T12:00:00`).toLocaleDateString(LOCALE, { month: "long", year: "numeric" }), value: a.n, text: nt(a.n, "{n} titre", "{n} titres"), short: innerWidth < 600 && a.n >= 1000 ? a.n.toLocaleString(LOCALE, { notation: "compact", maximumFractionDigits: 1 }) : fmt(a.n), color: "var(--s1)" })), L("Ajouts par mois"))));
+    // Titres ou Taille (retour du 24 décembre 2026 : le choix des autres graphiques manquait ici)
+    // Sur téléphone, 12 barres étroites : le nombre seul sur la barre, l'unité dans le sous-titre
+    const by = stBy("added"), sz = by === "size", narrow = innerWidth < 600;
+    const tera = Math.max(...m.added.map((a) => a.size || 0)) >= 1e12, unit = tera ? L("To") : L("Go");
+    const num = (v) => (v / (tera ? 1e12 : 1e9)).toLocaleString(LOCALE, { maximumFractionDigits: tera ? 1 : 0 });
+    const card = stMoreCard("st-added st-w2", L("Ajouts par mois"), !sz ? L("Titres ajoutés à la médiathèque, 12 derniers mois")
+      : narrow ? L`Taille ajoutée à la médiathèque en ${unit}, 12 derniers mois` : L("Taille ajoutée à la médiathèque, 12 derniers mois"),
+      stVBars(m.added.map((a) => {
+        const v = sz ? a.size || 0 : a.n;
+        const txt = sz ? (v ? size(v) : "—") : nt(a.n, "{n} titre", "{n} titres");
+        return { label: lab(a.month), full: new Date(`${a.month}-15T12:00:00`).toLocaleDateString(LOCALE, { month: "long", year: "numeric" }), value: v,
+          text: sz ? `${txt} (${nt(a.n, "{n} titre", "{n} titres")})` : txt,
+          short: sz ? (v ? (narrow ? num(v) : size(v)) : "") : narrow && a.n >= 1000 ? a.n.toLocaleString(LOCALE, { notation: "compact", maximumFractionDigits: 1 }) : fmt(a.n), color: "var(--s1)" };
+      }), L("Ajouts par mois")));
+    card.querySelector(".st-card-head")?.append(stBySw("added", L("Ajouts par mois")));
+    out.push(card);
   }
   if (m.biggest?.length) {
     out.push(stMoreCard("st-big", L("Plus gros titres"), L("Taille sur le disque"),
@@ -6746,6 +6787,7 @@ function setAcSub(sub) {
   acBar([]);
   acDegraded([]);
   guard(loadActivity)();
+  if (document.body.dataset.tab === "activity") pageUrl();
 }
 $("#ac-tabs").addEventListener("click", (e) => {
   const b = /** @type {HTMLElement} */ (e.target).closest("button[data-v]");
@@ -6771,9 +6813,8 @@ function acRefreshSoon() {
 // Barre des filtres, sur la ligne des onglets : type (Tout, Films, Séries) puis les filtres de la vue.
 const AC_KINDS = [["all", "Tout"], ["movie", "Films"], ["series", "Séries"]];
 function acKindSeg(counts, onPick) {
-  return el("div", { class: "seg ac-kind", role: "group", "aria-label": L("Type") }, ...AC_KINDS.map(([k, t]) =>
-    el("button", { type: "button", "aria-pressed": String(AC.kind === k), onclick: () => { AC.kind = k; onPick(); } },
-      L(t), counts && counts[k] != null ? el("span", { class: "ac-n" }, fmtN(counts[k])) : "")));
+  return el("div", { class: "seg ac-kind kseg", role: "group", "aria-label": L("Type") }, ...AC_KINDS.map(([k, t]) =>
+    kindBtn(k, L(t), counts && counts[k] != null ? fmtN(counts[k]) : "", { "aria-pressed": String(AC.kind === k), onclick: () => { AC.kind = k; onPick(); } })));
 }
 const acBadge = (media) => el("span", { class: "ac-badge " + (media === "series" ? "s" : "f") }, media === "series" ? L("Série") : L("Film"));
 // Téléphone (choix B du 24 décembre 2026) : les choix en segments restent sur la ligne, les autres filtres passent
@@ -6787,7 +6828,7 @@ function acBar(filters, view = null) {
   const n = rest.filter((x) => x.getAttribute?.("aria-pressed") === "true" && !x.classList.contains("fl-mode")).length;
   $("#ac-filt").replaceChildren(...keep, rest.length ? el("button", { type: "button", class: "ac-fb fl-btn", "aria-haspopup": "dialog",
     "aria-label": L("Filtres") + (n ? " · " + nt(n, "{n} filtre", "{n} filtres") : ""), onclick: () => flOpen(rest) },
-  svgPath(IC.filt), L("Filtres"), n ? el("span", { class: "fl-n" }, String(n)) : "") : "");
+  svgPath(IC.filt), el("span", { class: "lbl" }, L("Filtres")), n ? el("span", { class: "fl-n" }, String(n)) : "") : "");
   if (flDlg.open && !flBack) $("#fl-body").replaceChildren(...rest);
 }
 phone.addEventListener("change", () => { if (AC.bar) acBar(...AC.bar); acActFit(); });
@@ -7354,7 +7395,7 @@ function rqPress(box, v) {
 // --- Recommandations (retour du 23/12 : « il manque une page dédiée ») --------------------------------------------
 // Page Recommandations (premier niveau du menu depuis le 23/12) : chaque titre à améliorer, son score et ses recommandations, la plus urgente d'abord ;
 // recherche, type de recommandation, films ou séries, tri. Une ligne ouvre la fiche du titre.
-const RC = { q: "", type: "", kind: "all", sort: "prio", data: null, ign: false };
+const RC = { q: "", type: "", kind: "all", sort: "prio", data: null, ign: false, open: /** @type {Set<string>} */ (new Set()) };
 const RC_SORTS = [["prio", "Priorité"], ["score", "Score (bas d'abord)"], ["size", "Taille"], ["alpha", "Titre (A → Z)"]];
 function rcOpen(type = "") { RC.type = type; setTab("reco"); }
 function rcRows() {
@@ -7379,18 +7420,36 @@ function rcDraw() {
     toast(on ? L`Ignorée pour ${i.name}` : L`Reprise pour ${i.name}`, true);
     await rcShow();
   });
-  box.replaceChildren(el("ul", { class: "rc-list" }, ...shown.map((i) => el("li", { class: "rc-row" },
+  // Téléphone (maquette du 24 décembre 2026) : une ligne par titre, ses types de recommandation en pastilles ; toucher les
+  // pastilles déplie le détail, les boutons Ignorer et « Tout ignorer ». Sur ordinateur, le détail est toujours visible.
+  const chips = (recs) => {
+    const c = new Map();
+    for (const r of recs) { const k = RECO_NAMES[r.type] || r.type, x = c.get(k) || { n: 0, hi: false }; x.n++; x.hi ||= r.sev > 1 && !RC.ign; c.set(k, x); }
+    return [...c].map(([k, x]) => el("span", { class: "rc-chip" + (x.hi ? " hi" : "") }, x.n > 1 ? `${k} ${x.n}` : k));
+  };
+  box.replaceChildren(el("ul", { class: "rc-list" }, ...shown.map((i) => {
+    const recs = RC.ign ? i.ignored : i.recs, det = "rc-d-" + i.id, open = RC.open.has(i.id);
+    const tog = el("button", { type: "button", class: "rc-tog", "aria-expanded": String(open), "aria-controls": det, onclick: (e) => {
+      const li = e.currentTarget.closest(".rc-row"), on = !RC.open.has(i.id);
+      if (on) RC.open.add(i.id); else RC.open.delete(i.id);
+      li.classList.toggle("open", on); e.currentTarget.setAttribute("aria-expanded", String(on));
+    } }, ...chips(recs), el("span", { class: "rc-chev", "aria-hidden": "true" }, "▸"));
+    return el("li", { class: "rc-row" + (open ? " open" : "") },
     el("button", { type: "button", class: "rc-img", "aria-label": L`Ouvrir ${i.name}`, onclick: () => openMedia(i.id) },
       el("img", { loading: "lazy", alt: "", src: `/api/emby-image/${i.id}?w=120`, onerror: (e) => { e.target.replaceWith(el("span", { class: "r-noimg", "aria-hidden": "true" })); } })),
     el("div", { class: "rc-main" },
       el("div", { class: "rc-h" }, el("button", { type: "button", class: "rc-open", onclick: () => openMedia(i.id) }, i.name), el("span", { class: "muted" },
         [i.year, KIND[i.type] ? KIND[i.type][0].toUpperCase() + KIND[i.type].slice(1) : "", i.size ? size(i.size) : ""].filter(Boolean).join(" · "))),
-      el("ul", { class: "rc-recs" }, ...(RC.ign ? i.ignored : i.recs).map((r) => el("li", { class: r.sev > 1 && !RC.ign ? "hi" : "" },
-        el("span", { class: "rc-k" }, RECO_NAMES[r.type] || r.type), el("span", { class: "rc-tx" }, r.text),
-        RC.ign ? el("button", { type: "button", class: "rc-x", "aria-label": L("Reprendre") + " : " + r.text, onclick: set(i, r.rule, false) }, L("Reprendre"))
-          : icAct(L("Ignorer"), IC.eyeOff, set(i, r.rule, true), { cls: "rc-x", attrs: { "aria-label": L("Ignorer") + " : " + r.text } }))))),
-    el("div", { class: "rc-side" }, i.score != null ? scorePill(i.score, "qs-t") : "",
-      !RC.ign && i.recs.length > 1 ? el("button", { type: "button", class: "rc-x", onclick: set(i, null, true) }, L("Tout ignorer")) : "")))),
+      tog,
+      el("div", { class: "rc-det", id: det },
+        el("ul", { class: "rc-recs" }, ...recs.map((r) => el("li", { class: r.sev > 1 && !RC.ign ? "hi" : "" },
+          el("span", { class: "rc-k" }, RECO_NAMES[r.type] || r.type), el("span", { class: "rc-tx" }, r.text),
+          RC.ign ? el("button", { type: "button", class: "rc-x", "aria-label": L("Reprendre") + " : " + r.text, onclick: set(i, r.rule, false) }, L("Reprendre"))
+            : icAct(L("Ignorer"), IC.eyeOff, set(i, r.rule, true), { cls: "rc-x", attrs: { "aria-label": L("Ignorer") + " : " + r.text } })))),
+        // « Tout ignorer » (retour du 24 décembre 2026) : un bouton comme les Ignorer de chaque ligne, plus un lien souligné
+        !RC.ign && recs.length > 1 ? el("button", { type: "button", class: "small rc-all", onclick: set(i, null, true) }, svgPath(IC.eyeOff), L("Tout ignorer")) : "")),
+    el("div", { class: "rc-side" }, i.score != null ? scorePill(i.score, "qs-t") : ""));
+  })),
     rows.length > shown.length ? el("p", { class: "muted rc-more" }, L`${fmt(shown.length)} premiers titres sur ${fmt(rows.length)} : affinez avec la recherche ou les filtres.`) : "");
 }
 async function rcShow() {
@@ -7404,11 +7463,11 @@ async function rcShow() {
       el("p", { class: "muted" }, L("Le score de qualité est coupé (Réglages › Score).")));
     return;
   }
-  const kinds = el("div", { id: "rc-kind", class: "seg", role: "group", "aria-label": L("Type") },
-    ...[["all", L("Tout")], ["Movie", L("Films")], ["Series", L("Séries")]].map(([v, t]) => el("button", { type: "button", "data-v": v,
+  const kinds = el("div", { id: "rc-kind", class: "seg kseg", role: "group", "aria-label": L("Type") },
+    ...[["all", L("Tout")], ["Movie", L("Films")], ["Series", L("Séries")]].map(([v, t]) => kindBtn(v, t, "", {
       "aria-pressed": String(v === RC.kind), onclick: (e) => {
         e.currentTarget.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget)));
-        RC.kind = v; rcDraw(); } }, t)));
+        RC.kind = v; rcDraw(); } })));
   const types = el("div", { id: "rc-types", class: "rc-types", role: "group", "aria-label": L("Recommandation") },
     ...Object.entries(d.counts).filter(([, n]) => n).map(([k, n]) => el("button", { type: "button", class: "ac-fb", "data-v": k,
       "aria-pressed": String(RC.type === k), onclick: () => { RC.type = RC.type === k ? "" : k; rcDraw(); } },
@@ -7805,6 +7864,7 @@ $("#rq-tabs").addEventListener("click", (e) => {
   RQ.q[RQ.tab] = /** @type {HTMLInputElement} */ ($("#rq-in")).value.trim();
   RQ.tab = b.dataset.v; rqShow();
 });
+for (const b of document.querySelectorAll("#rq-kind button, #st-kind button")) kindFace(/** @type {HTMLElement} */ (b), b.dataset.v, b.textContent.trim());
 $("#rq-kind").addEventListener("click", (e) => {
   const b = /** @type {HTMLElement} */ (e.target).closest("button[data-v]");
   if (!b) return;
@@ -8067,3 +8127,73 @@ async function loadMcp() {
     }) }, L("Révoquer"))));
   b.replaceChildren(...parts);
 }
+
+// Rechargement sur une autre page que la Médiathèque ou l'accueil (adresse « ?tab=… ») : rouverte ici, en fin de script,
+// quand tout ce qu'elle utilise est défini. Après une mise à jour, l'écran demandé (AFTER_UPDATE) passe avant.
+(function pageFromUrl() {
+  const u = new URLSearchParams(location.search), tab = u.get("tab"), sub = u.get("sub") || "";
+  if (!tab || tab === "items" || !$("#tab-" + tab) || document.body.dataset.tab !== "items") return;  // sinon AFTER_UPDATE a déjà choisi
+  if (tab === "activity" && $(`#ac-tabs button[data-v="${CSS.escape(sub)}"]`)) AC.sub = sub;
+  setTab(tab);
+  if (tab === "settings" && sub && document.getElementById(sub)) openSub(sub, false);
+})();
+
+// Tirer pour rafraîchir (retour du 24 décembre 2026), dans l'application posée sur l'écran d'accueil : Safari y fait
+// déjà le geste et recharge la page, qui garde désormais la page affichée (pageUrl). En haut de la page, tirer vers le
+// bas puis lâcher passé le seuil relit la page affichée sans recharger Postero : toutes les pages (« sur toutes les
+// pages », même jour) et la fiche d'un titre. Pas dans les autres fenêtres, les feuilles ni le choix d'affiche, qui
+// ont leur propre défilement ou des choix en cours. Dans les Réglages, comme un rechargement : les valeurs enregistrées.
+const PTR_LOAD = {
+  home: () => loadHome(), items: () => loadItems(), activity: () => loadActivity(), stats: () => Promise.all([loadStats(), loadCoverage()]),
+  reco: () => rcShow(), collections: () => clShow(CL.cur), history: () => loadJournal(), health: () => loadHealth(),
+  lot: () => loadLot(),
+  search: () => (/** @type {HTMLInputElement} */ ($("#rq-in")).value.trim().length >= 2 ? rqRun() : Promise.resolve(rqShow())),
+  settings: () => Promise.all([loadSettings(), loadAbout()]),
+};
+const ptrMedia = () => /** @type {HTMLDialogElement} */ ($("#media")).open && document.querySelectorAll("dialog[open]").length === 1;
+const PTR = { y0: -1, dy: 0, busy: false, el: el("div", { id: "ptr", "aria-hidden": "true" }, strokeIcon("M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7")) };
+const PTR_MAX = 80, PTR_AT = 60;
+document.body.append(PTR.el);
+const ptrApp = () => matchMedia("(display-mode: standalone)").matches || /** @type {any} */ (navigator).standalone === true;
+/** @param {EventTarget | null} t */
+function ptrBlocked(t) {
+  if (document.body.classList.contains("sheet-open") || !$("#drawer").hidden) return true;
+  if (document.querySelector("dialog[open]") && !ptrMedia()) return true;
+  if (!ptrMedia() && window.scrollY > 0) return true;
+  for (let n = /** @type {Element | null} */ (t instanceof Element ? t : null); n && n !== document.body; n = n.parentElement) if (n.scrollTop > 0) return true;
+  return !ptrMedia() && !PTR_LOAD[document.body.dataset.tab || ""];
+}
+const ptrRun = () => ptrMedia() ? (MF.id ? openMedia(MF.id, false) : null) : PTR_LOAD[document.body.dataset.tab || ""]?.();
+/** @param {number} y @param {boolean} [spin] */
+function ptrShow(y, spin = false) {
+  PTR.el.style.transform = `translate(-50%, ${y}px) rotate(${spin ? 0 : y * 4}deg)`;
+  PTR.el.style.opacity = String(Math.min(1, y / PTR_AT));
+  PTR.el.classList.toggle("ready", y >= PTR_AT);
+  PTR.el.classList.toggle("spin", spin);
+}
+document.addEventListener("touchstart", (e) => {
+  PTR.y0 = -1;
+  if (PTR.busy || e.touches.length !== 1 || !ptrApp() || ptrBlocked(e.target)) return;
+  PTR.y0 = e.touches[0].clientY; PTR.dy = 0;
+  const host = ptrMedia() ? $("#media") : document.body;  // la fiche est au premier plan : le rond y va avec elle
+  if (PTR.el.parentElement !== host) host.append(PTR.el);
+}, { passive: true });
+document.addEventListener("touchmove", (e) => {
+  if (PTR.y0 < 0 || e.touches.length !== 1) return;
+  PTR.dy = Math.min(PTR_MAX, Math.max(0, (e.touches[0].clientY - PTR.y0) * 0.5));
+  PTR.el.classList.remove("back");
+  ptrShow(PTR.dy);
+}, { passive: true });
+document.addEventListener("touchend", async () => {
+  if (PTR.y0 < 0) return;
+  PTR.y0 = -1;
+  const hide = () => { PTR.el.classList.add("back"); ptrShow(0); };
+  const run = PTR.dy >= PTR_AT ? ptrRun() : null;
+  if (!run) return hide();
+  PTR.busy = true;
+  ptrShow(PTR_AT, true);
+  try { await Promise.all([run, new Promise((r) => setTimeout(r, 500))]); } catch (err) { toast(/** @type {Error} */ (err).message); }
+  PTR.busy = false;
+  hide();
+});
+document.addEventListener("touchcancel", () => { if (PTR.y0 >= 0 && !PTR.busy) { PTR.y0 = -1; PTR.el.classList.add("back"); ptrShow(0); } });

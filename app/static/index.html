@@ -35,7 +35,6 @@
     <div id="nav-saved" class="nav-saved" hidden></div>
     <!-- Collections (maquette 8 du 23 décembre 2026) : sous-menu de Médiathèque, montré dès qu'il y a une collection. -->
     <button type="button" data-tab="collections" class="nav-sub" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="13" rx="2"></rect><path d="M6 5h12M8 2h8"></path></svg><span class="lbl">Collections</span></button>
-    <button type="button" data-tab="posters"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"></rect><path d="M5 16l4-4 3 3 3-3 4 4"></path><circle cx="10" cy="7.5" r="1.5"></circle></svg><span class="lbl">Affiches</span></button>
     <!-- Rechercher (maquette 2 du 23 décembre 2026) : montrée dès que Seerr ou Prowlarr est branché. -->
     <button type="button" data-tab="search" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><span class="lbl">Rechercher</span></button>
     <!-- Activité et Santé (reprise d'arr-mcp, décisions du 22 décembre 2026) : montrées dès qu'un service les sert. -->
@@ -203,26 +202,6 @@
 
   <!-- Streaming (étape 3b, maquette du 22 décembre 2026) : titres dispo sur les abonnements, place récupérable. -->
 
-  <!-- Affiches (maquette aff du 22 décembre 2026) : l'état des affiches, chaque nombre ouvre la Médiathèque filtrée ;
-       les outils : remplir en lot, importer, modèles de style. -->
-  <section id="tab-posters" hidden>
-    <div class="home-head">
-      <div><h2>Affiches</h2><p id="posters-sub" class="muted"></p></div>
-      <button type="button" id="posters-log">Journal des affiches</button>
-    </div>
-    <div id="posters-states" class="p-states"></div>
-    <div class="p-tools">
-      <section class="p-tool" aria-labelledby="pt-lot"><h3 id="pt-lot">Remplir en lot</h3>
-        <p class="muted">Une affiche pour chaque titre (TMDB, Fanart.tv) selon un modèle ; rien n'est écrit avant votre validation.</p>
-        <button type="button" class="primary" data-go-tab="lot">Remplir en lot</button></section>
-      <section class="p-tool" aria-labelledby="pt-imp"><h3 id="pt-imp">Importer des affiches</h3>
-        <p class="muted">Vos propres fichiers, reconnus par leur nom.</p>
-        <button type="button" data-go-tab="import">Importer</button></section>
-      <section class="p-tool" aria-labelledby="pt-mod"><h3 id="pt-mod">Modèles de style</h3>
-        <p class="muted">Fond, texte, logo : enregistrés depuis la fiche d'un titre, réutilisés en lot.</p>
-        <button type="button" id="posters-models">Modèles</button></section>
-    </div>
-  </section>
   <section id="tab-items">
     <div class="tools">
       <!-- Téléphone (choix 1 du 8 décembre 2026) : le statut en titre, puis loupe, thème et Filtres ; la loupe remplace la ligne par le champ. -->
@@ -312,33 +291,8 @@
   <!-- Remplir en lot (choix du 10 décembre 2026) : paramètres (version A), puis revue en tuiles « Actuelle / Proposée ».
        TMDB et Fanart.tv seulement : ThePosterDB n'est jamais interrogé en lot. Rien n'est écrit avant « Poser ». -->
   <section id="tab-lot" hidden>
-    <div id="lot-params" class="lq">
-      <div class="lq-main">
-        <h2>Remplir en lot</h2>
-        <p class="lq-sub">Choisissez les titres et la façon de chercher, puis lancez l'analyse : rien n'est écrit avant votre validation.</p>
-        <p id="lq-last" class="lq-last" hidden></p>
-        <div class="lq-gh">Titres</div>
-        <div class="lq-grp" id="lq-titres"></div>
-        <p class="lq-note" id="lq-titres-note">Plusieurs médiathèques possibles ; seules celles qui contiennent le type choisi sont proposées. Les titres ignorés ne sont jamais repris.</p>
-        <div class="lq-gh">Recherche</div>
-        <div class="lq-grp" id="lq-search"></div>
-        <p class="lq-note">ThePosterDB n'est jamais interrogé en lot : il ne cherche qu'à l'ouverture d'un titre.</p>
-        <div class="lq-gh">Modèle</div>
-        <div class="lq-grp" id="lq-model"></div>
-        <p class="lq-note">Le texte reprend le nom de chaque titre, le logo celui du titre sur TMDB. Les modèles s'enregistrent depuis la fiche d'un titre.</p>
-      </div>
-      <aside class="lq-side">
-        <h3>Aperçu du modèle</h3>
-        <div class="lq-prev" id="lq-prev"></div>
-        <div class="lq-cap" id="lq-cap"></div>
-        <div class="lq-big"><span id="lq-n">0</span><small id="lq-n-lbl">titres à analyser</small></div>
-        <div class="lq-facts" id="lq-facts"></div>
-        <button type="button" class="primary" id="lq-go">Lancer l'analyse</button>
-      </aside>
-      <div class="lq-bar"><span id="lq-bar-txt"></span><button type="button" class="primary" id="lq-go-m">Lancer l'analyse</button></div>
-    </div>
-    <div id="lot-review" class="lr" hidden>
-      <div class="lr-top"><button type="button" class="lr-back" id="lr-back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>Paramètres</button><h2>Remplir en lot</h2></div>
+    <div id="lot-review" class="lr">
+      <div class="lr-top"><button type="button" class="lr-back" id="lr-back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>Médiathèque</button><h2>Affiches en lot</h2></div>
       <div class="lr-sub" id="lr-sub"></div>
       <div class="ra-prog" id="lr-prog" hidden><span id="lr-prog-txt"></span><progress id="lr-prog-bar" max="1" value="0"></progress></div>
       <div class="lr-chips" id="lr-chips"></div>
@@ -348,30 +302,12 @@
       <div class="msg lr-out" id="lr-out"></div>
       <div class="lr-bar"><div class="lr-n"><b id="lr-count"></b><i id="lr-note"></i></div><button type="button" id="lr-sim">Simuler</button><button type="button" class="primary" id="lr-go">Poser…</button></div>
     </div>
-    <div id="lq-sheet-bg" hidden></div>
-    <div id="lq-sheet" role="dialog" aria-modal="true" aria-labelledby="lq-sheet-t" hidden><div class="lq-grab"></div><h4 id="lq-sheet-t"></h4><div id="lq-sheet-opts"></div></div>
-  </section>
-
-  <section id="tab-import" hidden>
-    <h2>Affiches importées</h2>
-    <p>Déposez ici les affiches que vous avez téléchargées vous-même (par exemple depuis votre compte ThePosterDB). L'outil lit le nom du fichier pour retrouver le titre.</p>
-    <p class="muted">Noms reconnus : <code>Titre (2019).jpg</code>, <code>Titre (2019) - Season 1.jpg</code>, <code>Titre (2019) {tmdb-12345}.jpg</code>. Un sous-dossier portant le titre fonctionne aussi.</p>
-    <div id="drop" class="drop">Glissez les images ici ou <label class="link">choisissez des fichiers<input id="files" type="file" multiple accept="image/*" hidden></label></div>
-    <p id="import-info" class="muted"></p>
-    <button id="rescan">Réindexer le dossier</button>
-
-    <h2 style="margin-top:28px">Appliquer en lot</h2>
-    <p>Pose d'un coup, telles quelles, les affiches importées des titres « Importée ». Un titre qui a plusieurs affiches importées possibles est laissé de côté : il reste à choisir dans sa fiche. Comme pour une affiche seule, l'ancienne est sauvegardée et chaque pose va au journal.</p>
-    <div class="bar">
-      <label class="inline">Médiathèque <select id="ib-lib"><option value="">Toutes</option></select></label>
-      <button type="button" id="ib-sim">Simuler</button>
-      <button type="button" id="ib-go" class="primary">Appliquer…</button>
+    <div id="lr-empty" class="lr-empty-page" hidden>
+      <p>Aucune analyse en cours. Sélectionnez des titres dans la Médiathèque, puis « Affiches ».</p>
+      <button type="button" id="lr-empty-go">Médiathèque</button>
     </div>
-    <p id="ib-info" class="muted"></p>
-    <div id="ib-prog" class="ra-prog" hidden><progress id="ib-bar" max="1" value="0"></progress><span id="ib-txt" class="muted"></span></div>
-    <ul id="ib-err" class="ra-err"></ul>
-    <div id="ib-plan" class="ib-plan"></div>
   </section>
+
 
   <!-- Journal global (maquette journal du 22 décembre 2026) : tout ce que Postero a fait ou changé, par jour. -->
   <section id="tab-history" hidden>
@@ -563,6 +499,14 @@
         <section class="set-card" id="set-files">
           <h3>Fichiers et chemins</h3>
           <label>Dossier d'import (vu par Postero)<input name="import_dir"></label>
+          <!-- Affiches importées (choix du 24 décembre 2026 : plus de page Import dans le menu) : le dépôt et la réindexation.
+               La pose se fait depuis la sélection de la Médiathèque (Affiches › source « Importées »). -->
+          <div class="imp-box" role="group" aria-labelledby="imp-h">
+            <h4 id="imp-h">Affiches importées</h4>
+            <p class="muted">Vos propres fichiers, reconnus par leur nom : <code>Titre (2019).jpg</code>, <code>Titre (2019) - Season 1.jpg</code>, <code>Titre (2019) {tmdb-12345}.jpg</code>. Un sous-dossier portant le titre fonctionne aussi. Pour les poser : sélection de la Médiathèque › Affiches › Importées.</p>
+            <div id="drop" class="drop">Glissez les images ici ou <label class="link">choisissez des fichiers<input id="files" type="file" multiple accept="image/*" hidden></label></div>
+            <div class="imp-row"><span id="import-info" class="muted"></span><button type="button" id="rescan" class="small">Réindexer le dossier</button></div>
+          </div>
           <label><span>Correspondance de chemins (une règle par ligne : <code>chemin du serveur multimédia=chemin de Postero</code>)</span>
         <textarea name="path_map" rows="3" placeholder="/mnt/nas/films=/media/films"></textarea></label>
           <label><span>Dossiers exclus (une règle par ligne : un nom de dossier, cherché à n'importe quel niveau, ou un chemin complet du serveur multimédia ; majuscules ignorées)</span>
@@ -964,7 +908,7 @@
     <section class="mf-card" aria-labelledby="mf-hist-h"><h3 id="mf-hist-h">Historique</h3><ul id="mf-hist" class="mf-hist"></ul></section>
   </div>
   <section id="mf-files" class="mf-card mf-files" aria-labelledby="mf-files-h" hidden>
-    <div class="mf-files-head"><h3 id="mf-files-h"></h3><button type="button" id="mf-unfold" class="link"></button></div>
+    <div class="mf-files-head"><h3 id="mf-files-h"></h3><button type="button" id="mf-unfold" class="small mf-cp" aria-label="Tout déplier"></button></div>
     <div id="mf-files-body"></div>
   </section>
 </dialog>
@@ -1007,6 +951,15 @@
 </dialog>
 <!-- Suppression de médias (maquette validée le 22 décembre 2026) : récapitulatif (ce qui part, où, la taille libérée,
      les titres écartés), puis le bouton rouge. Depuis la fiche d'une série : la série entière ou des saisons. -->
+<!-- Affiches en lot depuis la sélection de la Médiathèque (maquette du 24 décembre 2026) : source, langue, largeur,
+     affiche choisie, modèle ; « Importées » pose telles quelles les affiches déposées. Feuille du bas sur téléphone. -->
+<dialog id="lot-dlg" class="del-dlg ac-dlg lot-dlg" aria-labelledby="lot-dlg-h">
+  <div class="ac-dlg-head"><h2 id="lot-dlg-h"></h2>
+    <button type="button" class="icon-btn" id="lot-dlg-x" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+  <div id="lot-dlg-body"></div>
+  <div class="lot-sum"><span id="lot-sum"></span><button type="button" id="lot-sim" hidden>Simuler</button><button type="button" class="primary" id="lot-go">Lancer l'analyse</button></div>
+  <div id="lot-plan" class="ib-plan"></div>
+</dialog>
 <dialog id="del-dlg" class="del-dlg" aria-labelledby="del-title">
   <h2 id="del-title">Supprimer</h2>
   <p id="del-sub" class="muted del-sub"></p>

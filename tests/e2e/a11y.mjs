@@ -114,6 +114,13 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.locator("#ltable .rsel").nth(1).check();
     await page.waitForSelector("#selbar:not([hidden])");
     await audit(page, `${tag}, sélection`);
+    await page.click("#sel-posters");  // Affiches en lot depuis la sélection : la feuille, puis la source « Importées »
+    await page.waitForSelector("#lot-dlg[open] #lot-dlg-body .lq-seg");
+    await audit(page, `${tag}, Affiches en lot`);
+    await page.locator("#lot-dlg-body .lq-seg").first().locator("button").last().click();
+    await page.waitForFunction(() => !/…$/.test(document.querySelector("#lot-sum")?.textContent || "…"));
+    await audit(page, `${tag}, Affiches en lot, Importées`);
+    await page.keyboard.press("Escape");
     await page.click("#sel-cancel");
     await page.click("#f-view [data-v=grid]");
     // Mes filtres : la liste ouverte avec un filtre en cours (de quoi l'enregistrer).
@@ -124,10 +131,6 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await audit(page, `${tag}, mes filtres`);
     await page.keyboard.press("Escape");
     if (dev !== "ordinateur") { await page.keyboard.press("Escape"); await page.waitForSelector("body:not(.sheet-open)"); }
-    // Page Affiches
-    await menu("[data-tab=posters]");
-    await page.waitForSelector("#posters-states .h-tile");
-    await audit(page, `${tag}, affiches`);
     await page.goto(BASE + "/?status=todo");
     await page.waitForSelector("#grid .tile:not(.skel)");
 
@@ -211,6 +214,9 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.keyboard.press("Enter");
     await page.waitForSelector("#st-fbar:not([hidden]) .st-chip");
     await audit(page, `${tag}, Statistiques filtrées`);
+    await page.reload();  // recharger garde la page affichée (retour du 24 décembre 2026 : retour à la Médiathèque)
+    await page.waitForSelector("#st-rings .st-card");
+    if (await page.evaluate(() => document.body.dataset.tab) !== "stats") problems.push(`${tag} : recharger quitte les Statistiques`);
 
     await page.goto(BASE + "/");
     await menu("[data-tab=settings]");  // Réglages › Tags (faux Radarr) : la liste, puis un renommage ouvert
@@ -260,9 +266,8 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.keyboard.press("Escape");
     await page.click("#home-cancel");  // Annuler : rien d'enregistré
 
-    await page.goto(BASE + "/");
-    await menu("[data-tab=posters]");  // Remplir en lot : un outil de la page Affiches
-    await page.click("#tab-posters [data-go-tab=lot]");
+    await page.goto(BASE + "/?tab=lot");  // revue des affiches en lot, sans analyse : la page vide
+    await page.waitForSelector("#lr-empty:not([hidden])");
     await audit(page, `${tag}, Lot`);
     // Activité (File, Cartes, Calendrier en mois et en agenda, Manquants, Demandes), feuille « ⋯ » du téléphone, Santé
     await page.goto(BASE + "/");
@@ -351,7 +356,7 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await menu("[data-tab=health]");
     await page.waitForSelector("#hl-body .st-card");
     await audit(page, `${tag}, Santé`);
-    for (const part of ["set-conn", "set-emby", "set-models", "set-mcp", "account", "backups", "set-about"]) {
+    for (const part of ["set-conn", "set-emby", "set-files", "set-models", "set-mcp", "account", "backups", "set-about"]) {
       await page.goto(BASE + "/");
       await menu("[data-tab=settings]");
       await page.waitForTimeout(200);
