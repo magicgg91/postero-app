@@ -2786,3 +2786,15 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
   .rc-recs li { grid-template-columns:minmax(0, 1fr) auto; }
   .rc-recs .rc-x { grid-row:auto; }
 }
+
+/* Tirer pour rafraîchir (retour du 24 décembre 2026) : un rond sous la barre du haut, qui tourne en suivant le doigt,
+   s'allume au seuil et tourne pendant la lecture. */
+#ptr { position:fixed; left:50%; top:calc(env(safe-area-inset-top) + 58px); z-index:60; width:38px; height:38px; display:grid; place-items:center;
+  border-radius:50%; background:var(--card); border:1px solid var(--line); box-shadow:0 4px 14px rgba(0,0,0,.25); color:var(--muted);
+  opacity:0; transform:translate(-50%, 0); pointer-events:none; }
+#ptr svg { width:20px; height:20px; }
+#ptr.ready, #ptr.spin { color:var(--accent); }
+#ptr.back { transition:transform .2s ease, opacity .2s ease; }
+#ptr.spin svg { animation:ptr-spin .8s linear infinite; }
+@keyframes ptr-spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #ptr.spin svg { animation-duration:2.4s; } }

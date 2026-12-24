@@ -136,6 +136,24 @@ function setTab(tab) {
   if (tab === "stats") { guard(loadStats)(); guard(loadCoverage)(); }
   if (tab !== "items" && SEL.on) setSel(false);
   if (tab !== "lot" && SEL.lot) lqDropSel();
+  pageUrl();
+}
+// Page affichée dans l'adresse (retour du 24 décembre 2026 : recharger ramenait à la Médiathèque) : « ?tab=activity&sub=calendar »,
+// « ?tab=settings&sub=set-emby ». La Médiathèque garde ses filtres dans l'adresse, l'accueil est « / ».
+// replaceState : changer de page n'ajoute pas d'entrée à l'historique, comme avant.
+function pageUrl() {
+  const tab = document.body.dataset.tab || "items", here = location.pathname + location.search;
+  const had = new URLSearchParams(location.search).has("tab");
+  if (tab === "items") { if (had) writeUrl(false); return; }
+  let url = location.pathname;
+  if (tab !== "home") {
+    const u = new URLSearchParams({ tab });
+    const sub = tab === "activity" ? AC.sub : tab === "settings" ? $("#tab-settings").dataset.sub : "";
+    if (sub) u.set("sub", sub);
+    url += "?" + u;
+  } else if (!had) return;  // accueil : l'adresse est déjà « / » (ou une fiche s'y ouvre)
+  if (url !== here) history.replaceState(history.state, "", url);
+  listSearch = listPart(location.search);
 }
 // Entrée Médiathèque : la liste des titres, sans filtre.
 $(".side").addEventListener("click", (e) => {
@@ -1085,9 +1103,10 @@ $("#f-q-clear").addEventListener("click", () => {
 });
 let listSearch = listPart(location.search);
 function listPart(search) {
-  const u = new URLSearchParams(search);
-  u.delete("item");
-  return u.toString();
+  const u = new URLSearchParams(search), tab = u.get("tab");
+  if (tab && tab !== "items") return "";  // une autre page que la Médiathèque
+  for (const k of ["item", "tab", "sub"]) u.delete(k);
+  return u.toString() || (tab ? "status=all" : "");  // « ?tab=items » : la Médiathèque sans filtre
 }
 window.addEventListener("popstate", () => {
   const item = new URLSearchParams(location.search).get("item");
@@ -1105,6 +1124,8 @@ window.addEventListener("popstate", () => {
 // Accueil : l'adresse sans filtre de liste (« / ») ; la liste des titres a toujours au moins son statut dans l'adresse.
 function showRoute() {
   readUrl();
+  const pg = new URLSearchParams(location.search).get("tab");
+  if (pg && pg !== "items" && $("#tab-" + pg)) { if (document.body.dataset.tab !== pg) setTab(pg); return; }
   if (!listPart(location.search)) { if (document.body.dataset.tab !== "home") setTab("home"); return; }
   if (document.body.dataset.tab !== "items") setTab("items");
   guard(loadItems)();
@@ -3609,8 +3630,8 @@ $("#notify-test").addEventListener("click", guard(async () => {
 (async () => {
   readUrl();
   // Accueil tout de suite (sans attendre les polices) : un clic dans le menu pendant le chargement n'est pas annulé.
-  const list = !!listPart(location.search);
-  if (!list) setTab("home");
+  const list = !!listPart(location.search), page = list ? null : new URLSearchParams(location.search).get("tab");
+  if (!list && !(page && $("#tab-" + page))) setTab("home");  // une autre page : rouverte en fin de script (pageFromUrl)
   api("/api/settings").then((s) => { setServer(s.server_kind); DEL_ON = s.delete_allowed || []; }).catch(() => {});
   try {
     S.fonts = await api("/api/fonts"); await loadPresets();
@@ -3714,7 +3735,7 @@ function openSub(id, push = true) {
   if (id && (!document.getElementById(id) || document.getElementById(id)?.hidden)) id = "set-conn";  // partie retirée (Radarr et Sonarr) ou masquée (Compte sans connexion)
   // Repris sur <body> : Safari sur iPhone ne réévalue pas toujours le :has() qui masquait la barre du site.
   document.body.toggleAttribute("data-setsub", !!id);
-  if (!id) { delete t.dataset.sub; delete t.dataset.form; return; }
+  if (!id) { delete t.dataset.sub; delete t.dataset.form; if (document.body.dataset.tab === "settings") pageUrl(); return; }
   t.dataset.sub = id;
   if (FORM_SECS.includes(id)) t.dataset.form = ""; else delete t.dataset.form;
   document.getElementById(id).classList.add("cur");
@@ -3734,6 +3755,7 @@ function openSub(id, push = true) {
   tocBtns.forEach((b) => b.classList.toggle("on", b.dataset.go === part));
   if (wide.matches) { pcPart = part; try { localStorage.setItem("postero.setPart", part); } catch { /* stockage indisponible */ } }
   if (push) history.pushState({ sub: id }, "");
+  if (document.body.dataset.tab === "settings") pageUrl();
   scrollTo(0, 0);
   onSubOpen(id);
 }
@@ -6793,6 +6815,7 @@ function setAcSub(sub) {
   acBar([]);
   acDegraded([]);
   guard(loadActivity)();
+  if (document.body.dataset.tab === "activity") pageUrl();
 }
 $("#ac-tabs").addEventListener("click", (e) => {
   const b = /** @type {HTMLElement} */ (e.target).closest("button[data-v]");
@@ -8132,3 +8155,73 @@ async function loadMcp() {
     }) }, L("Révoquer"))));
   b.replaceChildren(...parts);
 }
+
+// Rechargement sur une autre page que la Médiathèque ou l'accueil (adresse « ?tab=… ») : rouverte ici, en fin de script,
+// quand tout ce qu'elle utilise est défini. Après une mise à jour, l'écran demandé (AFTER_UPDATE) passe avant.
+(function pageFromUrl() {
+  const u = new URLSearchParams(location.search), tab = u.get("tab"), sub = u.get("sub") || "";
+  if (!tab || tab === "items" || !$("#tab-" + tab) || document.body.dataset.tab !== "items") return;  // sinon AFTER_UPDATE a déjà choisi
+  if (tab === "activity" && $(`#ac-tabs button[data-v="${CSS.escape(sub)}"]`)) AC.sub = sub;
+  setTab(tab);
+  if (tab === "settings" && sub && document.getElementById(sub)) openSub(sub, false);
+})();
+
+// Tirer pour rafraîchir (retour du 24 décembre 2026), dans l'application posée sur l'écran d'accueil : Safari y fait
+// déjà le geste et recharge la page, qui garde désormais la page affichée (pageUrl). En haut de la page, tirer vers le
+// bas puis lâcher passé le seuil relit la page affichée sans recharger Postero : toutes les pages (« sur toutes les
+// pages », même jour) et la fiche d'un titre. Pas dans les autres fenêtres, les feuilles ni le choix d'affiche, qui
+// ont leur propre défilement ou des choix en cours. Dans les Réglages, comme un rechargement : les valeurs enregistrées.
+const PTR_LOAD = {
+  home: () => loadHome(), items: () => loadItems(), activity: () => loadActivity(), stats: () => Promise.all([loadStats(), loadCoverage()]),
+  reco: () => rcShow(), collections: () => clShow(CL.cur), history: () => loadJournal(), health: () => loadHealth(),
+  posters: () => loadPosters(), import: () => loadImportInfo(), lot: () => loadLot(),
+  search: () => (/** @type {HTMLInputElement} */ ($("#rq-in")).value.trim().length >= 2 ? rqRun() : Promise.resolve(rqShow())),
+  settings: () => Promise.all([loadSettings(), loadAbout()]),
+};
+const ptrMedia = () => /** @type {HTMLDialogElement} */ ($("#media")).open && document.querySelectorAll("dialog[open]").length === 1;
+const PTR = { y0: -1, dy: 0, busy: false, el: el("div", { id: "ptr", "aria-hidden": "true" }, strokeIcon("M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7")) };
+const PTR_MAX = 80, PTR_AT = 60;
+document.body.append(PTR.el);
+const ptrApp = () => matchMedia("(display-mode: standalone)").matches || /** @type {any} */ (navigator).standalone === true;
+/** @param {EventTarget | null} t */
+function ptrBlocked(t) {
+  if (document.body.classList.contains("sheet-open") || !$("#drawer").hidden) return true;
+  if (document.querySelector("dialog[open]") && !ptrMedia()) return true;
+  if (!ptrMedia() && window.scrollY > 0) return true;
+  for (let n = /** @type {Element | null} */ (t instanceof Element ? t : null); n && n !== document.body; n = n.parentElement) if (n.scrollTop > 0) return true;
+  return !ptrMedia() && !PTR_LOAD[document.body.dataset.tab || ""];
+}
+const ptrRun = () => ptrMedia() ? (MF.id ? openMedia(MF.id, false) : null) : PTR_LOAD[document.body.dataset.tab || ""]?.();
+/** @param {number} y @param {boolean} [spin] */
+function ptrShow(y, spin = false) {
+  PTR.el.style.transform = `translate(-50%, ${y}px) rotate(${spin ? 0 : y * 4}deg)`;
+  PTR.el.style.opacity = String(Math.min(1, y / PTR_AT));
+  PTR.el.classList.toggle("ready", y >= PTR_AT);
+  PTR.el.classList.toggle("spin", spin);
+}
+document.addEventListener("touchstart", (e) => {
+  PTR.y0 = -1;
+  if (PTR.busy || e.touches.length !== 1 || !ptrApp() || ptrBlocked(e.target)) return;
+  PTR.y0 = e.touches[0].clientY; PTR.dy = 0;
+  const host = ptrMedia() ? $("#media") : document.body;  // la fiche est au premier plan : le rond y va avec elle
+  if (PTR.el.parentElement !== host) host.append(PTR.el);
+}, { passive: true });
+document.addEventListener("touchmove", (e) => {
+  if (PTR.y0 < 0 || e.touches.length !== 1) return;
+  PTR.dy = Math.min(PTR_MAX, Math.max(0, (e.touches[0].clientY - PTR.y0) * 0.5));
+  PTR.el.classList.remove("back");
+  ptrShow(PTR.dy);
+}, { passive: true });
+document.addEventListener("touchend", async () => {
+  if (PTR.y0 < 0) return;
+  PTR.y0 = -1;
+  const hide = () => { PTR.el.classList.add("back"); ptrShow(0); };
+  const run = PTR.dy >= PTR_AT ? ptrRun() : null;
+  if (!run) return hide();
+  PTR.busy = true;
+  ptrShow(PTR_AT, true);
+  try { await Promise.all([run, new Promise((r) => setTimeout(r, 500))]); } catch (err) { toast(/** @type {Error} */ (err).message); }
+  PTR.busy = false;
+  hide();
+});
+document.addEventListener("touchcancel", () => { if (PTR.y0 >= 0 && !PTR.busy) { PTR.y0 = -1; PTR.el.classList.add("back"); ptrShow(0); } });

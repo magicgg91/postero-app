@@ -211,6 +211,9 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.keyboard.press("Enter");
     await page.waitForSelector("#st-fbar:not([hidden]) .st-chip");
     await audit(page, `${tag}, Statistiques filtrées`);
+    await page.reload();  // recharger garde la page affichée (retour du 24 décembre 2026 : retour à la Médiathèque)
+    await page.waitForSelector("#st-rings .st-card");
+    if (await page.evaluate(() => document.body.dataset.tab) !== "stats") problems.push(`${tag} : recharger quitte les Statistiques`);
 
     await page.goto(BASE + "/");
     await menu("[data-tab=settings]");  // Réglages › Tags (faux Radarr) : la liste, puis un renommage ouvert
