@@ -5232,10 +5232,14 @@ $("#mf-reread").addEventListener("click", guard(async () => {
     await openMedia(MF.id, false, MF.nav);
   } finally { b.disabled = false; b.textContent = L("Relire"); }
 }));
-$("#mf-copy").addEventListener("click", async () => {
-  try { await navigator.clipboard.writeText(MF.path); toast(L("Chemin copié"), true); }
-  catch { const r = document.createRange(); r.selectNodeContents($("#mf-path")); getSelection()?.removeAllRanges(); getSelection()?.addRange(r); }
-});
+// Copier (retour du 24 décembre 2026 : « copie quoi ? ») : une icône au bout de chaque ligne, le dossier ou le chemin
+// complet du fichier ; sans presse-papiers, le texte est sélectionné.
+function mfCopyBtn(text, label, done, code) {
+  return el("button", { type: "button", class: "mf-cp", title: label, "aria-label": label, onclick: async () => {
+    try { await navigator.clipboard.writeText(text); toast(done, true); }
+    catch { const r = document.createRange(); r.selectNodeContents(code); getSelection()?.removeAllRanges(); getSelection()?.addRange(r); }
+  } }, strokeIcon("M9 9h11v11H9zM5 15H4V4h11v1"));
+}
 // nav : ouverte depuis la Médiathèque (grille ou tableau) : titres précédent et suivant de la liste filtrée.
 // Ouverte d'ailleurs (Journal, Accueil, retour arrière), sans navigation ; un passage au voisin la garde.
 async function openMedia(id, push = true, nav = false) {
@@ -5276,9 +5280,11 @@ async function openMedia(id, push = true, nav = false) {
   // Dossier et nom du fichier sur deux lignes (retour du 23 décembre 2026) ; une série : son dossier seul.
   const isFile = !!one || (!series && d.type === "Movie" && /\.\w{2,4}$/.test(path));
   const cut = isFile ? path.lastIndexOf("/") + 1 : path.length;
+  const dir = el("code", { class: "mf-dir" }, path.slice(0, cut)), file = el("code", {}, el("b", {}, path.slice(cut)));
   $("#mf-path").replaceChildren(
-    el("dt", { class: "mf-path-k" }, L("Dossier")), el("dd", {}, el("code", { class: "mf-dir" }, path.slice(0, cut))),
-    ...(isFile ? [el("dt", { class: "mf-path-k" }, L("Fichier")), el("dd", {}, el("code", {}, el("b", {}, path.slice(cut))))] : []));
+    el("dt", { class: "mf-path-k" }, L("Dossier")), el("dd", {}, dir, mfCopyBtn(path.slice(0, cut), L("Copier le dossier"), L("Dossier copié"), dir)),
+    ...(isFile ? [el("dt", { class: "mf-path-k" }, L("Fichier")),
+      el("dd", {}, file, mfCopyBtn(path, L("Copier le chemin du fichier"), L("Chemin du fichier copié"), file))] : []));
   MF.path = path;
   $("#mf-reread").hidden = !path || !(d.type === "Movie" || d.type === "Series");
   $("#mf-reread").setAttribute("aria-label", L`Relire les fichiers de ${d.display}`);

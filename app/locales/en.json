@@ -434,7 +434,6 @@
   "7 jours": "7 days",
   "Couverture des affiches": "Poster coverage",
   "Type": "Type",
-  "Copier": "Copy",
   "Adresse": "Address",
   "Ajouter un service": "Add a service",
   "Chercher un service": "Search for a service",
@@ -1581,7 +1580,6 @@
   "+{0}": "+{0}",
   "Audio": "Audio",
   "Autres fichiers": "Other files",
-  "Chemin copié": "Path copied",
   "Durée": "Runtime",
   "Fichiers": "Files",
   "Illisible": "Unreadable",
@@ -2264,7 +2262,11 @@
   "{n} filtres": "{n} filters",
   "Vérification : {0}": "Check: {0}",
   "Vérifier": "Check",
-  "Épisodes · {0}": "Episodes · {0}"
+  "Épisodes · {0}": "Episodes · {0}",
+  "Chemin du fichier copié": "File path copied",
+  "Copier le chemin du fichier": "Copy the file path",
+  "Copier le dossier": "Copy the folder",
+  "Dossier copié": "Folder copied"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
