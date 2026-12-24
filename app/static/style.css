@@ -2263,7 +2263,7 @@ button.ac-name:hover { text-decoration:underline; }
   .rel-bar .rel-sort { display:block; }
   /* téléphone : saisons et filtres sur une ligne qui défile, listes deux par deux */
   /* sans marge négative : elle faisait défiler toute la fenêtre de côté (retour du 24 décembre 2026) */
-  .rel-seasons, .rel-chips { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; padding:2px 0; }
+  .rel-seasons, .rel-chips { flex-wrap:wrap; padding:2px 0; }  /* à la ligne : rien ne défile de côté (retour du 24 décembre 2026) */
   .ac-dlg-body:has(.rel-bar) { overflow-x:hidden; overscroll-behavior-x:none; }
   .rel-seasons > *, .rel-chips > * { flex:none; }
   .rel-bar { display:grid; grid-template-columns:1fr 1fr; }
@@ -2787,6 +2787,7 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
                                le tri remplit la ligne de Tout / Films / Séries */
   .cl-bar.hscroll .rc-types { order:2; flex:1 1 100%; min-width:0; flex-wrap:wrap; overflow:visible; }
   .cl-bar.hscroll #rc-sort { order:1; flex:1 1 0; max-width:none; }
-  .cl-bar.hscroll .rc-types { gap:5px; }
-  .cl-bar.hscroll .rc-types .ac-fb { height:32px; padding:0 9px; font-size:13.5px; gap:4px; }  /* quatre types sur une ligne */
+  /* types sur une ligne, sur toute la largeur (choix A du 24 décembre 2026) */
+  .cl-bar.hscroll .rc-types { gap:4px; flex-wrap:wrap; }  /* à la ligne seulement sur un écran très étroit */
+  .cl-bar.hscroll .rc-types .ac-fb { flex:1 1 auto; height:32px; padding:0 6px; font-size:12.5px; }
 }
