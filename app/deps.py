@@ -294,6 +294,21 @@ def make_rutorrent(cfg: dict | None = None):
     return RuTorrent(cfg["rutorrent_url"], cfg["rutorrent_user"], cfg["rutorrent_password"])
 
 
+def make_sabnzbd(cfg: dict | None = None):
+    """Client SABnzbd (Réglages › Connexions) : file de téléchargement newsgroup."""
+    from .sabnzbd import SABnzbd
+    cfg = cfg or config.load()
+    return SABnzbd(cfg["sabnzbd_url"], cfg["sabnzbd_key"])
+
+
+def make_nzbget(cfg: dict | None = None):
+    """Client NZBGet (Réglages › Connexions) : file de téléchargement newsgroup."""
+    from .nzbget import NZBGet
+    cfg = cfg or config.load()
+    return NZBGet(cfg["nzbget_url"], cfg["nzbget_user"], cfg["nzbget_password"])
+
+
 def make_client(kind: str, cfg: dict | None = None):
-    """Client de téléchargement par son identifiant : transmission, qbittorrent ou rutorrent."""
-    return {"transmission": make_transmission, "qbittorrent": make_qbittorrent, "rutorrent": make_rutorrent}[kind](cfg)
+    """Client de téléchargement par son identifiant : transmission, qbittorrent, rutorrent, sabnzbd ou nzbget."""
+    return {"transmission": make_transmission, "qbittorrent": make_qbittorrent, "rutorrent": make_rutorrent,
+            "sabnzbd": make_sabnzbd, "nzbget": make_nzbget}[kind](cfg)

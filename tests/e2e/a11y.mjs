@@ -277,16 +277,17 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.goto(BASE + "/?tab=lot");  // revue des affiches en lot, sans analyse : la page vide
     await page.waitForSelector("#lr-empty:not([hidden])");
     await audit(page, `${tag}, Lot`);
-    // Activité (File, Cartes, Calendrier en mois et en agenda, Manquants, Demandes), feuille « ⋯ » du téléphone, Santé
+    // Activité (File, Cartes, Calendrier en mois et en agenda, Manquants, Demandes), menu « ⋯ » du téléphone, Santé
     await page.goto(BASE + "/");
     await menu("[data-tab=activity]");
     await page.waitForSelector("#ac-body .ac-qr");
     await audit(page, `${tag}, Activité, File`);
     if (dev !== "ordinateur") {
       await page.locator("#ac-body .ac-qr .ac-more").first().click();
-      await page.waitForSelector("#ac-dlg[open] .ac-act-b");
+      await page.waitForSelector(".pop-menu [role=menuitem]");  // menu sous « ⋯ » (retour du 25 décembre 2026)
       await audit(page, `${tag}, Activité, actions`);
-      await page.click("#ac-dlg-close");
+      await page.keyboard.press("Escape");
+      await page.waitForSelector(".pop-menu", { state: "detached" });
       await page.click("#ac-act .ac-ovb");  // « ⋯ » : Nettoyer, Tout mettre en pause
       await page.waitForSelector("dialog.ac-menu[open]");
       await audit(page, `${tag}, Activité, menu ⋯`);

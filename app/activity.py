@@ -2,7 +2,7 @@
 partage, calendrier, manquants, demandes Seerr, santé, liste noire, indexeurs, ajout d'un titre, choix d'une sortie,
 suivi, diagnostic et import manuel guidé.
 
-Une couche par service (arr.py, transmission.py, qbittorrent.py, rutorrent.py) ; ce module les réunit pour l'interface et pour le serveur MCP
+Une couche par service (arr.py, transmission.py, qbittorrent.py, rutorrent.py, sabnzbd.py, nzbget.py) ; ce module les réunit pour l'interface et pour le serveur MCP
 (mcp.py), qui appellent les mêmes fonctions. Un service qui ne répond pas n'empêche pas les autres : il est nommé
 dans « degraded ». Chaque écriture est notée au journal (sans clé ni mot de passe)."""
 import datetime as dt
@@ -46,7 +46,9 @@ def _arr(iid: str, cfg: dict | None = None):
 
 
 # Clients de téléchargement : même interface (ping, torrents, stop, start, remove, limits, set_limits, free_space)
-CLIENTS = {"transmission": "Transmission", "qbittorrent": "qBittorrent", "rutorrent": "ruTorrent"}
+CLIENTS = {"transmission": "Transmission", "qbittorrent": "qBittorrent", "rutorrent": "ruTorrent",
+           "sabnzbd": "SABnzbd", "nzbget": "NZBGet"}
+NZB = ("sabnzbd", "nzbget")  # clients newsgroup (demande du 25 décembre 2026) : pas de partage
 
 
 def _clients(cfg: dict) -> list[str]:
@@ -108,7 +110,7 @@ def poster(instance: str, arr_id: int, cfg: dict | None = None) -> tuple[bytes, 
 
 def services(cfg: dict | None = None) -> dict:
     """Ce qui est connecté, pour les menus : instances de Radarr et Sonarr, Seerr, Prowlarr, clients de
-    téléchargement (Transmission, qBittorrent, ruTorrent)."""
+    téléchargement (Transmission, qBittorrent, ruTorrent, SABnzbd, NZBGet)."""
     cfg = _cfg(cfg)
     return {"arr": [{"id": i["id"], "kind": i["kind"], "name": i["name"]} for i in _instances(cfg)],
             "seerr": _has(cfg, "seerr"), "prowlarr": _has(cfg, "prowlarr"),
@@ -153,7 +155,7 @@ def _pretty(name: str) -> str:
 
 def queue(cfg: dict | None = None) -> dict:
     """La file : téléchargements suivis par Radarr et Sonarr, réunis avec ceux des clients (Transmission,
-    qBittorrent, ruTorrent) par leur empreinte ; les torrents que personne ne suit (déjà importés, en partage)
+    qBittorrent, ruTorrent, SABnzbd, NZBGet) par leur empreinte ou leur identifiant ; les torrents que personne ne suit (déjà importés, en partage)
     suivent."""
     cfg = _cfg(cfg)
     degraded: list = []
@@ -221,7 +223,7 @@ def pause(qid: str | None = None, resume: bool = False, cfg: dict | None = None)
     """Met en pause (ou reprend) un téléchargement ; sans identifiant, tous."""
     cfg = _cfg(cfg)
     if not _clients(cfg):
-        raise UserError(tr("Aucun client de téléchargement connecté (Transmission, qBittorrent ou ruTorrent)"))
+        raise UserError(tr("Aucun client de téléchargement connecté"))
     title = ""
     if qid:
         it = _find(qid, cfg)
@@ -293,7 +295,7 @@ def seed(cfg: dict | None = None) -> dict:
     cfg = _cfg(cfg)
     degraded: list = []
     out: dict = {"limits": [], "private": None}
-    for cid in _clients(cfg):
+    for cid in (k for k in _clients(cfg) if k not in NZB):
         try:
             out["limits"].append({"client": cid, "name": CLIENTS[cid], **deps.make_client(cid, cfg).limits()})
         except (ValueError, httpx.HTTPError) as e:
@@ -312,10 +314,12 @@ def set_seed(ratio: float | None, idle: int | None, client: str = "", cfg: dict 
     (1 à 525 600) ; None : sans. client : son identifiant, facultatif quand un seul client les règle."""
     cfg = _cfg(cfg)
     if not client:
-        ok = [k for k in _clients(cfg) if k != "rutorrent"]
+        ok = [k for k in _clients(cfg) if k != "rutorrent" and k not in NZB]
         if len(ok) != 1:
             raise UserError(tr("Client de téléchargement à préciser : {list}", list=", ".join(ok) or "—"))
         client = ok[0]
+    if client in NZB:
+        raise UserError(tr("Pas de partage avec {name}", name=CLIENTS[client]))
     if ratio is not None and not 0.1 <= float(ratio) <= 100:
         raise UserError(tr("Ratio entre 0,1 et 100"))
     if idle is not None and not 1 <= int(idle) <= 525600:

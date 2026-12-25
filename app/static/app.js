@@ -3,6 +3,8 @@
 // Types vérifiés sans compilation (jsconfig.json, « tsc -p jsconfig.json » en CI). $ rend un élément HTML.
 /** @type {(s: string, r?: ParentNode) => any} */
 const $ = (s, r = document) => r.querySelector(s);
+/** Menu ouvert sous un bouton (popMenu) : { el, btn }. */
+let popM = /** @type {{el: HTMLElement, btn: HTMLElement} | null} */ (null);
 const el = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -107,6 +109,7 @@ const UPDATE = {
 };
 const AFTER_UPDATE = "postero.tab-after-update";
 function setTab(tab) {
+  closePopMenu();
   if (tab === "stream") {  // ancienne page Streaming : le filtre « Place récupérable » de la Médiathèque
     if (SAVED.builtin[0]) { applySaved(SAVED.builtin[0]); return; }
     tab = "items";
@@ -1167,6 +1170,7 @@ function escTopDialog() {
 // Flèches gauche et droite : page précédente ou suivante (hors saisie, tiroir fermé).
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && mdMenu) { closeMdMenu(true); return; }
+  if (e.key === "Escape" && popM) { closePopMenu(true); return; }
   if (e.key === "Escape" && !e.defaultPrevented && escTopDialog()) { e.preventDefault(); return; }
   if (document.querySelector("dialog[open]")) return;  // une fenêtre ouverte garde ses touches
   if (e.key === "Escape" && !$("#drawer").hidden) { closeDrawer(); return; }
@@ -2741,7 +2745,8 @@ const JG_ICON = {
 const JG_KINDS = { title: ["title", "genres", "collections"] };
 const JG_BY = { get user() { return L("vous"); }, get scan() { return L("scan auto"); }, get anon() { return L("inconnu"); }, api: "API", mcp: "Claude (MCP)" };
 const JG_SVC = { radarr: "Radarr", sonarr: "Sonarr", seerr: "Seerr", tmdb: "TMDB", fanart: "Fanart.tv", prowlarr: "Prowlarr",
-  transmission: "Transmission", qbittorrent: "qBittorrent", rutorrent: "ruTorrent", get emby() { return SRV; } };
+  transmission: "Transmission", qbittorrent: "qBittorrent", rutorrent: "ruTorrent", sabnzbd: "SABnzbd", nzbget: "NZBGet",
+  get emby() { return SRV; } };
 const jgSvc = (s) => JG_SVC[s] || JG_SVC[String(s || "").replace(/-\d+$/, "")] || s || "";
 // « **gras** » dans un texte traduit : le nom d'un titre ou d'un tag.
 const rich = (s) => s.split(/\*\*(.+?)\*\*/).map((p, i) => (i % 2 ? el("b", {}, p) : p));
@@ -6002,6 +6007,8 @@ const CX = {
     forget: true, tag: L("téléchargement") },
   rutorrent: { name: "ruTorrent", use: L("File de téléchargement"), keys: ["rutorrent_url", "rutorrent_user", "rutorrent_password"],
     forget: true, tag: L("téléchargement") },
+  sabnzbd: { name: "SABnzbd", use: L("File de téléchargement"), keys: ["sabnzbd_url", "sabnzbd_key"], forget: true, tag: L("newsgroup") },
+  nzbget: { name: "NZBGet", use: L("File de téléchargement"), keys: ["nzbget_url", "nzbget_user", "nzbget_password"], forget: true, tag: L("newsgroup") },
   tmdb: { name: "TMDB", use: L("Affiches, dispo en streaming"), keys: ["tmdb_key"], forget: true, tag: L("affiches, streaming") },
   fanart: { name: "Fanart.tv", use: L("Affiches"), keys: ["fanart_key"], forget: true, tag: L("affiches") },
   tpdb: { name: "ThePosterDB", use: L("Affiches, à l'ouverture d'un titre"), forget: true, tag: L("affiches") },
@@ -6010,7 +6017,8 @@ const CX = {
 const CX_PICK = /** @type {[string, [string, string, boolean?][]][]} */ ([
   [L("Serveur multimédia"), [["srv:emby", "Emby"], ["srv:jellyfin", "Jellyfin"], ["srv:plex", "Plex"]]],
   [L("Gestion des médias"), [["radarr", "Radarr"], ["sonarr", "Sonarr"], ["seerr", "Seerr"], ["prowlarr", "Prowlarr"]]],
-  [L("Téléchargement"), [["transmission", "Transmission"], ["qbittorrent", "qBittorrent"], ["rutorrent", "ruTorrent"]]],
+  [L("Téléchargement"), [["transmission", "Transmission"], ["qbittorrent", "qBittorrent"], ["rutorrent", "ruTorrent"],
+    ["sabnzbd", "SABnzbd"], ["nzbget", "NZBGet"]]],
   [L("Sources et données"), [["tmdb", "TMDB"], ["fanart", "Fanart.tv"], ["tpdb", "ThePosterDB"]]],
 ]);
 const ARR_TAG = { radarr: L("films"), sonarr: L("séries") };
@@ -6066,7 +6074,7 @@ function cxGroups() {
   const addingSrv = cxSvc.startsWith("new:") && isSrv(cxSvc) ? [cxSvc] : [];
   return /** @type {[string, string[]][]} */ ([[L("Serveur multimédia"), ["emby", ...srv, ...addingSrv]],
     [L("Gestion des médias"), [...arr, ...adding, "seerr", "prowlarr"].filter(cxAdded)],
-    [L("Téléchargement"), ["transmission", "qbittorrent", "rutorrent"].filter(cxAdded)],
+    [L("Téléchargement"), ["transmission", "qbittorrent", "rutorrent", "sabnzbd", "nzbget"].filter(cxAdded)],
     [L("Sources et données"), ["tmdb", "fanart", "tpdb"].filter(cxAdded)]]).filter(([, ks]) => ks.length);
 }
 function cxRow(k) {
@@ -6893,7 +6901,7 @@ async function loadActivity() {
 function acRefreshSoon() {
   clearTimeout(AC.timer);
   AC.timer = setTimeout(() => {
-    if (document.body.dataset.tab === "activity" && AC.sub === "file" && !document.hidden && !acDlg.open) loadQueue().catch(() => {});
+    if (document.body.dataset.tab === "activity" && AC.sub === "file" && !document.hidden && !acDlg.open && !popM) loadQueue().catch(() => {});
     else acRefreshSoon();
   }, 5000);
 }
@@ -7041,17 +7049,55 @@ function acQueueRow(it) {
         onclick: guard(() => acImport(it)) }, svgIcon("M12 4v11M7 10l5 5 5-5M5 20h14")) : "",
       pause,
       el("button", { type: "button", class: "icon-btn", "aria-label": L`Retirer ${it.title}`, title: L("Retirer"), onclick: guard(() => acRemove(it)) }, svgIcon("M6 6l12 12M18 6L6 18")),
-      el("button", { type: "button", class: "icon-btn ac-more", "aria-label": L`Actions pour ${it.title}`, title: L("Actions"), onclick: () => acActions(it) }, svgIcon("M5 12h.01M12 12h.01M19 12h.01"))));
+      el("button", { type: "button", class: "icon-btn ac-more", "aria-label": L`Actions pour ${it.title}`, title: L("Actions"),
+        "aria-haspopup": "menu", "aria-expanded": "false", onclick: (e) => acActions(/** @type {HTMLElement} */ (e.currentTarget), it) },
+      svgIcon("M5 12h.01M12 12h.01M19 12h.01"))));
 }
-// Téléphone : « ⋯ » ouvre les actions d'un téléchargement.
-function acActions(it) {
-  const b = (label, fn, cls = "") => el("button", { type: "button", class: "ac-act-b " + cls, onclick: guard(async () => { acClose(); await fn(); }) }, label);
-  acOpen(it.title, [it.by, it.quality, acStateText(it)].filter(Boolean).join(" · "), el("div", { class: "ac-act-list" },
-    it.item ? b(L("Ouvrir la fiche"), () => openMedia(it.item)) : "",
-    it.state === "blocked" && it.tracked ? b(L("Import manuel…"), () => acImport(it)) : "",
-    it.client && it.state !== "done" ? b(it.state === "paused" ? L("Reprendre") : L("Mettre en pause"), () => acPause(it)) : "",
-    b(L("Retirer…"), () => acRemove(it), "danger")), []);
+// Téléphone et vue en cartes : « ⋯ » ouvre les actions d'un téléchargement sous le bouton (retour du 25 décembre
+// 2026 : plus de fenêtre qui monte du bas). Le nom du titre ouvre déjà sa fiche.
+function acActions(btn, it) {
+  const paused = it.state === "paused";
+  popMenu(btn, [
+    it.state === "blocked" && it.tracked ? { label: L("Import manuel…"), icon: "M12 4v11M7 10l5 5 5-5M5 20h14", fn: () => acImport(it) } : null,
+    it.client && it.state !== "done" ? { label: paused ? L("Reprendre") : L("Mettre en pause"), icon: paused ? "M7 4l13 8-13 8z" : "M8 5v14M16 5v14",
+      fn: () => acPause(it) } : null,
+    { label: L("Retirer…"), icon: "M6 6l12 12M18 6L6 18", fn: () => acRemove(it), danger: true }]);
 }
+function closePopMenu(focus = false) {
+  if (!popM) return;
+  popM.btn.setAttribute("aria-expanded", "false");
+  popM.el.remove();
+  if (focus) popM.btn.focus();
+  popM = null;
+}
+/** Menu sous un bouton : un clic ailleurs, Échap ou le bouton le ferment ; flèches haut et bas entre les choix.
+ *  @param {HTMLElement} btn @param {({label: string, icon: string, fn: () => any, danger?: boolean} | null)[]} items */
+function popMenu(btn, items) {
+  const again = popM?.btn === btn;
+  closePopMenu();
+  if (again) return;
+  const list = items.filter(Boolean);
+  const m = el("div", { class: "pop-menu", role: "menu", "aria-label": btn.getAttribute("aria-label") || "" },
+    ...list.flatMap((x, i) => [x.danger && i ? el("hr", { "aria-hidden": "true" }) : "",
+      el("button", { type: "button", role: "menuitem", class: x.danger ? "danger" : "", onclick: () => { closePopMenu(); guard(x.fn)(); } },
+        svgIcon(x.icon), x.label)]));
+  m.addEventListener("keydown", (e) => {
+    const bs = [...m.querySelectorAll("button")], i = bs.indexOf(/** @type {HTMLButtonElement} */ (document.activeElement));
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); bs[(i + (e.key === "ArrowDown" ? 1 : bs.length - 1)) % bs.length].focus(); }
+    else if (e.key === "Tab") closePopMenu();
+  });
+  document.body.append(m);
+  const r = btn.getBoundingClientRect(), h = m.offsetHeight;
+  const bar = $("#tabbar").getBoundingClientRect(), bottom = bar.height ? bar.top : innerHeight;
+  const up = r.bottom + 6 + h > bottom && r.top - 6 - h > 0;  // pas la place dessous (barre du bas comprise) : au-dessus
+  m.style.top = (up ? r.top - 6 - h : r.bottom + 6) + scrollY + "px";
+  m.style.right = Math.max(8, document.documentElement.clientWidth - r.right) + "px";
+  btn.setAttribute("aria-expanded", "true");
+  popM = { el: m, btn };
+  /** @type {HTMLElement} */ (m.querySelector("button")).focus({ preventScroll: true });
+}
+document.addEventListener("pointerdown", (e) => { if (popM && !/** @type {HTMLElement} */ (e.target).closest(".pop-menu") && !popM.btn.contains(/** @type {Node} */ (e.target))) closePopMenu(); });
+addEventListener("resize", () => closePopMenu());
 async function acPause(it) {
   await api("/api/activity/queue/pause", { json: { id: it.id, resume: it.state === "paused" } });
   await loadQueue();

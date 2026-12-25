@@ -194,6 +194,26 @@ def initial() -> dict:
                                     "Tracker: [Timeout was reached]", "/data/rt", "1766400000", 0],
                                    ["EEEE5555", "Heat.1995.2160p.UHD.BluRay.DV", 0, 0, 1, 60 << 30, 0, 0, 0, 2000, "", "/data/rt", "", 0]],
                       "calls": []},
+        # Clients newsgroup (demande du 25 décembre 2026) : SABnzbd (clé « sabkey »), NZBGet (identifiant u / p).
+        # Sans eux dans les autres essais : seuls ceux de test_nzbclients.py les connectent.
+        "sabnzbd": {"version": "4.4.1", "paused": False, "kbpersec": "43008", "diskspace2": "750.5",
+                    "complete_dir": "/data/sab/complete",
+                    "slots": [{"nzo_id": "SABnzbd_nzo_Ab12cd", "filename": "Dune.Part.Two.2024.2160p.WEB-DL.DV.HDR.H265-FLUX",
+                               "status": "Downloading", "mb": "20480.0", "mbleft": "5734.4", "timeleft": "0:08:00"},
+                              {"nzo_id": "SABnzbd_nzo_Zz99", "filename": "Old.Movie.2001.1080p.BluRay", "status": "Paused",
+                               "mb": "4096", "mbleft": "4096", "timeleft": "0:00:00"}],
+                    "calls": []},
+        "nzbget": {"version": "24.5", "paused": False, "rate": 12 << 20, "free": 2 << 40, "dest": "/data/nzb/dst",
+                   "groups": [{"NZBID": 7, "NZBName": "Severance.S02E05.1080p.ATVP.WEB-DL", "Status": "DOWNLOADING",
+                               "FileSizeLo": 3 << 30, "FileSizeHi": 0, "RemainingSizeLo": 3 << 29, "RemainingSizeHi": 0,
+                               "Parameters": [{"Name": "drone", "Value": "0123456789abcdef0123456789abcdef"}],
+                               "DestDir": "/data/nzb/inter"},
+                              {"NZBID": 8, "NZBName": "Andor.2x03.1080p.WEB", "Status": "UNPACKING", "FileSizeLo": 3 << 30,
+                               "FileSizeHi": 0, "RemainingSizeLo": 0, "RemainingSizeHi": 0, "Parameters": [], "DestDir": "/data/nzb/inter"},
+                              {"NZBID": 9, "NZBName": "Big.Show.S01E01.2160p.WEB", "Status": "QUEUED", "FileSizeLo": 1 << 30,
+                               "FileSizeHi": 1, "RemainingSizeLo": 1 << 30, "RemainingSizeHi": 1, "Parameters": [],
+                               "DestDir": "/data/nzb/inter"}],
+                   "calls": []},
         "calls": [],
     }
 
@@ -216,6 +236,10 @@ class Stack:
             return self._qbit(req)
         if host == "rutorrent":
             return self._rtorrent(req)
+        if host == "sabnzbd":
+            return self._sab(req)
+        if host == "nzbget":
+            return self._nzbget(req)
         if req.headers.get("X-Api-Key") != KEY:
             return httpx.Response(401)
         if host in ("radarr", "sonarr"):
@@ -520,3 +544,64 @@ class Stack:
         # rTorrent écrit les grands nombres en <i8>, que xmlrpc.client lit mais n'écrit pas
         body = re.sub(r"<string>__i8__(-?\d+)</string>", r"<i8>\1</i8>", body)
         return httpx.Response(200, content=body.encode(), headers={"Content-Type": "text/xml"})
+
+    def _sab(self, req: httpx.Request) -> httpx.Response:
+        s, p = self.state["sabnzbd"], dict(req.url.params)
+        if req.url.path != "/api":
+            return httpx.Response(404)
+        mode = p.get("mode")
+        if mode == "version":  # sans clé, comme SABnzbd
+            return httpx.Response(200, json={"version": s["version"]})
+        if p.get("apikey") != "sabkey":
+            return httpx.Response(200, json={"status": False, "error": "API Key Incorrect"})
+        s["calls"].append({k: v for k, v in p.items() if k not in ("apikey", "output")})
+        if mode == "queue" and p.get("name") in ("pause", "resume"):
+            for sl in s["slots"]:
+                if sl["nzo_id"] == p["value"]:
+                    sl["status"] = "Paused" if p["name"] == "pause" else "Queued"
+            return httpx.Response(200, json={"status": True})
+        if mode == "queue" and p.get("name") == "delete":
+            ids = p["value"].split(",")
+            s["slots"] = [sl for sl in s["slots"] if sl["nzo_id"] not in ids]
+            return httpx.Response(200, json={"status": True})
+        if mode == "queue":
+            return httpx.Response(200, json={"queue": {"paused": s["paused"], "kbpersec": s["kbpersec"],
+                                                       "diskspace2": s["diskspace2"], "slots": s["slots"]}})
+        if mode in ("pause", "resume"):
+            s["paused"] = mode == "pause"
+            return httpx.Response(200, json={"status": True})
+        if mode == "get_config":
+            return httpx.Response(200, json={"config": {"misc": {"complete_dir": s["complete_dir"]}}})
+        return httpx.Response(200, json={"status": False, "error": "not implemented"})
+
+    def _nzbget(self, req: httpx.Request) -> httpx.Response:
+        s = self.state["nzbget"]
+        if req.headers.get("Authorization") != "Basic " + base64.b64encode(b"u:p").decode():
+            return httpx.Response(401)
+        if req.url.path != "/jsonrpc":
+            return httpx.Response(404)
+        body = json.loads(req.content)
+        m, params = body["method"], body.get("params") or []
+        s["calls"].append((m, params))
+        if m == "version":
+            out = s["version"]
+        elif m == "status":
+            out = {"DownloadRate": s["rate"], "DownloadPaused": s["paused"], "FreeDiskSpaceLo": s["free"] & 0xFFFFFFFF,
+                   "FreeDiskSpaceHi": s["free"] >> 32}
+        elif m == "listgroups":
+            out = s["groups"]
+        elif m == "config":
+            out = [{"Name": "MainDir", "Value": "/data/nzb"}, {"Name": "DestDir", "Value": s["dest"]}]
+        elif m in ("pausedownload", "resumedownload"):
+            s["paused"], out = m == "pausedownload", True
+        elif m == "editqueue":
+            cmd, _, ids = params
+            for g in s["groups"]:
+                if g["NZBID"] in ids:
+                    g["Status"] = {"GroupPause": "PAUSED", "GroupResume": "QUEUED"}.get(cmd, g["Status"])
+            if cmd in ("GroupFinalDelete", "GroupDelete"):
+                s["groups"] = [g for g in s["groups"] if g["NZBID"] not in ids]
+            out = True
+        else:
+            return httpx.Response(200, json={"version": "1.1", "error": {"name": "JSONRPCError", "code": 1, "message": "Invalid procedure"}})
+        return httpx.Response(200, json={"version": "1.1", "result": out})

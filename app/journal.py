@@ -16,6 +16,7 @@ CONN_KEYS = {"emby": ("emby_url", "emby_key"), "radarr": ("radarr_url", "radarr_
              "transmission": ("transmission_url", "transmission_user", "transmission_password"),
              "qbittorrent": ("qbittorrent_url", "qbittorrent_user", "qbittorrent_password"),
              "rutorrent": ("rutorrent_url", "rutorrent_user", "rutorrent_password"),
+             "sabnzbd": ("sabnzbd_url", "sabnzbd_key"), "nzbget": ("nzbget_url", "nzbget_user", "nzbget_password"),
              "tmdb": ("tmdb_key",), "fanart": ("fanart_key",)}
 QUIET = {"ui_lang", "theme"}  # réglages d'affichage : pas une modification à journaliser
 
