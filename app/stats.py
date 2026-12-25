@@ -748,6 +748,67 @@ def _own_files(it: dict) -> list[dict]:
     return db.files_of_folder(it["type"], it.get("path") or "", it["id"])
 
 
+# Détail de l'analyse d'un fichier (maquette A du 25 décembre 2026) : valeurs brutes et retenues, pistes, ce que dit le nom
+# du fichier ; pour un film d'un seul fichier, ce que voit le serveur multimédia quand il voit autre chose.
+DETAIL_KEYS = ("res", "w", "h", "vcodec", "vraw", "vprofile", "hdr", "transfer", "primaries", "bitrate", "duration", "acodec",
+               "ch", "atmos", "audio", "subtitles")
+
+
+def _same(key: str, name_value, tech: dict) -> bool | None:
+    """Le nom du fichier dit-il la même chose que l'analyse ? None : l'analyse ne le dit pas."""
+    if key == "source":
+        return None
+    if key == "version":
+        mine = analysis.langs_simple(tech.get("langs"))
+    elif key == "atmos":
+        return bool(tech.get("atmos"))
+    else:
+        mine = tech.get(key)
+    if key == "hdr":
+        return bool(mine) if name_value == "HDR" else (mine == name_value if mine else False)
+    return None if not mine else mine == name_value
+
+
+def file_detail(it: dict, path: str, cfg: dict) -> dict | None:
+    rows = [r for r in _own_files(it) if r["path"] == path]
+    if not rows:
+        return None
+    r = rows[0]
+    t = r["tech"] or {}
+    ok = bool(r["tech"]) and "error" not in t
+    name = path.replace("\\", "/").rsplit("/", 1)[-1]
+    out: dict = {"path": path, "name": name, "size": r["size"], "mtime": r["mtime"], "at": t.get("at"), "analysed": ok,
+                 "error": t.get("error") if r["tech"] and not ok else None, "server": None, "diffs": [],
+                 "server_name": config.server_name(cfg)}
+    if ok:
+        out.update({k: t.get(k) for k in DETAIL_KEYS})
+        out["hdr"] = t.get("hdr") or ("SDR" if t.get("res") else None)
+        out["langs"] = sorted(analysis.lang_codes(t.get("langs")))
+        out["subs"] = sorted(analysis.lang_codes(t.get("subs")))
+        out["version"] = analysis.langs_simple(t.get("langs"))
+        out["partial"] = "audio" not in t  # analysé avant le 25 décembre 2026 : sans valeurs brutes ni pistes
+        for tr in out.get("audio") or []:
+            tr["lang"] = analysis.lang_code(tr.get("lang")) if tr.get("lang") else None
+        for st in out.get("subtitles") or []:
+            st["lang"] = analysis.lang_code(st.get("lang")) if st.get("lang") else None
+    out["hints"] = [{**h, "same": _same(h["key"], h["value"], t) if ok else None} for h in analysis.name_hints(name)]
+    # Le serveur multimédia ne décrit qu'un fichier par film : comparé seulement quand le film n'en a qu'un.
+    if ok and it["type"] == "Movie" and len(_own_files(it)) == 1:
+        try:
+            raw = json.loads(it.get("tech") or "{}") if it.get("tech") else {}
+        except ValueError:
+            raw = {}
+        if raw:
+            srv = {"res": raw.get("res"), "w": raw.get("w"), "h": raw.get("h"), "vcodec": raw.get("vcodec"),
+                   "hdr": raw.get("hdr") or ("SDR" if raw.get("res") else None), "acodec": raw.get("acodec"), "ch": raw.get("ch"),
+                   "langs": sorted(analysis.lang_codes(raw.get("langs")))}
+            out["server"] = srv
+            # « HDR » sans précision (certains serveurs) : d'accord avec HDR10, HLG, Dolby Vision…
+            same = lambda k: srv[k] == out[k] or (k == "hdr" and srv[k] == "HDR" and out[k] != "SDR")  # noqa: E731
+            out["diffs"] = [k for k in ("res", "vcodec", "hdr", "acodec", "ch", "langs") if srv.get(k) and out.get(k) and not same(k)]
+    return out
+
+
 def media_files(it: dict, cfg: dict) -> dict | None:
     """Fichiers d'un film ou d'une série avec leur fiche technique (analyse des fichiers), triés par saison et épisode ;
     le résumé de tout le titre et de chaque saison. Sans analyse : la fiche lue par le serveur multimédia (films)."""

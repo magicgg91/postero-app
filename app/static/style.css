@@ -2795,3 +2795,30 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
   .cl-bar.hscroll .rc-types { gap:4px; flex-wrap:wrap; }  /* à la ligne seulement sur un écran très étroit */
   .cl-bar.hscroll .rc-types .ac-fb { flex:1 1 auto; height:32px; padding:0 6px; font-size:12.5px; }
 }
+
+/* Détail de l'analyse d'un fichier (maquette A du 25 décembre 2026) : par partie, valeur brute puis valeur retenue ;
+   ce que voit le serveur multimédia en orange quand il voit autre chose. */
+button.mf-ep-n { padding:0; min-height:0; height:auto; border:0; background:none; color:var(--accent); font:inherit; font-weight:700;
+  text-align:left; text-decoration:underline dotted; text-underline-offset:3px; cursor:pointer; }
+.ad-hw { min-width:0; } .ad-hw h2 { margin:0; }
+.ad-sub { margin:2px 0 0; font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
+.ad-src { display:flex; flex-wrap:wrap; gap:2px 12px; margin:0; font-size:13px; color:var(--muted); }
+.ad-note, .ad-srv { margin:0; color:var(--warn); font-size:13px; }
+.ad-old { margin:0; font-size:13px; }
+.ad-sec { border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
+.ad-sec h3 { margin:0 0 6px; font-size:12.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+.ad-dl { display:grid; grid-template-columns:auto minmax(0, 1fr) auto; gap:5px 12px; margin:0; font-size:14px; align-items:baseline; }
+.ad-dl dt { color:var(--muted); }
+.ad-dl dd { margin:0; font-family:var(--mono, ui-monospace, monospace); font-size:13px; overflow-wrap:anywhere; }
+.ad-dl dd.r { font-family:inherit; font-weight:700; font-size:14px; text-align:right; }
+.ad-dl dd.r.w { color:var(--warn); }
+.ad-dl dd.ad-srv { grid-column:2 / -1; font-family:inherit; text-align:right; margin-top:-3px; }
+.ad-t { width:100%; border-collapse:collapse; font-size:13.5px; }
+.ad-t th { text-align:left; color:var(--muted); font-weight:500; padding:2px 8px 4px 0; }
+.ad-t td { padding:4px 8px 4px 0; border-top:1px solid var(--line); }
+.ad-sec .ad-srv { margin-top:6px; }
+.ad-chips { display:flex; flex-wrap:wrap; gap:5px; }
+.ad-chip { border:1px solid var(--line); border-radius:999px; padding:1px 9px; font-size:13px; }
+.ad-chip.ok::before { content:"✓ "; color:var(--ok); }
+.ad-chip.no { color:var(--warn); border-color:color-mix(in srgb, var(--warn) 60%, var(--line)); }
+.ad-foot { display:flex; justify-content:flex-end; gap:8px; }

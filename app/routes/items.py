@@ -419,6 +419,18 @@ class DecisionIn(BaseModel):
     status: Literal["ignored", "todo"]
 
 
+@router.get("/api/items/{item_id}/file")
+def file_detail(item_id: str, path: str = Query(..., max_length=4096)):
+    """Détail de l'analyse d'un fichier du titre (fenêtre de la fiche) ; un chemin qui n'est pas à ce titre : 404."""
+    it = _by_id().get(item_id)
+    if not it or it["type"] not in ("Movie", "Series"):
+        raise HTTPException(404, tr("Titre inconnu : lancer un scan"))
+    r = stats.file_detail(it, path, config.load())
+    if r is None:
+        raise HTTPException(404, tr("Fichier inconnu : relire le titre"))
+    return r
+
+
 @router.post("/api/items/{item_id}/reanalyse")
 def reanalyse(item_id: str):
     """Relit les fichiers d'un seul titre (après un remplacement, ou pour vérifier une valeur) : ffprobe sur chacun."""

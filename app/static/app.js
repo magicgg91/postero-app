@@ -5192,7 +5192,11 @@ function mfFiles(d) {
     const meta = diff ? [...diff.flatMap((t) => [el("span", { class: "warn" }, t), " · "]), f.duration ? mfDur(f.duration) : ""]
       : [(f.analysed ? [f.res, aud(f), f.duration ? mfDur(f.duration) : ""] : tech).filter(Boolean).join(" · ")];
     if (diff && !f.duration && diff.length) meta.splice(-2, 1);
-    return el("li", { class: "mf-ep" }, el("b", { class: "mf-ep-n" }, f.episode != null ? "E" + String(f.episode).padStart(2, "0") : "—"),
+    // Le numéro ouvre le détail de l'analyse du fichier (maquette A du 25 décembre 2026) : visible sur tous les écrans,
+    // le nom du fichier étant caché sur téléphone.
+    const num = f.episode != null ? "E" + String(f.episode).padStart(2, "0") : String(m.files.indexOf(f) + 1);
+    return el("li", { class: "mf-ep" }, el("button", { type: "button", class: "mf-ep-n", title: L("Détail de l'analyse"),
+        "aria-label": `${num} · ` + L`Détail de l'analyse de ${name}`, onclick: guard(() => openAnalysis(f.path)) }, num),
       el("span", { class: "mf-ep-f", title: f.path }, name),
       ...tech.map((t) => el("span", { class: "mf-ep-t" }, t || "")),
       el("span", { class: "mf-ep-s" }, f.size ? size(f.size) : ""), el("span", { class: "mf-ep-fit" }, fitCell(f)),
@@ -5257,8 +5261,7 @@ const mfNarrow = matchMedia("(max-width:759px)");
 const mfEditPlace = () => { const b = $("#mf-edit"); if (mfNarrow.matches) $(".mf-id").append(b); else $(".mf-actions").prepend(b); };
 mfNarrow.addEventListener("change", mfEditPlace);
 mfEditPlace();
-$("#mf-reread").addEventListener("click", guard(async () => {
-  const b = /** @type {HTMLButtonElement} */ ($("#mf-reread"));
+async function mfReread(b) {
   b.disabled = true; b.textContent = L("Lecture…");
   try {
     const r = await api(`/api/items/${MF.id}/reanalyse`, { method: "POST" });
@@ -5266,7 +5269,89 @@ $("#mf-reread").addEventListener("click", guard(async () => {
       : nt(r.files, "{n} fichier relu", "{n} fichiers relus"), !r.errors);
     await openMedia(MF.id, false, MF.nav);
   } finally { b.disabled = false; b.textContent = L("Relire"); }
+}
+$("#mf-reread").addEventListener("click", guard(() => mfReread(/** @type {HTMLButtonElement} */ ($("#mf-reread")))));
+
+// Détail de l'analyse (maquette A du 25 décembre 2026) : un fichier, ses valeurs brutes à côté des valeurs retenues, ses
+// pistes, ce que dit son nom ; ce que voit le serveur multimédia, en orange, quand il voit autre chose (choix du 25/12).
+const AD = { path: "", text: "" };
+const adDlg = /** @type {HTMLDialogElement} */ ($("#ad-dlg"));
+const adDate = (t, time = false) => t ? new Date(t * 1000).toLocaleString(LOCALE, time ? { dateStyle: "short", timeStyle: "short" } : { dateStyle: "short" }) : "";
+const adLangs = (codes) => (codes || []).map(audioLang).join(", ");
+async function openAnalysis(path) {
+  AD.path = path;
+  const d = await api(`/api/items/${MF.id}/file?` + new URLSearchParams({ path }));
+  if (!adDlg.open) $("#ad-body").scrollTop = 0;  // relu fenêtre ouverte : la même place ; sinon, depuis le haut
+  adRender(d);
+  if (!adDlg.open) adDlg.showModal();
+}
+function adRender(d) {
+  $("#ad-sub").textContent = d.name;
+  const srv = d.server || {}, diff = new Set(d.diffs || []), txt = [d.name];
+  const sees = (what) => L`${d.server_name} voit : ${what}`;
+  const srvRes = srv.w && srv.h ? `${srv.res} (${srv.w} × ${srv.h})` : srv.res;
+  // Une ligne : nom, valeur brute, valeur retenue ; en orange avec ce que voit le serveur quand il voit autre chose
+  const row = (label, raw, val, k = "", seen = "") => {
+    if (!raw && !val) return [];
+    txt.push(`${L(label)} : ${[raw, val].filter(Boolean).join(" → ")}${diff.has(k) ? " (" + sees(seen) + ")" : ""}`);
+    return [el("dt", {}, L(label)), el("dd", {}, raw || ""), el("dd", { class: "r" + (diff.has(k) ? " w" : "") }, val || ""),
+      diff.has(k) ? el("dd", { class: "ad-srv" }, sees(seen)) : ""];
+  };
+  const sec = (title, ...body) => { txt.push("", L(title)); return el("section", { class: "ad-sec" }, el("h3", {}, L(title)), ...body); };
+  const src = d.analysed ? (d.at ? L`Analyse des fichiers, le ${adDate(d.at, true)}` : L("Analyse des fichiers"))
+    : d.error ? L`Illisible : ${d.error}` : L("Pas encore analysé");
+  const file = [d.size ? size(d.size) : "", d.mtime ? L`modifié le ${adDate(d.mtime)}` : ""].filter(Boolean).join(" · ");
+  txt.push(src, file);
+  const parts = [el("p", { class: "ad-src" }, el("span", {}, src), file ? el("span", {}, file) : "")];
+  if (diff.size) parts.push(el("p", { class: "ad-note" }, L`${d.server_name} voit autre chose (en orange) : le score suit l'analyse des fichiers.`));
+  if (d.partial) parts.push(el("p", { class: "muted ad-old" }, L("Analysé avant le détail des pistes : relisez pour le voir.")));
+  if (d.analysed) {
+    const mbps = d.bitrate ? L`${(d.bitrate / 1e6).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} Mb/s` : "";
+    parts.push(sec("Vidéo", el("dl", { class: "ad-dl" },
+      ...row("Image", d.w && d.h ? `${d.w} × ${d.h}` : "", d.res, "res", srvRes),
+      ...row("Codec", [d.vraw, d.vprofile].filter(Boolean).join(" · "), d.vcodec, "vcodec", srv.vcodec),
+      ...row("HDR", [d.transfer, d.primaries].filter(Boolean).join(" · "), d.hdr, "hdr", srv.hdr),
+      ...row("Débit", mbps, ""), ...row("Durée", d.duration ? mfDur(d.duration) : "", ""))));
+    const aud = d.audio?.length
+      ? el("table", { class: "ad-t" }, el("thead", {}, el("tr", {}, ...["Piste", "Langue", "Codec", "Canaux", ""].map((h) => el("th", {}, h ? L(h) : "")))),
+        el("tbody", {}, ...d.audio.map((a, i) => {
+          const extra = [a.default ? L("par défaut") : "", a.atmos ? "Atmos" : ""].filter(Boolean).join(" · ");
+          txt.push(`${i + 1}. ${[a.lang ? audioLang(a.lang) : L("Inconnue"), a.codec, a.ch, extra].filter(Boolean).join(" · ")}`);
+          return el("tr", {}, el("td", {}, String(i + 1)), el("td", {}, a.lang ? audioLang(a.lang) : L("Inconnue")), el("td", {}, a.codec || ""),
+            el("td", {}, a.ch || ""), el("td", { class: "muted" }, extra));
+        })))
+      : el("dl", { class: "ad-dl" }, ...row("Codec", "", [d.acodec, d.ch].filter(Boolean).join(" ")), ...row("Langues", "", adLangs(d.langs)));
+    const audSrv = [diff.has("acodec") || diff.has("ch") ? [srv.acodec, srv.ch].filter(Boolean).join(" ") : "",
+      diff.has("langs") ? adLangs(srv.langs) : ""].filter(Boolean).join(" · ");
+    if (audSrv) txt.push(sees(audSrv));
+    parts.push(sec("Audio", aud, audSrv ? el("p", { class: "ad-srv" }, sees(audSrv)) : ""));
+    const subs = d.subtitles ? d.subtitles.map((x) => (x.lang ? audioLang(x.lang) : L("Inconnue")) + (x.forced ? " " + L("(forcés)") : ""))
+      : (d.subs || []).map(audioLang);
+    txt.push(subs.join(", ") || L("Aucun"));
+    parts.push(sec("Sous-titres", subs.length ? el("div", { class: "ad-chips" }, ...subs.map((x) => el("span", { class: "ad-chip" }, x)))
+      : el("p", { class: "muted" }, L("Aucun"))));
+  }
+  // Ce que dit le nom : coché quand l'analyse dit la même chose, en orange avec la valeur de l'analyse sinon
+  const mine = { res: d.res, vcodec: d.vcodec, hdr: d.hdr, version: d.version, acodec: d.acodec, ch: d.ch, atmos: d.atmos ? "Atmos" : L("sans Atmos") };
+  const hints = (d.hints || []).map((h) => h.same === false ? `${h.text} (${L`analyse : ${mine[h.key] || "?"}`})` : h.text);
+  txt.push("", L("Nom du fichier"), hints.join(", ") || "—");
+  parts.push(sec("Nom du fichier", hints.length ? el("div", { class: "ad-chips" }, ...(d.hints || []).map((h, i) =>
+    el("span", { class: "ad-chip" + (h.same === true ? " ok" : h.same === false ? " no" : "") }, hints[i])))
+    : el("p", { class: "muted" }, L("Rien sur la qualité dans le nom."))));
+  AD.text = txt.filter((x, i, a) => x !== "" || a[i - 1] !== "").join("\n").trim();
+  $("#ad-body").replaceChildren(...parts);
+}
+$("#ad-x").addEventListener("click", () => adDlg.close());
+$("#ad-copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(AD.text); toast(L("Détail copié"), true); }
+  catch { const r = document.createRange(); r.selectNodeContents($("#ad-body")); getSelection()?.removeAllRanges(); getSelection()?.addRange(r); }
+});
+// Relire depuis la fenêtre : le fichier a pu être remplacé (autre nom) ; alors la fenêtre se ferme sur la fiche relue
+$("#ad-reread").addEventListener("click", guard(async () => {
+  await mfReread(/** @type {HTMLButtonElement} */ ($("#ad-reread")));
+  try { await openAnalysis(AD.path); } catch { adDlg.close(); }
 }));
+$("#mf-detail").addEventListener("click", guard(() => openAnalysis($("#mf-detail").dataset.path || "")));
 // Copier (retour du 24 décembre 2026 : « copie quoi ? ») : une icône au bout de chaque ligne, le dossier ou le chemin
 // complet du fichier ; sans presse-papiers, le texte est sélectionné.
 function mfCopyBtn(text, label, done, code) {
@@ -5323,6 +5408,9 @@ async function openMedia(id, push = true, nav = false) {
   MF.path = path;
   $("#mf-reread").hidden = !path || !(d.type === "Movie" || d.type === "Series");
   $("#mf-reread").setAttribute("aria-label", L`Relire les fichiers de ${d.display}`);
+  $("#mf-detail").hidden = !one;
+  $("#mf-detail").dataset.path = one;
+  $("#mf-detail").setAttribute("aria-label", L`Détail de l'analyse de ${d.display}`);
   // Identifiant du titre dans chaque serveur qui l'a (« ID Emby 391949 »), pour le retrouver dans le serveur
   $("#mf-ids").replaceChildren(...(ln.ids || []).map((x) => el("span", { class: "mf-id" },
     el("span", { class: "mf-path-k" }, L`ID ${x.name}`), " ", el("code", {}, x.id))));

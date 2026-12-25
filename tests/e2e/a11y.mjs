@@ -190,6 +190,14 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     const over = await page.evaluate(() => { const m = document.querySelector("#media"); return m.scrollWidth > m.clientWidth + 1; });
     if (over) problems.push(`${tag} : la fiche de la série déborde en largeur`);
     await audit(page, `${tag}, fiche d'une série`);
+    // Détail de l'analyse d'un épisode (maquette A du 25 décembre 2026) : le numéro l'ouvre, sans débordement
+    await page.locator("#mf-files button.mf-ep-n").first().click();
+    await page.waitForSelector("#ad-dlg[open] #ad-body .ad-sec");
+    if (await page.evaluate(() => { const d = document.querySelector("#ad-dlg"); return d.scrollWidth > d.clientWidth + 1; }))
+      problems.push(`${tag} : le détail de l'analyse déborde en largeur`);
+    await audit(page, `${tag}, détail de l'analyse`);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("#ad-dlg[open]", { state: "detached" });
     // Coin des tags : « + » ouvre le champ, un clic ailleurs dans la fiche le ferme
     if (await page.locator("#mf-tagplus").isVisible()) {
       await page.click("#mf-tagplus");

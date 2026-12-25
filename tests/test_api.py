@@ -2868,6 +2868,35 @@ def test_filtres_titre_et_gestion(env):
     assert client.get("/api/items/20/neighbors?genre=Drame").json()["total"] == 1
 
 
+def test_detail_analyse_fichier(env):
+    """Détail de l'analyse d'un fichier (maquette A du 25 décembre 2026) : valeurs brutes, pistes, ce que dit le nom ;
+    ce que voit le serveur multimédia quand il voit autre chose ; un fichier qui n'est pas au titre : 404."""
+    import json
+    from app import db
+    client, tmp, imp, calls = env
+    client.post("/api/scan")
+    with db.conn() as c:
+        c.execute("DELETE FROM media_files")
+        c.execute("UPDATE items SET tech=? WHERE id='10'", (json.dumps({"res": "720p", "w": 1280, "h": 720, "vcodec": "H.265",
+                                                                          "acodec": "E-AC3", "ch": "5.1", "langs": ["fre", "eng"]}),))
+    path = "/f/Dune.2021.1080p.BluRay.x265.MULTI.mkv"
+    db.file_put(path, "10", 4 * 10**9, 1700000000, {
+        "v": 4, "at": 1766614440, "res": "1080p", "w": 1800, "h": 1080, "vcodec": "H.265", "vraw": "hevc", "acodec": "E-AC3",
+        "ch": "5.1", "langs": ["fre", "eng"], "audio": [{"lang": "fre", "codec": "E-AC3", "ch": "5.1", "default": True, "atmos": False}],
+        "subtitles": [{"lang": "fre", "forced": True}]})
+    d = client.get("/api/items/10/file", params={"path": path}).json()
+    assert (d["name"], d["w"], d["h"], d["res"], d["hdr"], d["partial"], d["at"]) == \
+        ("Dune.2021.1080p.BluRay.x265.MULTI.mkv", 1800, 1080, "1080p", "SDR", False, 1766614440)
+    assert d["audio"][0]["lang"] == "fr" and d["subtitles"] == [{"lang": "fr", "forced": True}]
+    assert d["diffs"] == ["res"] and (d["server"]["res"], d["server"]["w"], d["server"]["h"]) == ("720p", 1280, 720)
+    assert {h["key"]: h["same"] for h in d["hints"]} == {"res": True, "vcodec": True, "version": True, "source": None}
+    assert client.get("/api/items/10/file", params={"path": "/etc/passwd"}).status_code == 404
+    assert client.get("/api/items/nope/file", params={"path": path}).status_code == 404
+    # Analyse d'avant le 25 décembre : sans pistes ni valeurs brutes, dit comme telle
+    db.file_put(path, "10", 4 * 10**9, 1700000000, {"res": "1080p", "vcodec": "H.265"})
+    assert client.get("/api/items/10/file", params={"path": path}).json()["partial"] is True
+
+
 def test_taille_attendue(env):
     """Taille attendue par résolution et codec (film, épisode) : filtre « Trop gros » / « Dans la cible », tri par
     excédent ; un fichier sans taille réglée pour sa résolution et son codec n'est pas jugé."""

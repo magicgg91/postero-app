@@ -497,7 +497,10 @@
   ". Un sous-dossier portant le titre fonctionne aussi. Pour les poser : sélection de la Médiathèque › Affiches › Importées.": ". A subfolder named after the title works too. To apply them: Library selection › Posters › Imported.",
   "Affiches en lot": "Batch posters",
   "Aucune analyse en cours. Sélectionnez des titres dans la Médiathèque, puis « Affiches ».": "No analysis in progress. Select titles in the Library, then “Posters”.",
-  "Vos propres fichiers, reconnus par leur nom :": "Your own files, recognised by their name:"
+  "Vos propres fichiers, reconnus par leur nom :": "Your own files, recognised by their name:",
+  "Copier le détail": "Copy details",
+  "Détail": "Details",
+  "Détail de l'analyse": "Analysis details"
  },
  "same": [
   "1500 px",
@@ -2265,7 +2268,27 @@
   "{n} titres analysés": "{n} titles analysed",
   "{n} titre de la Médiathèque": "{n} Library title",
   "{n} titres de la Médiathèque": "{n} Library titles",
-  "Autre": "Other"
+  "Autre": "Other",
+  "(forcés)": "(forced)",
+  "Analyse des fichiers": "File analysis",
+  "Analyse des fichiers, le {0}": "File analysis, on {0}",
+  "Analysé avant le détail des pistes : relisez pour le voir.": "Analysed before track details: re-read to see them.",
+  "Détail copié": "Details copied",
+  "Détail de l'analyse": "Analysis details",
+  "Détail de l'analyse de {0}": "Analysis details for {0}",
+  "Illisible : {0}": "Unreadable: {0}",
+  "Nom du fichier": "File name",
+  "Rien sur la qualité dans le nom.": "Nothing about quality in the name.",
+  "analyse : {0}": "analysis: {0}",
+  "modifié le {0}": "modified on {0}",
+  "par défaut": "default",
+  "sans Atmos": "no Atmos",
+  "{0} voit : {1}": "{0} sees: {1}",
+  "{0} voit autre chose (en orange) : le score suit l'analyse des fichiers.": "{0} sees something else (in orange): the score follows the file analysis.",
+  "Image": "Picture",
+  "Débit": "Bitrate",
+  "Piste": "Track",
+  "Canaux": "Channels"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
@@ -2577,6 +2600,7 @@
   "Recommandation inconnue": "Unknown recommendation",
   "Analyse des fichiers en cours : réessayez quand elle sera finie": "File analysis in progress: try again when it is done",
   "Dossier introuvable : {path}": "Folder not found: {path}",
-  "Aucune affiche importée à poser pour ces titres": "No imported poster to apply for these titles"
+  "Aucune affiche importée à poser pour ces titres": "No imported poster to apply for these titles",
+  "Fichier inconnu : relire le titre": "Unknown file: re-read the title"
  }
 }

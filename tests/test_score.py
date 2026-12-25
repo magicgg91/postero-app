@@ -77,3 +77,23 @@ def test_analyse_canaux_atmos_hdr10plus():
     s = analysis.from_streams([{"Type": "Video", "Codec": "hevc", "Width": 1920, "Height": 1080, "VideoRangeType": "HDR10Plus"},
                                {"Type": "Audio", "Codec": "truehd", "Channels": 8, "IsDefault": True, "DisplayTitle": "TrueHD Atmos 7.1"}])
     assert (s["hdr"], s["ch"], s["atmos"]) == ("HDR10+", "7.1", True)
+
+
+def test_detail_valeurs_brutes_pistes_et_nom():
+    """Détail de l'analyse (25 décembre 2026) : valeurs brutes, toutes les pistes ; ce que dit le nom du fichier."""
+    t = analysis.from_ffprobe({"streams": [
+        {"codec_type": "video", "codec_name": "hevc", "profile": "Main 10", "width": 1800, "height": 1080,
+         "color_transfer": "smpte2084", "color_primaries": "bt2020"},
+        {"codec_type": "audio", "codec_name": "eac3", "channels": 6, "disposition": {"default": 1}, "tags": {"language": "fre"}},
+        {"codec_type": "audio", "codec_name": "truehd", "channels": 8, "tags": {"language": "eng", "title": "TrueHD Atmos 7.1"}},
+        {"codec_type": "subtitle", "codec_name": "subrip", "disposition": {"forced": 1}, "tags": {"language": "fre"}},
+        {"codec_type": "subtitle", "codec_name": "subrip", "tags": {"language": "und"}}], "format": {"bit_rate": "6200000"}})
+    assert (t["res"], t["w"], t["h"], t["vraw"], t["vprofile"], t["transfer"], t["hdr"]) == \
+        ("1080p", 1800, 1080, "hevc", "Main 10", "smpte2084", "HDR10")
+    assert t["audio"] == [{"lang": "fre", "codec": "E-AC3", "ch": "5.1", "default": True, "atmos": False},
+                          {"lang": "eng", "codec": "TrueHD", "ch": "7.1", "default": False, "atmos": True}]
+    assert t["subtitles"] == [{"lang": "fre", "forced": True}, {"lang": None, "forced": False}]
+    hints = {h["key"]: (h["text"], h["value"]) for h in analysis.name_hints("Show.S01E01.FRENCH.720p.WEB-DL.DDP5.1.x265-GRP.mkv")}
+    assert hints == {"res": ("720p", "720p"), "vcodec": ("x265", "H.265"), "version": ("FRENCH", "VF"),
+                     "acodec": ("DDP", "E-AC3"), "ch": ("5.1", "5.1"), "source": ("WEB-DL", "WEB-DL")}
+    assert analysis.name_hints("Les.Dents.de.la.mer.mkv") == []  # « de », « la » : pas de faux codec ni de langue

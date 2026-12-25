@@ -900,7 +900,7 @@
   </div>
   <!-- Fiche B (22 décembre 2026) : le fichier (ou le dossier d'une série) en pleine largeur, la fiche technique en tuiles. -->
   <div id="mf-pathbar" class="mf-pathbar" hidden><dl id="mf-path" class="mf-path"></dl>
-    <button type="button" id="mf-reread" class="mf-copy" hidden>Relire</button><span id="mf-ids" class="mf-ids"></span></div>
+    <button type="button" id="mf-reread" class="mf-copy" hidden>Relire</button><button type="button" id="mf-detail" class="mf-copy" hidden>Détail</button><span id="mf-ids" class="mf-ids"></span></div>
   <div id="mf-tiles" class="mf-tiles" hidden></div>
   <div class="mf-blocks">
     <section class="mf-card" aria-labelledby="mf-score-h" id="mf-score" hidden><h3 id="mf-score-h">Score de qualité</h3><div id="mf-score-b"></div></section>
@@ -959,6 +959,13 @@
   <div id="lot-dlg-body"></div>
   <div class="lot-sum"><span id="lot-sum"></span><button type="button" id="lot-sim" hidden>Simuler</button><button type="button" class="primary" id="lot-go">Lancer l'analyse</button></div>
   <div id="lot-plan" class="ib-plan"></div>
+</dialog>
+<!-- Détail de l'analyse d'un fichier (maquette A du 25 décembre 2026) -->
+<dialog id="ad-dlg" class="del-dlg ac-dlg ad-dlg" aria-labelledby="ad-h">
+  <div class="ac-dlg-head"><div class="ad-hw"><h2 id="ad-h">Détail de l'analyse</h2><p id="ad-sub" class="ad-sub"></p></div>
+    <button type="button" class="icon-btn" id="ad-x" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+  <div id="ad-body" class="ac-dlg-body" tabindex="0" role="region" aria-labelledby="ad-h"></div>
+  <div class="ad-foot"><button type="button" class="small" id="ad-copy">Copier le détail</button><button type="button" class="small" id="ad-reread">Relire</button></div>
 </dialog>
 <dialog id="del-dlg" class="del-dlg" aria-labelledby="del-title">
   <h2 id="del-title">Supprimer</h2>
