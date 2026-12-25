@@ -5303,7 +5303,7 @@ function adRender(d) {
       diff.has(k) ? el("dd", { class: "ad-srv" }, sees(seen)) : ""];
   };
   // body est une fonction : le titre de la section entre dans le texte copié avant ses lignes (retour du 26 décembre 2026)
-  const sec = (title, body) => { txt.push("", L(title)); return el("section", { class: "ad-sec" }, el("h3", {}, L(title)), ...body()); };
+  const sec = (title, body) => { txt.push("", title); return el("section", { class: "ad-sec" }, el("h3", {}, title), ...body()); };
   const src = d.analysed ? (d.at ? L`Analyse des fichiers, le ${adDate(d.at, true)}` : L("Analyse des fichiers"))
     : d.error ? L`Illisible : ${d.error}` : L("Pas encore analysé");
   const file = [d.size ? size(d.size) : "", d.mtime ? L`modifié le ${adDate(d.mtime)}` : ""].filter(Boolean).join(" · ");
@@ -5311,12 +5311,12 @@ function adRender(d) {
   const parts = [el("p", { class: "ad-src" }, el("span", {}, src), file ? el("span", {}, file) : "")];
   if (d.analysed) {
     const mbps = d.bitrate ? L`${(d.bitrate / 1e6).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} Mb/s` : "";
-    parts.push(sec("Vidéo", () => [el("dl", { class: "ad-dl" },
+    parts.push(sec(L("Vidéo"), () => [el("dl", { class: "ad-dl" },
       ...row("Image", d.w && d.h ? `${d.w} × ${d.h}` : "", d.res, "res", srvRes),
       ...row("Codec", [d.vraw, d.vprofile].filter(Boolean).join(" · "), d.vcodec, "vcodec", srv.vcodec),
       ...row("HDR", [d.transfer, d.primaries].filter(Boolean).join(" · "), d.hdr, "hdr", srv.hdr),
       ...row("Débit", mbps, ""), ...row("Durée", d.duration ? mfDur(d.duration) : "", ""))]));
-    parts.push(sec("Audio", () => {
+    parts.push(sec(L("Audio"), () => {
     const aud = d.audio?.length
       ? el("table", { class: "ad-t" }, el("thead", {}, el("tr", {}, ...["Piste", "Langue", "Codec", "Canaux", ""].map((h) => el("th", {}, h ? L(h) : "")))),
         el("tbody", {}, ...d.audio.map((a, i) => {
@@ -5333,13 +5333,13 @@ function adRender(d) {
     }));
     const subs = d.subtitles ? d.subtitles.map((x) => (x.lang ? audioLang(x.lang) : L("Inconnue")) + (x.forced ? " " + L("(forcés)") : ""))
       : (d.subs || []).map(audioLang);
-    parts.push(sec("Sous-titres", () => { txt.push(subs.join(", ") || L("Aucun"));
+    parts.push(sec(L("Sous-titres"), () => { txt.push(subs.join(", ") || L("Aucun"));
       return [subs.length ? el("div", { class: "ad-chips" }, ...subs.map((x) => el("span", { class: "ad-chip" }, x))) : el("p", { class: "muted" }, L("Aucun"))]; }));
   }
   // Ce que dit le nom : coché quand l'analyse dit la même chose, en orange avec la valeur de l'analyse sinon
   const mine = { res: d.res, vcodec: d.vcodec, hdr: d.hdr, version: d.version, acodec: d.acodec, ch: d.ch, atmos: d.atmos ? "Atmos" : L("sans Atmos") };
   const hints = (d.hints || []).map((h) => h.same === false ? `${h.text} (${L`analyse : ${mine[h.key] || "?"}`})` : h.text);
-  parts.push(sec("Nom du fichier", () => { txt.push(hints.join(", ") || "—");
+  parts.push(sec(L("Nom du fichier"), () => { txt.push(hints.join(", ") || "—");
     return [hints.length ? el("div", { class: "ad-chips" }, ...(d.hints || []).map((h, i) =>
       el("span", { class: "ad-chip" + (h.same === true ? " ok" : h.same === false ? " no" : "") }, hints[i])))
       : el("p", { class: "muted" }, "—")]; }));
@@ -7024,7 +7024,7 @@ function acDrawQueue() {
   const body = !q.items.length ? el("p", { class: "ac-empty muted" }, L("Aucun téléchargement."))
     : !items.length ? el("p", { class: "ac-empty muted" }, L("Aucun téléchargement pour ce filtre."))
       : el("div", { class: "ac-q" + (cards ? " cards" : ""), role: "table", "aria-label": L("File de téléchargement") },
-        el("div", { class: "ac-qh", role: "row" }, ...["", L("Titre"), L("Type"), L("Par"), L("Qualité"), L("Taille"), L("Avancement"), L("Vitesse"), L("Reste"), L("État"), ""]
+        el("div", { class: "ac-qh", role: "row" }, ...[L("Type"), "", L("Titre"), L("Taille"), L("Avancement"), L("Vitesse"), L("Reste"), L("État"), ""]
           .map((t) => el("span", { role: "columnheader" }, t))), ...items.map(acQueueRow));
   $("#ac-body").replaceChildren(body, el("div", { class: "ac-cards" }, ...(AC.qextra || [])));
 }
@@ -7038,16 +7038,16 @@ function acQueueRow(it) {
     svgIcon(it.state === "paused" ? "M7 4l13 8-13 8z" : "M8 5v14M16 5v14")) : "";
   const name = it.item ? el("button", { type: "button", class: "link ac-name", onclick: () => guard(openMedia)(it.item) }, it.title) : el("b", { class: "ac-name" }, it.title);
   const short = (it.quality || "").replace(/^(WEBDL|WEBRip|Bluray|HDTV|Remux)-/i, "");
+  // Maquette du 26 décembre 2026 : le type en premier, ni Par ni Qualité (la qualité se lit dans le nom de la sortie) ;
+  // le nom de la sortie en entier sous le titre (une ligne dans le tableau, à la ligne dans les cartes et sur téléphone)
   return el("div", { class: "ac-qr", role: "row", "data-state": it.state },
+    el("span", { role: "cell", class: "ac-c-b" }, acBadge(it.media)),
     el("span", { role: "cell", class: "ac-c-po" }, acPoster(it)),
     el("span", { role: "cell", class: "ac-c-t" }, el("span", { class: "ac-tl" }, el("span", { class: "ac-c-b2" }, acBadge(it.media)), name,
       el("span", { class: "ac-pct2 muted" }, it.progress ? pct + " %" : "")),
     el("small", { class: "ac-m muted" }, el("span", { class: "ac-st " + tone }, acStateText(it)),
       [dl && it.eta != null ? acEta(it.eta) : "", short, it.size ? size(it.size) : ""].filter(Boolean).map((x) => " · " + x).join("")),
     el("small", { class: "ac-m2 muted" }, [it.by, it.quality, it.size ? size(it.size) : ""].filter(Boolean).join(" · "))),
-    el("span", { role: "cell", class: "ac-c-b" }, acBadge(it.media)),
-    el("span", { role: "cell", class: "ac-c-by muted" }, it.by),
-    el("span", { role: "cell", class: "ac-c-q muted" }, it.quality || "—"),
     el("span", { role: "cell", class: "ac-c-sz" }, it.size ? size(it.size) : "—"),
     el("span", { role: "cell", class: "ac-c-p" }, el("span", { class: "ac-bar " + tone, role: "progressbar", "aria-label": L`Avancement de ${it.title}`,
       "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(pct) }, el("i", { style: `width:${Math.min(100, (it.progress || 0) * 100)}%` })),
@@ -7063,7 +7063,8 @@ function acQueueRow(it) {
       el("button", { type: "button", class: "icon-btn", "aria-label": L`Retirer ${it.title}`, title: L("Retirer"), onclick: guard(() => acRemove(it)) }, svgIcon("M6 6l12 12M18 6L6 18")),
       el("button", { type: "button", class: "icon-btn ac-more", "aria-label": L`Actions pour ${it.title}`, title: L("Actions"),
         "aria-haspopup": "menu", "aria-expanded": "false", onclick: (e) => acActions(/** @type {HTMLElement} */ (e.currentTarget), it) },
-      svgIcon("M5 12h.01M12 12h.01M19 12h.01"))));
+      svgIcon("M5 12h.01M12 12h.01M19 12h.01"))),
+    it.release ? el("span", { role: "cell", class: "ac-c-rel muted", title: it.release }, it.release) : "");
 }
 // Téléphone et vue en cartes : « ⋯ » ouvre les actions d'un téléchargement sous le bouton (retour du 25 décembre
 // 2026 : plus de fenêtre qui monte du bas). Le nom du titre ouvre déjà sa fiche.
