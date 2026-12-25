@@ -1940,9 +1940,15 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-diag li { display:flex; gap:10px; align-items:center; padding:6px 0; }
 .ac-diag .cx-dot { flex:none; }
 .ac-sub-h { margin:8px 0 0; font-size:15px; }
-.ac-act-list { display:flex; flex-direction:column; gap:8px; }
-.ac-act-b { width:100%; height:46px; text-align:left; }
-.ac-act-b.danger { color:var(--err); }
+/* Menu sous un bouton « ⋯ » (file de téléchargement, retour du 25 décembre 2026) */
+.pop-menu { position:absolute; z-index:40; display:grid; min-width:210px; padding:6px; background:var(--card); border:1px solid var(--line);
+  border-radius:12px; box-shadow:0 12px 32px rgb(0 0 0 / .35); }
+.pop-menu button { display:flex; align-items:center; gap:12px; height:44px; padding:0 12px; border:0; border-radius:8px; background:none; text-align:left; font-size:15px; }
+.pop-menu button:hover, .pop-menu button:focus-visible { background:var(--card2); }
+.pop-menu svg { width:20px; height:20px; flex:none; }
+.pop-menu hr { border:0; border-top:1px solid var(--line); margin:4px 6px; }
+.pop-menu .danger { color:var(--err); }
+.ac-more[aria-expanded=true] { border-color:var(--accent); color:var(--accent); }
 /* Téléchargement (Chercher, sorties, diagnostic, suivi) : un groupe qui passe à la ligne d'un bloc */
 .mf-dl-acts { display:inline-flex; flex-wrap:wrap; gap:8px; }
 .mf-actions .mf-dl-acts button { border:1px solid var(--line); background:var(--card2); color:var(--text); }
@@ -2175,7 +2181,7 @@ button.ac-name:hover { text-decoration:underline; }
     padding:9px 12px; border:0; border-radius:0; background:none; }
   .ac-qr + .ac-qr, .ac-q.cards .ac-qr + .ac-qr { border-top:1px solid var(--line); }
   .ac-c-po, .ac-q.cards .ac-c-po { grid-area:po; align-self:start; } .ac-c-po .ac-po, .ac-q.cards .ac-c-po .ac-po { width:24px; height:36px; }
-  .ac-c-t { grid-area:t; } .ac-c-b2, .ac-q.cards .ac-c-b2 { display:inline; } .ac-pct2, .ac-q.cards .ac-pct2 { display:inline; margin-left:auto; font-size:12.5px; }
+  .ac-c-t { grid-area:t; } .ac-c-b2, .ac-q.cards .ac-c-b2 { display:inline; } .ac-pct2, .ac-q.cards .ac-pct2 { display:inline; margin-left:auto; font-size:12.5px; white-space:nowrap; flex:none; }
   .ac-m { display:block; font-size:12.5px; margin-top:2px; } .ac-q.cards .ac-m2 { display:none; }
   .ac-c-p, .ac-q.cards .ac-c-p { grid-area:p; margin-top:4px; } .ac-pct { display:none; }
   .ac-qr:not([data-state="downloading"]) .ac-c-p { display:none; }

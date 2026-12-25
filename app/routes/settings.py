@@ -68,14 +68,15 @@ def put_settings(patch: dict):
 
 
 # Réglages › Connexions : un service par ligne, testé seul ; « Tout tester » passe sur ceux qui sont renseignés.
-DL = ("transmission", "qbittorrent", "rutorrent")  # clients de téléchargement : adresse, identifiant, mot de passe
+# Clients de téléchargement : adresse, identifiant, mot de passe ; SABnzbd : adresse et clé d'API
+DL = ("transmission", "qbittorrent", "rutorrent", "sabnzbd", "nzbget")
+DL_KEYS = {k: (k + "_url", k + "_key") if k == "sabnzbd" else (k + "_url", k + "_user", k + "_password") for k in DL}
 CONN = ("emby", "radarr", "sonarr", "seerr", "prowlarr", *DL, "tmdb", "fanart", "tpdb")
 FORGET = {"radarr": ("radarr_url", "radarr_key"), "sonarr": ("sonarr_url", "sonarr_key"), "seerr": ("seerr_url", "seerr_key"),
-          "prowlarr": ("prowlarr_url", "prowlarr_key"),
-          **{k: (k + "_url", k + "_user", k + "_password") for k in DL},
+          "prowlarr": ("prowlarr_url", "prowlarr_key"), **DL_KEYS,
           "tmdb": ("tmdb_key",), "fanart": ("fanart_key",)}
 TYPED = ("emby_url", "emby_key", "tmdb_key", "fanart_key", "radarr_url", "radarr_key", "sonarr_url", "sonarr_key",
-         "seerr_url", "seerr_key", "prowlarr_url", "prowlarr_key", *(k + s for k in DL for s in ("_url", "_user", "_password")))
+         "seerr_url", "seerr_key", "prowlarr_url", "prowlarr_key", *(x for k in DL for x in DL_KEYS[k]))
 URLS = ("radarr_url", "sonarr_url", "seerr_url", "prowlarr_url", *(k + "_url" for k in DL))
 
 
@@ -163,7 +164,7 @@ def _test_server(kind: str, url: str, key: str) -> dict:
 
 
 def _test_dl(kind: str, cfg: dict) -> dict:
-    """Client de téléchargement (Transmission, qBittorrent, ruTorrent)."""
+    """Client de téléchargement (Transmission, qBittorrent, ruTorrent, SABnzbd, NZBGet)."""
     if not cfg[kind + "_url"]:
         return {"ok": False, "detail": tr("adresse à renseigner")}
     try:
@@ -287,7 +288,8 @@ def connections():
     out["seerr"] = {"set": bool(cfg["seerr_url"] and cfg["seerr_key"]), "url": cfg["seerr_url"]}
     out["prowlarr"] = {"set": bool(cfg["prowlarr_url"] and cfg["prowlarr_key"]), "url": cfg["prowlarr_url"]}
     for k in DL:
-        out[k] = {"set": bool(cfg[k + "_url"]), "url": cfg[k + "_url"], "user": cfg[k + "_user"]}
+        out[k] = {"set": bool(cfg[k + "_url"] and (k != "sabnzbd" or cfg["sabnzbd_key"])), "url": cfg[k + "_url"],
+                  "user": cfg.get(k + "_user", "")}
     for k in CONN:
         if k in out:
             out[k]["last"] = last.get(k)

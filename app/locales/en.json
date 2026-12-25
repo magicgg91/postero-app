@@ -500,7 +500,12 @@
   "Vos propres fichiers, reconnus par leur nom :": "Your own files, recognised by their name:",
   "Copier le détail": "Copy details",
   "Détail": "Details",
-  "Détail de l'analyse": "Analysis details"
+  "Détail de l'analyse": "Analysis details",
+  "Adresse de NZBGet": "NZBGet address",
+  "Adresse de SABnzbd": "SABnzbd address",
+  "Clé API de SABnzbd": "SABnzbd API key",
+  "Config › General › API Key": "Config › General › API Key",
+  "Identifiant": "Username"
  },
  "same": [
   "1500 px",
@@ -537,7 +542,10 @@
   "http://prowlarr:9696",
   "http://transmission:9091",
   "http://qbittorrent:8080",
-  "http://rutorrent:8080"
+  "http://rutorrent:8080",
+  "http://nzbget:6789",
+  "http://sabnzbd:8080",
+  "nzbget"
  ],
  "js": {
   " (dossier introuvable pour l'outil)": " (folder not found by Postero)",
@@ -1708,7 +1716,6 @@
   "Mois": "Month",
   "Nettoyer": "Clean up",
   "Nettoyer la file": "Clean up the queue",
-  "Ouvrir la fiche": "Open the page",
   "Par": "By",
   "Partage": "Seeding",
   "Partage (seed)": "Seeding",
@@ -2285,7 +2292,8 @@
   "Image": "Picture",
   "Débit": "Bitrate",
   "Piste": "Track",
-  "Canaux": "Channels"
+  "Canaux": "Channels",
+  "newsgroup": "Usenet"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
@@ -2536,7 +2544,6 @@
   "Aucun jeton : créez-en un d'abord": "No token: create one first",
   "Demande introuvable": "Request not found",
   "Jeton d'accès Claude invalide ou révoqué": "Claude access token invalid or revoked",
-  "Aucun client de téléchargement connecté (Transmission, qBittorrent ou ruTorrent)": "No download client connected (Transmission, qBittorrent or ruTorrent)",
   "Ce téléchargement n'est dans aucun client de téléchargement connecté": "This download is not in any connected download client",
   "Cette version de {name} ne règle pas l'inactivité (qBittorrent 4.6 ou plus récent)": "This version of {name} cannot set an inactivity limit (qBittorrent 4.6 or later)",
   "Client de téléchargement à préciser : {list}": "Download client to specify: {list}",
@@ -2598,6 +2605,11 @@
   "Analyse des fichiers en cours : réessayez quand elle sera finie": "File analysis in progress: try again when it is done",
   "Dossier introuvable : {path}": "Folder not found: {path}",
   "Aucune affiche importée à poser pour ces titres": "No imported poster to apply for these titles",
-  "Fichier inconnu : relire le titre": "Unknown file: re-read the title"
+  "Fichier inconnu : relire le titre": "Unknown file: re-read the title",
+  "Aucun client de téléchargement connecté": "No download client connected",
+  "Clé d'API de {name} refusée": "{name} API key rejected",
+  "Clé d'API de {name} à renseigner": "{name} API key required",
+  "Pas de partage avec {name}": "No seeding with {name}",
+  "{name} a refusé la demande": "{name} rejected the request"
  }
 }

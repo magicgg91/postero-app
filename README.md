@@ -1,6 +1,6 @@
 # Postero
 
-Outil auto-hébergé (Docker) pour gérer votre médiathèque Emby, Jellyfin ou Plex, avec Radarr, Sonarr, Prowlarr, Seerr et votre client de téléchargement (Transmission, qBittorrent, ruTorrent) : vue d'ensemble, statistiques, tags, place récupérable, suppression, téléchargements, et des affiches soignées pour vos films, séries, saisons et collections.
+Outil auto-hébergé (Docker) pour gérer votre médiathèque Emby, Jellyfin ou Plex, avec Radarr, Sonarr, Prowlarr, Seerr et votre client de téléchargement (Transmission, qBittorrent, ruTorrent, SABnzbd, NZBGet) : vue d'ensemble, statistiques, tags, place récupérable, suppression, téléchargements, et des affiches soignées pour vos films, séries, saisons et collections.
 
 **Médiathèque**
 
@@ -16,7 +16,7 @@ Outil auto-hébergé (Docker) pour gérer votre médiathèque Emby, Jellyfin ou 
 
 **Activité**
 
-- La file de téléchargement, Radarr et Sonarr réunis avec Transmission, qBittorrent et ruTorrent : avancement, pause, retrait (avec ou sans liste noire), nettoyage, import manuel guidé quand un import bloque.
+- La file de téléchargement, Radarr et Sonarr réunis avec Transmission, qBittorrent, ruTorrent, SABnzbd et NZBGet : avancement, pause, retrait (avec ou sans liste noire), nettoyage, import manuel guidé quand un import bloque.
 - Le calendrier des sorties suivies (semaine, mois, liste), les titres suivis sans fichier, les demandes de Seerr à accepter ou refuser.
 - Ajouter un titre, chercher une sortie et la choisir, suivre ou non, diagnostic d'un titre absent.
 - Santé : services, alertes, disques, indexeurs de Prowlarr, liste noire. Limites de partage de Transmission et de qBittorrent.
@@ -87,6 +87,8 @@ Pour construire l'image vous-même : clonez le dépôt, remplacez la ligne `imag
 | `TRANSMISSION_URL`, `TRANSMISSION_USER`, `TRANSMISSION_PASSWORD` | Valeurs initiales de Transmission (file de téléchargement, partage). |
 | `QBITTORRENT_URL`, `QBITTORRENT_USER`, `QBITTORRENT_PASSWORD` | Valeurs initiales de qBittorrent (file de téléchargement, partage). |
 | `RUTORRENT_URL`, `RUTORRENT_USER`, `RUTORRENT_PASSWORD` | Valeurs initiales de ruTorrent (file de téléchargement ; plugins rpc et diskspace, erasedata pour effacer les fichiers au retrait). |
+| `SABNZBD_URL`, `SABNZBD_API_KEY` | Valeurs initiales de SABnzbd (file de téléchargement newsgroup). |
+| `NZBGET_URL`, `NZBGET_USER`, `NZBGET_PASSWORD` | Valeurs initiales de NZBGet (file de téléchargement newsgroup). |
 | `NOTIFY_URL` | Adresse [Apprise](https://github.com/caronc/apprise/wiki) pour les notifications. |
 | `EXCLUDE_DIRS` | Dossiers à ignorer, séparés par `;` (nom ou chemin complet sur le serveur). |
 | `POSTERO_UPDATE_CHECK` | `off` : ne plus chercher de nouvelle version sur GitHub (une demande par heure au plus, activée par défaut ; rien ne se met à jour tout seul). |

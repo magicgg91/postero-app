@@ -261,13 +261,13 @@ def tool(name: str, desc: str, props: dict | None = None, required: tuple = (), 
 # Lecture
 tool("stack_health", "Services connectés (versions, réponse), alertes de Radarr, Sonarr et Prowlarr, disques. "
      "Donne aussi les identifiants d'instance (radarr, sonarr, sonarr-2…) attendus par les autres outils.")(lambda a: activity.health())
-tool("get_queue", "File de téléchargement : Radarr et Sonarr réunis avec les clients (Transmission, qBittorrent, ruTorrent ; "
+tool("get_queue", "File de téléchargement : Radarr et Sonarr réunis avec les clients (Transmission, qBittorrent, ruTorrent, SABnzbd, NZBGet ; "
      "états downloading, queued, paused, blocked, failed, importing, seeding, done), espace libre de chaque client.", {**WINDOW})(
     lambda a: (lambda r: _window(r["items"], a, clients=r["clients"], degraded=r["degraded"]))(activity.queue()))
 tool("get_history", "Derniers événements : récupérés, importés, en échec.", {"limit": {**N, "description": "1 à 100 (20 par défaut)"}})(
     lambda a: activity.history(max(1, min(100, int(a.get("limit") or 20)))))
 tool("get_seeding", "Limites de partage de chaque client de téléchargement (editable : réglable par set_seed_limits ; "
-     "pas celles de ruTorrent) et nombre d'indexeurs privés.")(lambda a: activity.seed())
+     "pas celles de ruTorrent ; aucune pour SABnzbd et NZBGet) et nombre d'indexeurs privés.")(lambda a: activity.seed())
 tool("get_calendar", "Sorties suivies entre deux dates (AAAA-MM-JJ, 62 jours au plus ; par défaut les 7 prochains jours).",
      {"start": S, "end": S, **WINDOW})(_calendar)
 tool("get_wanted", "Suivis sans fichier : un film par ligne, les épisodes d'une série réunis sur sa ligne (episodes, "
@@ -312,7 +312,7 @@ tool("test_indexer", "Teste un indexeur de Prowlarr (une requête de Prowlarr à
 
 # Écriture (deux appels)
 tool("pause_downloads", "Met en pause (ou reprend, resume) un téléchargement d'un client (Transmission, qBittorrent, "
-     "ruTorrent) ; sans queue_id, tous ceux de tous les clients.",
+     "ruTorrent, SABnzbd, NZBGet) ; sans queue_id, tous ceux de tous les clients.",
      {"queue_id": QUEUE_ID, "resume": B}, write=True,
      preview=lambda a: ((("Reprendre " if a.get("resume") else "Mettre en pause ") + (_queue_title(a["queue_id"]) if a.get("queue_id") else "tous les téléchargements")), []))(
     lambda a: activity.pause(a.get("queue_id"), bool(a.get("resume"))))
@@ -447,7 +447,7 @@ def call(name: str, a, can_write: bool) -> dict:
 
 INSTRUCTIONS = (
     "Postero : médiathèque auto-hébergée (Emby, Jellyfin ou Plex) avec Radarr, Sonarr, Prowlarr, Seerr et un ou plusieurs "
-    "clients de téléchargement (Transmission, qBittorrent, ruTorrent).\n"
+    "clients de téléchargement (Transmission, qBittorrent, ruTorrent, SABnzbd, NZBGet).\n"
     "Lecture : stack_health d'abord (services, alertes, identifiants d'instance radarr, sonarr, sonarr-2…). get_library cherche "
     "et filtre la médiathèque (fiche technique, score de qualité) et donne, par titre, les instances qui l'ont (service, "
     "arr_id) ; get_title détaille un titre (fichiers, saisons, score, recommandations) ; get_stats donne les répartitions. diagnose répond à « pourquoi ce titre "
