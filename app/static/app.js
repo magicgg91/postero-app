@@ -5303,8 +5303,6 @@ function adRender(d) {
   const file = [d.size ? size(d.size) : "", d.mtime ? L`modifié le ${adDate(d.mtime)}` : ""].filter(Boolean).join(" · ");
   txt.push(src, file);
   const parts = [el("p", { class: "ad-src" }, el("span", {}, src), file ? el("span", {}, file) : "")];
-  if (diff.size) parts.push(el("p", { class: "ad-note" }, L`${d.server_name} voit autre chose (en orange) : le score suit l'analyse des fichiers.`));
-  if (d.partial) parts.push(el("p", { class: "muted ad-old" }, L("Analysé avant le détail des pistes : relisez pour le voir.")));
   if (d.analysed) {
     const mbps = d.bitrate ? L`${(d.bitrate / 1e6).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} Mb/s` : "";
     parts.push(sec("Vidéo", el("dl", { class: "ad-dl" },
@@ -5337,7 +5335,7 @@ function adRender(d) {
   txt.push("", L("Nom du fichier"), hints.join(", ") || "—");
   parts.push(sec("Nom du fichier", hints.length ? el("div", { class: "ad-chips" }, ...(d.hints || []).map((h, i) =>
     el("span", { class: "ad-chip" + (h.same === true ? " ok" : h.same === false ? " no" : "") }, hints[i])))
-    : el("p", { class: "muted" }, L("Rien sur la qualité dans le nom."))));
+    : el("p", { class: "muted" }, "—")));
   AD.text = txt.filter((x, i, a) => x !== "" || a[i - 1] !== "").join("\n").trim();
   $("#ad-body").replaceChildren(...parts);
 }
