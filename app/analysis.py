@@ -30,7 +30,7 @@ VIDEO_EXT = {".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".ts", ".m2ts", ".m
 PROBE_TIMEOUT = 60
 WORKERS = 2
 LOCK = threading.Lock()
-TECH_V = 3  # version des fiches : 2 ajoute canaux audio, Atmos et HDR10+ ; 3 corrige la résolution (1800 × 1080) ; les fiches plus anciennes sont relues une fois
+TECH_V = 4  # version des fiches : 2 ajoute canaux audio, Atmos et HDR10+ ; 3 corrige la résolution (1800 × 1080) ; 4 garde les valeurs brutes et toutes les pistes (« Détail de l'analyse ») ; les fiches plus anciennes sont relues une fois
 STATE: dict = {"running": False, "phase": "", "done": 0, "total": 0}  # phase : list (titres parcourus), probe (fichiers lus)
 
 # --- valeurs lisibles (règles de MyMediaLibrary) -------------------------------------------------------------------
@@ -132,6 +132,7 @@ def from_streams(streams: list[dict]) -> dict:
                                                                   "ExtendedVideoType", "ColorTransfer"))
     aprof = " ".join(str(main.get(k) or "") for k in ("Profile", "DisplayTitle"))
     return {"res": resolution((video or {}).get("Width"), (video or {}).get("Height")),
+            "w": (video or {}).get("Width"), "h": (video or {}).get("Height"),
             "vcodec": vcodec((video or {}).get("Codec")), "acodec": acodec(main.get("Codec"), aprof),
             "ch": channels(main.get("Channels")), "atmos": is_atmos(aprof),
             "langs": sorted({str(a.get("Language")).lower() for a in audio if a.get("Language")}),
@@ -149,13 +150,59 @@ def from_ffprobe(payload: dict) -> dict:
     text = " ".join(str(video.get(k) or "") for k in ("color_transfer", "color_primaries", "profile", "codec_name"))
     text += " " + json.dumps(video.get("side_data_list") or [])
     fmt = (payload or {}).get("format") or {}
-    return {"res": resolution(video.get("width"), video.get("height")), "vcodec": vcodec(video.get("codec_name")),
+    disp = lambda s, k: bool((s.get("disposition") or {}).get(k))  # noqa: E731
+    title = lambda s: str((s.get("tags") or {}).get("title") or "")  # noqa: E731
+    # Détail de l'analyse (25 décembre 2026) : les valeurs brutes à côté des valeurs retenues, et toutes les pistes.
+    tracks = [{"lang": lang(a) if lang(a) not in ("", "und") else None, "codec": acodec(a.get("codec_name"), a.get("profile")),
+               "ch": channels(a.get("channels")), "default": disp(a, "default"),
+               "atmos": is_atmos(a.get("profile"), title(a))} for a in audio]
+    subtitles = [{"lang": lang(s) if lang(s) not in ("", "und") else None,
+                  "forced": disp(s, "forced") or bool(re.search(r"forc", title(s), re.I))}
+                 for s in streams if s.get("codec_type") == "subtitle"]
+    raw = {"w": video.get("width"), "h": video.get("height"), "vraw": video.get("codec_name"), "vprofile": video.get("profile"),
+           "transfer": video.get("color_transfer"), "primaries": video.get("color_primaries"), "audio": tracks,
+           "subtitles": subtitles}
+    return {**{k: v for k, v in raw.items() if v not in (None, "")},
+            "res": resolution(video.get("width"), video.get("height")), "vcodec": vcodec(video.get("codec_name")),
             "acodec": acodec(main.get("codec_name"), main.get("profile")), "ch": channels(main.get("channels")),
             "atmos": is_atmos(main.get("profile"), (main.get("tags") or {}).get("title")),
             "langs": sorted({lang(a) for a in audio if lang(a) not in ("", "und")}),
             "subs": sorted({lang(s) for s in streams if s.get("codec_type") == "subtitle" and lang(s) not in ("", "und")}),
             "hdr": hdr_of(text), "bitrate": int(fmt.get("bit_rate") or 0) or None,
             "duration": round(float(fmt.get("duration") or 0)) or None}
+
+
+# --- ce que dit le nom du fichier (« Détail de l'analyse ») -------------------------------------------------------------
+NAME_HINTS = [  # clé, motif, valeur retenue ; le premier motif trouvé pour une clé l'emporte
+    ("res", r"2160p|4k|uhd", "4K"), ("res", r"1080[pi]", "1080p"), ("res", r"720p", "720p"), ("res", r"576p|480p|dvdrip", "SD"),
+    ("vcodec", r"[xh]\.?265|hevc", "H.265"), ("vcodec", r"[xh]\.?264|avc", "H.264"), ("vcodec", r"av1", "AV1"),
+    ("vcodec", r"xvid|divx", "MPEG-4"),
+    ("hdr", r"dolby[ .]?vision|dovi|dv", "Dolby Vision"), ("hdr", r"hdr10\+|hdr10plus", "HDR10+"), ("hdr", r"hdr10", "HDR10"),
+    ("hdr", r"hdr", "HDR"),
+    ("version", r"multi", "MULTI"), ("version", r"vostfr|vo", "VO"), ("version", r"vff|vfq|vfi|truefrench|french|vf", "VF"),
+    ("acodec", r"dts[ .-]?hd[ .-]?ma", "DTS-HD MA"), ("acodec", r"truehd", "TrueHD"), ("acodec", r"ddp|eac3|e-ac-?3|dd\+", "E-AC3"),
+    ("acodec", r"ac3|dd", "AC3"), ("acodec", r"dts", "DTS"), ("acodec", r"aac", "AAC"), ("acodec", r"flac", "FLAC"),
+    ("ch", r"7\.1", "7.1"), ("ch", r"5\.1", "5.1"), ("ch", r"2\.0", "2.0"),
+    ("atmos", r"atmos", True),
+    ("source", r"remux", "Remux"), ("source", r"blu-?ray|bdrip|brrip", "BluRay"), ("source", r"web-?dl", "WEB-DL"),
+    ("source", r"webrip", "WEBRip"), ("source", r"hdtv", "HDTV"),
+]
+
+
+def name_hints(name: str) -> list[dict]:
+    """Ce que dit le nom d'un fichier : résolution, codecs, HDR, langues, source ; le texte trouvé et la valeur lue."""
+    stem = re.sub(r"\.[a-z0-9]{2,4}$", "", name or "", flags=re.I)
+    out, seen = [], set()
+    for key, rx, value in NAME_HINTS:
+        if key in seen:
+            continue
+        # « DDP5.1 » : le codec audio peut être suivi des canaux, les canaux précédés du codec
+        before, after = {"ch": ("(?<![0-9])", "(?![0-9])"), "acodec": ("(?<![a-z0-9])", "(?![a-z])")}.get(key, ("(?<![a-z0-9])", "(?![a-z0-9])"))
+        m = re.search(rf"{before}(?:{rx}){after}", stem, re.I)
+        if m:
+            seen.add(key)
+            out.append({"key": key, "text": m.group(0), "value": value})
+    return out
 
 
 def probe(path: str) -> dict:
@@ -261,7 +308,7 @@ def run(cfg: dict | None = None) -> dict:
         except (ValueError, OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
             errors.append(f"{os.path.basename(key)} : {e}"[:300])
             tech = {"error": str(e)[:200]}
-        tech["v"] = TECH_V
+        tech["v"], tech["at"] = TECH_V, round(time.time())
         db.file_put(key, item_id, size, mtime, tech)
         STATE["done"] += 1
 
@@ -319,7 +366,7 @@ def run_one(item: dict, cfg: dict | None = None) -> dict:
             except (ValueError, OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
                 errors.append(f"{f.name} : {e}"[:300])
                 tech, st = {"error": str(e)[:200]}, None
-            tech["v"] = TECH_V
+            tech["v"], tech["at"] = TECH_V, round(time.time())
             db.file_put(str(f), item["id"], st.st_size if st else 0, st.st_mtime if st else 0, tech)
         keep = {str(f) for f in files}
         db.files_forget([r["path"] for r in db.files_of_folder(item["type"], item.get("path") or "", item["id"])
