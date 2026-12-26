@@ -8149,6 +8149,9 @@ function clPlace() {
   const u = CL.ui;
   if (!u?.view) return;
   if (phone.matches) u.fb.before(u.view); else u.top.append(u.view);
+  // Téléphone : seule la barre reste fixée, les pages passent dessous comme dans la Médiathèque (retour du 26 décembre 2026)
+  const pg = $("#cl-pg-top");
+  if (pg) { if (phone.matches) u.bar.after(pg); else u.bar.append(pg); }
 }
 phone.addEventListener("change", () => { if (CL.ui?.bar.isConnected) { clPlace(); clDraw(); } });
 function clDraw() {
@@ -8225,10 +8228,10 @@ async function clList() {
     clKindIcons(seg("cl-kind", L("Type"), CL.kind, [["all", L("Tout")], ["Movie", L("Films")], ["Series", L("Séries")], ["mixed", L("Films et séries")]], (v) => { CL.kind = v; })),
     bare, sort, el("span", { id: "cl-count", class: "muted" }), el("span", { class: "cl-sp" }), fb, el("nav", { class: "pager", id: "cl-pg-top", "aria-label": L("Pages (haut)") }));
   CL.ui = { top, bar, fb, view: top.querySelector("#cl-view") };
-  clPlace();
   $("#cl-body").replaceChildren(top, bar,
     el("div", { id: "cl-list" }),
     el("nav", { class: "pager", id: "cl-pg-bot", "aria-label": L("Pages (bas)") }));
+  clPlace();
   clDraw();
 }
 async function clOne(id) {
