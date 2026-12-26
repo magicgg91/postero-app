@@ -180,6 +180,8 @@ def test_calendrier_manquants_recherche(stack):
 
 def test_demandes_seerr(stack):
     client, s = stack
+    s.state["seerr"]["titles"]["movie/974576"]["posterPath"] = "/conclave.jpg"  # ici seulement : les essais du navigateur n'ont pas TMDB
+    activity._TITLES.clear()
     d = client.get("/api/activity/requests").json()
     assert [(r["title"], r["status"], r["by"]) for r in d["items"]] == [
         ("Conclave", "pending", "Camille"), ("Silo", "pending", "Léo"), ("Heat", "completed", "Camille")]
