@@ -115,6 +115,16 @@ def add_event(kind: str, action: str, detail: dict, undo: dict | None = None, ac
         return cur.lastrowid
 
 
+def add_events_at(rows: list[tuple]) -> None:
+    """Entrées venues d'ailleurs (historique de Radarr et Sonarr), chacune à sa date : (ts, kind, action, actor, detail)."""
+    if not rows:
+        return
+    with conn() as c:
+        c.executemany("INSERT INTO events(ts,kind,action,actor,detail) VALUES(?,?,?,?,?)",
+                      [(ts, k, a, actor, json.dumps(d, ensure_ascii=False)) for ts, k, a, actor, d in rows])
+        c.execute("DELETE FROM events WHERE ts < ?", (time.time() - EVENTS_DAYS * 86400,))
+
+
 def _event(r) -> dict:
     r = dict(r)
     r["detail"] = json.loads(r["detail"] or "{}")

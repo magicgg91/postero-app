@@ -6,6 +6,7 @@ Une couche par service (arr.py, transmission.py, qbittorrent.py, rutorrent.py, s
 (mcp.py), qui appellent les mêmes fonctions. Un service qui ne répond pas n'empêche pas les autres : il est nommé
 dans « degraded ». Chaque écriture est notée au journal (sans clé ni mot de passe)."""
 import datetime as dt
+import logging
 import re
 import threading
 import time
@@ -13,7 +14,7 @@ import unicodedata
 
 import httpx
 
-from . import config, conns, deps, journal
+from . import config, conns, db, deps, journal
 from .catalog import _by_id, _why
 from .errors import UserError
 from .i18n import tr
@@ -24,6 +25,7 @@ EVENTS = {"grabbed": "grabbed", "downloadFolderImported": "imported", "movieFile
           "movieFileRenamed": "renamed", "episodeFileRenamed": "renamed", "movieFolderImported": "imported"}
 _TITLES: dict[tuple[str, int], dict] = {}  # titres des demandes Seerr, gardés en mémoire
 _LOCK = threading.Lock()
+log = logging.getLogger(__name__)
 
 
 # --- outils ---------------------------------------------------------------------------------------------------
@@ -318,6 +320,61 @@ def history(n: int = 20, cfg: dict | None = None) -> dict:
             _fail(degraded, i["name"], e)
     out.sort(key=lambda h: h["date"], reverse=True)
     return {"items": out[:n], "degraded": degraded}
+
+
+# Journal : ce que Radarr et Sonarr font, seuls ou à la demande (demande du 26 décembre 2026, la tuile
+# « Historique récent » de la File retirée). Relevé toutes les 5 minutes ; au premier relevé d'une instance, ses
+# 30 derniers jours ; ensuite ce qui suit le dernier événement vu. Une sortie que Postero a déjà notée
+# (« Sortie envoyée au téléchargement ») n'est pas notée une seconde fois quand Radarr ou Sonarr la récupère.
+JOURNAL_EVERY, JOURNAL_FIRST_DAYS = 300, 30
+
+
+def _when(iso: str) -> float | None:
+    try:
+        return dt.datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def journal_sync(cfg: dict | None = None, now: float | None = None) -> int:
+    """Note au Journal les nouveaux événements de chaque instance ; rend le nombre d'entrées ajoutées."""
+    cfg = _cfg(cfg)
+    now = now or time.time()
+    seen: dict = db.meta_get("arr_journal") or {}
+    grabs = {e["detail"].get("release") for e in db.events(now - 86400) if e["kind"] == "activity" and e["action"] == "grab"}
+    rows, idx = [], None
+    for i in _instances(cfg):
+        last = seen.get(i["id"])
+        try:
+            hist = deps.make_arr(i["id"], cfg).history(1000 if last is None else 200)
+        except (ValueError, httpx.HTTPError):
+            continue  # instance injoignable : on reprendra au prochain relevé
+        for h in hist:
+            ev, ts = EVENTS.get(h["event"]), _when(h["date"])
+            if not ev or ts is None or (h["id"] <= last if last is not None else ts < now - JOURNAL_FIRST_DAYS * 86400):
+                continue
+            if ev == "grabbed" and h["release"] in grabs:
+                continue
+            idx = idx if idx is not None else _index()
+            d = {"event": ev, "title": h["title"], "release": h["release"], "reason": h["reason"], "instance": i["id"], "by": i["name"]}
+            if (item := _link({**h, "instance": i["id"]}, idx)["item"]):
+                d["item"] = item
+            rows.append((ts, "activity", "arr", i["kind"], d))
+        seen[i["id"]] = max([h["id"] for h in hist], default=last or 0)
+    rows.sort(key=lambda r: r[0])
+    db.add_events_at(rows)
+    db.meta_set("arr_journal", seen)
+    return len(rows)
+
+
+def journal_loop(stop: threading.Event) -> None:
+    wait = 60  # premier relevé une minute après le démarrage
+    while not stop.wait(wait):
+        wait = JOURNAL_EVERY
+        try:
+            journal_sync()
+        except Exception:  # la boucle ne doit jamais s'arrêter
+            log.exception("Relevé de l'historique de Radarr et Sonarr")
 
 
 def seed(cfg: dict | None = None) -> dict:

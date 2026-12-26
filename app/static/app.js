@@ -387,7 +387,8 @@ const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", 
 // Activité (reprise d'arr-mcp) : déclarée tôt, loadConn et setTab la lisent (voir la fin du fichier).
 const AC = { sub: "file", svc: /** @type {any} */ (null), cal: { view: "week", at: new Date(), day: "", hide: false }, timer: 0, q: /** @type {any} */ (null),
   kind: "all", qst: /** @type {Set<string>} */ (new Set()), rby: "", rst: "", req: /** @type {any[]} */ ([]), qview: (() => { try { return localStorage.getItem("postero.acview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
-  qextra: /** @type {any[]} */ ([]), bar: /** @type {any} */ (null), calData: /** @type {any} */ (null), missData: /** @type {any} */ (null),
+  qsort: /** @type {{k: string, desc: boolean}} */ ((() => { try { const v = JSON.parse(localStorage.getItem("postero.acsort") || "null"); return v && typeof v.k === "string" ? { k: v.k, desc: !!v.desc } : { k: "", desc: false }; } catch (_) { return { k: "", desc: false }; } })()),
+  bar: /** @type {any} */ (null), calData: /** @type {any} */ (null), missData: /** @type {any} */ (null),
   miss: { when: "aired", sort: "recent", page: 1, open: new Set(), sel: new Map() } };
 const HOME = { h: /** @type {any} */ (null), edit: false, draft: /** @type {any} */ (null), reset: false,
   filters: /** @type {Record<string, {n: number, size: number}>} */ ({}), stats: /** @type {any} */ (null), addOpen: false, q: "" };
@@ -2743,7 +2744,7 @@ const JG_ICON = {
 };
 // Filtre « Médiathèque » du Journal : titres, genres et collections (retour du 23/12 : plus d'actions notées)
 const JG_KINDS = { title: ["title", "genres", "collections"] };
-const JG_BY = { get user() { return L("vous"); }, get scan() { return L("scan auto"); }, get anon() { return L("inconnu"); }, api: "API", mcp: "Claude (MCP)" };
+const JG_BY = { get user() { return L("vous"); }, get scan() { return L("scan auto"); }, get anon() { return L("inconnu"); }, api: "API", mcp: "Claude (MCP)", radarr: "Radarr", sonarr: "Sonarr" };
 const JG_SVC = { radarr: "Radarr", sonarr: "Sonarr", seerr: "Seerr", tmdb: "TMDB", fanart: "Fanart.tv", prowlarr: "Prowlarr",
   transmission: "Transmission", qbittorrent: "qBittorrent", rutorrent: "ruTorrent", sabnzbd: "SABnzbd", nzbget: "NZBGet",
   get emby() { return SRV; } };
@@ -2877,6 +2878,11 @@ function jgText(e) {
       grab: () => ({ title: L("Sortie envoyée au téléchargement"), sub: [jgSvc(d.instance), d.release].filter(Boolean).join(" · ") }),
       monitor: () => ({ title: d.on ? L("Suivi activé") : L("Suivi désactivé"), sub: jgSvc(d.instance) }),
       import: () => ({ title: L`**${d.title}** importé à la main`, sub: [d.by, nt(d.files || 0, "{n} fichier", "{n} fichiers")].filter(Boolean).join(" · ") }),
+      // ce que Radarr et Sonarr font eux-mêmes (relevé de leur historique) ; « Par » : Radarr ou Sonarr
+      arr: () => ({ title: ({ imported: L`**${d.title}** importé`, grabbed: L`**${d.title}** récupéré`, failed: L`Échec : **${d.title}**`,
+        deleted: L`**${d.title}** supprimé`, renamed: L`**${d.title}** renommé`, ignored: L`**${d.title}** ignoré` })[d.event] || `**${d.title}**`,
+      sub: [d.by && d.by !== JG_BY[e.actor] ? d.by : "", d.release, d.reason].filter(Boolean).join(" · "),
+      more: d.item ? () => el("button", { type: "button", class: "jg-link", onclick: () => openDrawer(d.item) }, L("Voir le titre")) : undefined }),
     }[e.action];
     if (T) return T();
   }
@@ -3581,6 +3587,7 @@ form.addEventListener("submit", guard(async (e) => {
   if ($("#emby-libs").dataset.ready !== undefined)  // liste lue : les médiathèques gérées coupées
     patch.skip_libraries = [...document.querySelectorAll("#emby-libs input[data-lib]")].filter((x) => !x.checked).map((x) => x.dataset.lib);
   await api("/api/settings", { method: "PUT", json: patch });
+  for (const sec of /** @type {any[]} */ ([...document.querySelectorAll(".cx-seed[data-dirty]")])) { CX_SEED.data = await sec.save(); sec.remove(); }
   toast(L("Réglages enregistrés"), true);
   // Médiathèques coupées ou rétablies : la grille et les filtres suivent tout de suite.
   if (F.lib.some((l) => patch.skip_libraries?.includes(l))) setFilter("lib", F.lib.filter((l) => !patch.skip_libraries.includes(l))); else guard(loadItems)();
@@ -6140,6 +6147,7 @@ function renderCxEd() {
   $("#cx-ed-title").textContent = isNew ? L`Nouveau ${INST_KINDS[arrKind(k)]}` : d.name;
   $("#cx-ed-state").replaceChildren(el("span", { class: "test-pill " + (st.tone === "ok" || st.tone === "ko" ? st.tone : "busy") }, cxMark(st) + st.text));
   $("#cx-ed-use").textContent = d.use;
+  cxSeed(k);
   $("#cx-test").hidden = d.test === false;
   $("#cx-test").disabled = !!c.busy;
   $("#cx-save").hidden = arr;
@@ -6152,10 +6160,42 @@ function renderCxEd() {
     c.last && !isNew && L`Dernier test : ${ago(c.last.at)}`,
     c.read && L`Dernière lecture réussie : ${cxWhen(c.read)}`].filter(Boolean).map((t) => el("span", {}, t)));
 }
+// Partage (demande du 26 décembre 2026) : limites du client dans son bloc de Réglages › Connexions, enregistrées
+// par son bouton Enregistrer. Transmission et qBittorrent ; ruTorrent les règle chez lui, SABnzbd et NZBGet n'en ont pas.
+const CX_SEED = { data: /** @type {any} */ (null), busy: false };
+function cxSeed(k) {
+  const box = $(`.cx-f[data-svc="${k}"]`);
+  if (!box || box.querySelector(".cx-seed") || !["transmission", "qbittorrent"].includes(k) || !CONN[k]?.set) return;
+  if (!CX_SEED.data) {
+    if (CX_SEED.busy) return;
+    CX_SEED.busy = true;
+    api("/api/activity/seed").then((d) => { CX_SEED.data = d; }, () => { CX_SEED.data = { limits: [] }; })
+      .finally(() => { CX_SEED.busy = false; if (cxSvc === k) cxSeed(k); });
+    return;
+  }
+  const lim = CX_SEED.data.limits.find((l) => l.client === k);
+  if (!lim?.editable) return;
+  const sec = el("section", { class: "cx-seed", "data-client": k, "aria-labelledby": `cx-seed-${k}` }, el("h5", { id: `cx-seed-${k}` }, L("Partage")));
+  const pair = (label, on, val, attrs) => {
+    const box_ = el("input", { type: "checkbox", checked: on }), num = el("input", { type: "number", value: String(val), "aria-label": label, disabled: !on, ...attrs });
+    box_.addEventListener("change", () => { num.disabled = !box_.checked; sec.dataset.dirty = "1"; });
+    num.addEventListener("input", () => { sec.dataset.dirty = "1"; });
+    sec.append(el("span", { class: "cx-seed-r" }, el("label", { class: "check" }, box_, " ", label), num));
+    return [box_, num];
+  };
+  const [ron, r] = pair(L("Ratio maximal"), lim.ratio_on, lim.ratio || 2, { min: "0.1", max: "100", step: "0.1", inputmode: "decimal", "data-seed": "ratio" });
+  const [ion, i] = lim.idle_ok ? pair(L("Minutes sans envoi avant l'arrêt"), lim.idle_on, lim.idle || 30, { min: "1", max: "525600", step: "1", inputmode: "numeric", "data-seed": "idle" }) : [null, null];
+  const v = (x) => Number(/** @type {HTMLInputElement} */ (x).value.replace(",", "."));
+  sec.save = () => api("/api/activity/seed", { method: "PUT", json: { client: k, ratio: /** @type {HTMLInputElement} */ (ron).checked ? v(r) : null,
+    idle: ion && /** @type {HTMLInputElement} */ (ion).checked ? Math.round(v(i)) : null } });
+  box.append(sec);
+}
 async function loadConn() {
   const busy = Object.fromEntries(Object.entries(CONN).filter(([, v]) => v?.busy));
   const keep = Object.fromEntries(Object.entries(CONN).filter(([k]) => k.startsWith("new:")));
   CONN = { ...(await api("/api/connections")), ...keep };
+  CX_SEED.data = null;
+  document.querySelectorAll(".cx-seed:not([data-dirty])").forEach((x) => x.remove());
   for (const a of [...(CONN.arr || []), ...(CONN.servers || [])]) CONN[a.id] = a;
   for (const k of Object.keys(busy)) CONN[k] = { ...CONN[k], busy: true };
   if (cxSvc && !cxSvc.startsWith("new:") && !CONN[cxSvc]) cxSvc = "";  // instance supprimée
@@ -6818,6 +6858,11 @@ const AC_STATE = {
   blocked: ["import bloqué", "warn"], failed: ["échec", "err"], importing: ["import en cours", "info"],
   seeding: ["en partage", "info"], done: ["terminé", "muted"],
 };
+// Tableau de la File : l'état en icône (retour du 26 décembre 2026), son nom au survol et pour les lecteurs d'écran.
+const AC_STATE_IC = { downloading: "M12 4v12M6 10l6 6 6-6M5 20h14", queued: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2",
+  paused: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM10 9v6M14 9v6", blocked: "M12 3L2 20h20L12 3zM12 10v4M12 17v.5",
+  failed: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9 9l6 6M15 9l-6 6", importing: "M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4",
+  seeding: "M12 20V8M6 14l6-6 6 6M5 4h14", done: "M5 12l5 5 9-10" };
 const AC_EVENT = { grabbed: ["Récupéré", "muted"], imported: ["Importé", "ok"], failed: ["Échec", "err"], deleted: ["Supprimé", "muted"],
   renamed: ["Renommé", "muted"], ignored: ["Ignoré", "muted"] };
 const acDlg = /** @type {HTMLDialogElement} */ ($("#ac-dlg"));
@@ -6973,11 +7018,11 @@ const acToggle = (label, on, onclick, cls = "") => el("button", { type: "button"
 const AC_QST = { active: ["Actifs", ["downloading", "queued", "importing"]], paused: ["En pause", ["paused"]],
   blocked: ["Bloqués", ["blocked", "failed"]], seed: ["Partage", ["seeding", "done"]] };
 async function loadQueue() {
-  const [q, h, sd] = await Promise.all([api("/api/activity/queue"), api("/api/activity/history?n=8"), api("/api/activity/seed")]);
+  const q = await api("/api/activity/queue");
   if (AC.sub !== "file") return;
   AC.q = q;
   acCount(q).catch(() => {});
-  acDegraded([...q.degraded, ...h.degraded.filter((d) => !q.degraded.some((x) => x.service === d.service))]);
+  acDegraded(q.degraded);
   const s = acSvcs();
   $("#ac-title").textContent = L("File de téléchargement");
   const live = q.items.filter((i) => i.state === "downloading");
@@ -7000,16 +7045,41 @@ async function loadQueue() {
       toast(paused ? L("Téléchargements repris") : L("Téléchargements en pause"), true);
       await loadQueue();
     })) : "");
-  AC.qextra = [acHistCard(h.items), acSeedCard(sd)];
   acDrawQueue();
   acRefreshSoon();
 }
+// Tri de la file (demande du 26 décembre 2026) : en-têtes du tableau sur ordinateur, liste « Trier » dans les filtres
+// sur téléphone et en cartes. Valeur de chaque colonne ; desc : sens du premier clic. Sans tri : l'ordre des clients.
+const AC_STO = ["downloading", "importing", "blocked", "failed", "queued", "paused", "seeding", "done"];
+/** @type {[string, string, (x: any) => string|number, boolean][]} */
+const AC_QSORT = [["media", "Type", (x) => x.media || "", false], ["title", "Titre", (x) => x.title || "", false],
+  ["size", "Taille", (x) => x.size || 0, true], ["progress", "Avancement", (x) => x.progress || 0, true],
+  ["rate", "Vitesse", (x) => x.rate || 0, true], ["eta", "Reste", (x) => x.eta ?? 1e12, false],
+  ["state", "État", (x) => { const i = AC_STO.indexOf(x.state); return i < 0 ? 99 : i; }, false]];
+function acSorted(items) {
+  const col = AC_QSORT.find((c) => c[0] === AC.qsort.k);
+  if (!col) return items;
+  const key = col[2];
+  return [...items].sort((a, b) => { const va = key(a), vb = key(b);
+    const c = typeof va === "string" ? va.localeCompare(String(vb), LOCALE) : va - Number(vb); return AC.qsort.desc ? -c : c; });
+}
+function acSetSort(k, desc) {
+  AC.qsort = { k, desc };
+  try { localStorage.setItem("postero.acsort", JSON.stringify(AC.qsort)); } catch (_) { /* rien */ }
+  acDrawQueue();
+}
+const acSortSel = (cards) => el("label", { class: "ac-qsort" + (cards ? "" : " ac-tbl") }, el("span", { class: "sr-only" }, L("Trier")),
+  el("select", { "aria-label": L("Trier"), onchange: (e) => { const [k, d] = e.target.value.split(":"); acSetSort(k, d === "1"); } },
+    el("option", { value: ":0", selected: !AC.qsort.k }, L("Ordre de la file")),
+    ...AC_QSORT.flatMap(([k, t, , d]) => [d, !d].map((desc) => el("option", { value: `${k}:${desc ? 1 : 0}`, selected: AC.qsort.k === k && AC.qsort.desc === desc },
+      `${L(t)} ${desc ? "↓" : "↑"}`)))));
 const AC_VIEWS = [["table", "Tableau", "M4 6h16M4 12h16M4 18h16"], ["cards", "Cartes", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"]];
 function acDrawQueue() {
   const q = AC.q;
   if (!q) return;
   const kinds = { all: q.items.length, movie: q.items.filter((i) => i.media === "movie").length, series: q.items.filter((i) => i.media === "series").length };
   const ofKind = q.items.filter((i) => AC.kind === "all" || i.media === AC.kind);
+  const cards = AC.qview === "cards";
   const view = el("div", { class: "seg ac-vsw", role: "group", "aria-label": L("Affichage") }, ...AC_VIEWS.map(([k, t, d]) =>
     el("button", { type: "button", "aria-pressed": String(AC.qview === k), "aria-label": L(t), title: L(t), onclick: () => {
       AC.qview = k; try { localStorage.setItem("postero.acview", k); } catch (_) { /* rien */ } acDrawQueue(); } }, svgIcon(d))));
@@ -7018,15 +7088,22 @@ function acDrawQueue() {
     const on = AC.qst.has(k);
     return n || on ? acToggle(el("span", {}, L(/** @type {string} */ (t)), " ", el("span", { class: "ac-n" }, fmtN(n))), on,
       () => { if (on) AC.qst.delete(k); else AC.qst.add(k); acDrawQueue(); }, k === "blocked" ? "bad" : "") : "";
-  })], q.items.length ? view : null);
-  const items = ofKind.filter((i) => !AC.qst.size || [...AC.qst].some((k) => AC_QST[k][1].includes(i.state)));
-  const cards = AC.qview === "cards";
+  }), q.items.length > 1 ? acSortSel(cards) : ""], q.items.length ? view : null);
+  const items = acSorted(ofKind.filter((i) => !AC.qst.size || [...AC.qst].some((k) => AC_QST[k][1].includes(i.state))));
+  // un clic trie, un second inverse, un troisième revient à l'ordre de la file
+  const th = (t) => {
+    const col = AC_QSORT.find((c) => L(c[1]) === t);
+    if (!col) return el("span", { role: "columnheader" }, t);
+    const [k, , , d] = col, on = AC.qsort.k === k;
+    return el("span", { role: "columnheader", "aria-sort": on ? (AC.qsort.desc ? "descending" : "ascending") : "none" },
+      el("button", { type: "button", class: "rel-sh" + (on ? " on" : ""), onclick: () => on && AC.qsort.desc !== d ? acSetSort("", false) : acSetSort(k, on ? !AC.qsort.desc : d) },
+        t, on ? el("span", { "aria-hidden": "true" }, AC.qsort.desc ? " ↓" : " ↑") : ""));
+  };
   const body = !q.items.length ? el("p", { class: "ac-empty muted" }, L("Aucun téléchargement."))
     : !items.length ? el("p", { class: "ac-empty muted" }, L("Aucun téléchargement pour ce filtre."))
       : el("div", { class: "ac-q" + (cards ? " cards" : ""), role: "table", "aria-label": L("File de téléchargement") },
-        el("div", { class: "ac-qh", role: "row" }, ...[L("Type"), "", L("Titre"), L("Taille"), L("Avancement"), L("Vitesse"), L("Reste"), L("État"), ""]
-          .map((t) => el("span", { role: "columnheader" }, t))), ...items.map(acQueueRow));
-  $("#ac-body").replaceChildren(body, el("div", { class: "ac-cards" }, ...(AC.qextra || [])));
+        el("div", { class: "ac-qh", role: "row" }, ...[L("Type"), "", L("Titre"), L("Taille"), L("Avancement"), L("Vitesse"), L("Reste"), L("État"), ""].map(th)), ...items.map(acQueueRow));
+  $("#ac-body").replaceChildren(body);
 }
 function acQueueRow(it) {
   const [, tone] = AC_STATE[it.state] || ["", "muted"];
@@ -7055,7 +7132,8 @@ function acQueueRow(it) {
     el("span", { role: "cell", class: "ac-c-rate muted" }, it.state === "seeding" && it.rate ? "↑ " + acRate(it.rate) : dl && it.rate ? acRate(it.rate) : "—"),
     el("span", { role: "cell", class: "ac-c-eta" }, dl && it.eta != null ? acEta(it.eta)
       : it.state === "seeding" && it.ratio != null ? `${L("ratio")} ${it.ratio.toLocaleString(LOCALE, { maximumFractionDigits: 1 })}` : "—"),
-    el("span", { role: "cell", class: "ac-c-st " + tone, title: acStateText(it) }, el("span", { class: "ac-dot", "aria-hidden": "true" }), acStateText(it)),
+    el("span", { role: "cell", class: "ac-c-st " + tone, title: acStateText(it) }, svgIcon(AC_STATE_IC[it.state] || AC_STATE_IC.queued),
+      el("span", { class: "ac-dot", "aria-hidden": "true" }), el("span", { class: "ac-st-t" }, acStateText(it))),
     el("span", { role: "cell", class: "ac-c-x" },
       it.state === "blocked" && it.tracked ? el("button", { type: "button", class: "icon-btn ac-imp-b", "aria-label": L`Importer ${it.title}`, title: L("Importer…"),
         onclick: guard(() => acImport(it)) }, svgIcon("M12 4v11M7 10l5 5 5-5M5 20h14")) : "",
@@ -7133,48 +7211,6 @@ async function acClean() {
   toast(r.errors.length ? L`${r.removed.length} retirés, ${r.errors.length} en échec` : nt(r.removed.length, "{n} téléchargement retiré", "{n} téléchargements retirés"), !r.errors.length);
   await loadQueue();
 }
-function acHistCard(items) {
-  return el("section", { class: "st-card ac-hist", "aria-labelledby": "ac-hist-h" }, el("div", { class: "st-card-head" }, el("h3", { id: "ac-hist-h" }, L("Historique récent"))),
-    items.length ? el("ul", { class: "ac-list" }, ...items.map((h) => {
-      const [t, tone] = AC_EVENT[h.event] || [h.event, "muted"];
-      return el("li", {}, el("span", { class: "ac-ev " + tone }, L(t)), " ", el("span", { class: "ac-ht" }, [h.title, h.quality].filter(Boolean).join(" · "),
-        h.event === "failed" && h.reason ? el("small", { class: "muted" }, " · " + h.reason) : ""), el("small", { class: "muted ac-when" }, acAgo(h.date)));
-    })) : el("p", { class: "muted" }, L("Rien pour l'instant.")));
-}
-function acSeedCard(sd) {
-  if (!sd.limits.length) return acSvcs().clients.length ? "" : el("section", { class: "st-card" }, el("h3", {}, L("Partage")),
-    el("p", { class: "muted" }, L("Client de téléchargement à connecter pour voir et régler le partage.")),
-    el("button", { type: "button", class: "small", "data-cx": "transmission" }, L("Connexions")));
-  const many = sd.limits.length > 1;
-  const one = (lim) => {
-    const parts = [];
-    if (!lim.editable) parts.push(L("limites réglées dans ruTorrent"));
-    else {
-      parts.push(lim.ratio_on ? L`partage jusqu'au ratio ${lim.ratio.toLocaleString(LOCALE)}` : L("sans limite de ratio"));
-      if (lim.idle_ok) parts.push(lim.idle_on ? L`arrêt après ${lim.idle} min sans envoi` : L("sans limite de durée"));
-    }
-    return el("div", { class: "ac-seed-c" }, el("p", { class: "muted" }, many ? el("b", {}, lim.name + " : ") : "", parts.join(" · ")),
-      lim.editable ? el("button", { type: "button", class: "small", "aria-label": many ? L`Régler les limites de ${lim.name}` : null,
-        onclick: () => acSeedEdit(lim) }, L("Régler les limites")) : "");
-  };
-  return el("section", { class: "st-card ac-seed", "aria-labelledby": "ac-seed-h" }, el("div", { class: "st-card-head" }, el("h3", { id: "ac-seed-h" }, L("Partage (seed)"))),
-    sd.private != null ? el("p", { class: "muted" }, nt(sd.private, "{n} indexeur privé", "{n} indexeurs privés")) : "",
-    ...sd.limits.map(one));
-}
-function acSeedEdit(lim) {
-  const ron = el("input", { type: "checkbox", id: "ac-ron", checked: lim.ratio_on }), r = el("input", { type: "number", id: "ac-r", min: "0.1", max: "100", step: "0.1", value: String(lim.ratio || 2), inputmode: "decimal" });
-  const ion = el("input", { type: "checkbox", id: "ac-ion", checked: lim.idle_on }), i = el("input", { type: "number", id: "ac-i", min: "1", max: "525600", step: "1", value: String(lim.idle || 30), inputmode: "numeric" });
-  acOpen(L`Limites de partage de ${lim.name}`, L`${lim.name} arrête de partager au premier seuil atteint. Un indexeur privé peut exiger un ratio ou une durée minimale.`, el("div", { class: "ac-form" },
-    el("label", { class: "check" }, ron, " ", L("Ratio maximal")), el("label", { class: "ac-in" }, el("span", { class: "sr-only" }, L("Ratio")), r),
-    lim.idle_ok ? el("label", { class: "check" }, ion, " ", L("Minutes sans envoi avant l'arrêt")) : "", lim.idle_ok ? el("label", { class: "ac-in" }, el("span", { class: "sr-only" }, L("Minutes")), i) : ""),
-  [el("button", { type: "button", onclick: acClose }, L("Annuler")), el("button", { type: "button", class: "primary", onclick: guard(async () => {
-    const v = (x) => Number(/** @type {HTMLInputElement} */ (x).value.replace(",", "."));
-    await api("/api/activity/seed", { method: "PUT", json: { client: lim.client, ratio: /** @type {HTMLInputElement} */ (ron).checked ? v(r) : null,
-      idle: lim.idle_ok && /** @type {HTMLInputElement} */ (ion).checked ? Math.round(v(i)) : null } });
-    acClose(); toast(L("Limites de partage enregistrées"), true); await loadQueue();
-  }) }, L("Enregistrer"))]);
-}
-
 // Import manuel guidé : Postero propose le titre et l'épisode, la personne valide, Radarr ou Sonarr importe.
 async function acImport(it) {
   acOpen(L`Importer ${it.title}`, L("Lecture des fichiers…"), null, []);

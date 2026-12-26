@@ -1,12 +1,13 @@
 """Activité (reprise d'arr-mcp) : file, historique, partage, calendrier, manquants, demandes, santé, liste noire,
 indexeurs, ajout, sorties, suivi, diagnostic, import manuel ; sur la fausse pile de services (fake_stack.py)."""
 import datetime as dt
+import time
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import activity, arr, config, conns, deps, journal, main, transmission
+from app import activity, arr, config, conns, db, deps, journal, main, transmission
 from tests.fake_stack import KEY, Stack
 
 
@@ -106,6 +107,30 @@ def test_historique_partage(stack):
     r = client.put("/api/activity/seed", json={"ratio": 2, "idle": None}).json()["limits"][0]
     assert r["ratio_on"] and r["ratio"] == 2 and not r["idle_on"]
     assert client.put("/api/activity/seed", json={"ratio": 0}).status_code == 400
+
+
+def test_journal_releve_radarr_sonarr(stack):
+    """Historique de Radarr et Sonarr noté au Journal (tuile « Historique récent » retirée de la File) : chaque
+    événement une fois, à sa date, « Par » Radarr ou Sonarr ; une sortie déjà notée par Postero n'est pas redoublée."""
+    client, s = stack
+    db.meta_set("arr_journal", None)
+    old = len([e for e in db.events(0) if e["action"] == "arr"])
+    assert activity.journal_sync() == 3
+    rows = [e for e in db.events(0) if e["action"] == "arr"][: 3]
+    got = {(e["actor"], e["detail"]["event"], e["detail"]["title"]) for e in rows}
+    assert got == {("radarr", "imported", "Heat"), ("radarr", "failed", "Drive"), ("sonarr", "imported", "The Bear S03E10")}
+    drive = next(e for e in rows if e["detail"]["title"] == "Drive")
+    assert drive["detail"]["reason"] == "fichier corrompu" and drive["ts"] < time.time() - 2 * 86400
+    assert activity.journal_sync() == 0  # rien de nouveau : rien de redoublé
+    journal.log("activity", "grab", {"instance": "radarr", "release": "Conclave.2024.1080p"})
+    hist = s.state["radarr"]["history"]
+    hist.append({**hist[0], "id": 4, "sourceTitle": "Conclave.2024.1080p", "eventType": "grabbed", "date": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
+    hist.append({**hist[0], "id": 5, "sourceTitle": "Heat.1995.1080p", "eventType": "grabbed", "date": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
+    assert activity.journal_sync() == 1
+    assert len([e for e in db.events(0) if e["action"] == "arr"]) == old + 4
+    feed = client.get("/api/journal?days=7").json()
+    assert any(e["kind"] == "activity" and e["action"] == "arr" and e["actor"] == "radarr" and e["detail"]["release"] == "Heat.1995.1080p"
+               for e in (feed["items"] if isinstance(feed, dict) else feed))
 
 
 def test_calendrier_manquants_recherche(stack):
