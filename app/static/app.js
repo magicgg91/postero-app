@@ -391,7 +391,7 @@ const AC = { sub: "file", svc: /** @type {any} */ (null), cal: { view: "week", a
   rsort: (() => { try { const v = JSON.parse(localStorage.getItem("postero.acrsort") || "null"); if (v && v.k) return { k: String(v.k), desc: !!v.desc }; } catch (_) { /* rien */ } return { k: "date", desc: true }; })(), qview: (() => { try { return localStorage.getItem("postero.acview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
   qsort: /** @type {{k: string, desc: boolean}} */ ((() => { try { const v = JSON.parse(localStorage.getItem("postero.acsort") || "null"); return v && typeof v.k === "string" ? { k: v.k, desc: !!v.desc } : { k: "", desc: false }; } catch (_) { return { k: "", desc: false }; } })()),
   bar: /** @type {any} */ (null), calData: /** @type {any} */ (null), missData: /** @type {any} */ (null),
-  miss: { when: "aired", sort: "recent", page: 1, open: new Set(), sel: new Map() } };
+  miss: { when: "aired", sort: (() => { try { const v = localStorage.getItem("postero.acmsort") || ""; return /^(recent|old|(title|kind|count|by)(_desc)?)$/.test(v) ? v : "recent"; } catch (_) { return "recent"; } })(), page: 1, open: new Set(), sel: new Map() } };
 const HOME = { h: /** @type {any} */ (null), edit: false, draft: /** @type {any} */ (null), reset: false,
   filters: /** @type {Record<string, {n: number, size: number}>} */ ({}), stats: /** @type {any} */ (null), addOpen: false, q: "" };
 const SAVED = { list: /** @type {{id: number, name: string, query: string}[]} */ ([]), builtin: /** @type {{id: string, name: string, query: string}[]} */ ([]) };
@@ -7411,6 +7411,15 @@ function acDrawCal() {
 // ligne avec ses épisodes manquants, dépliable ; « Chercher » sur chaque ligne et chaque épisode ; cases pour
 // chercher une sélection. Les films pas encore sortis, que Radarr compte aussi, sont à part.
 const AC_MSORT = [["recent", "Sortie récente"], ["old", "Sortie ancienne"], ["title", "Titre"]];
+const AC_MCOL = { title: "Titre", kind: "Type", count: "Manquant", by: "Par" };
+// Colonne triée et sens d'affichage (↓ : dates, nombres et lettres décroissants) ; « recent » sur les titres à venir
+// donne la sortie la plus proche d'abord, donc des dates croissantes.
+function acMSortCol() {
+  const s = AC.miss.sort, up = AC.miss.when === "upcoming";
+  if (s === "recent" || s === "old") return ["date", (s === "recent") !== up];
+  return [s.replace(/_desc$/, ""), s.endsWith("_desc")];
+}
+function acMSortSave() { try { localStorage.setItem("postero.acmsort", AC.miss.sort); } catch (_) { /* rien */ } }
 const acMKey = (g) => `${g.instance}:${g.media}:${g.arr_id}`;
 async function loadMissing() {
   const m = AC.miss;
@@ -7454,7 +7463,8 @@ function acDrawMissing() {
   acBar([acKindSeg({ all: c.movie + c.episodes, movie: c.movie, series: c.episodes }, reload),
     acToggle(L("Sortis"), !up, () => { if (up) { m.when = "aired"; reload(); } }, "fl-mode"),
     acToggle(el("span", {}, L("Pas encore sortis"), c.upcoming ? el("span", { class: "ac-n" }, " " + fmtN(c.upcoming)) : ""), up, () => { if (!up) { m.when = "upcoming"; reload(); } }, "fl-mode"),
-    el("label", { class: "ac-sort" }, el("span", { class: "sr-only" }, L("Trier")), el("select", { onchange: (e) => { m.sort = e.target.value; reload(); } },
+    el("label", { class: "ac-sort ac-msort" }, el("span", { class: "sr-only" }, L("Trier")), el("select", { onchange: (e) => { m.sort = e.target.value; acMSortSave(); reload(); } },
+      ...(AC_MSORT.some(([k]) => k === m.sort) ? [] : [el("option", { value: m.sort, selected: true }, AC_MCOL[acMSortCol()[0]] ? L(AC_MCOL[acMSortCol()[0]]) : m.sort)]),
       ...AC_MSORT.map(([k, t]) => el("option", { value: k, selected: m.sort === k }, L(t)))))]);
   if (!d.items.length) {
     $("#ac-body").replaceChildren(el("p", { class: "ac-empty muted" }, up ? L("Aucun titre suivi à venir.") : L("Rien ne manque.")));
@@ -7509,6 +7519,17 @@ function acDrawMissing() {
       }
     }
   }
+  // Tri sur les titres de colonne (demande du 26 décembre 2026), fait par le serveur pour toutes les pages ; un second
+  // clic inverse. Sortie : recent/old ; les autres colonnes : la clé, ou la clé suivie de _desc.
+  const acMTh = ([k, t]) => {
+    if (!k) return el("span", { role: "columnheader" }, t);
+    const [cur, desc] = acMSortCol(), on = cur === k;
+    return el("span", { role: "columnheader", "aria-sort": on ? (desc ? "descending" : "ascending") : "none" },
+      el("button", { type: "button", class: "rel-sh" + (on ? " on" : ""), onclick: () => {
+        const d2 = on ? !desc : k === "date" ? !up : k === "count";
+        m.sort = k === "date" ? (d2 !== up ? "recent" : "old") : k + (d2 ? "_desc" : "");
+        acMSortSave(); reload(); } }, t, on ? el("span", { "aria-hidden": "true" }, desc ? " ↓" : " ↑") : ""));
+  };
   const pages = Math.max(1, Math.ceil(d.groups / d.per)), from = (d.page - 1) * d.per + 1;
   const go = (p) => { m.page = p; guard(loadMissing)(); };
   const allKeys = d.items.map((g) => [acMKey(g), acMWhat(g)]), allOn = allKeys.every(([k]) => m.sel.has(k));
@@ -7516,7 +7537,7 @@ function acDrawMissing() {
     el("div", { class: "ac-mh", role: "row" },
       el("span", { role: "columnheader" }, el("input", { type: "checkbox", class: "ac-ck", checked: allOn, "aria-label": L("Choisir toute la page"),
         onchange: (e) => { for (const [k, w] of allKeys) { if (e.target.checked) m.sel.set(k, w); else m.sel.delete(k); } acDrawMissing(); } })),
-      ...["", "", L("Titre"), L("Type"), L("Manquant"), L("Sortie"), "", L("Par"), ""].map((t) => el("span", { role: "columnheader" }, t))),
+      ...[["", ""], ["", ""], ["title", L("Titre")], ["kind", L("Type")], ["count", L("Manquant")], ["date", L("Sortie")], ["", ""], ["by", L("Par")], ["", ""]].map(acMTh)),
     ...rows,
     el("div", { class: "ac-mf" }, el("span", { class: "muted" }, L`${fmtN(from)}–${fmtN(from + d.items.length - 1)} sur ${fmtN(d.groups)}`),
       pages > 1 ? el("span", { class: "ac-pg" },

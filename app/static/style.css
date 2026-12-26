@@ -2057,7 +2057,8 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-vsw svg { width:17px; height:17px; }
 .ac-sort select { height:38px; border-radius:10px; }
 .ac-qsort select { height:38px; border-radius:10px; }
-@media (min-width:1000px) { .ac-qsort.ac-tbl { display:none; } }
+@media (min-width:1000px) { .ac-qsort.ac-tbl, .ac-msort { display:none; } }
+.ac-mh [aria-sort] { white-space:nowrap; }
 .ac-qh [aria-sort] { white-space:nowrap; }
 .ac-sum { display:flex; gap:6px 18px; flex-wrap:wrap; } .ac-sum b { color:var(--text); font-variant-numeric:tabular-nums; }
 .ac-badge { font-size:11.5px; font-weight:700; line-height:1.35; padding:0 6px; border-radius:5px; border:1px solid; white-space:nowrap; flex:none; }

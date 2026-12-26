@@ -308,6 +308,13 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.click('#ac-tabs [data-v="missing"]');
     await page.waitForSelector("#ac-body .ac-mtab, #ac-body .ac-empty");
     await audit(page, `${tag}, Activité, Manquants`);
+    if (dev === "ordinateur" && await page.locator("#ac-body .ac-mh button").count()) {  // tri sur les titres de colonne
+      await page.locator("#ac-body .ac-mh button").first().click();
+      await page.waitForSelector('#ac-body .ac-mh [aria-sort="ascending"]');
+      await page.locator("#ac-body .ac-mh button").nth(2).click();  // Manquant : le plus d'abord
+      await page.waitForSelector('#ac-body .ac-mh [aria-sort="descending"]');
+      await page.evaluate(() => localStorage.removeItem("postero.acmsort"));
+    }
     // Recherche manuelle d'une ligne des Manquants : la fenêtre « Sorties » (sans rien télécharger)
     const pick = page.locator('#ac-body .ac-m-x button[aria-label^="Recherche manuelle"], #ac-body .ac-m-x button[aria-label^="Manual search"]');
     if (!(await pick.count())) problems.push(`${tag} : pas de bouton de recherche manuelle dans les Manquants`);

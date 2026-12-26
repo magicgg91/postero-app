@@ -458,7 +458,8 @@ def missing(kind: str = "all", when: str = "aired", sort: str = "recent", page: 
             fresh: bool = False, cfg: dict | None = None) -> dict:
     """Suivis sans fichier, toutes instances réunies : un film par ligne, les épisodes d'une série réunis sur la
     ligne de la série (episodes). kind : all, movie, series ; when : aired (déjà sortis) ou upcoming (pas encore
-    sortis, surtout des films que Radarr compte aussi) ; sort : recent, old, title ; per 0 : tout.
+    sortis, surtout des films que Radarr compte aussi) ; sort : recent, old (date), title, kind, count, by et
+    leur forme _desc (ordre inverse) ; per 0 : tout.
     counts : films, épisodes, séries et à venir, pour les filtres."""
     cfg = _cfg(cfg)
     degraded: list = []
@@ -498,10 +499,17 @@ def missing(kind: str = "all", when: str = "aired", sort: str = "recent", page: 
     for g in items:
         g["episodes"].sort(key=lambda e: (e["season"] or 0, e["episode"] or 0), reverse=True)
         g["seasons"] = sorted({e["season"] for e in g["episodes"] if e["season"] is not None})
-    if sort == "title":
-        items.sort(key=lambda g: g["title"].lower())
-    else:
+    if sort in ("recent", "old"):
         items.sort(key=lambda g: g.get("date") or "", reverse=(sort == "recent") != (when == "upcoming"))
+    else:
+        # Tri sur les titres de colonne (demande du 26 décembre 2026) : titre, type, nombre manquant, Par ; à égalité, le
+        # plus récent d'abord, puis le titre.
+        col, desc = sort.removesuffix("_desc"), sort.endswith("_desc")
+        items.sort(key=lambda g: g["title"].lower())
+        items.sort(key=lambda g: g.get("date") or "", reverse=True)
+        key = {"title": lambda g: g["title"].lower(), "kind": lambda g: g["media"], "count": lambda g: g["count"],
+               "by": lambda g: (g.get("by") or "").lower()}.get(col, lambda g: g["title"].lower())
+        items.sort(key=key, reverse=desc)
     n = len(items)
     page = max(1, int(page))
     if per:

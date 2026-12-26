@@ -155,6 +155,13 @@ def test_calendrier_manquants_recherche(stack):
     films = client.get("/api/activity/missing?kind=movie&sort=title").json()
     assert [i["title"] for i in films["items"]] == ["Dune : Deuxième partie", "The Brutalist"] and films["groups"] == 2
     assert client.get("/api/activity/missing?kind=series&per=1&page=2").json()["items"][0]["media"] == "series"
+    # Tri sur les titres de colonne : titre inversé, type, nombre manquant (le plus d'abord), Par
+    t = lambda q: [i["title"] for i in client.get(f"/api/activity/missing?sort={q}").json()["items"]]  # noqa: E731
+    assert t("title_desc") == sorted(t("title"), key=str.lower, reverse=True)
+    assert [x in ("Severance", "Andor") for x in t("kind")] == [False, False, True, True]
+    assert t("count_desc")[0] == "Severance" and t("count")[-1] == "Severance"
+    assert set(t("by")[:2]) == {"The Brutalist", "Dune : Deuxième partie"}  # Radarr avant Sonarr
+    assert client.get("/api/activity/missing?sort=x").status_code == 422
     assert client.get("/api/activity/missing?kind=x").status_code == 422
     img = client.get("/api/activity/poster/radarr/3")
     assert img.status_code == 200 and img.content == b"\xff\xd8poster3" and img.headers["content-type"] == "image/jpeg"
