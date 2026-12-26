@@ -17,7 +17,7 @@ from PIL import UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 
-from . import activity, auth, changelog, config, db, deps, i18n, mcp, stats
+from . import activity, auth, changelog, config, db, deps, failures, i18n, journal, mcp, stats
 from .catalog import AUTO
 from .deps import STATIC, BgJob, _has_data, client_ip, log, page_html
 from .errors import UserError
@@ -234,10 +234,21 @@ async def unreadable_image(_, exc: UnidentifiedImageError):
 
 
 @app.exception_handler(httpx.HTTPStatusError)
-async def http_status_error(_, exc: httpx.HTTPStatusError):
-    host = exc.request.url.host
-    return JSONResponse({"detail": tr("{host} a répondu {code}", host=host, code=exc.response.status_code)},
-                        status_code=502)
+async def http_status_error(request: Request, exc: httpx.HTTPStatusError):
+    """Le service par son nom, son code et son message ; une action refusée (pas une simple lecture) va aussi au
+    Journal, avec ce que l'action visait quand elle le dit (exc.what : le titre demandé…)."""
+    code = exc.response.status_code
+    try:
+        cfg = config.load()
+        name, msg = failures.service_name(str(exc.request.url), cfg), failures.message(exc.response, cfg)
+    except Exception:  # noqa: BLE001 - réglages illisibles : l'adresse seule
+        name, msg = exc.request.url.host, ""
+    if request.method != "GET":
+        journal.safe("activity", "failed", {"service": name, "code": code, "message": msg,
+                                            "what": str(getattr(exc, "what", "") or "")[:200], "route": request.url.path})
+    detail = tr("{host} a répondu {code} : {message}", host=name, code=code, message=msg) if msg \
+        else tr("{host} a répondu {code}", host=name, code=code)
+    return JSONResponse({"detail": detail}, status_code=502)
 
 
 @app.exception_handler(httpx.HTTPError)

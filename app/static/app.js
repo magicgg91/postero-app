@@ -354,8 +354,8 @@ const KINDS = { Movie: L("Films"), Series: L("Séries"), Season: L("Saisons"), B
 // Tout / Films / Séries en icônes (retour du 24 décembre 2026) : l'icône seule sur téléphone, avec le mot sur ordinateur ;
 // le mot reste le nom du bouton (aria-label, avec le nombre affiché à côté s'il y en a un).
 const KIND_IC = { all: "M12 3 21 8l-9 5-9-5 9-5zM3 13l9 5 9-5M3 17.5l9 5 9-5", movie: "M4 4h16v16H4zM8 4v16M16 4v16M4 8.5h4M4 15.5h4M16 8.5h4M16 15.5h4",
-  series: "M3 7h18v13H3zM8 2.5l4 4 4-4", box: "M4 9h16v11H4zM6 6h12M8 3h8" };
-const KIND_OF = { "": "all", all: "all", Movie: "movie", movie: "movie", Series: "series", series: "series", tv: "series", Season: "series", BoxSet: "box" };
+  series: "M3 7h18v13H3zM8 2.5l4 4 4-4", box: "M4 9h16v11H4zM6 6h12M8 3h8", mixed: "M3 9h11v11H3zM8 4h13v11h-3" };
+const KIND_OF = { "": "all", all: "all", Movie: "movie", movie: "movie", Series: "series", series: "series", tv: "series", Season: "series", BoxSet: "box", mixed: "mixed" };
 /** Contenu d'un bouton de type : icône, mot (caché sur téléphone), nombre ; pose le nom du bouton. @param {HTMLElement} b */
 function kindFace(b, v, label, n = "") {
   const d = KIND_IC[KIND_OF[v]];
@@ -388,7 +388,7 @@ const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", 
 // Accueil personnalisable (plus bas) : déclaré ici, setTab le lit dès le chargement.
 // Activité (reprise d'arr-mcp) : déclarée tôt, loadConn et setTab la lisent (voir la fin du fichier).
 const AC = { sub: "file", svc: /** @type {any} */ (null), cal: { view: "week", at: new Date(), day: "", hide: false }, timer: 0, q: /** @type {any} */ (null),
-  kind: "all", qst: /** @type {Set<string>} */ (new Set()), rby: "", rst: "", req: /** @type {any[]} */ ([]),
+  kind: "all", qst: /** @type {Set<string>} */ (new Set()), rby: /** @type {Set<string>} */ (new Set()), rst: /** @type {Set<string>} */ (new Set()), fxOpen: "", req: /** @type {any[]} */ ([]),
   rview: (() => { try { return localStorage.getItem("postero.acrview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
   mview: (() => { try { return localStorage.getItem("postero.acmview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
   rsort: (() => { try { const v = JSON.parse(localStorage.getItem("postero.acrsort") || "null"); if (v && v.k) return { k: String(v.k), desc: !!v.desc }; } catch (_) { /* rien */ } return { k: "date", desc: true }; })(), qview: (() => { try { return localStorage.getItem("postero.acview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
@@ -2888,6 +2888,9 @@ function jgText(e) {
       ask: () => ({ title: L`**${d.title || "TMDB " + d.tmdb}** demandé`, sub: ["Seerr", d.seasons === "all" ? L("toutes les saisons")
         : Array.isArray(d.seasons) ? seasonsText(d.seasons) : ""].filter(Boolean).join(" · "),
       more: d.tmdb ? () => el("button", { type: "button", class: "jg-link", onclick: () => guard(openTitle)({ kind: d.kind === "tv" ? "series" : "movie", tmdb: d.tmdb }) }, L("Voir la fiche")) : undefined }),
+      // action refusée par un service (retour du 26 décembre 2026) : ce qu'elle visait, le service, son code et son message
+      failed: () => ({ title: d.what ? L`Refusé : **${d.what}**` : L`Action refusée par ${d.service}`,
+        sub: [`${d.service} ${d.code}`, d.message].filter(Boolean).join(" · ") }),
       grab: () => ({ title: L("Sortie envoyée au téléchargement"), sub: [jgSvc(d.instance), d.release].filter(Boolean).join(" · ") }),
       monitor: () => ({ title: d.on ? L("Suivi activé") : L("Suivi désactivé"), sub: jgSvc(d.instance) }),
       import: () => ({ title: L`**${d.title}** importé à la main`, sub: [d.by, nt(d.files || 0, "{n} fichier", "{n} fichiers")].filter(Boolean).join(" · ") }),
@@ -6891,6 +6894,16 @@ const AC_STATE_IC = { downloading: "M12 4v12M6 10l6 6 6-6M5 20h14", queued: "M12
 const AC_EVENT = { grabbed: ["Récupéré", "muted"], imported: ["Importé", "ok"], failed: ["Échec", "err"], deleted: ["Supprimé", "muted"],
   renamed: ["Renommé", "muted"], ignored: ["Ignoré", "muted"] };
 const acDlg = /** @type {HTMLDialogElement} */ ($("#ac-dlg"));
+// iPhone : le clavier d'une fenêtre fait défiler la page derrière, qui restait décalée à la fermeture (retour du
+// 26 décembre 2026 : « le bouton + fait sauter la page »). Chaque fenêtre remet la page où elle était.
+{
+  const open = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () {
+    const y = scrollY;
+    open.call(this);
+    this.addEventListener("close", () => { if (Math.abs(scrollY - y) > 1) scrollTo(0, y); }, { once: true });
+  };
+}
 const acSvcs = () => AC.svc || { arr: [], seerr: false, prowlarr: false, clients: [] };
 
 async function loadAcServices() {
@@ -6957,6 +6970,7 @@ function acConfirm(title, sub, label, extra = null) {
 
 function setAcSub(sub) {
   AC.sub = sub;
+  AC.fxOpen = "";
   document.querySelectorAll("#ac-tabs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === sub)));
   $("#hd-nav").replaceChildren(); $("#hd-sub").textContent = "";
   $("#hd-title").textContent = sub === "missing" ? L("Manquants") : $(`#ac-tabs button[data-v="${CSS.escape(sub)}"]`)?.textContent || "";
@@ -7001,6 +7015,7 @@ const acBadge = (media) => el("span", { class: "ac-badge " + (media === "series"
 // sur téléphone, Filtres monte aussi sur cette ligne).
 function acBar(filters, view = null, kind = null) {
   AC.bar = [filters, view, kind];
+  $("#ac-body").inert = false;
   $("#ac-view").replaceChildren(...(view ? [view] : []));
   $("#ac-kind").replaceChildren(...(kind ? [kind] : []));
   $("#ac-fslot").replaceChildren();
@@ -7008,19 +7023,61 @@ function acBar(filters, view = null, kind = null) {
   if (!phone.matches) { $("#ac-filt").replaceChildren(...f); if (flDlg.open && !flBack) flDlg.close(); return; }
   const keep = f.filter((x) => x.classList?.contains("seg")), rest = f.filter((x) => !keep.includes(x) && !x.classList?.contains("ac-sep"));
   // Maquette B2 du 26 décembre 2026 : une ligne d'outils pareille partout, les segments à gauche, les actions puis Filtres à
-  // droite ; l'affichage des Demandes (Tableau ou Tuiles) passe dans la feuille.
-  if (view?.classList.contains("ac-rvsw")) { $("#ac-view").replaceChildren(); rest.push(view); }
-  if (view?.classList.contains("ac-kvsw")) { $("#ac-view").replaceChildren(); keep.push(view); }  // Manquants : à côté du type
-  const n = rest.filter((x) => x.getAttribute?.("aria-pressed") === "true" && !x.classList.contains("fl-mode")).length;
-  const fb = rest.length ? el("button", { type: "button", class: "ac-fb fl-btn", "aria-haspopup": "dialog",
-    "aria-label": L("Filtres") + (n ? " · " + nt(n, "{n} filtre", "{n} filtres") : ""), onclick: () => flOpen(rest) },
-  svgPath(IC.filt), el("span", { class: "lbl" }, L("Filtres")), n ? el("span", { class: "fl-n" }, String(n)) : "") : "";
+  // droite. L'affichage (Tableau ou Tuiles) y reste aussi, à droite (retour du 26 décembre 2026 : pas dans la feuille
+  // Filtres s'il y a la place) ; s'il n'y en a pas, il passe dans la feuille.
+  const side = view?.classList.contains("ac-rvsw") || view?.classList.contains("ac-kvsw") ? view : null;
+  if (side) $("#ac-view").replaceChildren();
+  const n = rest.reduce((a, x) => a + (x.classList?.contains("ac-fx") ? x.querySelectorAll('.fx-opt[aria-pressed="true"]').length
+    : x.getAttribute?.("aria-pressed") === "true" && !x.classList.contains("fl-mode") ? 1 : 0), 0);
+  const sheet = [...rest];
+  const fb = el("button", { type: "button", class: "ac-fb fl-btn", "aria-haspopup": "dialog",
+    "aria-label": L("Filtres") + (n ? " · " + nt(n, "{n} filtre", "{n} filtres") : ""), onclick: () => flOpen(sheet) },
+  svgPath(IC.filt), el("span", { class: "lbl" }, L("Filtres")), n ? el("span", { class: "fl-n" }, String(n)) : "");
   $("#ac-kind").replaceChildren(...(kind ? [kind] : []), ...keep);
   $("#ac-filt").replaceChildren();
-  $("#ac-fslot").replaceChildren(...(fb ? [fb] : []));
-  if (flDlg.open && !flBack) $("#fl-body").replaceChildren(...rest);
+  $("#ac-fslot").replaceChildren(...(side ? [side] : []), ...(rest.length ? [fb] : []));
+  if (side && acToolTight(side)) { sheet.push(side); $("#ac-fslot").replaceChildren(fb); }
+  if (flDlg.open && !flBack) $("#fl-body").replaceChildren(...sheet);
 }
-phone.addEventListener("change", () => { if (AC.bar) acBar(...AC.bar); acActFit(); acNavPlace(); });
+/** Vrai si l'affichage, posé à droite de la ligne d'outils, n'y tient pas à côté des segments. @param {Element} side */
+function acToolTight(side) {
+  const k = $("#ac-kind").getBoundingClientRect(), r = side.getBoundingClientRect(), slot = $("#ac-fslot").getBoundingClientRect();
+  const squeezed = [$("#ac-kind"), ...$("#ac-kind").querySelectorAll(".seg")].some((x) => x.scrollWidth > x.clientWidth + 1);  // segments tassés
+  return r.width > 0 && (squeezed || r.left < k.right + 6 || r.top > k.bottom - 4 || slot.right > document.documentElement.clientWidth);
+}
+phone.addEventListener("change", () => { if (AC.bar) acBar(...AC.bar); acActFit(); acNavPlace(); hdSync(); });
+// Téléphone (retour du 26 décembre 2026 : « titre et commentaire dans la barre du haut comme pour l'Activité ; pareil
+// pour la Médiathèque et toutes les pages sauf l'Accueil ») : le titre de la page et son résumé passent dans le bandeau,
+// à la place du logo ; l'en-tête de la page est caché. L'Activité et les Manquants le font déjà (acHead).
+function hdSync() {
+  const tab = document.body.dataset.tab || "", on = phone.matches && tab !== "home";
+  document.body.classList.toggle("hd-on", on);
+  document.querySelectorAll(".hd-moved").forEach((x) => x.classList.remove("hd-moved"));
+  if (!on || tab === "activity" || tab === "missing") return;
+  const sec = $("#tab-" + tab);
+  const h = sec && [...sec.querySelectorAll("h2")].find((x) => !x.closest("dialog, .cl-hero, .set-card, .sm-h, .fgroup") && !x.classList.contains("sm-h"));
+  const n = h?.querySelector(".n");
+  const title = h ? [...h.childNodes].filter((x) => x !== n).map((x) => x.textContent).join("").trim()
+    : document.querySelector(`#nav [data-tab="${tab}"] .lbl`)?.textContent || "";
+  const next = h?.nextElementSibling;
+  const sub = h?.dataset.sub || n?.textContent || (next && !next.matches("button, label, input, select, div, nav") ? next.textContent : "") || "";
+  $("#hd-title").textContent = title;
+  $("#hd-sub").textContent = sub.trim();
+  if (!h) return;
+  const wrap = h.parentElement;
+  const only = wrap && [...wrap.children].every((x) => x === h || x === next && !x.matches("button, label, input, select, div, nav"));
+  (only && wrap !== sec ? wrap : h).classList.add("hd-moved");
+  if (tab === "items") { $("#hd-sub").textContent = $("#scan-ago").textContent; $("#scan-ago").classList.add("hd-moved"); }  // le titre change de place selon la largeur
+  if (!only && next && sub && !n && next.textContent === sub) next.classList.add("hd-moved");
+}
+// Le titre suit l'écran : changement de page, résumé rempli plus tard (chargement), retour à la liste des collections…
+{
+  let hdT = 0;
+  const later = () => { if (!hdT) hdT = requestAnimationFrame(() => { hdT = 0; hdSync(); }); };
+  new MutationObserver(later).observe(document.body, { attributes: true, attributeFilter: ["data-tab"] });
+  new MutationObserver((recs) => { if (phone.matches && recs.some((r) => !r.target.closest?.("#hd-page"))) later(); })
+    .observe($("#contenu"), { childList: true, subtree: true, characterData: true });
+}
 /** Bandeau du téléphone (maquette B2) : titre de la page, résumé court, flèches du Calendrier. */
 function acHead(short) {
   $("#hd-title").textContent = $("#ac-title").textContent;
@@ -7041,23 +7098,51 @@ function acActFit() {
   if (!phone.matches || bs.length < 3) return;
   const more = bs.slice(1);
   more.forEach((b) => b.classList.add("ac-ov"));
+  // Le menu sous le bouton, comme le « ⋯ » d'un téléchargement : pas de fenêtre, la barre du bas reste (retour du
+  // 26 décembre 2026 : elle disparaissait).
   box.append(icAct(L("Plus d'actions"), "M5 12h.01M12 12h.01M19 12h.01", (e) => {
-    // Une fenêtre sous le bouton : le reste de la page passe derrière ; Échap ou un toucher à côté la ferme.
-    const btn = /** @type {HTMLElement} */ (e.currentTarget), r = btn.getBoundingClientRect();
-    const d = /** @type {HTMLDialogElement} */ (el("dialog", { class: "md-menu ac-menu", "aria-label": L("Plus d'actions"),
-      style: `top:${Math.round(r.bottom + 6)}px;right:${Math.round(innerWidth - r.right)}px` }, ...more.map((b) => el("button", { type: "button",
-      onclick: () => { d.close(); /** @type {HTMLElement} */ (b).click(); } }, b.querySelector("svg")?.cloneNode(true) || "", b.querySelector(".ic-l")?.textContent || b.textContent))));
-    d.addEventListener("click", (ev) => { if (ev.target === d) d.close(); });
-    d.addEventListener("close", () => { d.remove(); btn.setAttribute("aria-expanded", "false"); if (btn.isConnected) btn.focus(); });
-    document.body.append(d);
-    btn.setAttribute("aria-expanded", "true");
-    d.showModal();
+    popMenu(/** @type {HTMLElement} */ (e.currentTarget), more.map((b) => ({ label: b.querySelector(".ic-l")?.textContent || b.textContent || "",
+      icon: b.querySelector("svg path")?.getAttribute("d") || "", fn: () => /** @type {HTMLElement} */ (b).click() })));
   }, { cls: "small ac-ovb", attrs: { "aria-haspopup": "menu", "aria-expanded": "false" } }));
 }
 new MutationObserver((recs) => {
   if (recs.every((r) => [...r.addedNodes, ...r.removedNodes].every((x) => x instanceof Element && x.matches(".ac-ovb")))) return;
   acActFit();
 }).observe($("#ac-act"), { childList: true });
+/** Liste à cocher de l'Activité (Demandes : Par, État) : un bouton qui ouvre la liste dessous ; dans la feuille Filtres
+ *  du téléphone, une rangée qui se déplie. Rester ouverte après un choix : la liste est refaite, le focus revient au choix.
+ *  @param {string} key @param {string} label @param {[string, string, number][]} opts @param {Set<string>} set @param {(v: string) => void} toggle */
+function acFx(key, label, opts, set, toggle) {
+  const open = AC.fxOpen === key, id = "acfx-" + key;
+  const summary = opts.filter(([v]) => set.has(v)).map(([, t]) => t).join(", ");
+  const pop = el("div", { class: "fx-pop", id, role: "group", "aria-label": label, hidden: !open },
+    el("div", { class: "fx-list" }, ...opts.map(([v, t, n]) => el("button", { type: "button", class: "fx-opt", "data-v": v, "aria-pressed": String(set.has(v)),
+      onclick: () => { AC.fxOpen = key; toggle(v); requestAnimationFrame(() => /** @type {HTMLElement | null} */ (document.querySelector(`#${id} .fx-opt[data-v="${CSS.escape(v)}"]`))?.focus()); } },
+      el("span", { class: "box", "aria-hidden": "true" }), el("span", { class: "lbl" }, t), el("span", { class: "n" }, fmtN(n))))));
+  const btn = el("button", { type: "button", class: "fx-btn" + (summary ? " on" : ""), "aria-expanded": String(open), "aria-controls": id,
+    onclick: () => { const o = AC.fxOpen !== key; document.querySelectorAll(".ac-fx").forEach((x) => acFxShow(x, false)); acFxShow(box, o); } },
+  el("span", { class: "fx-l" }, label), summary ? " " : "", summary ? el("span", { class: "fx-v" }, summary) : "", chev());
+  const box = el("div", { class: "fx ac-fx", "data-k": key }, btn, pop);
+  if (open) queueMicrotask(() => acFxShow(box, true));
+  return box;
+}
+function acFxShow(box, on) {
+  const pop = box.querySelector(".fx-pop"), btn = box.querySelector(".fx-btn");
+  pop.hidden = !on; btn.setAttribute("aria-expanded", String(on));
+  if (on) AC.fxOpen = box.dataset.k; else if (AC.fxOpen === box.dataset.k) AC.fxOpen = "";
+  // Ordinateur : la liste couvre le tableau, qui ne réagit plus tant qu'elle est ouverte ; un clic dessus la referme.
+  if (box.closest("#ac-filt")) $("#ac-body").inert = on;
+}
+// Un clic ailleurs ou Échap referme la liste (pas dans la feuille du téléphone, où elle reste dépliée)
+document.addEventListener("pointerdown", (e) => {
+  const t = /** @type {HTMLElement} */ (e.target);
+  document.querySelectorAll("#ac-filt .ac-fx").forEach((x) => { if (!x.contains(t)) acFxShow(/** @type {HTMLElement} */ (x), false); });
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const x = /** @type {HTMLElement | null} */ (document.querySelector("#ac-filt .ac-fx:has(.fx-pop:not([hidden]))"));
+  if (x) { acFxShow(x, false); /** @type {HTMLElement} */ (x.querySelector(".fx-btn")).focus(); }
+});
 const acToggle = (label, on, onclick, cls = "") => el("button", { type: "button", class: "ac-fb " + cls, "aria-pressed": String(!!on), onclick }, label);
 
 // --- File -------------------------------------------------------------------------------------------------------
@@ -7125,12 +7210,14 @@ const acSortSel = (cards) => el("label", { class: "ac-qsort" + (cards ? "" : " a
     ...AC_QSORT.flatMap(([k, t, , d]) => [d, !d].map((desc) => el("option", { value: `${k}:${desc ? 1 : 0}`, selected: AC.qsort.k === k && AC.qsort.desc === desc },
       `${L(t)} ${desc ? "↓" : "↑"}`)))));
 const AC_VIEWS = [["table", "Tableau", "M4 6h16M4 12h16M4 18h16"], ["cards", "Cartes", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"]];
+const acNarrow = matchMedia("(max-width: 999px)");
+acNarrow.addEventListener("change", () => { if (AC.q && AC.sub === "file") acDrawQueue(); });
 function acDrawQueue() {
   const q = AC.q;
   if (!q) return;
   const kinds = { all: q.items.length, movie: q.items.filter((i) => i.media === "movie").length, series: q.items.filter((i) => i.media === "series").length };
   const ofKind = q.items.filter((i) => AC.kind === "all" || i.media === AC.kind);
-  const cards = AC.qview === "cards";
+  const cards = AC.qview === "cards" || acNarrow.matches;  // téléphone et tablette : toujours les cartes (maquette A du 26 décembre 2026)
   const view = el("div", { class: "seg ac-vsw", role: "group", "aria-label": L("Affichage") }, ...AC_VIEWS.map(([k, t, d]) =>
     el("button", { type: "button", "aria-pressed": String(AC.qview === k), "aria-label": L(t), title: L(t), onclick: () => {
       AC.qview = k; try { localStorage.setItem("postero.acview", k); } catch (_) { /* rien */ } acDrawQueue(); } }, svgIcon(d))));
@@ -7210,6 +7297,7 @@ function acActions(btn, it) {
 }
 function closePopMenu(focus = false) {
   if (!popM) return;
+  $("#contenu").inert = false;
   popM.btn.setAttribute("aria-expanded", "false");
   popM.el.remove();
   if (focus) popM.btn.focus();
@@ -7235,6 +7323,8 @@ function popMenu(btn, items) {
   const host = btn.closest("dialog"), sy = host ? 0 : scrollY;
   (host || document.body).append(m);
   if (host) m.style.position = "fixed";
+  // La page sous le menu ne réagit plus, la barre du bas et le bandeau restent : un toucher à côté referme le menu.
+  else $("#contenu").inert = true;
   const r = btn.getBoundingClientRect(), h = m.offsetHeight;
   const bar = $("#tabbar").getBoundingClientRect(), bottom = bar.height ? bar.top : innerHeight;
   const up = r.bottom + 6 + h > bottom && r.top - 6 - h > 0;  // pas la place dessous (barre du bas comprise) : au-dessus
@@ -7621,25 +7711,24 @@ function acDrawRequests() {
     await loadRequests();
   }) }, label);
   const ofKind = all.filter((r) => AC.kind === "all" || reqMedia(r) === AC.kind);
-  const byOk = (r) => !AC.rby || (r.by || "") === AC.rby, stOk = (r) => !AC.rst || r.status === AC.rst;
+  const byOk = (r) => !AC.rby.size || AC.rby.has(r.by || ""), stOk = (r) => !AC.rst.size || AC.rst.has(r.status);
   const kinds = { all: all.length, movie: all.filter((r) => reqMedia(r) === "movie").length, series: all.filter((r) => reqMedia(r) === "series").length };
   const people = [...new Set(all.map((r) => r.by).filter(Boolean))].sort((a, b) => a.localeCompare(b, LOCALE));
   const n = (x) => el("span", { class: "ac-n" }, fmtN(x));
-  const byBtns = people.length > 1 || AC.rby ? people.map((p) => acToggle(el("span", {}, p, " ", n(ofKind.filter((r) => r.by === p && stOk(r)).length)), AC.rby === p,
-    () => { AC.rby = AC.rby === p ? "" : p; acDrawRequests(); })) : [];
-  const stBtns = Object.keys(REQ_STATUS).map((k) => {
-    const c = ofKind.filter((r) => r.status === k && byOk(r)).length;
-    return c || AC.rst === k ? acToggle(el("span", {}, L(REQ_STATUS[k][0]).replace(/^./, (x) => x.toUpperCase()), " ", n(c)), AC.rst === k,
-      () => { AC.rst = AC.rst === k ? "" : k; acDrawRequests(); }, REQ_STATUS[k][1] === "err" ? "bad" : "") : "";
-  });
-  const on = AC.kind !== "all" || AC.rby || AC.rst;
+  // Par et État : des listes à cocher (maquette du 26 décembre 2026, choix de Guillaume), plusieurs choix à la fois
+  const cap = (t) => L(t).replace(/^./, (x) => x.toUpperCase());
+  const flip = (set) => (v) => { if (set.has(v)) set.delete(v); else set.add(v); acDrawRequests(); };
+  const byFx = people.length > 1 || AC.rby.size ? acFx("rby", L("Par"), people.map((p) => /** @type {[string, string, number]} */ ([p, p, ofKind.filter((r) => r.by === p && stOk(r)).length])), AC.rby, flip(AC.rby)) : "";
+  const stOpts = Object.keys(REQ_STATUS).map((k) => /** @type {[string, string, number]} */ ([k, cap(REQ_STATUS[k][0]), ofKind.filter((r) => r.status === k && byOk(r)).length]))
+    .filter(([k, , c]) => c || AC.rst.has(k));
+  const stFx = acFx("rst", L("État"), stOpts, AC.rst, flip(AC.rst));
+  const on = AC.kind !== "all" || AC.rby.size || AC.rst.size;
   const tiles = AC.rview === "cards";
   const view = el("div", { class: "seg ac-vsw ac-rvsw", role: "group", "aria-label": L("Affichage") }, ...AC_VIEWS.map(([k, t, d]) =>
     el("button", { type: "button", "aria-pressed": String(AC.rview === k), "aria-label": L(t), title: L(t), onclick: () => {
       AC.rview = k; try { localStorage.setItem("postero.acrview", k); } catch (_) { /* rien */ } acDrawRequests(); } }, svgIcon(d))));
-  acBar([acKindSeg(kinds, acDrawRequests), byBtns.length ? el("span", { class: "ac-sep", "aria-hidden": "true" }) : "", ...byBtns,
-    el("span", { class: "ac-sep", "aria-hidden": "true" }), ...stBtns,
-    on ? el("button", { type: "button", class: "fx-reset", onclick: () => { AC.kind = "all"; AC.rby = ""; AC.rst = ""; acDrawRequests(); } }, L("Tout effacer")) : ""],
+  acBar([acKindSeg(kinds, acDrawRequests), byFx, stFx,
+    on ? el("button", { type: "button", class: "fx-reset", onclick: () => { AC.kind = "all"; AC.rby.clear(); AC.rst.clear(); acDrawRequests(); } }, L("Tout effacer")) : ""],
   all.length ? view : null);
   const items = acReqSorted(ofKind.filter((r) => byOk(r) && stOk(r)));
   const name = (r) => acName(r, r.tmdb ? { kind: reqMedia(r) === "series" ? "series" : "movie", tmdb: r.tmdb } : null);
@@ -7723,7 +7812,7 @@ function acAdd() {
   });
   q.addEventListener("keydown", (e) => { if (/** @type {KeyboardEvent} */ (e).key === "Enter") { e.preventDefault(); run(); } });
   acOpen(L("Ajouter un titre"), "", [el("div", { class: "ac-add-q" }, inst, q, el("button", { type: "button", class: "primary small", onclick: run }, L("Chercher"))), out], []);
-  /** @type {HTMLElement} */ (q).focus();
+  /** @type {HTMLElement} */ (q).focus({ preventScroll: true });
 }
 function acAddPick(iid, m, opts) {
   const root = el("select", { id: "ac-root" }, ...opts.roots.map((r) => el("option", { value: r.path }, `${r.path} · ${L`${size(r.free)} libres`}`)));
@@ -7838,7 +7927,7 @@ async function rcShow() {
   const q = /** @type {HTMLInputElement} */ (el("input", { id: "rc-q", type: "search", placeholder: L("Rechercher un titre"), "aria-label": L("Rechercher un titre"), value: RC.q,
     oninput: (e) => { RC.q = e.target.value; rcDraw(); } }));
   const top = el("div", { class: "cl-top" },
-    el("h2", {}, L("Recommandations"), " ", el("span", { class: "n" }, fmt(d.total))),
+    el("h2", { "data-sub": nt(d.total, "{n} recommandation", "{n} recommandations") }, L("Recommandations"), " ", el("span", { class: "n" }, fmt(d.total))),
     el("label", { class: "search" }, el("span", { class: "rc-ico", "aria-hidden": "true" }), q));
   body.replaceChildren(top,
     el("div", { class: "cl-bar hscroll" }, kinds, types,
@@ -7885,6 +7974,11 @@ function clRows() {
     added: (a, b) => String(b.added).localeCompare(String(a.added)) }[CL.sort];
   const rows = CL.data.items.filter(ok);
   return by ? rows.sort((a, b) => by(a, b) || a.title.localeCompare(b.title, LOCALE)) : rows;
+}
+// Type des collections : les icônes des boutons Tout / Films / Séries de l'Activité (retour du 26 décembre 2026).
+function clKindIcons(g) {
+  for (const b of g.querySelectorAll("button")) { kindFace(b, b.dataset.v, b.textContent); b.classList.add("kb"); }
+  return g;
 }
 function clDraw() {
   const rows = clRows(), all = CL.data.items.length, box = $("#cl-list");
@@ -7940,14 +8034,14 @@ async function clList() {
   const bare = el("button", { type: "button", class: "ac-fb", "aria-pressed": String(CL.bare),
     onclick: (e) => { CL.bare = !CL.bare; e.currentTarget.setAttribute("aria-pressed", String(CL.bare)); clDraw(); } }, L("Sans affiche"));
   const top = el("div", { class: "cl-top" },
-    el("h2", {}, L("Collections"), " ", el("span", { class: "n" }, fmt(CL.data.total))),
+    el("h2", { "data-sub": nt(CL.data.total, "{n} collection", "{n} collections") }, L("Collections"), " ", el("span", { class: "n" }, fmt(CL.data.total))),
     el("label", { class: "search" }, ico('<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>')(), inp));
   top.append(seg("cl-view", L("Vue"), CL.view, [["grid", L("Grille"), ico('<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"></rect></svg>')],
     ["table", L("Tableau"), ico('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>')]],
   (v) => { CL.view = v; localStorage.setItem("postero.cl-view", v); }));
   $("#cl-body").replaceChildren(top,
     el("div", { class: "cl-bar hscroll" },
-      seg("cl-kind", L("Type"), CL.kind, [["all", L("Tout")], ["Movie", L("Films")], ["Series", L("Séries")], ["mixed", L("Films et séries")]], (v) => { CL.kind = v; }),
+      clKindIcons(seg("cl-kind", L("Type"), CL.kind, [["all", L("Tout")], ["Movie", L("Films")], ["Series", L("Séries")], ["mixed", L("Films et séries")]], (v) => { CL.kind = v; })),
       bare, sort, el("span", { id: "cl-count", class: "muted" }), el("nav", { class: "pager", id: "cl-pg-top", "aria-label": L("Pages (haut)") })),
     el("div", { id: "cl-list" }),
     el("nav", { class: "pager", id: "cl-pg-bot", "aria-label": L("Pages (bas)") }));
@@ -7967,7 +8061,7 @@ async function clOne(id) {
   const ask = (m, b) => guard(async () => {
     b.disabled = true;
     await api("/api/discover/request", { json: { kind: "movie", tmdb: m.tmdb, seasons: null, title: m.title } }).finally(() => (b.disabled = false));
-    b.replaceWith(L("demandé"));
+    b.replaceWith(el("small", { class: "cl-asked" }, L("Demandé")));
     toast(L`${m.title} demandé : Seerr le transmet à Radarr`, true);
   });
   $("#cl-body").replaceChildren(
@@ -7986,12 +8080,12 @@ async function clOne(id) {
         d.editable ? el("button", { type: "button", class: "cl-x", "aria-label": L`Retirer ${it.title} de la collection`, title: L`Retirer ${it.title} de la collection`,
           onclick: remove(it) }, "×") : "")),
       ...d.missing.map((m) => {
-        const b = el("button", { type: "button", class: "link", "aria-label": L`Demander ${m.title}` }, L("Demander"));
+        const b = el("button", { type: "button", class: "small primary cl-ask", "aria-label": L`Demander ${m.title}` }, L("Demander"));
         b.addEventListener("click", ask(m, b));
         return el("div", { class: "cl-t miss" },
           el("button", { type: "button", class: "cl-open", onclick: () => guard(openTitle)({ kind: "movie", tmdb: m.tmdb }) },
             clPoster(m.poster, m.title, el("span", { class: "cl-st" }, m.released ? L("Manquant") : L("Pas encore sorti"))), el("b", {}, m.title)),
-          el("small", {}, m.year ? String(m.year) : "", d.seerr ? [m.year ? " · " : "", b] : ""));
+          el("small", {}, kindYear({ type: "Movie", year: m.year })), d.seerr ? b : "");
       })),
     !d.items.length && !d.missing.length ? el("p", { class: "muted" }, L("Aucun titre dans cette collection.")) : "");
 }

@@ -2055,7 +2055,6 @@
   "Retirer {0} de la collection": "Remove {0} from the collection",
   "Titres de la médiathèque · le changement est écrit dans {0}, gardé au Journal, annulable": "Library titles · the change is written to {0}, kept in the Log, can be undone",
   "Vide": "Empty",
-  "demandé": "requested",
   "{0} demandé : Seerr le transmet à Radarr": "{0} requested: Seerr passes it to Radarr",
   "{0} ne répond pas": "{0} is not responding",
   "{0} retiré de {1} · Annuler dans le Journal": "{0} removed from {1} · Undo in the Log",
@@ -2310,7 +2309,11 @@
   "à jour": "up to date",
   "Pages (bas)": "Pages (bottom)",
   "Pages (haut)": "Pages (top)",
-  "{0}–{1} sur {2} collection(s) · page {3} sur {4}": "{0}–{1} of {2} collection(s) · page {3} of {4}"
+  "{0}–{1} sur {2} collection(s) · page {3} sur {4}": "{0}–{1} of {2} collection(s) · page {3} of {4}",
+  "Action refusée par {0}": "Action refused by {0}",
+  "Refusé : **{0}**": "Refused: **{0}**",
+  "{n} recommandation": "{n} recommendation",
+  "{n} recommandations": "{n} recommendations"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
@@ -2485,6 +2488,7 @@
   "serveur injoignable": "server unreachable",
   "tâche interrompue : relancez-la pour finir": "task interrupted: run it again to finish",
   "{host} a répondu {code}": "{host} responded {code}",
+  "{host} a répondu {code} : {message}": "{host} responded {code}: {message}",
   "{n} affiche(s) indexée(s)": "{n} poster(s) indexed",
   "{n} sans affiche dans {server}.": "{n} with no poster in {server}.",
   "{server} a remplacé l'affiche posée par Postero :": "{server} replaced the poster applied by Postero:",

@@ -2048,6 +2048,11 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-view:empty, .ac-filt:empty { display:none; }
 .ac-filt { display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end; margin-left:auto; }
 .ac-filt .seg button { white-space:nowrap; padding:7px 10px; }
+/* Manquants (retour du 26 décembre 2026) : Tout / Films / Séries et les filtres à gauche, l'affichage à droite, comme ailleurs */
+@media (min-width: 1000px) {
+  body[data-tab="missing"] .ac-tabrow .ac-filt { order:1; margin-left:0; justify-content:flex-start; }
+  body[data-tab="missing"] .ac-tabrow .ac-view { order:2; margin-left:auto; }
+}
 .ac-tabrow .ac-tabs button { padding:7px 11px; }
 .ac-n { opacity:.6; margin-left:5px; font-weight:500; font-variant-numeric:tabular-nums; }
 .ac-fb { height:38px; padding:0 10px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--muted); font-weight:600; white-space:nowrap; }
@@ -2104,8 +2109,9 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-imp-b { color:var(--warn); }
 .ac-m .ac-st.ok, .ac-pct2 { font-weight:600; }
 
-/* File : cartes (ordinateur ; maquette B du 26 décembre 2026 : icône d'état, % en bas à droite, type sous l'affiche, barre au bord) */
-@media (min-width: 1000px) {
+/* File : cartes (ordinateur ; maquette B du 26 décembre 2026 : icône d'état, % en bas à droite, type sous l'affiche, barre au bord).
+   Téléphone et tablette : les mêmes cartes, toujours (maquette A du 26 décembre 2026, choix de Guillaume). */
+@media all {
   .ac-q.cards { grid-template-columns:repeat(auto-fill, minmax(290px, 1fr)); gap:8px; background:none; border:0; border-radius:0; overflow:visible; }
   .ac-q.cards .ac-qh { display:none; }
   .ac-q.cards .ac-qr { position:relative; overflow:hidden; grid-column:auto; grid-template-columns:40px minmax(0, 1fr) auto; grid-template-areas:"po t x" "po r r";
@@ -2206,21 +2212,21 @@ button.ac-name:hover { text-decoration:underline; }
   .ac-filt { margin-left:0; justify-content:flex-start; width:100%; }
   .ac-tabrow .ac-tabs { width:100%; }
   .ac-tabrow .ac-tabs button { flex:1; }
-  /* File : liste, quelle que soit la vue choisie sur ordinateur */
-  .ac-q, .ac-q.cards { display:block; background:var(--card); border:1px solid var(--line); border-radius:14px; overflow:hidden; }
+  /* File : les cartes de l'ordinateur (maquette A du 26 décembre 2026) ; la liste ci-dessous reste pour un tableau */
+  .ac-q:not(.cards) { display:block; background:var(--card); border:1px solid var(--line); border-radius:14px; overflow:hidden; }
   .ac-q .ac-qh { display:none; }
-  .ac-qr, .ac-q.cards .ac-qr { display:grid; grid-template-columns:24px minmax(0, 1fr) auto; grid-template-areas:"po t x" "po p x"; gap:2px 10px;
+  .ac-qr { display:grid; grid-template-columns:24px minmax(0, 1fr) auto; grid-template-areas:"po t x" "po p x"; gap:2px 10px;
     padding:9px 12px; border:0; border-radius:0; background:none; }
-  .ac-qr + .ac-qr, .ac-q.cards .ac-qr + .ac-qr { border-top:1px solid var(--line); }
-  .ac-c-po, .ac-q.cards .ac-c-po { grid-area:po; align-self:start; } .ac-c-po .ac-po, .ac-q.cards .ac-c-po .ac-po { width:24px; height:36px; }
-  .ac-c-t { grid-area:t; } .ac-c-b2, .ac-q.cards .ac-c-b2 { display:inline; } .ac-pct2, .ac-q.cards .ac-pct2 { display:inline; margin-left:auto; font-size:12.5px; white-space:nowrap; flex:none; }
-  .ac-m { display:block; font-size:12.5px; margin-top:2px; } .ac-q.cards .ac-m2 { display:none; }
-  .ac-c-rel, .ac-q.cards .ac-c-rel { grid-column:2 / -1; margin:0; font-size:12px; white-space:normal; overflow-wrap:anywhere; }
-  .ac-c-p, .ac-q.cards .ac-c-p { grid-area:p; margin-top:4px; } .ac-pct { display:none; }
-  .ac-qr:not([data-state="downloading"]) .ac-c-p { display:none; }
-  .ac-c-b, .ac-c-sz, .ac-c-rate, .ac-c-eta, .ac-c-st, .ac-q.cards .ac-c-st { display:none; }
-  .ac-c-x, .ac-q.cards .ac-c-x { grid-area:x; flex-direction:row; align-self:start; }
-  .ac-c-x > :not(.ac-more) { display:none; }
+  .ac-qr + .ac-qr { border-top:1px solid var(--line); }
+  .ac-c-po { grid-area:po; align-self:start; } .ac-c-po .ac-po { width:24px; height:36px; }
+  .ac-c-t { grid-area:t; } .ac-c-b2 { display:inline; } .ac-pct2 { display:inline; margin-left:auto; font-size:12.5px; white-space:nowrap; flex:none; }
+  .ac-m { display:block; font-size:12.5px; margin-top:2px; }
+  .ac-c-rel { grid-column:2 / -1; margin:0; font-size:12px; white-space:normal; overflow-wrap:anywhere; }
+  .ac-c-p { grid-area:p; margin-top:4px; } .ac-pct { display:none; }
+  .ac-q:not(.cards) .ac-qr:not([data-state="downloading"]) .ac-c-p { display:none; }
+  .ac-c-b, .ac-c-sz, .ac-c-rate, .ac-c-eta, .ac-c-st { display:none; }
+  .ac-c-x { grid-area:x; flex-direction:row; align-self:start; }
+  .ac-q:not(.cards) .ac-c-x > :not(.ac-more) { display:none; }
   .ac-c-x .ac-more { display:inline-grid; }
   .ac-m .ac-st { font-weight:600; }
   /* Calendrier */
@@ -2395,7 +2401,7 @@ button.ac-name:hover { text-decoration:underline; }
 .cl-st { position:absolute; left:8px; bottom:8px; padding:2px 8px; border-radius:999px; background:#000d; color:#fff; font-size:11px; font-weight:700; }
 .cl-t b { font-size:14px; overflow-wrap:anywhere; }
 .cl-t small { color:var(--muted); font-size:12.5px; }
-.cl-t small .link { font-size:inherit; padding:0; }
+.cl-t .cl-ask { align-self:flex-start; margin-top:2px; } .cl-t .cl-asked { color:var(--accent-txt); font-weight:600; }
 .cl-t.miss .cl-p img { filter:grayscale(1) opacity(.6); }
 .cl-x { position:absolute; right:8px; top:8px; z-index:1; width:30px; height:30px; padding:0; display:grid; place-items:center; border:0; border-radius:999px;
   background:#000c; color:#fff; font-size:18px; line-height:1; }
@@ -2533,7 +2539,10 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
   .home-head { margin-bottom:12px; }
   /* Activité (maquette B2 du 26 décembre 2026) : titre et résumé court dans le bandeau, puis les onglets, puis une ligne
      d'outils pareille sur chaque page (segments à gauche, actions puis Filtres à droite). */
-  :is(body[data-tab="activity"], body[data-tab="missing"]) header .brand { display:none; }
+  :is(body[data-tab="activity"], body[data-tab="missing"], body.hd-on) header .brand { display:none; }
+  body.hd-on .hd-page { display:flex; flex-direction:column; justify-content:center; flex:1; min-width:0; }
+  body.hd-on header .theme-m { margin-left:0; }
+  .hd-moved { position:absolute !important; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; margin:0; padding:0; }  /* lu, pas montré */
   :is(body[data-tab="activity"], body[data-tab="missing"]) .hd-page { display:flex; flex-direction:column; justify-content:center; flex:1; min-width:0; }
   .hd-page b { font-family:var(--title); font-weight:700; font-size:19px; line-height:1.15; letter-spacing:-.3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .hd-page span { font-size:12px; line-height:1.3; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -2551,7 +2560,8 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
   .ac-head .ac-kslot .seg { flex:0 1 auto; min-width:0; }
   .ac-head .ac-kslot .seg button { height:38px; padding:0 8px; font-size:13.5px; min-width:0; }
   .ac-head .ac-act { order:2; margin-left:auto; flex-wrap:nowrap; gap:6px; }
-  .ac-head .ac-fslot { order:3; }
+  .ac-head .ac-fslot { order:3; display:flex; align-items:center; gap:6px; flex:none; }
+  .ac-fslot .ac-vsw { flex:none; } .ac-fslot .ac-vsw button { width:38px; height:34px; min-height:0; padding:0; display:inline-grid; place-items:center; }
   .ac-fslot .fl-btn { position:relative; display:grid; place-items:center; width:40px; height:40px; padding:0; border-radius:10px; flex:none; }
   .ac-fslot .fl-btn .lbl { display:none; }
   .ac-fslot .fl-btn svg { width:18px; height:18px; }
@@ -2706,17 +2716,34 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
 .fl-body select, .fl-body .ac-sort, .fl-body .ac-qsort { flex:1 1 100%; }
 .fl-body select { width:100%; height:42px; font-size:16px; }
 .fl-body .ac-sep { display:none; }
+/* Demandes : Par et État en listes à cocher (maquette du 26 décembre 2026) ; dans la feuille du téléphone, des rangées qui
+   se déplient */
+.ac-fx { position:relative; flex:none; }
+.ac-fx .fx-btn { height:36px; padding:0 10px 0 12px; border:1px solid var(--line); background:var(--card); color:var(--text); max-width:320px; }
+.ac-fx .fx-btn:hover { border-color:var(--muted); }
+.ac-fx .fx-btn.on { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 10%, var(--card)); }
+.ac-fx .fx-btn.on .fx-l { color:var(--accent-txt); } .ac-fx .fx-btn.on .fx-l::after { content:" :"; }
+.ac-fx .fx-btn[aria-expanded="true"] svg { transform:rotate(180deg); }
+.ac-filt .ac-fx .fx-pop { position:absolute; right:0; top:calc(100% + 6px); z-index:30; min-width:220px; width:max-content; max-width:min(360px, calc(100vw - 40px));
+  max-height:min(60vh, 420px); overflow-y:auto; padding:8px; border-radius:12px; background:var(--card2); border:1px solid var(--line); box-shadow:0 14px 40px var(--shadow); }
+.ac-fx .fx-opt .lbl { white-space:nowrap; overflow-wrap:normal; }
+.fl-body .ac-fx { flex:1 1 100%; border:1px solid var(--line); border-radius:14px; background:var(--bg); }
+.fl-body .ac-fx .fx-btn { display:flex; width:100%; max-width:none; height:auto; min-height:50px; padding:0 14px; border:0; background:none; font-size:16px;
+  justify-content:flex-start; text-align:left; }
+.fl-body .ac-fx .fx-btn .fx-l { flex:none; } .fl-body .ac-fx .fx-btn .fx-v { flex:1; text-align:right; font-weight:500; }
+.fl-body .ac-fx .fx-btn:not(:has(.fx-v)) .fx-l { flex:1; }
+.fl-body .ac-fx .fx-btn.on { background:none; } .fl-body .ac-fx .fx-btn.on .fx-l::after { content:""; }
+.fl-body .ac-fx .fx-btn svg { width:18px; height:18px; }
+.fl-body .ac-fx .fx-pop { padding:0 6px 8px; } .fl-body .ac-fx .fx-opt { min-height:44px; font-size:15.5px; }
+/* Demandes : lignes plus basses, plus de titres à l'écran (même maquette) */
+.ac-rqr { min-height:44px; padding-top:2px; padding-bottom:2px; }
+@media (min-width: 1000px) { .ac-rqr .ac-po { width:24px; height:36px; } }
 .fl-n { display:inline-grid; place-items:center; min-width:18px; height:18px; padding:0 5px; margin-left:2px; border-radius:9px; background:var(--accent); color:var(--accent-ink, #fff); font-size:11.5px; font-weight:700; }
 @media (max-width:600px) {
   .ac-filt .fl-btn, #jg-fb { display:inline-flex; align-items:center; gap:6px; height:34px; padding:0 12px; margin-left:auto; flex:none; }
   .fl-btn svg { width:16px; height:16px; }
   .ac-act > .ac-ov { display:none; }
   .ac-act > .ac-ovb { display:grid; }
-  dialog.ac-menu { position:fixed; left:auto; bottom:auto; margin:0; min-width:220px; color:var(--text); }
-  dialog.ac-menu[open] { display:grid; }
-  dialog.ac-menu::backdrop { background:transparent; }
-  .ac-menu button { display:flex; align-items:center; gap:10px; height:44px; font-size:15px; }
-  .ac-menu svg { width:18px; height:18px; color:var(--muted); }
   #tab-history .jg-bar { display:none; }
   #tab-history .jg-head { display:flex; align-items:center; gap:8px; }
 }
@@ -2894,7 +2921,6 @@ button.mf-ep-n { padding:0; min-height:0; height:auto; border:0; background:none
   grid-template-columns:48px minmax(180px, 1fr) max-content max-content max-content max-content max-content max-content; } /* 48 : l'affiche (34) et le retrait de la ligne */
 .ac-rqh, .ac-rqr { display:grid; grid-column:1 / -1; grid-template-columns:subgrid; column-gap:16px; align-items:center; padding:0 14px; }
 .ac-rqh { min-height:38px; color:var(--muted); font-size:12.5px; border-bottom:1px solid var(--line); white-space:nowrap; }
-.ac-rqr { min-height:58px; padding-top:4px; padding-bottom:4px; }
 .ac-rqr + .ac-rqr { border-top:1px solid var(--line); }
 .ac-rq-t { min-width:0; display:flex; flex-direction:column; gap:2px; } .ac-rq-t .ac-name { text-align:left; overflow-wrap:anywhere; }
 .ac-rq-m { display:none; font-size:12.5px; }

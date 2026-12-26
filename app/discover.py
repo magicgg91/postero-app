@@ -143,7 +143,11 @@ def request(kind: str, tmdb: int, seasons: list[int] | None = None, title: str =
     """« Demander » : Seerr transmet à Radarr ou Sonarr, qui cherchent et téléchargent selon leurs profils."""
     if kind not in ("movie", "tv"):
         raise UserError(tr("Type inconnu"))
-    r = _seerr(_cfg(cfg)).request(kind, int(tmdb), seasons)
+    try:
+        r = _seerr(_cfg(cfg)).request(kind, int(tmdb), seasons)
+    except httpx.HTTPStatusError as e:
+        e.what = title[:200]  # pour le Journal : le titre refusé
+        raise
     journal.log("activity", "ask", {"title": title[:200], "kind": kind, "tmdb": int(tmdb),
                                     "seasons": (seasons or "all") if kind == "tv" else None})
     return {"ok": True, "status": int(r.get("status") or 0)}

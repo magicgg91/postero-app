@@ -289,9 +289,11 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
       await page.keyboard.press("Escape");
       await page.waitForSelector(".pop-menu", { state: "detached" });
       await page.click("#ac-act .ac-ovb");  // « ⋯ » : Nettoyer, Tout mettre en pause
-      await page.waitForSelector("dialog.ac-menu[open]");
+      await page.waitForSelector(".pop-menu [role=menuitem]");  // menu sous le bouton : la barre du bas reste (26 décembre 2026)
+      if (!await page.locator("#tabbar").isVisible()) throw new Error("barre du bas cachée par le menu ⋯");
       await audit(page, `${tag}, Activité, menu ⋯`);
       await page.keyboard.press("Escape");
+      await page.waitForSelector(".pop-menu", { state: "detached" });
     } else {
       await page.locator("#ac-view button").nth(1).click();  // vue Cartes, ordinateur seulement
       await page.waitForSelector("#ac-body .ac-q.cards");
@@ -372,7 +374,10 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     // (téléphone : dans la feuille « Filtres »)
     const fbar = dev !== "ordinateur" ? "#fl-body" : "#ac-filt";
     if (dev !== "ordinateur") { await page.click("#ac-fslot .fl-btn"); await page.waitForSelector("#fl-dlg[open]"); }
-    await page.locator(`${fbar} .ac-fb`, { hasText: "Léo" }).click();
+    // Par et État : listes à cocher (maquette du 26 décembre 2026)
+    await page.locator(`${fbar} .ac-fx[data-k="rby"] .fx-btn`).click();
+    await page.locator(`${fbar} .ac-fx[data-k="rby"] .fx-opt`, { hasText: "Léo" }).click();
+    if (await page.locator(`${fbar} .ac-fx[data-k="rby"] .fx-pop:not([hidden])`).count() !== 1) throw new Error("liste « Par » refermée après un choix");
     if (await page.locator("#ac-body [data-req]").count() !== 1) throw new Error("filtre « demandé par » sans effet");
     await audit(page, `${tag}, Activité, Demandes filtrées`);
     await page.locator(`${fbar} .fx-reset`).click();
