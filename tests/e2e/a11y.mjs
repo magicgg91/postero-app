@@ -308,7 +308,15 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.waitForSelector("#ac-body .ac-agenda, #ac-body .ac-empty");
     await audit(page, `${tag}, Activité, Agenda`);
     await menu("[data-tab=missing]");  // Médiathèque › Manquants (26 décembre 2026)
-    await page.waitForSelector("#ac-body .ac-mtab, #ac-body .ac-empty");
+    await page.waitForSelector("#ac-body .ac-mtab, #ac-body .ac-mgrid, #ac-body .ac-empty");
+    // Sans choix gardé : la grille sur ordinateur, le tableau ailleurs (26 décembre 2026) ; la suite part du tableau
+    const mgrid = await page.locator("#ac-body .ac-mgrid").count();
+    if (mgrid && dev !== "ordinateur") problems.push(`${tag} : Manquants en grille par défaut hors ordinateur`);
+    if (dev === "ordinateur" && await page.locator("#ac-body .ac-mtab").count()) problems.push(`${tag} : Manquants pas en grille par défaut`);
+    if (mgrid) {
+      await page.locator("#tab-activity .ac-kvsw button").nth(0).click();
+      await page.waitForSelector("#ac-body .ac-mtab");
+    }
     if (await page.locator("#ac-tabs").isVisible()) problems.push(`${tag} : onglets de l'Activité visibles dans Manquants`);
     if (dev === "ordinateur" && !(await page.locator("#ac-filt .seg, #ac-kind .seg").first().isVisible())) problems.push(`${tag} : Tout / Films / Séries absent des Manquants`);
     await audit(page, `${tag}, Médiathèque, Manquants`);

@@ -404,7 +404,6 @@
   "Vue": "View",
   "Excédent sur la taille attendue": "Excess over expected size",
   "Taille attendue (Go)": "Expected size (GB)",
-  "Tout ce que Postero a fait ou changé · gardé 1 an": "Everything Postero did or changed · kept 1 year",
   "Chercher un titre": "Search a title",
   "Chercher un titre dans le journal": "Search a title in the log",
   "Actions": "Actions",
@@ -2368,7 +2367,8 @@
   "Science-Fiction & Fantastique": "Sci-Fi & Fantasy",
   "Sport": "Sport",
   "Suspense": "Suspense",
-  "Téléfilm": "TV Movie"
+  "Téléfilm": "TV Movie",
+  "Pause": "Pause"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
