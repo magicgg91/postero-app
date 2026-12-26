@@ -356,7 +356,8 @@ def journal_sync(cfg: dict | None = None, now: float | None = None) -> int:
             if ev == "grabbed" and h["release"] in grabs:
                 continue
             idx = idx if idx is not None else _index()
-            d = {"event": ev, "title": h["title"], "release": h["release"], "reason": h["reason"], "instance": i["id"], "by": i["name"]}
+            d = {"event": ev, "title": h["title"], "release": h["release"], "reason": h["reason"], "instance": i["id"], "by": i["name"],
+                 "arr_id": h.get("arr_id")}  # fiche minimale depuis le Journal (26 décembre 2026)
             if (item := _link({**h, "instance": i["id"]}, idx)["item"]):
                 d["item"] = item
             rows.append((ts, "activity", "arr", i["kind"], d))
@@ -458,7 +459,8 @@ def missing(kind: str = "all", when: str = "aired", sort: str = "recent", page: 
             fresh: bool = False, cfg: dict | None = None) -> dict:
     """Suivis sans fichier, toutes instances réunies : un film par ligne, les épisodes d'une série réunis sur la
     ligne de la série (episodes). kind : all, movie, series ; when : aired (déjà sortis) ou upcoming (pas encore
-    sortis, surtout des films que Radarr compte aussi) ; sort : recent, old, title ; per 0 : tout.
+    sortis, surtout des films que Radarr compte aussi) ; sort : recent, old (date), title, kind, count, by et
+    leur forme _desc (ordre inverse) ; per 0 : tout.
     counts : films, épisodes, séries et à venir, pour les filtres."""
     cfg = _cfg(cfg)
     degraded: list = []
@@ -498,10 +500,17 @@ def missing(kind: str = "all", when: str = "aired", sort: str = "recent", page: 
     for g in items:
         g["episodes"].sort(key=lambda e: (e["season"] or 0, e["episode"] or 0), reverse=True)
         g["seasons"] = sorted({e["season"] for e in g["episodes"] if e["season"] is not None})
-    if sort == "title":
-        items.sort(key=lambda g: g["title"].lower())
-    else:
+    if sort in ("recent", "old"):
         items.sort(key=lambda g: g.get("date") or "", reverse=(sort == "recent") != (when == "upcoming"))
+    else:
+        # Tri sur les titres de colonne (demande du 26 décembre 2026) : titre, type, nombre manquant, Par ; à égalité, le
+        # plus récent d'abord, puis le titre.
+        col, desc = sort.removesuffix("_desc"), sort.endswith("_desc")
+        items.sort(key=lambda g: g["title"].lower())
+        items.sort(key=lambda g: g.get("date") or "", reverse=True)
+        key = {"title": lambda g: g["title"].lower(), "kind": lambda g: g["media"], "count": lambda g: g["count"],
+               "by": lambda g: (g.get("by") or "").lower()}.get(col, lambda g: g["title"].lower())
+        items.sort(key=key, reverse=desc)
     n = len(items)
     page = max(1, int(page))
     if per:
@@ -511,15 +520,16 @@ def missing(kind: str = "all", when: str = "aired", sort: str = "recent", page: 
 
 
 def search(instance: str | None = None, arr_id: int | None = None, episode_ids: list[int] | None = None,
-           cfg: dict | None = None) -> dict:
+           cfg: dict | None = None, season: int | None = None) -> dict:
     """Lance une recherche : un titre, des épisodes ; sans titre, tous les manquants (d'une instance, ou de toutes)."""
     cfg = _cfg(cfg)
     targets = [instance] if instance else [i["id"] for i in _instances(cfg)]
     if not targets:
         raise UserError(tr("Aucun Radarr ni Sonarr connecté"))
     for iid in targets:
-        _arr(iid, cfg).search(arr_id, episode_ids)
-    journal.log("activity", "search", {"instance": instance or "*", "arr_id": arr_id, "episodes": len(episode_ids or [])})
+        _arr(iid, cfg).search(arr_id, episode_ids, season if instance else None)
+    journal.log("activity", "search", {"instance": instance or "*", "arr_id": arr_id, "episodes": len(episode_ids or []),
+                                       **({"season": season} if season is not None and instance else {})})
     return {"ok": True, "instances": len(targets)}
 
 
@@ -696,7 +706,7 @@ def add(instance: str, ref: int, root: str, profile: int, monitored: bool = True
     if found[0]["arr_id"]:
         raise UserError(tr("{title} est déjà dans {name}", title=found[0]["title"], name=a.name))
     r = a.add(found[0]["raw"], root, int(profile), monitored, search_now)
-    journal.log("activity", "add", {"title": r["title"], "instance": instance, "search": bool(search_now)})
+    journal.log("activity", "add", {"title": r["title"], "instance": instance, "arr_id": r["arr_id"] or None, "search": bool(search_now)})
     return r
 
 
@@ -759,6 +769,81 @@ def _health_for(health: list[dict], m: dict, has_file: bool) -> list[dict]:
         elif not ids and not has_file and not re.search(r"(movie|series|collection)", h.get("source") or "", re.I):
             out.append(h)
     return out
+
+
+# --- fiche minimale ----------------------------------------------------------------------------------------------
+def _rating(m: dict) -> float | None:
+    r = m.get("ratings") or {}
+    v = (r.get("tmdb") or {}).get("value") if isinstance(r.get("tmdb"), dict) else r.get("value")
+    return round(float(v), 1) if v else None
+
+
+def title(instance: str | None = None, arr_id: int | None = None, kind: str | None = None, tmdb: int | None = None,
+          tvdb: int | None = None, cfg: dict | None = None) -> dict:
+    """Fiche minimale d'un titre pas encore dans la Médiathèque (choix B du 26 décembre 2026) : résumé, affiche, suivi,
+    saisons, téléchargements en cours et derniers événements, d'après Radarr ou Sonarr. Un titre désigné par son numéro
+    TMDB ou TVDB est cherché dans les services ; s'il n'y est pas encore, la fiche vient de Seerr (source seerr)."""
+    cfg = _cfg(cfg)
+    if not (instance and arr_id):
+        if kind not in ("movie", "series"):
+            raise UserError(tr("Type inconnu"))
+        for i in _instances(cfg, "radarr" if kind == "movie" else "sonarr"):
+            try:
+                hit = _arr(i["id"], cfg).find(tmdb=tmdb, tvdb=tvdb if kind == "series" else None)
+            except httpx.HTTPError:
+                continue
+            if hit:
+                instance, arr_id = i["id"], int(hit["id"])
+                break
+        else:
+            if tmdb and _has(cfg, "seerr"):
+                from . import discover  # fiche de découverte : pas encore dans Radarr ni Sonarr
+                d = discover.detail("movie" if kind == "movie" else "tv", int(tmdb), cfg)
+                return {**d, "media": kind, "source": "seerr", "instance": None, "arr_id": None,
+                        "tmdb_url": f"https://www.themoviedb.org/{'movie' if kind == 'movie' else 'tv'}/{int(tmdb)}"}
+            raise UserError(tr("Titre introuvable"))
+    a = _arr(instance, cfg)
+    m = a.item(int(arr_id))
+    if not m:
+        raise UserError(tr("Titre introuvable"))
+    movie = a.kind == "radarr"
+    stats = m.get("statistics") or {}
+    seasons = [{"n": int(x["seasonNumber"]), "monitored": bool(x.get("monitored")),
+                "episodes": int((x.get("statistics") or {}).get("totalEpisodeCount") or 0),
+                "missing": max(0, int((x.get("statistics") or {}).get("episodeCount") or 0) - int((x.get("statistics") or {}).get("episodeFileCount") or 0))}
+               for x in m.get("seasons") or [] if int(x.get("seasonNumber") or 0) > 0] if not movie else []
+    has_file = bool(m.get("hasFile")) if movie else int(stats.get("episodeFileCount") or 0) >= int(stats.get("episodeCount") or 0) > 0
+    missing = (0 if has_file or not m.get("isAvailable", True) else 1) if movie else \
+        max(0, int(stats.get("episodeCount") or 0) - int(stats.get("episodeFileCount") or 0))
+    row = _link({"instance": instance, "arr_id": int(arr_id), "tmdb": m.get("tmdbId") or None,
+                 "tvdb": None if movie else m.get("tvdbId") or None}, _index())
+    overview = m.get("overview") or ""
+    tm = m.get("tmdbId")
+    if tm and cfg.get("tmdb_key"):  # résumé en français quand TMDB est configuré, comme dans Rechercher
+        try:
+            overview = deps.make_tmdb(cfg)._get(f"/{'movie' if movie else 'tv'}/{int(tm)}", language="fr-FR").get("overview") or overview
+        except (UserError, httpx.HTTPError):
+            pass
+    try:
+        q = [{"id": x["id"], "title": x["title"], "release": x["release"], "progress": x["progress"], "state": x["state"] or x["status"],
+              "status": x["status"], "messages": x["messages"]} for x in a.queue() if x["arr_id"] == int(arr_id)]
+    except (UserError, httpx.HTTPError):  # la fiche reste sans eux
+        q = []
+    try:
+        hist = a.item_history(int(arr_id), 8)
+        for h in hist:
+            h["event"] = EVENTS.get(h["event"], h["event"])
+    except (UserError, httpx.HTTPError):  # la fiche reste sans eux
+        hist = []
+    return {"source": "arr", "media": "movie" if movie else "series", "instance": instance, "by": a.name, "arr_id": int(arr_id),
+            "title": m.get("title") or "", "year": m.get("year") or None, "overview": overview,
+            "genres": [str(g) for g in m.get("genres") or []][:4], "runtime": m.get("runtime") or None, "rating": _rating(m),
+            "network": m.get("network") or m.get("studio") or "", "tmdb": tm or None, "tvdb": row["tvdb"],
+            "imdb": m.get("imdbId") or None, "monitored": bool(m.get("monitored")), "available": bool(m.get("isAvailable", True)),
+            "has_file": has_file, "missing": missing, "item": row["item"],
+            "poster": f"/api/activity/poster/{instance}/{int(arr_id)}", "page": a.page(m.get("titleSlug") or ""),
+            "tmdb_url": f"https://www.themoviedb.org/{'movie' if movie else 'tv'}/{int(tm)}" if tm else "",
+            "seasons": seasons, "queue": q, "history": hist}
 
 
 def diagnose(instance: str, arr_id: int, cfg: dict | None = None) -> dict:

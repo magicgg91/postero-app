@@ -149,6 +149,23 @@ def radarr_missing():  # Activité › Manquants : un film suivi sans fichier, s
                                             "monitored": True, "isAvailable": True, "digitalRelease": "2023-11-21T00:00:00Z"}]}
 
 
+OPPENHEIMER = {"id": 999, "title": "Oppenheimer", "year": 2023, "tmdbId": 872585, "hasFile": False, "monitored": True, "isAvailable": True,
+               "titleSlug": "oppenheimer-872585", "runtime": 180, "genres": ["Drame", "Histoire"], "studio": "Universal",
+               "overview": "L'histoire du physicien J. Robert Oppenheimer.", "ratings": {"tmdb": {"value": 8.1}}}
+
+
+@app.get("/api/v3/movie/{mid}")
+def radarr_movie(mid: int):  # fiche minimale (26 décembre 2026)
+    m = OPPENHEIMER if mid == 999 else next((x for x in RADARR if x["id"] == mid), None)
+    return m or Response(status_code=404)
+
+
+@app.get("/api/v3/history/movie")
+def radarr_history(movieId: int = 0):
+    return [{"id": 1, "eventType": "grabbed", "date": "2026-12-20T10:00:00Z", "sourceTitle": "Oppenheimer.2023.MULTi.2160p.WEB.H265",
+             "data": {}}] if movieId == 999 else []
+
+
 @app.get("/api/v3/mediacover/{mid}/poster-250.jpg")
 def radarr_poster(mid: str):
     return image("r" + mid)

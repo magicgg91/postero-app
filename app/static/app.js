@@ -122,11 +122,13 @@ function setTab(tab) {
   document.body.dataset.tab = tab;
   closeTbMore();
   markMenu();
-  document.querySelectorAll("main > section").forEach((s) => (s.hidden = s.id !== "tab-" + tab));
+  // Médiathèque › Manquants : la page de l'Activité, sans ses onglets (demande du 26 décembre 2026).
+  document.querySelectorAll("main > section").forEach((s) => (s.hidden = s.id !== "tab-" + (tab === "missing" ? "activity" : tab)));
   if (HOME.edit && tab !== "home") homeEdit(false);  // changer d'écran abandonne la modification de l'accueil
   if (tab === "home") guard(loadHome)();
   if (tab === "history") guard(loadJournal)();
-  if (tab === "activity") setAcSub(AC.sub);
+  if (tab === "activity") setAcSub(AC.sub === "missing" ? "file" : AC.sub);
+  if (tab === "missing") setAcSub("missing");
   if (tab === "search") rqShow();
   if (tab === "collections") guard(clShow)(null);
   if (tab === "reco") guard(rcShow)();
@@ -230,7 +232,7 @@ const tbLive = () => TB.home && TB.svc;
 // Si le serveur tarde ou échoue, la barre se montre quand même au bout de 4 secondes.
 setTimeout(() => { if (!tbLive()) { TB.home = TB.svc = true; requestAnimationFrame(renderTabbar); } }, 4000);
 const TB_MAX = 5;
-const TB_DEFAULT = ["home", "lib", "activity", "search", "stats", "reco", "collections", "history", "health", "settings"];
+const TB_DEFAULT = ["home", "lib", "activity", "search", "stats", "reco", "collections", "missing", "history", "health", "settings"];
 const TB_BADGE = new Set(["activity", "health"]);  // pastilles : ce qui demande de l'attention, pas le nombre de titres
 const TB_SHORT = { reco: () => L("Recos") };  // libellé court (retour du 23 décembre 2026)
 /** @param {HTMLElement} b */
@@ -386,10 +388,12 @@ const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", 
 // Accueil personnalisable (plus bas) : déclaré ici, setTab le lit dès le chargement.
 // Activité (reprise d'arr-mcp) : déclarée tôt, loadConn et setTab la lisent (voir la fin du fichier).
 const AC = { sub: "file", svc: /** @type {any} */ (null), cal: { view: "week", at: new Date(), day: "", hide: false }, timer: 0, q: /** @type {any} */ (null),
-  kind: "all", qst: /** @type {Set<string>} */ (new Set()), rby: "", rst: "", req: /** @type {any[]} */ ([]), qview: (() => { try { return localStorage.getItem("postero.acview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
+  kind: "all", qst: /** @type {Set<string>} */ (new Set()), rby: "", rst: "", req: /** @type {any[]} */ ([]),
+  rview: (() => { try { return localStorage.getItem("postero.acrview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
+  rsort: (() => { try { const v = JSON.parse(localStorage.getItem("postero.acrsort") || "null"); if (v && v.k) return { k: String(v.k), desc: !!v.desc }; } catch (_) { /* rien */ } return { k: "date", desc: true }; })(), qview: (() => { try { return localStorage.getItem("postero.acview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
   qsort: /** @type {{k: string, desc: boolean}} */ ((() => { try { const v = JSON.parse(localStorage.getItem("postero.acsort") || "null"); return v && typeof v.k === "string" ? { k: v.k, desc: !!v.desc } : { k: "", desc: false }; } catch (_) { return { k: "", desc: false }; } })()),
   bar: /** @type {any} */ (null), calData: /** @type {any} */ (null), missData: /** @type {any} */ (null),
-  miss: { when: "aired", sort: "recent", page: 1, open: new Set(), sel: new Map() } };
+  miss: { when: "aired", sort: (() => { try { const v = localStorage.getItem("postero.acmsort") || ""; return /^(recent|old|(title|kind|count|by)(_desc)?)$/.test(v) ? v : "recent"; } catch (_) { return "recent"; } })(), page: 1, open: new Set(), sel: new Map() } };
 const HOME = { h: /** @type {any} */ (null), edit: false, draft: /** @type {any} */ (null), reset: false,
   filters: /** @type {Record<string, {n: number, size: number}>} */ ({}), stats: /** @type {any} */ (null), addOpen: false, q: "" };
 const SAVED = { list: /** @type {{id: number, name: string, query: string}[]} */ ([]), builtin: /** @type {{id: string, name: string, query: string}[]} */ ([]) };
@@ -1123,9 +1127,10 @@ window.addEventListener("popstate", () => {
     showDrawer(false);
   }
   if (listPart(location.search) !== listSearch) { listSearch = listPart(location.search); showRoute(); }
-  const media = history.state?.media;
+  const media = history.state?.media, mtitle = history.state?.mtitle;
   if (media && $("#drawer").hidden && !$("#media").open) guard(openMedia)(media, false);
-  else if (!media && $("#media").open) $("#media").close();
+  else if (mtitle && !$("#media").open) guard(openTitle)(mtitle, false);
+  else if (!media && !mtitle && $("#media").open) $("#media").close();
 });
 // Accueil : l'adresse sans filtre de liste (« / ») ; la liste des titres a toujours au moins son statut dans l'adresse.
 function showRoute() {
@@ -2869,12 +2874,14 @@ function jgText(e) {
       seed: () => ({ title: L("Limites de partage modifiées"), sub: [d.client || "", d.ratio != null ? L`ratio ${d.ratio}` : L("sans limite de ratio"),
         d.idle != null ? L`${d.idle} min sans envoi` : L("sans limite de durée")].filter(Boolean).join(" · ") }),
       search: () => ({ title: L("Recherche lancée"), sub: [d.instance === "*" ? L("tous les manquants") : jgSvc(d.instance),
-        d.episodes ? nt(d.episodes, "{n} épisode", "{n} épisodes") : ""].filter(Boolean).join(" · ") }),
+        d.season != null ? L`saison ${d.season}` : "", d.episodes ? nt(d.episodes, "{n} épisode", "{n} épisodes") : ""].filter(Boolean).join(" · ") }),
       request: () => ({ title: { approve: L("Demande acceptée"), decline: L("Demande refusée") }[d.answer] || L("Demande supprimée"), sub: "Seerr" }),
       unblock: () => ({ title: L("Retirée de la liste noire"), sub: jgSvc(d.instance) }),
-      add: () => ({ title: L`**${d.title}** ajouté`, sub: [jgSvc(d.instance), d.search ? L("recherche lancée") : ""].filter(Boolean).join(" · ") }),
+      add: () => ({ title: L`**${d.title}** ajouté`, sub: [jgSvc(d.instance), d.search ? L("recherche lancée") : ""].filter(Boolean).join(" · "),
+        more: d.arr_id && d.instance ? () => el("button", { type: "button", class: "jg-link", onclick: () => guard(openTitle)({ instance: d.instance, arr_id: d.arr_id }) }, L("Voir la fiche")) : undefined }),
       ask: () => ({ title: L`**${d.title || "TMDB " + d.tmdb}** demandé`, sub: ["Seerr", d.seasons === "all" ? L("toutes les saisons")
-        : Array.isArray(d.seasons) ? seasonsText(d.seasons) : ""].filter(Boolean).join(" · ") }),
+        : Array.isArray(d.seasons) ? seasonsText(d.seasons) : ""].filter(Boolean).join(" · "),
+      more: d.tmdb ? () => el("button", { type: "button", class: "jg-link", onclick: () => guard(openTitle)({ kind: d.kind === "tv" ? "series" : "movie", tmdb: d.tmdb }) }, L("Voir la fiche")) : undefined }),
       grab: () => ({ title: L("Sortie envoyée au téléchargement"), sub: [jgSvc(d.instance), d.release].filter(Boolean).join(" · ") }),
       monitor: () => ({ title: d.on ? L("Suivi activé") : L("Suivi désactivé"), sub: jgSvc(d.instance) }),
       import: () => ({ title: L`**${d.title}** importé à la main`, sub: [d.by, nt(d.files || 0, "{n} fichier", "{n} fichiers")].filter(Boolean).join(" · ") }),
@@ -2882,7 +2889,9 @@ function jgText(e) {
       arr: () => ({ title: ({ imported: L`**${d.title}** importé`, grabbed: L`**${d.title}** récupéré`, failed: L`Échec : **${d.title}**`,
         deleted: L`**${d.title}** supprimé`, renamed: L`**${d.title}** renommé`, ignored: L`**${d.title}** ignoré` })[d.event] || `**${d.title}**`,
       sub: [d.by && d.by !== JG_BY[e.actor] ? d.by : "", d.release, d.reason].filter(Boolean).join(" · "),
-      more: d.item ? () => el("button", { type: "button", class: "jg-link", onclick: () => openDrawer(d.item) }, L("Voir le titre")) : undefined }),
+      more: d.item ? () => el("button", { type: "button", class: "jg-link", onclick: () => openDrawer(d.item) }, L("Voir le titre"))
+        : d.arr_id && d.instance ? () => el("button", { type: "button", class: "jg-link", onclick: () => guard(openTitle)({ instance: d.instance, arr_id: d.arr_id }) }, L("Voir la fiche"))
+          : undefined }),
     }[e.action];
     if (T) return T();
   }
@@ -5354,13 +5363,15 @@ function adRender(d) {
   $("#ad-body").replaceChildren(...parts);
 }
 $("#ad-x").addEventListener("click", () => adDlg.close());
-// Clic à côté de la fenêtre : elle se ferme (retour du 26 décembre 2026). Le clic doit commencer et finir hors du cadre,
-// pour qu'une sélection de texte qui déborde ne la ferme pas.
+// Clic à côté d'une fenêtre : elle se ferme, pour toutes les fenêtres (retours du 26 décembre 2026, Journal puis
+// Rechercher), comme Échap (événement « cancel »). Le clic doit commencer et finir hors du cadre, pour qu'une sélection de texte qui déborde ne la ferme pas.
 {
-  const out = (e) => { const r = adDlg.getBoundingClientRect(); return e.target === adDlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom); };
-  let down = false;
-  adDlg.addEventListener("pointerdown", (e) => { down = out(e); });
-  adDlg.addEventListener("click", (e) => { if (down && out(e)) adDlg.close(); down = false; });
+  const out = (e) => { const d = e.target; if (!(d instanceof HTMLDialogElement) || !d.open) return null;
+    const r = d.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom ? d : null; };
+  /** @type {HTMLDialogElement|null} */
+  let down = null;
+  document.addEventListener("pointerdown", (e) => { down = out(e); });
+  document.addEventListener("click", (e) => { const d = out(e); if (d && d === down && d.dispatchEvent(new Event("cancel", { cancelable: true }))) d.close(); down = null; });
 }
 $("#ad-copy").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(AD.text); toast(L("Détail copié"), true); }
@@ -5387,6 +5398,7 @@ async function openMedia(id, push = true, nav = false) {
   if (MF.id !== id) MF.open.clear();
   MF.id = id;
   const dlg = /** @type {HTMLDialogElement} */ ($("#media"));
+  dlg.classList.remove("mf-min"); $("#mf-mini").hidden = true;
   if (!dlg.open) { MF.opener = document.activeElement; MF.nav = nav; }
   MFN.ready = guard(mfNeighbors)(id);
   const img = `/api/emby-image/${d.id}?w=400`;
@@ -5508,7 +5520,7 @@ $("#media").addEventListener("keydown", (e) => {
   if (e.key === "ArrowRight") { e.preventDefault(); mfGo("next"); }
 });
 function closeMedia() {
-  if (history.state?.media) history.back(); else $("#media").close();
+  if (history.state?.media || history.state?.mtitle) history.back(); else $("#media").close();
 }
 // Éditeur de l'affiche : la fiche se ferme, l'éditeur prend sa place ; le fermer revient à la fiche.
 function mediaEdit(id) {
@@ -6876,7 +6888,7 @@ async function loadAcServices() {
   /** @type {HTMLElement} */ ($('#nav [data-tab="search"]')).hidden = !(s.seerr || s.prowlarr);
   /** @type {HTMLElement} */ ($('#ac-tabs [data-v="requests"]')).hidden = !s.seerr;
   /** @type {HTMLElement} */ ($('#ac-tabs [data-v="cal"]')).hidden = !s.arr.length;
-  /** @type {HTMLElement} */ ($('#ac-tabs [data-v="missing"]')).hidden = !s.arr.length;
+  /** @type {HTMLElement} */ ($('#nav [data-tab="missing"]')).hidden = !s.arr.length;
   if (act) acCount().catch(() => {});
 }
 // Nombre du menu : téléchargements en cours et imports bloqués.
@@ -6887,7 +6899,7 @@ async function acCount(q) {
 }
 // Affiche : celle de la médiathèque, sinon celle que garde Radarr ou Sonarr (titre pas encore là), sinon l'initiale.
 const acLetter = (it) => el("span", { class: "ac-po ac-po-none", "aria-hidden": "true" }, (it.title || "?").trim().charAt(0).toUpperCase());
-const acPoster = (it) => it.item || it.poster ? el("img", { class: "ac-po", src: it.item ? `/api/emby-image/${it.item}?w=80` : it.poster, alt: "", loading: "lazy",
+const acPoster = (it, w = 80) => it.item || it.poster ? el("img", { class: "ac-po", src: it.item ? `/api/emby-image/${it.item}?w=${w}` : it.poster, alt: "", loading: "lazy",
   onerror: (e) => e.currentTarget.replaceWith(acLetter(it)) }) : acLetter(it);
 const acEta = (s) => s == null ? "—" : s < 60 ? L("< 1 min") : s < 3600 ? L`${Math.round(s / 60)} min` : s < 86400 * 2
   ? L`${Math.floor(s / 3600)} h ${String(Math.round((s % 3600) / 60)).padStart(2, "0")}` : L`${Math.round(s / 86400)} jours`;
@@ -6933,6 +6945,8 @@ function acConfirm(title, sub, label, extra = null) {
 function setAcSub(sub) {
   AC.sub = sub;
   document.querySelectorAll("#ac-tabs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === sub)));
+  $("#hd-nav").replaceChildren(); $("#hd-sub").textContent = "";
+  $("#hd-title").textContent = sub === "missing" ? L("Manquants") : $(`#ac-tabs button[data-v="${CSS.escape(sub)}"]`)?.textContent || "";
   $("#ac-body").replaceChildren(el("p", { class: "muted" }, L("Chargement…")));
   $("#ac-act").replaceChildren();
   acBar([]);
@@ -6980,14 +6994,30 @@ function acBar(filters, view = null, kind = null) {
   const f = filters.filter(Boolean);
   if (!phone.matches) { $("#ac-filt").replaceChildren(...f); if (flDlg.open && !flBack) flDlg.close(); return; }
   const keep = f.filter((x) => x.classList?.contains("seg")), rest = f.filter((x) => !keep.includes(x) && !x.classList?.contains("ac-sep"));
+  // Maquette B2 du 26 décembre 2026 : une ligne d'outils pareille partout, les segments à gauche, les actions puis Filtres à
+  // droite ; l'affichage des Demandes (Tableau ou Tuiles) passe dans la feuille.
+  if (view?.classList.contains("ac-rvsw")) { $("#ac-view").replaceChildren(); rest.push(view); }
   const n = rest.filter((x) => x.getAttribute?.("aria-pressed") === "true" && !x.classList.contains("fl-mode")).length;
   const fb = rest.length ? el("button", { type: "button", class: "ac-fb fl-btn", "aria-haspopup": "dialog",
     "aria-label": L("Filtres") + (n ? " · " + nt(n, "{n} filtre", "{n} filtres") : ""), onclick: () => flOpen(rest) },
   svgPath(IC.filt), el("span", { class: "lbl" }, L("Filtres")), n ? el("span", { class: "fl-n" }, String(n)) : "") : "";
-  if (kind && fb) { $("#ac-filt").replaceChildren(...keep); $("#ac-fslot").replaceChildren(fb); } else $("#ac-filt").replaceChildren(...keep, fb);
+  $("#ac-kind").replaceChildren(...(kind ? [kind] : []), ...keep);
+  $("#ac-filt").replaceChildren();
+  $("#ac-fslot").replaceChildren(...(fb ? [fb] : []));
   if (flDlg.open && !flBack) $("#fl-body").replaceChildren(...rest);
 }
-phone.addEventListener("change", () => { if (AC.bar) acBar(...AC.bar); acActFit(); });
+phone.addEventListener("change", () => { if (AC.bar) acBar(...AC.bar); acActFit(); acNavPlace(); });
+/** Bandeau du téléphone (maquette B2) : titre de la page, résumé court, flèches du Calendrier. */
+function acHead(short) {
+  $("#hd-title").textContent = $("#ac-title").textContent;
+  $("#hd-sub").textContent = short;
+  acNavPlace();
+}
+function acNavPlace() {
+  const nav = document.querySelector("#ac-act .ac-nav") || document.querySelector("#hd-nav .ac-nav"), hd = $("#hd-nav");
+  if (!nav || AC.sub !== "cal") { hd.replaceChildren(); return; }
+  if (phone.matches) { if (nav.parentElement !== hd) hd.replaceChildren(nav); } else if (nav.parentElement === hd) $("#ac-act").prepend(nav);
+}
 // « ⋯ » (téléphone) : au-delà de deux boutons d'action, le premier reste, les autres passent dans un menu.
 function acActFit() {
   const box = $("#ac-act");
@@ -7041,6 +7071,8 @@ async function loadQueue() {
     left ? el("span", {}, L("reste"), " ", el("b", {}, acEta(left))) : "",
     free.length ? el("span", { title: free.map((c) => L`${c.name} : ${size(c.free)} libres sur ${c.dir}`).join("\n") }, L("libre"), " ",
       el("b", {}, size(free.reduce((a, c) => a + c.free, 0)))) : ""));
+  acHead(q.items.length ? [nt(q.items.length, "{n} élément", "{n} éléments"), rate ? "↓ " + acRate(rate) : "", left ? L("reste") + " " + acEta(left) : ""].filter(Boolean).join(" · ")
+    : L("Aucun téléchargement"));
   const paused = q.items.length && q.items.every((i) => !["downloading", "queued", "seeding"].includes(i.state));
   $("#ac-act").replaceChildren(
     s.arr.length ? icAct(L("Ajouter un titre"), IC.add, () => acAdd()) : "",
@@ -7118,17 +7150,20 @@ function acQueueRow(it) {
     ? el("button", { type: "button", class: "icon-btn", "aria-label": (it.state === "paused" ? L`Reprendre ${it.title}` : L`Mettre en pause ${it.title}`),
       title: it.state === "paused" ? L("Reprendre") : L("Mettre en pause"), onclick: guard(() => acPause(it)) },
     svgIcon(it.state === "paused" ? "M7 4l13 8-13 8z" : "M8 5v14M16 5v14")) : "";
-  const name = it.item ? el("button", { type: "button", class: "link ac-name", onclick: () => guard(openMedia)(it.item) }, it.title) : el("b", { class: "ac-name" }, it.title);
+  const name = acName(it);
   const short = (it.quality || "").replace(/^(WEBDL|WEBRip|Bluray|HDTV|Remux)-/i, "");
+  const parts = [dl && it.eta != null ? acEta(it.eta) : "", short, it.size ? size(it.size) : ""].filter(Boolean);
   // Maquette du 26 décembre 2026 : le type en premier, ni Par ni Qualité (la qualité se lit dans le nom de la sortie) ;
   // le nom de la sortie en entier sous le titre (une ligne dans le tableau, à la ligne dans les cartes et sur téléphone)
   return el("div", { class: "ac-qr", role: "row", "data-state": it.state },
     el("span", { role: "cell", class: "ac-c-b" }, acBadge(it.media)),
-    el("span", { role: "cell", class: "ac-c-po" }, acPoster(it)),
+    el("span", { role: "cell", class: "ac-c-po" }, acPoster(it), el("span", { class: "ac-c-b3" }, acBadge(it.media))),
     el("span", { role: "cell", class: "ac-c-t" }, el("span", { class: "ac-tl" }, el("span", { class: "ac-c-b2" }, acBadge(it.media)), name,
       el("span", { class: "ac-pct2 muted" }, it.progress ? pct + " %" : "")),
-    el("small", { class: "ac-m muted" }, el("span", { class: "ac-st " + tone }, acStateText(it)),
-      [dl && it.eta != null ? acEta(it.eta) : "", short, it.size ? size(it.size) : ""].filter(Boolean).map((x) => " · " + x).join("")),
+    el("small", { class: "ac-m muted" }, el("span", { class: "ac-mi " + tone, title: acStateText(it), "aria-hidden": "true" }, svgIcon(AC_STATE_IC[it.state] || AC_STATE_IC.queued)),
+      el("span", { class: "ac-st " + tone }, acStateText(it)), el("span", { class: "ac-mt" }, parts.map((x) => " · " + x).join("")),
+      // cartes (maquette B du 26 décembre 2026) : l'icône d'état au lieu du texte, le ratio gardé
+      el("span", { class: "ac-mc" }, [it.state === "seeding" && it.ratio != null ? `${L("ratio")} ${it.ratio.toLocaleString(LOCALE, { maximumFractionDigits: 1 })}` : "", ...parts].filter(Boolean).join(" · "))),
     el("small", { class: "ac-m2 muted" }, [it.by, it.quality, it.size ? size(it.size) : ""].filter(Boolean).join(" · "))),
     el("span", { role: "cell", class: "ac-c-sz" }, it.size ? size(it.size) : "—"),
     el("span", { role: "cell", class: "ac-c-p" }, el("span", { class: "ac-bar " + tone, role: "progressbar", "aria-label": L`Avancement de ${it.title}`,
@@ -7182,12 +7217,15 @@ function popMenu(btn, items) {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); bs[(i + (e.key === "ArrowDown" ? 1 : bs.length - 1)) % bs.length].focus(); }
     else if (e.key === "Tab") closePopMenu();
   });
-  document.body.append(m);
+  // Dans une fenêtre (fiche minimale) : le menu y est posé, sinon il serait derrière elle et inerte.
+  const host = btn.closest("dialog"), sy = host ? 0 : scrollY;
+  (host || document.body).append(m);
+  if (host) m.style.position = "fixed";
   const r = btn.getBoundingClientRect(), h = m.offsetHeight;
   const bar = $("#tabbar").getBoundingClientRect(), bottom = bar.height ? bar.top : innerHeight;
   const up = r.bottom + 6 + h > bottom && r.top - 6 - h > 0;  // pas la place dessous (barre du bas comprise) : au-dessus
-  m.style.top = (up ? r.top - 6 - h : r.bottom + 6) + scrollY + "px";
-  m.style.right = Math.max(8, document.documentElement.clientWidth - r.right) + "px";
+  m.style.top = (up ? r.top - 6 - h : r.bottom + 6) + sy + "px";
+  m.style.right = Math.max(8, Math.min(document.documentElement.clientWidth - r.right, document.documentElement.clientWidth - m.offsetWidth - 8)) + "px";
   btn.setAttribute("aria-expanded", "true");
   popM = { el: m, btn };
   /** @type {HTMLElement} */ (m.querySelector("button")).focus({ preventScroll: true });
@@ -7283,6 +7321,21 @@ function acDayEntries(items) {
   }
   return out;
 }
+/** Agenda : la période montrée (retour du 26 décembre 2026 : après « Précédent », ce ne sont plus les 30 prochains jours). */
+/** Période courte du bandeau : « 21 – 27 déc. », « 27 oct. – 26 nov. ». */
+function acShortSpan(a, b) {
+  const y = a.getFullYear() !== b.getFullYear() || a.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {};
+  const f = (x, o) => x.toLocaleDateString(LOCALE, { ...o, .../** @type {any} */ (y) });
+  return a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear() ? `${a.getDate()} – ${f(b, { day: "numeric", month: "short" })}`
+    : `${f(a, { day: "numeric", month: "short" })} – ${f(b, { day: "numeric", month: "short" })}`;
+}
+function acAgendaSpan(a, b, today) {
+  if (acIso(a) === today) return L("30 prochains jours");
+  if (acIso(b) === today) return L("30 derniers jours");
+  const y = a.getFullYear() !== b.getFullYear() || a.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {};
+  const f = (x) => x.toLocaleDateString(LOCALE, { day: "numeric", month: "long", .../** @type {any} */ (y) });
+  return L`Du ${f(a)} au ${f(b)}`;
+}
 async function loadCal() {
   const [a, b] = acCalRange();
   const d = await api(`/api/activity/calendar?start=${acIso(a)}&end=${acIso(b)}`);
@@ -7305,14 +7358,16 @@ function acDrawCal() {
   const done = inRange.filter((it) => it.has_file).length;
   $("#ac-title").textContent = L("Calendrier");
   const span = v === "month" ? AC.cal.at.toLocaleDateString(LOCALE, { month: "long", year: "numeric" })
-    : v === "week" ? L`Semaine du ${a.toLocaleDateString(LOCALE, { day: "numeric", month: "long" })}` : L("30 prochains jours");
+    : v === "week" ? L`Semaine du ${a.toLocaleDateString(LOCALE, { day: "numeric", month: "long" })}` : acAgendaSpan(a, b, today);
   $("#ac-sub").textContent = [span, nt(inRange.length, "{n} sortie", "{n} sorties") + (done ? " · " + nt(done, "{n} téléchargée", "{n} téléchargées") : "")].join(" · ");
   const step = (n) => { const x = new Date(AC.cal.at); if (v === "month") { x.setDate(1); x.setMonth(x.getMonth() + n); } else x.setDate(x.getDate() + n * (v === "week" ? 7 : 30));
     AC.cal.at = x; AC.cal.day = ""; guard(loadCal)(); };
   $("#ac-act").replaceChildren(el("div", { class: "ac-nav" },
     el("button", { type: "button", class: "icon-btn", "aria-label": L("Période précédente"), onclick: () => step(-1) }, svgIcon("M15 6l-6 6 6 6")),
-    el("button", { type: "button", class: "small", onclick: () => { AC.cal.at = new Date(); AC.cal.day = ""; guard(loadCal)(); } }, L("Aujourd'hui")),
+    icAct(L("Aujourd'hui"), "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z", () => { AC.cal.at = new Date(); AC.cal.day = ""; guard(loadCal)(); }),
     el("button", { type: "button", class: "icon-btn", "aria-label": L("Période suivante"), onclick: () => step(1) }, svgIcon("M9 6l6 6-6 6"))));
+  acHead([v === "month" ? span : v === "agenda" && (acIso(a) === today || acIso(b) === today) ? acAgendaSpan(a, b, today) : acShortSpan(a, b),
+    nt(inRange.length, "{n} sortie", "{n} sorties")].join(" · "));
   acBar([acKindSeg(null, acDrawCal),
     el("div", { class: "seg ac-cview", role: "group", "aria-label": L("Affichage") }, ...[["agenda", L("Agenda")], ["week", L("Semaine")], ["month", L("Mois")]].map(([k, t]) =>
       el("button", { type: "button", "aria-pressed": String(v === k), onclick: () => { AC.cal.view = k; AC.cal.day = ""; guard(loadCal)(); } }, t))),
@@ -7323,7 +7378,7 @@ function acDrawCal() {
       : past ? el("span", { class: "ac-cs err" }, el("span", { class: "ac-dot", "aria-hidden": "true" }), e.some ? L("en partie") : L("manquant"))
         : el("span", { class: "ac-cs muted" }, el("span", { class: "ac-dot", "aria-hidden": "true" }), L("à venir"));
   };
-  const name = (e) => e.item ? el("button", { type: "button", class: "link ac-name", onclick: () => guard(openMedia)(e.item) }, e.title) : el("b", { class: "ac-name" }, e.title);
+  const name = (e) => acName(e);
   const row = (e) => el("div", { class: "ac-cr" + (e.all ? " has" : "") }, acPoster(e), acBadge(e.media), el("span", { class: "ac-cr-t" }, name(e), el("small", { class: "muted" }, e.sub)), state(e));
   const chip = (e) => el("div", { class: "ac-chip" + (e.all ? " has" : "") }, acPoster(e), el("span", { class: "ac-cr-t" }, name(e),
     el("small", { class: "muted" }, acBadge(e.media), " ", e.sub)), e.all ? el("span", { class: "ok", title: L("téléchargé") }, "✓") : "");
@@ -7367,6 +7422,15 @@ function acDrawCal() {
 // ligne avec ses épisodes manquants, dépliable ; « Chercher » sur chaque ligne et chaque épisode ; cases pour
 // chercher une sélection. Les films pas encore sortis, que Radarr compte aussi, sont à part.
 const AC_MSORT = [["recent", "Sortie récente"], ["old", "Sortie ancienne"], ["title", "Titre"]];
+const AC_MCOL = { title: "Titre", kind: "Type", count: "Manquant", by: "Par" };
+// Colonne triée et sens d'affichage (↓ : dates, nombres et lettres décroissants) ; « recent » sur les titres à venir
+// donne la sortie la plus proche d'abord, donc des dates croissantes.
+function acMSortCol() {
+  const s = AC.miss.sort, up = AC.miss.when === "upcoming";
+  if (s === "recent" || s === "old") return ["date", (s === "recent") !== up];
+  return [s.replace(/_desc$/, ""), s.endsWith("_desc")];
+}
+function acMSortSave() { try { localStorage.setItem("postero.acmsort", AC.miss.sort); } catch (_) { /* rien */ } }
 const acMKey = (g) => `${g.instance}:${g.media}:${g.arr_id}`;
 async function loadMissing() {
   const m = AC.miss;
@@ -7396,11 +7460,12 @@ function acDrawMissing() {
   $("#ac-sub").textContent = [up ? nt(c.movie + c.episodes, "{n} pas encore sorti", "{n} pas encore sortis") : nt(d.total, "{n} sorti sans fichier", "{n} sortis sans fichier"),
     [c.series ? nt(c.series, "{n} série", "{n} séries") : "", c.movie ? nt(c.movie, "{n} film", "{n} films") : ""].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
   const nsel = m.sel.size;
+  acHead(up ? nt(c.movie + c.episodes, "{n} pas encore sorti", "{n} pas encore sortis") : nt(d.total, "{n} sans fichier", "{n} sans fichier"));
   $("#ac-act").replaceChildren(
-    el("button", { type: "button", class: "small", disabled: !nsel, onclick: guard(async () => {
+    icAct(nsel ? L`Chercher la sélection (${nsel})` : L("Chercher la sélection"), IC.search, guard(async () => {
       await acMSearch([...m.sel.values()], nt(nsel, "Recherche lancée : {n} élément", "Recherche lancée : {n} éléments"));
       m.sel.clear(); acDrawMissing();
-    }) }, nsel ? L`Chercher la sélection (${nsel})` : L("Chercher la sélection")),
+    }), { attrs: { disabled: !nsel } }),
     d.total && !up ? el("button", { type: "button", class: "small ac-hide-m", onclick: guard(async () => {
       await api("/api/activity/search", { json: {} });
       toast(L("Recherche lancée pour tous les manquants"), true);
@@ -7409,7 +7474,8 @@ function acDrawMissing() {
   acBar([acKindSeg({ all: c.movie + c.episodes, movie: c.movie, series: c.episodes }, reload),
     acToggle(L("Sortis"), !up, () => { if (up) { m.when = "aired"; reload(); } }, "fl-mode"),
     acToggle(el("span", {}, L("Pas encore sortis"), c.upcoming ? el("span", { class: "ac-n" }, " " + fmtN(c.upcoming)) : ""), up, () => { if (!up) { m.when = "upcoming"; reload(); } }, "fl-mode"),
-    el("label", { class: "ac-sort" }, el("span", { class: "sr-only" }, L("Trier")), el("select", { onchange: (e) => { m.sort = e.target.value; reload(); } },
+    el("label", { class: "ac-sort ac-msort" }, el("span", { class: "sr-only" }, L("Trier")), el("select", { onchange: (e) => { m.sort = e.target.value; acMSortSave(); reload(); } },
+      ...(AC_MSORT.some(([k]) => k === m.sort) ? [] : [el("option", { value: m.sort, selected: true }, AC_MCOL[acMSortCol()[0]] ? L(AC_MCOL[acMSortCol()[0]]) : m.sort)]),
       ...AC_MSORT.map(([k, t]) => el("option", { value: k, selected: m.sort === k }, L(t)))))]);
   if (!d.items.length) {
     $("#ac-body").replaceChildren(el("p", { class: "ac-empty muted" }, up ? L("Aucun titre suivi à venir.") : L("Rien ne manque.")));
@@ -7432,7 +7498,7 @@ function acDrawMissing() {
   const rows = [];
   for (const g of d.items) {
     const key = acMKey(g), many = g.media === "series" && g.count > 1, open = m.open.has(key);
-    const name = g.item ? el("button", { type: "button", class: "link ac-name", onclick: () => guard(openMedia)(g.item) }, g.title) : el("b", { class: "ac-name" }, g.title);
+    const name = acName(g);
     const what = g.media === "series" ? el("span", {}, el("b", {}, fmtN(g.count)), " ", nt(g.count, "épisode", "épisodes"),
       el("span", { class: "muted" }, " · " + (g.count === 1 ? acEp(g.episodes[0].season, g.episodes[0].episode) : g.seasons.map((s) => "S" + String(s).padStart(2, "0")).join(", ")))) : el("span", { class: "muted" }, L("film"));
     const chev = many ? el("button", { type: "button", class: "icon-btn ac-chev", "aria-expanded": String(open), "aria-label": open ? L`Replier ${g.title}` : L`Déplier ${g.title}`,
@@ -7464,6 +7530,17 @@ function acDrawMissing() {
       }
     }
   }
+  // Tri sur les titres de colonne (demande du 26 décembre 2026), fait par le serveur pour toutes les pages ; un second
+  // clic inverse. Sortie : recent/old ; les autres colonnes : la clé, ou la clé suivie de _desc.
+  const acMTh = ([k, t]) => {
+    if (!k) return el("span", { role: "columnheader" }, t);
+    const [cur, desc] = acMSortCol(), on = cur === k;
+    return el("span", { role: "columnheader", "aria-sort": on ? (desc ? "descending" : "ascending") : "none" },
+      el("button", { type: "button", class: "rel-sh" + (on ? " on" : ""), onclick: () => {
+        const d2 = on ? !desc : k === "date" ? !up : k === "count";
+        m.sort = k === "date" ? (d2 !== up ? "recent" : "old") : k + (d2 ? "_desc" : "");
+        acMSortSave(); reload(); } }, t, on ? el("span", { "aria-hidden": "true" }, desc ? " ↓" : " ↑") : ""));
+  };
   const pages = Math.max(1, Math.ceil(d.groups / d.per)), from = (d.page - 1) * d.per + 1;
   const go = (p) => { m.page = p; guard(loadMissing)(); };
   const allKeys = d.items.map((g) => [acMKey(g), acMWhat(g)]), allOn = allKeys.every(([k]) => m.sel.has(k));
@@ -7471,7 +7548,7 @@ function acDrawMissing() {
     el("div", { class: "ac-mh", role: "row" },
       el("span", { role: "columnheader" }, el("input", { type: "checkbox", class: "ac-ck", checked: allOn, "aria-label": L("Choisir toute la page"),
         onchange: (e) => { for (const [k, w] of allKeys) { if (e.target.checked) m.sel.set(k, w); else m.sel.delete(k); } acDrawMissing(); } })),
-      ...["", "", L("Titre"), L("Type"), L("Manquant"), L("Sortie"), "", L("Par"), ""].map((t) => el("span", { role: "columnheader" }, t))),
+      ...[["", ""], ["", ""], ["title", L("Titre")], ["kind", L("Type")], ["count", L("Manquant")], ["date", L("Sortie")], ["", ""], ["by", L("Par")], ["", ""]].map(acMTh)),
     ...rows,
     el("div", { class: "ac-mf" }, el("span", { class: "muted" }, L`${fmtN(from)}–${fmtN(from + d.items.length - 1)} sur ${fmtN(d.groups)}`),
       pages > 1 ? el("span", { class: "ac-pg" },
@@ -7490,6 +7567,7 @@ async function loadRequests() {
   const pend = d.items.filter((r) => r.status === "pending").length;
   $("#ac-title").textContent = L("Demandes");
   $("#ac-sub").textContent = nt(pend, "{n} en attente", "{n} en attente");
+  acHead($("#ac-sub").textContent);
   acDrawRequests();
 }
 // Filtres (demande du 23 décembre 2026) : type, demandé par, statut ; un clic choisit, un second l'enlève.
@@ -7515,23 +7593,76 @@ function acDrawRequests() {
       () => { AC.rst = AC.rst === k ? "" : k; acDrawRequests(); }, REQ_STATUS[k][1] === "err" ? "bad" : "") : "";
   });
   const on = AC.kind !== "all" || AC.rby || AC.rst;
+  const tiles = AC.rview === "cards";
+  const view = el("div", { class: "seg ac-vsw ac-rvsw", role: "group", "aria-label": L("Affichage") }, ...AC_VIEWS.map(([k, t, d]) =>
+    el("button", { type: "button", "aria-pressed": String(AC.rview === k), "aria-label": L(t), title: L(t), onclick: () => {
+      AC.rview = k; try { localStorage.setItem("postero.acrview", k); } catch (_) { /* rien */ } acDrawRequests(); } }, svgIcon(d))));
   acBar([acKindSeg(kinds, acDrawRequests), byBtns.length ? el("span", { class: "ac-sep", "aria-hidden": "true" }) : "", ...byBtns,
     el("span", { class: "ac-sep", "aria-hidden": "true" }), ...stBtns,
-    on ? el("button", { type: "button", class: "fx-reset", onclick: () => { AC.kind = "all"; AC.rby = ""; AC.rst = ""; acDrawRequests(); } }, L("Tout effacer")) : ""]);
-  const items = ofKind.filter((r) => byOk(r) && stOk(r));
+    on ? el("button", { type: "button", class: "fx-reset", onclick: () => { AC.kind = "all"; AC.rby = ""; AC.rst = ""; acDrawRequests(); } }, L("Tout effacer")) : ""],
+  all.length ? view : null);
+  const items = acReqSorted(ofKind.filter((r) => byOk(r) && stOk(r)));
+  const name = (r) => acName(r, r.tmdb ? { kind: reqMedia(r) === "series" ? "series" : "movie", tmdb: r.tmdb } : null);
+  const what = (r) => r.kind === "tv" ? (r.seasons.length ? nt(r.seasons.length, "{n} saison", "{n} saisons") : L("série")) : "";
+  const del = (r) => el("button", { type: "button", class: "icon-btn ac-rx", "aria-label": L`Supprimer la demande de ${r.title}`, title: L("Supprimer"),
+    onclick: () => act(r, "delete", "").click() }, svgIcon("M6 6l12 12M18 6L6 18"));
+  const okNo = (r) => r.status === "pending" ? el("span", { class: "ac-rq-ok" }, act(r, "approve", L("Accepter"), "small primary"), act(r, "decline", L("Refuser"))) : "";
+  const stOf = (r) => { const [t, tone] = REQ_STATUS[r.status] || [r.status, "muted"]; return [L(t).replace(/^./, (x) => x.toUpperCase()), tone]; };
+  const tag = (r) => el("span", { class: "ac-rk" }, acBadge(reqMedia(r)), r.is4k ? el("span", { class: "ac-r4k" }, "4K") : "", what(r) ? el("small", { class: "muted" }, what(r)) : "");
+  const th = ([k, t]) => {
+    if (!k) return el("span", { role: "columnheader" }, t);
+    const on = AC.rsort.k === k;
+    return el("span", { role: "columnheader", "aria-sort": on ? (AC.rsort.desc ? "descending" : "ascending") : "none" },
+      el("button", { type: "button", class: "rel-sh" + (on ? " on" : ""), onclick: () => {
+        AC.rsort = { k, desc: on ? !AC.rsort.desc : REQ_SORT[k] }; try { localStorage.setItem("postero.acrsort", JSON.stringify(AC.rsort)); } catch (_) { /* rien */ }
+        acDrawRequests(); } }, t, on ? el("span", { "aria-hidden": "true" }, AC.rsort.desc ? " ↓" : " ↑") : ""));
+  };
+  // Maquettes validées le 26 décembre 2026 : tableau en colonnes (date précise, état en texte), tri sur les titres de
+  // colonne ; tuiles avec l'état en pastille sur l'affiche. Téléphone : titre, état, puis demandeur et date.
   $("#ac-body").replaceChildren(!all.length ? el("p", { class: "ac-empty muted" }, L("Aucune demande."))
     : !items.length ? el("p", { class: "ac-empty muted" }, L("Aucune demande pour ce filtre."))
-      : el("ul", { class: "ac-rows" }, ...items.map((r) => {
-        const [st, tone] = REQ_STATUS[r.status] || [r.status, "muted"];
-        return el("li", { class: "ac-row" }, acPoster(r), el("span", { class: "ac-rt" },
-          r.item ? el("button", { type: "button", class: "link ac-name", onclick: () => guard(openMedia)(r.item) }, r.title) : el("b", { class: "ac-name" }, r.title),
-          el("small", { class: "muted" }, [r.year, r.kind === "tv" ? (r.seasons.length ? nt(r.seasons.length, "{n} saison", "{n} saisons") : L("série")) : L("film"), r.is4k ? "4K" : "",
-            r.by ? L`par ${r.by}` : "", acAgo(r.date)].filter(Boolean).join(" · "))),
-          el("span", { class: "ac-c-st " + tone }, L(st)),
-          el("span", { class: "ac-rb" }, r.status === "pending" ? el("span", { class: "ac-rq-ok" }, act(r, "approve", L("Accepter"), "small primary"), act(r, "decline", L("Refuser"))) : "",
-            el("button", { type: "button", class: "icon-btn", "aria-label": L`Supprimer la demande de ${r.title}`, title: L("Supprimer"), onclick: () => act(r, "delete", "").click() }, svgIcon("M6 6l12 12M18 6L6 18"))));
-      })));
+      : tiles ? el("ul", { class: "ac-rtiles", "aria-label": L("Demandes") }, ...items.map((r) => {
+        const [st, tone] = stOf(r);
+        return el("li", { class: "ac-rtile", "data-req": r.id },
+          el("span", { class: "ac-rtp" }, acPoster(r, 300), el("span", { class: "ac-rts " + tone }, st), del(r)),
+          name(r), el("small", { class: "muted ac-rtm" }, acBadge(reqMedia(r)), r.is4k ? el("span", { class: "ac-r4k" }, "4K") : "",
+            [r.year, what(r)].filter(Boolean).join(" · ")),
+          el("small", { class: "muted" }, [r.by, acReqDate(r.date)].filter(Boolean).join(" · ")), okNo(r));
+      }))
+        : el("div", { class: "ac-rq", role: "table", "aria-label": L("Demandes") },
+          el("div", { class: "ac-rqh", role: "row" }, ...[["", ""], ["title", L("Titre")], ["kind", L("Type")], ["year", L("Année")], ["by", L("Par")],
+            ["date", L("Demandée")], ["status", L("État")], ["", ""]].map(th)),
+          ...items.map((r) => {
+            const [st, tone] = stOf(r);
+            return el("div", { class: "ac-rqr", role: "row", "data-req": r.id },
+              el("span", { role: "cell", class: "ac-rq-po" }, acPoster(r)),
+              el("span", { role: "cell", class: "ac-rq-t" }, name(r),
+                el("small", { class: "ac-rq-m" }, el("span", { class: "ac-rq-st " + tone }, st), el("span", { class: "muted" }, [r.by, acReqDate(r.date)].filter(Boolean).map((x) => " · " + x).join("")))),
+              el("span", { role: "cell", class: "ac-rq-k" }, tag(r)),
+              el("span", { role: "cell", class: "ac-rq-y muted" }, r.year ? String(r.year) : ""),
+              el("span", { role: "cell", class: "ac-rq-by" }, r.by || ""),
+              el("span", { role: "cell", class: "ac-rq-d muted", title: acAgo(r.date) }, acReqDate(r.date)),
+              el("span", { role: "cell", class: "ac-rq-s ac-rq-st " + tone }, st),
+              el("span", { role: "cell", class: "ac-rq-a" }, okNo(r), del(r)));
+          })));
 }
+// Tri des demandes : sens de départ de chaque colonne (vrai : décroissant) ; par défaut, les plus récentes d'abord.
+const REQ_SORT = { title: false, kind: false, year: true, by: false, date: true, status: false };
+function acReqSorted(list) {
+  const { k, desc } = AC.rsort, st = Object.keys(REQ_STATUS);
+  const key = (r) => k === "title" ? fold(r.title) : k === "kind" ? reqMedia(r) : k === "year" ? r.year || 0 : k === "by" ? fold(r.by)
+    : k === "status" ? (st.indexOf(r.status) + 1 || 99) : r.date || "";
+  return [...list].sort((a, b) => {
+    const x = key(a), y = key(b);
+    const c = typeof x === "number" ? x - Number(y) : String(x).localeCompare(String(y), LOCALE);
+    return (desc ? -c : c) || String(b.date || "").localeCompare(String(a.date || ""));
+  });
+}
+const acReqDate = (iso) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return d.toLocaleDateString(LOCALE, { day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
+};
 
 // --- Ajouter un titre -------------------------------------------------------------------------------------------
 function acAdd() {
@@ -7565,7 +7696,7 @@ function acAddPick(iid, m, opts) {
     const r = await api("/api/activity/add", { json: { instance: iid, ref: m.tmdb && !m.tvdb ? m.tmdb : m.tvdb || m.tmdb, root: /** @type {HTMLSelectElement} */ (root).value,
       profile: Number(/** @type {HTMLSelectElement} */ (prof).value), monitored: /** @type {HTMLInputElement} */ (mon).checked, search: /** @type {HTMLInputElement} */ (srch).checked } });
     acClose(); toast(L`${r.title} ajouté`, true);
-    if (document.body.dataset.tab === "activity") guard(loadActivity)();
+    if (["activity", "missing"].includes(document.body.dataset.tab || "")) guard(loadActivity)();
   }) }, L("Ajouter"))]);
 }
 
@@ -7805,7 +7936,8 @@ async function clOne(id) {
         const b = el("button", { type: "button", class: "link", "aria-label": L`Demander ${m.title}` }, L("Demander"));
         b.addEventListener("click", ask(m, b));
         return el("div", { class: "cl-t miss" },
-          clPoster(m.poster, m.title, el("span", { class: "cl-st" }, m.released ? L("Manquant") : L("Pas encore sorti"))), el("b", {}, m.title),
+          el("button", { type: "button", class: "cl-open", onclick: () => guard(openTitle)({ kind: "movie", tmdb: m.tmdb }) },
+            clPoster(m.poster, m.title, el("span", { class: "cl-st" }, m.released ? L("Manquant") : L("Pas encore sorti"))), el("b", {}, m.title)),
           el("small", {}, m.year ? String(m.year) : "", d.seerr ? [m.year ? " · " : "", b] : ""));
       })),
     !d.items.length && !d.missing.length ? el("p", { class: "muted" }, L("Aucun titre dans cette collection.")) : "");
@@ -7924,6 +8056,7 @@ function rqShow() {
   rqPress($("#rq-tabs"), RQ.tab);
   rqPress($("#rq-kind"), RQ.kind);
   inp.value = RQ.q[RQ.tab];
+  $("#rq-clear").hidden = !inp.value;
   inp.placeholder = trk ? L("Nom d'une sortie") : L("Titre d'un film ou d'une série");
   inp.setAttribute("aria-label", inp.placeholder);
   $("#rq-idx").hidden = $("#rq-sort").hidden = !trk;
@@ -8064,8 +8197,14 @@ $("#rq-kind").addEventListener("click", (e) => {
 $("#rq-form").addEventListener("submit", (e) => { e.preventDefault(); rqRun(); });
 // Pas de recherche pendant la saisie : Entrée ou Chercher seulement (retour du 26 décembre 2026) ; un champ vidé efface les résultats.
 $("#rq-in").addEventListener("input", (e) => {
-  if ((/** @type {HTMLInputElement} */ (e.target)).value.trim()) return;
+  const v = (/** @type {HTMLInputElement} */ (e.target)).value;
+  $("#rq-clear").hidden = !v;
+  if (v.trim()) return;
   RQ.q[RQ.tab] = ""; RQ.res[RQ.tab] = null; rqDraw();
+});
+$("#rq-clear").addEventListener("click", () => {
+  const inp = /** @type {HTMLInputElement} */ ($("#rq-in"));
+  inp.value = ""; inp.dispatchEvent(new Event("input")); inp.focus();
 });
 $("#rq-sort").addEventListener("change", (e) => {
   RQ.sort = /** @type {HTMLSelectElement} */ (e.target).value; RQ.desc = (RQ_COLS.find((c) => c[0] === RQ.sort) || RQ_COLS[3])[3]; rqDraw();
@@ -8077,6 +8216,92 @@ $("#rq-idx").addEventListener("change", () => { if (RQ.q.trackers) rqRun(); });
 function acTarget(d) {
   const a = d.arr && d.arr.all && d.arr.all[0];
   return a && AC.svc?.arr.some((x) => x.id === a[0]) ? a : null;
+}
+// Nom d'un titre : sa fiche dans la Médiathèque, sinon sa fiche minimale (choix B du 26 décembre 2026), d'après Radarr
+// ou Sonarr (instance, arr_id) ou son numéro TMDB ; un téléchargement que seul le client connaît reste en texte.
+function acName(it, ref = null) {
+  const r = ref || (it.instance && it.arr_id ? { instance: it.instance, arr_id: it.arr_id } : null);
+  const open = it.item ? () => guard(openMedia)(it.item) : r ? () => guard(openTitle)(r) : null;
+  return open ? el("button", { type: "button", class: "link ac-name", onclick: open }, it.title) : el("b", { class: "ac-name" }, it.title);
+}
+// Fiche minimale : la fiche de la Médiathèque sans ce qui demande un fichier (dossier, technique, score, affiche) ; le
+// résumé, l'état, les actions de Radarr ou Sonarr, les saisons et l'historique. Pas encore dans Radarr ni Sonarr : la
+// fiche de Seerr, avec « Demander ».
+async function openTitle(ref, push = true) {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(ref)) if (v != null && v !== "") q.set(k, String(v));
+  const f = await api("/api/activity/title?" + q);
+  if (f.item) { await openMedia(f.item, push); return; }
+  if (!AC.svc) await loadAcServices();
+  const dlg = /** @type {HTMLDialogElement} */ ($("#media")), series = f.media === "series";
+  if (!dlg.open) { MF.opener = document.activeElement; MF.nav = false; }
+  MF.id = null; MF.d = null; MFN.req++;
+  $("#mf-nav").hidden = true;
+  dlg.classList.add("mf-min");
+  const none = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";  // pas d'affiche : le cadre vide, sans texte de remplacement
+  $("#mf-bg").src = f.poster || none; $("#mf-poster").src = f.poster || none; $("#mf-poster").alt = f.poster ? L`Affiche : ${f.title}` : "";
+  $("#mf-title").textContent = f.title;
+  $("#mf-meta").textContent = [series ? L("Série") : L("Film"), f.year, !series && f.runtime ? L`${f.runtime} min` : "",
+    series && f.seasons?.length ? nt(f.seasons.length, "{n} saison", "{n} saisons") : "", f.network, ...(f.genres || []).slice(0, 2),
+    f.rating ? L`TMDB ${f.rating.toLocaleString(LOCALE)}` : ""].filter(Boolean).join(" · ");
+  const dl = (f.queue || [])[0], pct = dl ? Math.round(dl.progress * 100) : 0;
+  const state = dl ? [dl.status === "paused" ? L("Dans la File · en pause") : L("Dans la File"), `${pct} %`].join(" · ")
+    : f.source === "seerr" ? (f.state === "requested" ? L("Demandé") : f.state === "partial" ? L("En partie là") : "")
+      : !f.available ? L("Pas encore sorti") : f.missing ? (series ? nt(f.missing, "{n} épisode manquant", "{n} épisodes manquants") : L("Manquant")) : "";
+  $("#mf-tags").replaceChildren(el("span", { class: "chip" }, L("Pas encore dans la médiathèque")),
+    state ? el("span", { class: "chip mf-st-w" }, state) : "", f.source === "arr" && !f.monitored ? el("span", { class: "chip" }, L("Non suivi")) : "");
+  const d = { type: series ? "Series" : "Movie", display: f.title, arr: f.source === "arr" ? { all: [[f.instance, f.arr_id]] } : null };
+  if (f.source === "arr") {
+    const iid = f.instance, aid = f.arr_id, extra = { class: "mf-x", type: "button" };
+    const follow = async () => {
+      await api("/api/activity/monitor", { json: { instance: iid, arr_id: aid, on: !f.monitored } });
+      toast(f.monitored ? L`${f.title} n'est plus suivi` : L`${f.title} est suivi`, true);
+      await openTitle(ref, false);
+    };
+    const check = () => acDiagnose(iid, aid, f.title);
+    const more = el("button", { type: "button", class: "mf-more", "aria-label": L("Plus d'actions"), title: L("Plus d'actions"), "aria-haspopup": "menu" },
+      svgIcon("M5 12h.01M12 12h.01M19 12h.01"));
+    more.addEventListener("click", () => popMenu(more, [{ label: L("Suivi oui / non"), icon: IC.eye, fn: follow },
+      { label: L("Vérifier"), icon: IC.pulse, fn: check },
+      f.page && { label: f.by, icon: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6", fn: () => { open(f.page, "_blank", "noopener"); } },
+      f.tmdb_url && { label: "TMDB", icon: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6", fn: () => { open(f.tmdb_url, "_blank", "noopener"); } }]));
+    $("#mf-dl").hidden = false;
+    $("#mf-dl").replaceChildren(
+      el("button", { type: "button", class: "primary", onclick: guard(() => acReleases(iid, aid, d)) }, svgIcon(IC.list), L("Chercher une sortie")),
+      el("button", { type: "button", onclick: guard(async () => {
+        await api("/api/activity/search", { json: { instance: iid, arr_id: aid } });
+        toast(series ? L("Recherche lancée pour les épisodes manquants") : L("Recherche lancée"), true);
+      }) }, svgIcon(IC.search), L("Recherche auto")),
+      el("button", { ...extra, onclick: guard(follow) }, svgIcon(IC.eye), L("Suivi oui / non")),
+      el("button", { ...extra, onclick: guard(check) }, svgIcon(IC.pulse), L("Vérifier")), more);
+  } else {
+    $("#mf-dl").hidden = false;
+    $("#mf-dl").replaceChildren(el("button", { type: "button", class: "primary", onclick: () => {
+      closeMedia(); guard(rqDetail)({ kind: series ? "tv" : "movie", tmdb: f.tmdb, title: f.title, state: f.state }); } }, L("Demander")));
+  }
+  document.querySelectorAll(".mf-arr-x").forEach((x) => x.remove());
+  $("#mf-arr").hidden = !f.page;
+  if (f.page) { $("#mf-arr").href = f.page; $("#mf-arr").className = "btn"; $("#mf-arr").textContent = f.by; }
+  $("#mf-tmdb").hidden = !f.tmdb_url;
+  if (f.tmdb_url) $("#mf-tmdb").href = f.tmdb_url;
+  const card = (h, ...body) => el("section", { class: "mf-card" }, el("h3", {}, h), ...body);
+  const seasons = series && f.source === "arr" && f.seasons.length ? card(L("Saisons"), el("ul", { class: "mf-mseasons" }, ...[...f.seasons].reverse().map((x) =>
+    el("li", {}, el("b", {}, L`Saison ${x.n}`),
+      el("span", { class: "muted" }, !x.monitored ? L("non suivie") : x.missing ? nt(x.missing, "{n} épisode manquant", "{n} épisodes manquants") : L("à jour")),
+      el("button", { type: "button", class: "small", "aria-label": L`Sorties de la saison ${x.n}`, onclick: guard(() => acReleases(f.instance, f.arr_id, d, { season: x.n })) }, L("Sorties")),
+      el("button", { type: "button", class: "small", "aria-label": L`Recherche auto de la saison ${x.n}`, onclick: guard(async () => {
+        await api("/api/activity/search", { json: { instance: f.instance, arr_id: f.arr_id, season: x.n } });
+        toast(L`Recherche lancée pour la saison ${x.n}`, true);
+      }) }, L("Recherche auto")))))) : "";
+  const hist = (f.history || []).map((h) => el("li", {}, el("span", { class: "muted", title: h.date ? new Date(h.date).toLocaleString(LOCALE) : "" }, acReqDate(h.date)), " ",
+    AC_EVENT[h.event] ? L(AC_EVENT[h.event][0]) : h.event, h.release ? el("span", { class: "muted mf-rel" }, " · " + h.release) : ""));
+  $("#mf-mini").replaceChildren(card(L("Résumé"), el("p", { class: "mf-ov" }, f.overview || "—")), seasons,
+    f.source === "arr" ? card(L("Historique"), el("ul", { class: "mf-hist" }, ...(hist.length ? hist : [el("li", { class: "muted" }, L("Rien pour l'instant."))]))) : "");
+  $("#mf-mini").hidden = false;
+  if (!dlg.open) dlg.showModal();
+  dlg.scrollTop = 0;
+  $("#mf-title").focus();
+  if (push) history.pushState({ mtitle: ref }, "", location.href);
 }
 function acFiche(d) {
   const box = $("#mf-dl");
@@ -8329,6 +8554,7 @@ async function loadMcp() {
 (function pageFromUrl() {
   const u = new URLSearchParams(location.search), tab = u.get("tab"), sub = u.get("sub") || "";
   if (!tab || tab === "items" || !$("#tab-" + tab) || document.body.dataset.tab !== "items") return;  // sinon AFTER_UPDATE a déjà choisi
+  if (tab === "activity" && sub === "missing") { setTab("missing"); return; }  // ancienne adresse des Manquants
   if (tab === "activity" && $(`#ac-tabs button[data-v="${CSS.escape(sub)}"]`)) AC.sub = sub;
   setTab(tab);
   if (tab === "settings" && sub && document.getElementById(sub)) openSub(sub, false);
@@ -8340,7 +8566,7 @@ async function loadMcp() {
 // pages », même jour) et la fiche d'un titre. Pas dans les autres fenêtres, les feuilles ni le choix d'affiche, qui
 // ont leur propre défilement ou des choix en cours. Dans les Réglages, comme un rechargement : les valeurs enregistrées.
 const PTR_LOAD = {
-  home: () => loadHome(), items: () => loadItems(), activity: () => loadActivity(), stats: () => Promise.all([loadStats(), loadCoverage()]),
+  home: () => loadHome(), items: () => loadItems(), activity: () => loadActivity(), missing: () => loadActivity(), stats: () => Promise.all([loadStats(), loadCoverage()]),
   reco: () => rcShow(), collections: () => clShow(CL.cur), history: () => loadJournal(), health: () => loadHealth(),
   lot: () => loadLot(),
   search: () => (/** @type {HTMLInputElement} */ ($("#rq-in")).value.trim().length >= 2 ? rqRun() : Promise.resolve(rqShow())),
