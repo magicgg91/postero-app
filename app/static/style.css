@@ -1920,14 +1920,49 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-rt { flex:1; min-width:40%; display:flex; flex-direction:column; gap:2px; }
 .ac-row > .ac-c-st { white-space:nowrap; }
 .ac-rb { display:flex; gap:6px; align-items:center; }
-.hl-body { display:grid; grid-template-columns:minmax(320px, 1fr) minmax(0, 2fr); gap:16px; align-items:start; }
-.hl-side, .hl-main { display:flex; flex-direction:column; gap:16px; min-width:0; }
+/* Santé (choix du 26 décembre 2026) : ordinateur, cartes sur deux colonnes égales (maquette D) ; téléphone, parties
+   repliables (maquette C). Une icône de couleur par partie ; les services sur deux colonnes ; barres des disques alignées. */
+.hl-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:16px; align-items:start; }
+.hl-card, .hl-sec { background:var(--card); border:1px solid var(--line); border-radius:16px; min-width:0; overflow:hidden; }
+.hl-head, .hl-sec > summary { display:flex; align-items:center; gap:12px; padding:12px 16px; }
+.hl-ic.sm-ic { width:30px; height:30px; border-radius:8px; display:grid; place-items:center; color:#fff; flex:none; }
+.hl-ic.sm-ic svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.hl-ht { flex:1; min-width:0; display:flex; align-items:baseline; gap:10px; }
+.hl-ht h3 { margin:0; font-size:16px; } .hl-ht small { margin-left:auto; font-size:13px; text-align:right; }
+.hl-ht .ok { color:var(--ok); } .hl-ht .warn { color:var(--warn); } .hl-ht .err { color:var(--err); } .hl-ht .muted { color:var(--muted); }
+.hl-rows { list-style:none; margin:0; padding:0; }
+.hl-rows > li { display:flex; align-items:center; gap:10px; padding:9px 16px; border-top:1px solid var(--line); min-width:0; }
+.hl-rows .cx-dot { flex:none; } .cx-dot.warn { background:var(--warn); } .cx-dot.off { background:var(--ignored, var(--line)); }
+.hl-tx { flex:1; min-width:0; overflow-wrap:anywhere; } .hl-tx > b { display:block; font-weight:600; }
+.hl-tx small { display:block; font-size:12.5px; color:var(--muted); } .hl-tx .ok { color:var(--ok); } .hl-tx .warn { color:var(--warn); }
+.hl-al .hl-tx > b { font-size:12.5px; } .hl-al .hl-tx b.err { color:var(--err); } .hl-al .hl-tx b.warn { color:var(--warn); } .hl-al .hl-tx b.muted { color:var(--muted); }
+.hl-svc { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); }
+.hl-svc > li:nth-child(odd) { border-right:1px solid var(--line); }
+.hl-svc > li b { flex:none; font-weight:600; }
+.hl-svc > li span:last-child { flex:1; min-width:0; text-align:right; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.hl-disk { display:grid !important; grid-template-columns:minmax(0, 1fr) minmax(60px, 120px) 7.5em; }
+.hl-disk .ac-bar { margin:0; } .hl-free { font-size:13px; text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.hl-scroll { margin:0 !important; padding:0 !important; border-radius:0 !important; }
+.hl-reload { width:36px; height:36px; padding:0; display:inline-grid; place-items:center; }
+.hl-reload svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.hl-acc { display:grid; gap:12px; }
+.hl-sec > summary { list-style:none; cursor:pointer; min-height:60px; }
+.hl-sec > summary::-webkit-details-marker { display:none; }
+.hl-sec > summary > svg:last-child { width:18px; height:18px; flex:none; color:var(--muted); fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; transition:transform .15s; }
+.hl-sec[open] > summary > svg:last-child { transform:rotate(90deg); }
+.hl-sec .hl-ht { flex-direction:column; align-items:flex-start; gap:1px; }
+.hl-sec .hl-ht h3 { font-size:15.5px; } .hl-sec .hl-ht small { margin:0; text-align:left; }
+@media (max-width:999px) and (min-width:601px) { .hl-grid { grid-template-columns:minmax(0, 1fr); } }
+@media (max-width:600px) {
+  body[data-tab="health"] .hd-nav:not(:empty) { display:flex; }
+  body[data-tab="health"] .hd-nav .ac-nav { display:none; }
+  .hd-nav .hl-reload { border:0; background:none; color:var(--text); }
+  .hl-rows > li { padding:9px 12px; }
+  .hl-svc > li { gap:7px; } .hl-svc > li b { font-size:14px; }
+  .hl-disk { grid-template-columns:minmax(0, 1fr) 7.5em; row-gap:6px; } .hl-disk .hl-tx { grid-column:1 / -1; }
+}
 .hl-scroll { max-height:min(26rem, 60vh); overflow-y:auto; overscroll-behavior:contain; margin-right:-8px; padding-right:8px; border-radius:8px; }
 .hl-scroll:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-.hl-body .ac-rt { overflow-wrap:break-word; min-width:7em; } .hl-body .ac-rt small { overflow-wrap:anywhere; } .hl-side .ac-row { flex-wrap:wrap; } .hl-side .ac-row > button { margin-left:auto; }
-.hl-svc .ac-row b { flex:1; }
-.hl-disk { display:grid; grid-template-columns:minmax(90px, auto) 1fr auto; }
-.hl-disk .ac-bar { margin:0; }
 /* Calendrier */
 .ac-nav { display:flex; gap:4px; align-items:center; }
 .ac-nav > .icon-btn, .ac-rb > .icon-btn { width:34px; height:34px; padding:0; display:inline-grid; place-items:center; } /* comme les boutons voisins (button.small) */
@@ -1970,9 +2005,6 @@ button.ac-name:hover { text-decoration:underline; }
   .ac-rb { width:100%; justify-content:flex-end; }
   .ac-add-q { grid-template-columns:1fr auto; }
   .ac-add-q select { grid-column:1 / -1; }
-  .hl-body { grid-template-columns:1fr; }
-  .hl-side, .hl-main { display:contents; }
-  .hl-c-svc { order:1; } .hl-c-al { order:2; } .hl-c-dk { order:3; } .hl-c-ix { order:4; }
 }
 
 /* Accès Claude (MCP) */
@@ -2051,10 +2083,11 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-view:empty, .ac-filt:empty { display:none; }
 .ac-filt { display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end; margin-left:auto; }
 .ac-filt .seg button { white-space:nowrap; padding:7px 10px; }
-/* Manquants (retour du 26 décembre 2026) : Tout / Films / Séries et les filtres à gauche, l'affichage à droite, comme ailleurs */
+/* Tout / Films / Séries et les filtres à gauche, l'affichage à droite, comme ailleurs (Manquants, retour du 26 décembre
+   2026) ; partout dans Activité aussi : calés à gauche, les filtres ne bougent plus quand l'un d'eux s'allume (Demandes). */
 @media (min-width: 1000px) {
-  body[data-tab="missing"] .ac-tabrow .ac-filt { order:1; margin-left:0; justify-content:flex-start; }
-  body[data-tab="missing"] .ac-tabrow .ac-view { order:2; margin-left:auto; }
+  .ac-tabrow .ac-filt { order:1; margin-left:0; justify-content:flex-start; }
+  .ac-tabrow .ac-view { order:2; margin-left:auto; }
 }
 .ac-tabrow .ac-tabs button { padding:7px 11px; }
 .ac-n { opacity:.6; margin-left:5px; font-weight:500; font-variant-numeric:tabular-nums; }
@@ -2667,11 +2700,6 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
   .rel-bar select, .rel-bar .ac-fb { height:34px; min-height:0; font-size:13.5px; }
   .rel-bar select { flex:1 1 0; min-width:0; padding-right:24px; }
   .ac-dlg h2 { font-size:18px; }
-  /* Santé : le service au-dessus du message, « Aide » à droite */
-  .hl-al { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:2px 10px; align-items:center; }
-  .hl-al .ac-ev { grid-column:1; font-size:12.5px; font-weight:600; }
-  .hl-al .ac-rt { grid-column:1; font-size:14px; }
-  .hl-al > a { grid-column:2; grid-row:1 / span 2; }
   /* Statistiques : légendes sans mots coupés, tableau qui tient dans l'écran */
   .st-body { grid-template-columns:84px minmax(0, 1fr); gap:12px; }
   .st-body > svg { width:84px; height:84px; }

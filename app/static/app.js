@@ -7056,12 +7056,16 @@ phone.addEventListener("change", () => { if (AC.bar) acBar(...AC.bar); acActFit(
 // Téléphone (retour du 26 décembre 2026 : « titre et commentaire dans la barre du haut comme pour l'Activité ; pareil
 // pour la Médiathèque et toutes les pages sauf l'Accueil ») : le titre de la page et son résumé passent dans le bandeau,
 // à la place du logo ; l'en-tête de la page est caché. L'Activité et les Manquants le font déjà (acHead).
+const HL_RELOAD = $("#hl-reload");
 function hdSync() {
   const tab = document.body.dataset.tab || "", on = phone.matches && tab !== "home";
   document.body.classList.toggle("hd-on", on);
   document.querySelectorAll(".hd-moved").forEach((x) => x.classList.remove("hd-moved"));
   // Accueil sur téléphone : le logo en haut, la barre du bas dit la page ; le titre « Accueil » en double part
   if (phone.matches && tab === "home") $("#tab-home h2")?.classList.add("hd-moved");
+  // Santé : « Actualiser » en icône dans la barre du haut sur téléphone, dans la page sinon
+  if (phone.matches && tab === "health") $("#hd-nav").append(HL_RELOAD);
+  else if (HL_RELOAD.parentElement?.id !== "hl-act") $("#hl-act").append(HL_RELOAD);
   if (!on || tab === "activity" || tab === "missing") return;
   const sec = $("#tab-" + tab);
   const h = sec && [...sec.querySelectorAll("h2")].find((x) => !x.closest("dialog, .cl-hero, .set-card, .sm-h, .fgroup") && !x.classList.contains("sm-h"));
@@ -8630,45 +8634,81 @@ async function acDiagnose(iid, aid, title) {
 }
 
 // --- Santé ------------------------------------------------------------------------------------------------------
+// Choix du 26 décembre 2026 : une icône de couleur par partie, comme les Connexions. Ordinateur (maquette D) : des cartes
+// sur deux colonnes égales, Services et Alertes puis Disques et Indexeurs, les barres des disques de même largeur.
+// Téléphone (maquette C) : des parties repliables, Alertes et Services ouvertes ; les services sur deux colonnes égales.
+const HL = { h: null, ix: null, shut: new Set(["hl-dk", "hl-ix"]) };
+const HL_IC = { svc: ["#16a34a", "M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"], al: ["#d97706", "M12 3l10 18H2zM12 10v5M12 18h.01"],
+  dk: ["#2563eb", "M5 5h14a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM5 13h14a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 1 2-2zM7 8h.01M7 16h.01"],
+  ix: ["#7c3aed", "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5"] };
 async function loadHealth() {
-  $("#hl-body").replaceChildren(el("p", { class: "muted" }, L("Chargement…")));
-  const [h, ix] = await Promise.all([api("/api/activity/health"), api("/api/activity/indexers")]);
-  const ko = h.services.filter((x) => !x.ok).length, warn = h.alerts.filter((a) => a.level === "error" || a.level === "warning").length;
+  if (!HL.h) $("#hl-body").replaceChildren(el("p", { class: "muted" }, L("Chargement…")));
+  [HL.h, HL.ix] = await Promise.all([api("/api/activity/health"), api("/api/activity/indexers")]);
+  hlDraw();
+}
+function hlDraw() {
+  const h = HL.h, ix = HL.ix;
+  if (!h) return;
+  const ko = h.services.filter((x) => !x.ok).length, nErr = h.alerts.filter((a) => a.level === "error").length,
+    nWarn = h.alerts.filter((a) => a.level === "warning").length, warn = nErr + nWarn;
   $("#hl-sub").textContent = ko ? nt(ko, "{n} service ne répond pas", "{n} services ne répondent pas") : warn ? nt(warn, "{n} alerte", "{n} alertes") : L("Tout répond");
   $('#nav [data-tab="health"] .n').textContent = ko + warn ? String(ko + warn) : "";
-  const card = (id, title, ...kids) => el("section", { class: "st-card", "aria-labelledby": id }, el("div", { class: "st-card-head" }, el("h3", { id }, title)), ...kids);
-  // Alertes et Liste noire : plus larges, hauteur limitée avec défilement (retour du 23/12) ; zone atteignable au clavier
-  const scroll = (label, ul) => el("div", { class: "hl-scroll", tabindex: "0", role: "region", "aria-label": label }, ul);
-  const side = [], main = [];
-  const cards = [
-    card("hl-svc", L("Services"), el("ul", { class: "ac-rows hl-svc" }, ...h.services.map((x) => el("li", { class: "ac-row" },
-      el("span", { class: "cx-dot " + (x.ok ? "ok" : "ko"), "aria-hidden": "true" }), el("b", {}, x.name),
-      el("span", { class: x.ok ? "muted" : "err" }, x.ok ? (x.version ? L`version ${x.version}` : L("répond")) : x.detail))))),
-    card("hl-al", L("Alertes"), h.alerts.length ? scroll(L("Liste des alertes"), el("ul", { class: "ac-rows" }, ...h.alerts.map((a) => el("li", { class: "ac-row hl-al" },
-      el("span", { class: "ac-ev " + (a.level === "error" ? "err" : a.level === "warning" ? "warn" : "muted") }, a.service),
-      el("span", { class: "ac-rt" }, a.message.replace(/\s*\((?:tmdb|tvdb|imdb)id:?\s*\w+\)/gi, "")), a.url && /^https:\/\//.test(a.url) ? el("a", { href: a.url, target: "_blank", rel: "noopener noreferrer", class: "small btn" }, L("Aide")) : ""))))
-      : el("p", { class: "muted" }, L("Aucune alerte."))),
-    h.disks.length ? card("hl-dk", L("Disques"), el("ul", { class: "ac-rows" }, ...h.disks.map((dk) => el("li", { class: "ac-row hl-disk" }, el("b", {}, dk.path),
-      dk.total ? el("span", { class: "ac-bar " + (dk.free / dk.total < 0.1 ? "err" : "ok"), role: "img", "aria-label": L`${Math.round((1 - dk.free / dk.total) * 100)} % occupés` },
-        el("i", { style: `width:${Math.round((1 - dk.free / dk.total) * 100)}%` })) : el("span", {}),
-      el("span", { class: "muted" }, dk.total ? L`${size(dk.free)} libres sur ${size(dk.total)}` : L`${size(dk.free)} libres`))))) : "",
-    ix.set ? card("hl-ix", L("Indexeurs"), ix.items.length ? el("ul", { class: "ac-rows" }, ...ix.items.map((i) => {
-      const st = !i.enabled ? [L("désactivé"), "muted"] : i.disabled_till ? [L`en pause, ${acDay(i.disabled_till)}`, "warn"] : [L("actif"), "ok"];
-      return el("li", { class: "ac-row" }, el("span", { class: "ac-rt" }, el("b", {}, i.name), el("small", { class: "muted" }, [i.privacy === "private" ? L("privé") : i.privacy === "public" ? L("public") : i.privacy, i.protocol].filter(Boolean).join(" · "))),
-        el("span", { class: "ac-c-st " + st[1] }, st[0]),
-        el("button", { type: "button", class: "small", onclick: guard(async (e) => {
-          const btn = /** @type {HTMLButtonElement} */ (e.target); btn.disabled = true;
-          try { const r = await api(`/api/activity/indexers/${i.id}/test`, { method: "POST" }); toast(r.ok ? L`${i.name} répond` : `${i.name} : ${r.detail}`, r.ok); } finally { btn.disabled = false; }
-        }) }, L("Tester")));
-    })) : el("p", { class: "muted" }, L("Aucun indexeur dans Prowlarr."))) : ""];
-  for (const c of cards) {
-    if (!c) continue;
-    const id = c.getAttribute("aria-labelledby");
-    c.classList.add("hl-c-" + id.slice(3));
-    (id === "hl-al" ? main : side).push(c);
+  const dot = (tone) => el("span", { class: "cx-dot " + tone, "aria-hidden": "true" });
+  // Disques : un même espace (mêmes libres et total) vu sous plusieurs chemins n'en fait qu'un
+  const groups = new Map();
+  for (const dk of h.disks) { const k = `${dk.free}|${dk.total}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(dk); }
+  const disks = [...groups.values()].map((g) => { const ps = g.map((x) => x.path).sort((a, b) => a.length - b.length);
+    return { path: ps[0], also: ps.slice(1), free: g[0].free, total: g[0].total, used: g[0].total ? Math.round((1 - g[0].free / g[0].total) * 100) : null }; });
+  const full = disks.filter((d) => d.used != null).sort((a, b) => b.used - a.used)[0];
+  const ixOn = ix.items.filter((i) => i.enabled && !i.disabled_till).length, ixPause = ix.items.filter((i) => i.enabled && i.disabled_till).length,
+    ixOff = ix.items.filter((i) => !i.enabled).length;
+  const parts = [
+    { id: "hl-svc", ic: "svc", title: L("Services"), sum: ko ? nt(ko, "{n} ne répond pas", "{n} ne répondent pas") : L`${h.services.length} sur ${h.services.length} répondent`, tone: ko ? "err" : "ok",
+      body: el("ul", { class: "hl-rows hl-svc" }, ...h.services.map((x) => el("li", {}, dot(x.ok ? "ok" : "ko"), el("b", {}, x.name),
+        el("span", { class: x.ok ? "muted" : "err", title: x.ok ? "" : x.detail }, x.ok ? (x.version || L("répond")) : x.detail)))) },
+    { id: "hl-al", ic: "al", title: L("Alertes"), tone: nErr ? "err" : nWarn ? "warn" : "ok",
+      sum: warn ? [nErr ? nt(nErr, "{n} erreur", "{n} erreurs") : "", nWarn ? nt(nWarn, "{n} avertissement", "{n} avertissements") : ""].filter(Boolean).join(" · ") : L("Aucune alerte."),
+      body: h.alerts.length ? el("div", { class: "hl-scroll", tabindex: "0", role: "region", "aria-label": L("Liste des alertes") }, el("ul", { class: "hl-rows" }, ...h.alerts.map((a) => {
+        const tone = a.level === "error" ? "err" : a.level === "warning" ? "warn" : "muted";
+        return el("li", { class: "hl-al" }, dot(tone === "err" ? "ko" : tone === "warn" ? "warn" : "info"),
+          el("span", { class: "hl-tx" }, el("b", { class: tone }, a.service), el("span", {}, a.message.replace(/\s*\((?:tmdb|tvdb|imdb)id:?\s*\w+\)/gi, ""))),
+          a.url && /^https:\/\//.test(a.url) ? el("a", { href: a.url, target: "_blank", rel: "noopener noreferrer", class: "small btn" }, L("Aide")) : "");
+      }))) : null },
+    disks.length ? { id: "hl-dk", ic: "dk", title: L("Disques"), tone: full && full.used >= 90 ? "err" : full && full.used >= 80 ? "warn" : "muted",
+      sum: full ? L`${full.path} occupé à ${full.used} %` : nt(disks.length, "{n} disque", "{n} disques"),
+      body: el("ul", { class: "hl-rows hl-dks" }, ...disks.map((d) => el("li", { class: "hl-disk" },
+        el("span", { class: "hl-tx" }, el("b", {}, d.path), el("small", { class: "muted" }, [d.used != null ? L`occupé à ${d.used} %` : "", d.total ? L`${size(d.total)} au total` : "", ...d.also].filter(Boolean).join(" · "))),
+        d.used != null ? el("span", { class: "ac-bar " + (d.used >= 90 ? "err" : d.used >= 80 ? "warn" : "ok"), role: "img", "aria-label": L`${d.used} % occupés` }, el("i", { style: `width:${d.used}%` })) : el("span", {}),
+        el("span", { class: "muted hl-free" }, L`${size(d.free)} libres`)))) } : null,
+    ix.set ? { id: "hl-ix", ic: "ix", title: L("Indexeurs"), tone: ixPause ? "warn" : "muted",
+      sum: ix.items.length ? [nt(ixOn, "{n} actif", "{n} actifs"), ixPause ? nt(ixPause, "{n} en pause", "{n} en pause") : "", ixOff ? nt(ixOff, "{n} désactivé", "{n} désactivés") : ""].filter(Boolean).join(" · ") : L("Aucun indexeur dans Prowlarr."),
+      body: ix.items.length ? el("ul", { class: "hl-rows" }, ...ix.items.map((i) => {
+        const st = !i.enabled ? [L("désactivé"), "muted"] : i.disabled_till ? [L`en pause, ${acDay(i.disabled_till)}`, "warn"] : [L("actif"), "ok"];
+        return el("li", {}, dot(st[1] === "muted" ? "off" : st[1] === "warn" ? "warn" : "ok"),
+          el("span", { class: "hl-tx" }, el("b", {}, i.name), el("small", {}, el("span", { class: st[1] }, st[0]), " · ",
+            el("span", { class: "muted" }, [i.privacy === "private" ? L("privé") : i.privacy === "public" ? L("public") : i.privacy, i.protocol].filter(Boolean).join(" · ")))),
+          el("button", { type: "button", class: "small", onclick: guard(async (e) => {
+            const btn = /** @type {HTMLButtonElement} */ (e.currentTarget); btn.disabled = true;
+            try { const r = await api(`/api/activity/indexers/${i.id}/test`, { method: "POST" }); toast(r.ok ? L`${i.name} répond` : `${i.name} : ${r.detail}`, r.ok); } finally { btn.disabled = false; }
+          }) }, L("Tester")));
+      })) : null } : null].filter(Boolean);
+  const ic = (k) => el("span", { class: "sm-ic hl-ic", style: `background:${HL_IC[k][0]}` }, svgIcon(HL_IC[k][1]));
+  const head = (x) => [ic(x.ic), el("span", { class: "hl-ht" }, el("h3", { id: x.id }, x.title), el("small", { class: x.tone }, x.sum))];
+  if (phone.matches) {
+    // Téléphone : les alertes d'abord (maquette C)
+    const order = [...parts.filter((x) => x.id === "hl-al"), ...parts.filter((x) => x.id !== "hl-al")];
+    $("#hl-body").replaceChildren(el("div", { class: "hl-acc" }, ...order.map((x) => {
+      const d = el("details", { class: "hl-sec hl-c-" + x.id.slice(3), open: !HL.shut.has(x.id) && !!x.body },
+        el("summary", {}, ...head(x), svgIcon("M9 6l6 6-6 6")), x.body || "");
+      d.addEventListener("toggle", () => { if (d.open) HL.shut.delete(x.id); else HL.shut.add(x.id); });
+      return d;
+    })));
+    return;
   }
-  $("#hl-body").replaceChildren(el("div", { class: "hl-side" }, ...side), el("div", { class: "hl-main" }, ...main));
+  $("#hl-body").replaceChildren(el("div", { class: "hl-grid" }, ...parts.map((x) => el("section", { class: "hl-card hl-c-" + x.id.slice(3), "aria-labelledby": x.id },
+    el("div", { class: "hl-head" }, ...head(x)), x.body || ""))));
 }
+phone.addEventListener("change", () => { if (document.body.dataset.tab === "health") hlDraw(); });
 $("#hl-reload").addEventListener("click", guard(loadHealth));
 // Réglages › Liste noire (venue de la Santé, retour du 26 décembre 2026)
 async function loadBlocklist() {
