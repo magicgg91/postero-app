@@ -388,7 +388,7 @@ const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", 
 // Accueil personnalisable (plus bas) : déclaré ici, setTab le lit dès le chargement.
 // Activité (reprise d'arr-mcp) : déclarée tôt, loadConn et setTab la lisent (voir la fin du fichier).
 const AC = { sub: "file", svc: /** @type {any} */ (null), cal: { view: "week", at: new Date(), day: "", hide: false }, timer: 0, q: /** @type {any} */ (null),
-  kind: "all", qst: /** @type {Set<string>} */ (new Set()), rby: /** @type {Set<string>} */ (new Set()), rst: /** @type {Set<string>} */ (new Set()), fxOpen: "", req: /** @type {any[]} */ ([]),
+  kind: "all", qst: /** @type {Set<string>} */ (new Set(["active", "paused", "blocked"])), rby: /** @type {Set<string>} */ (new Set()), rst: /** @type {Set<string>} */ (new Set()), fxOpen: "", req: /** @type {any[]} */ ([]),
   rview: (() => { try { return localStorage.getItem("postero.acrview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
   mview: (() => { try { return localStorage.getItem("postero.acmview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
   rsort: (() => { try { const v = JSON.parse(localStorage.getItem("postero.acrsort") || "null"); if (v && v.k) return { k: String(v.k), desc: !!v.desc }; } catch (_) { /* rien */ } return { k: "date", desc: true }; })(), qview: (() => { try { return localStorage.getItem("postero.acview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
@@ -7322,7 +7322,8 @@ const acToggle = (label, on, onclick, cls = "") => el("button", { type: "button"
 // --- File -------------------------------------------------------------------------------------------------------
 // Maquette retenue le 23 décembre 2026 : tableau dense avec le type de chaque titre ; sur ordinateur, un
 // interrupteur passe aux cartes ; sur téléphone, liste. Filtres d'état : chacun s'allume ou s'éteint d'un clic et ils
-// se combinent (demande du 26 décembre 2026 : « En pause » et « Actifs » ensemble) ; aucun allumé : tout.
+// se combinent (demande du 26 décembre 2026 : « En pause » et « Actifs » ensemble) ; aucun allumé : tout. Par défaut,
+// Actifs, En pause et Bloqués ; le partage et les terminés masqués (retour du 26 décembre 2026).
 const AC_QST = { active: ["Actifs", ["downloading", "queued", "importing"]], paused: ["En pause", ["paused"]],
   blocked: ["Bloqués", ["blocked", "failed"]], seed: ["Partage", ["seeding", "done"]] };
 async function loadQueue() {

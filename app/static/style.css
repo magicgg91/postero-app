@@ -3146,3 +3146,18 @@ main .rq-q select { height:34px; min-height:0; border-radius:10px; font-size:13.
 /* Fiche : Suivi attend l'état lu dans Radarr / Sonarr */
 #mf-follow.mf-wait { opacity:.55; }
 @media (min-width:601px) { #mf-follow { display:inline-flex; align-items:center; gap:6px; } #mf-follow > svg { display:block; width:16px; height:16px; } }
+/* Fiche au téléphone : tuiles serrées sur 3 colonnes, chemin sur une ligne, puces retirées (maquette B validée le 26 décembre 2026) */
+@media (max-width:600px) {
+  #mf-chips { display:none; }
+  .mf-pathbar { margin:12px 16px 0; padding:8px 12px; gap:4px 8px; }
+  .mf-path { gap:4px 10px; }
+  .mf-path code { font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; overflow-wrap:normal; direction:rtl; text-align:left; display:block; min-width:0; flex:1; }
+  .mf-path .mf-copy, .mf-pathbar .mf-copy { min-height:0; height:28px; padding:0 10px; font-size:13px; }
+  .mf-path dd > button { height:28px; width:28px; min-height:0; }
+  .mf-tiles { grid-template-columns:repeat(3, minmax(0,1fr)); gap:6px; margin:8px 16px 0; }
+  .mf-tile { padding:7px 9px; border-radius:10px; }
+  .mf-tile small { font-size:11px; }
+  .mf-tile b { font-size:14.5px; line-height:1.25; }
+  .mf-tile span { font-size:11px; line-height:1.3; }
+  #mf-score .qs-main .qs-big { margin:0 0 6px; } #mf-score .qs-main .qs-big b { font-size:28px; }
+}
