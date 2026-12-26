@@ -5354,13 +5354,15 @@ function adRender(d) {
   $("#ad-body").replaceChildren(...parts);
 }
 $("#ad-x").addEventListener("click", () => adDlg.close());
-// Clic à côté de la fenêtre : elle se ferme (retour du 26 décembre 2026). Le clic doit commencer et finir hors du cadre,
-// pour qu'une sélection de texte qui déborde ne la ferme pas.
+// Clic à côté d'une fenêtre : elle se ferme, pour toutes les fenêtres (retours du 26 décembre 2026, Journal puis
+// Rechercher), comme Échap (événement « cancel »). Le clic doit commencer et finir hors du cadre, pour qu'une sélection de texte qui déborde ne la ferme pas.
 {
-  const out = (e) => { const r = adDlg.getBoundingClientRect(); return e.target === adDlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom); };
-  let down = false;
-  adDlg.addEventListener("pointerdown", (e) => { down = out(e); });
-  adDlg.addEventListener("click", (e) => { if (down && out(e)) adDlg.close(); down = false; });
+  const out = (e) => { const d = e.target; if (!(d instanceof HTMLDialogElement) || !d.open) return null;
+    const r = d.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom ? d : null; };
+  /** @type {HTMLDialogElement|null} */
+  let down = null;
+  document.addEventListener("pointerdown", (e) => { down = out(e); });
+  document.addEventListener("click", (e) => { const d = out(e); if (d && d === down && d.dispatchEvent(new Event("cancel", { cancelable: true }))) d.close(); down = null; });
 }
 $("#ad-copy").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(AD.text); toast(L("Détail copié"), true); }
