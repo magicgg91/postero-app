@@ -2395,7 +2395,7 @@ button.ac-name:hover { text-decoration:underline; }
 .cl-st { position:absolute; left:8px; bottom:8px; padding:2px 8px; border-radius:999px; background:#000d; color:#fff; font-size:11px; font-weight:700; }
 .cl-t b { font-size:14px; overflow-wrap:anywhere; }
 .cl-t small { color:var(--muted); font-size:12.5px; }
-.cl-t small .link { font-size:inherit; padding:0; }
+.cl-t .cl-ask { align-self:flex-start; margin-top:2px; } .cl-t .cl-asked { color:var(--accent-txt); font-weight:600; }
 .cl-t.miss .cl-p img { filter:grayscale(1) opacity(.6); }
 .cl-x { position:absolute; right:8px; top:8px; z-index:1; width:30px; height:30px; padding:0; display:grid; place-items:center; border:0; border-radius:999px;
   background:#000c; color:#fff; font-size:18px; line-height:1; }

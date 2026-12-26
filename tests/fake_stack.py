@@ -367,6 +367,8 @@ class Stack:
         if path == "/auth/me":
             return httpx.Response(200, json={"id": 1})
         if path == "/request" and req.method == "POST":
+            if json.loads(req.content).get("mediaId") == 409:  # déjà demandé : refus de Seerr, avec son message
+                return httpx.Response(409, json={"message": "Request for this media already exists."})
             s["asked"].append(json.loads(req.content))
             return httpx.Response(201, json={"id": 99, "status": 1})
         if path == "/request":

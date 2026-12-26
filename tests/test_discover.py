@@ -1,5 +1,7 @@
 """Page Rechercher : titres (TMDB ou Seerr), fiche de découverte, « Demander » par Seerr ; trackers par Prowlarr.
 Sur la fausse pile de services (fake_stack.py)."""
+import httpx
+
 from app import config, deps, discover, journal
 from tests.test_activity import stack  # noqa: F401 (fixture)
 
@@ -84,3 +86,27 @@ def test_trackers_par_prowlarr(stack):  # noqa: F811
     assert [v for k, v in p["searched_multi"] if k == "categories"] == ["2000", "5000"]
     r = client.post("/api/discover/trackers/grab", json={"guid": "p-1", "indexer_id": 1, "title": "Squid.Game.S02"})
     assert r.json()["ok"] and p["grabbed"] == [{"guid": "p-1", "indexerId": 1}]
+
+
+def test_demande_refusee_par_seerr_au_journal(stack):  # noqa: F811
+    """Retour du 26 décembre 2026 : l'erreur s'affichait, rien au Journal. Le service, le code, son message et le titre."""
+    client, _ = stack
+    r = client.post("/api/discover/request", json={"kind": "movie", "tmdb": 409, "title": "28 ans plus tard III"})
+    assert r.status_code == 502
+    assert r.json()["detail"] == "Seerr a répondu 409 : Request for this media already exists."
+    e = next(e for e in journal.feed(1) if e["kind"] == "activity" and e["action"] == "failed")
+    assert {k: e["detail"][k] for k in ("service", "code", "message", "what", "route")} == {
+        "service": "Seerr", "code": 409, "message": "Request for this media already exists.", "what": "28 ans plus tard III",
+        "route": "/api/discover/request"}
+    assert not any(a["action"] == "ask" and a["detail"].get("tmdb") == 409 for a in journal.feed(1))
+
+
+def test_message_d_un_service_sans_cle_ni_balise():
+    from app import failures
+    cfg = {"seerr_key": "secret-1234", "seerr_url": "http://nas.lan:5055", "radarr_url": "http://nas.lan:7878"}
+    resp = httpx.Response(400, text="<p>bad key secret-1234</p>", headers={"content-type": "text/plain"})
+    assert failures.message(resp, cfg) == "bad key …"
+    # même machine, ports différents : le bon service
+    assert failures.service_name("http://nas.lan:5055/api/v1/request", cfg) == "Seerr"
+    assert failures.service_name("http://nas.lan:7878/api/v3/movie", cfg) == "Radarr"
+    assert failures.service_name("http://autre.lan/x", cfg) == "autre.lan"

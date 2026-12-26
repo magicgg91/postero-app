@@ -354,8 +354,8 @@ const KINDS = { Movie: L("Films"), Series: L("Séries"), Season: L("Saisons"), B
 // Tout / Films / Séries en icônes (retour du 24 décembre 2026) : l'icône seule sur téléphone, avec le mot sur ordinateur ;
 // le mot reste le nom du bouton (aria-label, avec le nombre affiché à côté s'il y en a un).
 const KIND_IC = { all: "M12 3 21 8l-9 5-9-5 9-5zM3 13l9 5 9-5M3 17.5l9 5 9-5", movie: "M4 4h16v16H4zM8 4v16M16 4v16M4 8.5h4M4 15.5h4M16 8.5h4M16 15.5h4",
-  series: "M3 7h18v13H3zM8 2.5l4 4 4-4", box: "M4 9h16v11H4zM6 6h12M8 3h8" };
-const KIND_OF = { "": "all", all: "all", Movie: "movie", movie: "movie", Series: "series", series: "series", tv: "series", Season: "series", BoxSet: "box" };
+  series: "M3 7h18v13H3zM8 2.5l4 4 4-4", box: "M4 9h16v11H4zM6 6h12M8 3h8", mixed: "M3 9h11v11H3zM8 4h13v11h-3" };
+const KIND_OF = { "": "all", all: "all", Movie: "movie", movie: "movie", Series: "series", series: "series", tv: "series", Season: "series", BoxSet: "box", mixed: "mixed" };
 /** Contenu d'un bouton de type : icône, mot (caché sur téléphone), nombre ; pose le nom du bouton. @param {HTMLElement} b */
 function kindFace(b, v, label, n = "") {
   const d = KIND_IC[KIND_OF[v]];
@@ -2888,6 +2888,9 @@ function jgText(e) {
       ask: () => ({ title: L`**${d.title || "TMDB " + d.tmdb}** demandé`, sub: ["Seerr", d.seasons === "all" ? L("toutes les saisons")
         : Array.isArray(d.seasons) ? seasonsText(d.seasons) : ""].filter(Boolean).join(" · "),
       more: d.tmdb ? () => el("button", { type: "button", class: "jg-link", onclick: () => guard(openTitle)({ kind: d.kind === "tv" ? "series" : "movie", tmdb: d.tmdb }) }, L("Voir la fiche")) : undefined }),
+      // action refusée par un service (retour du 26 décembre 2026) : ce qu'elle visait, le service, son code et son message
+      failed: () => ({ title: d.what ? L`Refusé : **${d.what}**` : L`Action refusée par ${d.service}`,
+        sub: [`${d.service} ${d.code}`, d.message].filter(Boolean).join(" · ") }),
       grab: () => ({ title: L("Sortie envoyée au téléchargement"), sub: [jgSvc(d.instance), d.release].filter(Boolean).join(" · ") }),
       monitor: () => ({ title: d.on ? L("Suivi activé") : L("Suivi désactivé"), sub: jgSvc(d.instance) }),
       import: () => ({ title: L`**${d.title}** importé à la main`, sub: [d.by, nt(d.files || 0, "{n} fichier", "{n} fichiers")].filter(Boolean).join(" · ") }),
@@ -7886,6 +7889,11 @@ function clRows() {
   const rows = CL.data.items.filter(ok);
   return by ? rows.sort((a, b) => by(a, b) || a.title.localeCompare(b.title, LOCALE)) : rows;
 }
+// Type des collections : les icônes des boutons Tout / Films / Séries de l'Activité (retour du 26 décembre 2026).
+function clKindIcons(g) {
+  for (const b of g.querySelectorAll("button")) { kindFace(b, b.dataset.v, b.textContent); b.classList.add("kb"); }
+  return g;
+}
 function clDraw() {
   const rows = clRows(), all = CL.data.items.length, box = $("#cl-list");
   $("#cl-count").textContent = rows.length === all ? "" : L`${fmt(rows.length)} sur ${fmt(all)}`;
@@ -7947,7 +7955,7 @@ async function clList() {
   (v) => { CL.view = v; localStorage.setItem("postero.cl-view", v); }));
   $("#cl-body").replaceChildren(top,
     el("div", { class: "cl-bar hscroll" },
-      seg("cl-kind", L("Type"), CL.kind, [["all", L("Tout")], ["Movie", L("Films")], ["Series", L("Séries")], ["mixed", L("Films et séries")]], (v) => { CL.kind = v; }),
+      clKindIcons(seg("cl-kind", L("Type"), CL.kind, [["all", L("Tout")], ["Movie", L("Films")], ["Series", L("Séries")], ["mixed", L("Films et séries")]], (v) => { CL.kind = v; })),
       bare, sort, el("span", { id: "cl-count", class: "muted" }), el("nav", { class: "pager", id: "cl-pg-top", "aria-label": L("Pages (haut)") })),
     el("div", { id: "cl-list" }),
     el("nav", { class: "pager", id: "cl-pg-bot", "aria-label": L("Pages (bas)") }));
@@ -7967,7 +7975,7 @@ async function clOne(id) {
   const ask = (m, b) => guard(async () => {
     b.disabled = true;
     await api("/api/discover/request", { json: { kind: "movie", tmdb: m.tmdb, seasons: null, title: m.title } }).finally(() => (b.disabled = false));
-    b.replaceWith(L("demandé"));
+    b.replaceWith(el("small", { class: "cl-asked" }, L("Demandé")));
     toast(L`${m.title} demandé : Seerr le transmet à Radarr`, true);
   });
   $("#cl-body").replaceChildren(
@@ -7986,12 +7994,12 @@ async function clOne(id) {
         d.editable ? el("button", { type: "button", class: "cl-x", "aria-label": L`Retirer ${it.title} de la collection`, title: L`Retirer ${it.title} de la collection`,
           onclick: remove(it) }, "×") : "")),
       ...d.missing.map((m) => {
-        const b = el("button", { type: "button", class: "link", "aria-label": L`Demander ${m.title}` }, L("Demander"));
+        const b = el("button", { type: "button", class: "small primary cl-ask", "aria-label": L`Demander ${m.title}` }, L("Demander"));
         b.addEventListener("click", ask(m, b));
         return el("div", { class: "cl-t miss" },
           el("button", { type: "button", class: "cl-open", onclick: () => guard(openTitle)({ kind: "movie", tmdb: m.tmdb }) },
             clPoster(m.poster, m.title, el("span", { class: "cl-st" }, m.released ? L("Manquant") : L("Pas encore sorti"))), el("b", {}, m.title)),
-          el("small", {}, m.year ? String(m.year) : "", d.seerr ? [m.year ? " · " : "", b] : ""));
+          el("small", {}, kindYear({ type: "Movie", year: m.year })), d.seerr ? b : "");
       })),
     !d.items.length && !d.missing.length ? el("p", { class: "muted" }, L("Aucun titre dans cette collection.")) : "");
 }
