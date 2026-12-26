@@ -2307,7 +2307,10 @@
   "non suivie": "not monitored",
   "{n} épisode manquant": "{n} missing episode",
   "{n} épisodes manquants": "{n} missing episodes",
-  "à jour": "up to date"
+  "à jour": "up to date",
+  "Pages (bas)": "Pages (bottom)",
+  "Pages (haut)": "Pages (top)",
+  "{0}–{1} sur {2} collection(s) · page {3} sur {4}": "{0}–{1} of {2} collection(s) · page {3} of {4}"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

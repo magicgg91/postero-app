@@ -399,6 +399,23 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await menu("[data-tab=collections]");
     await page.waitForSelector("#cl-body .cl-open");
     await audit(page, `${tag}, Collections`);
+    // Mêmes tuiles et mêmes pages que la Médiathèque (26 décembre 2026) : 75 collections, une page pleine, la page 2
+    const cl = await page.evaluate(() => {
+      const src = CL.data.items, out = [];
+      for (let i = 0; i < 75; i++) out.push({ ...src[i % src.length], id: src[i % src.length].id, title: `${src[i % src.length].title} ${i}` });
+      CL.data.items = out; clDraw();
+      return { n: F.n, shown: document.querySelectorAll("#cl-list .cl-t").length, grid: !!document.querySelector("#cl-list .grid.cl-grid"),
+        pages: document.querySelectorAll("#cl-pg-bot .pages button").length };
+    });
+    if (!cl.grid || cl.shown !== Math.min(75, cl.n) || !cl.pages) problems.push(`${tag} : Collections sans les tuiles ou les pages de la Médiathèque (${JSON.stringify(cl)})`);
+    else {
+      await audit(page, `${tag}, Collections, pages`);
+      await page.locator("#cl-pg-bot .pages button").last().click();
+      if (await page.evaluate(() => CL.page) !== 2) problems.push(`${tag} : Collections, la page suivante ne s'ouvre pas`);
+    }
+    await page.goto(BASE + "/");
+    await menu("[data-tab=collections]");
+    await page.waitForSelector("#cl-body .cl-open");
     await page.locator("#cl-body .cl-open").first().click();
     await page.waitForSelector("#cl-body .cl-x");
     await audit(page, `${tag}, Collection`);

@@ -696,8 +696,8 @@ label.inline { display:flex; gap:6px; align-items:center; }
   header { gap:10px; } .brand { font-size:20px; }
   .pager { justify-content:center; } .pager .info { width:100%; text-align:center; }
   .pager .pages { gap:3px; justify-content:center; } .pager button { min-width:34px; padding:0 4px; }
-  #pager-top .jump, #pager-bottom:has(.jump) .info { display:none; } /* téléphone : le champ en bas seulement */
-  #pager-bottom .jump { order:2; }
+  :is(#pager-top, #cl-pg-top) .jump, :is(#pager-bottom, #cl-pg-bot):has(.jump) .info { display:none; } /* téléphone : le champ en bas seulement */
+  :is(#pager-bottom, #cl-pg-bot) .jump { order:2; }
   .pager .jump input { font-size:16px; } /* sous 16 px, l'iPhone zoome sur le champ */
   .grid { --cols:3; grid-template-columns:repeat(var(--cols), minmax(0, 1fr)); gap:8px; } .tile { border-radius:8px; }
   :root[data-tiles="s"] .grid { --cols:4; gap:6px; } :root[data-tiles="l"] .grid { --cols:2; gap:10px; }
@@ -888,15 +888,15 @@ label.inline { display:flex; gap:6px; align-items:center; }
   .src-sum .c { color:var(--accent); font-weight:600; font-size:15px; white-space:nowrap; }
   /* Pages : une seule navigation, sous les affiches (rien ne flotte sur la liste) ; le champ en touchant la page en cours. */
   body[data-tab="items"] main { padding-bottom:calc(var(--tabbar) + 16px); }
-  #pager-bottom { justify-content:center; flex-wrap:nowrap; gap:6px; margin:20px 0 8px; }
-  #pager-bottom .pages { flex-wrap:nowrap; gap:6px; }
-  #pager-bottom button { height:44px; min-width:44px; padding:0 4px; font-size:20px; }
-  #pager-bottom .cur { min-width:96px; padding:0 14px; font-size:16px; font-weight:600; font-variant-numeric:tabular-nums; }
-  #pager-bottom .info, #pager-bottom .jump, #pager-bottom .x { display:none; }
-  #pager-bottom.jumping .pages { display:none; }
-  #pager-bottom.jumping .jump { display:flex; height:44px; }
-  #pager-bottom.jumping .x { display:block; order:3; font-size:18px; }
-  #pager-bottom .jump button { height:32px; min-width:0; padding:0 12px; font-size:15px; background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
+  :is(#pager-bottom, #cl-pg-bot) { justify-content:center; flex-wrap:nowrap; gap:6px; margin:20px 0 8px; }
+  :is(#pager-bottom, #cl-pg-bot) .pages { flex-wrap:nowrap; gap:6px; }
+  :is(#pager-bottom, #cl-pg-bot) button { height:44px; min-width:44px; padding:0 4px; font-size:20px; }
+  :is(#pager-bottom, #cl-pg-bot) .cur { min-width:96px; padding:0 14px; font-size:16px; font-weight:600; font-variant-numeric:tabular-nums; }
+  :is(#pager-bottom, #cl-pg-bot) .info, :is(#pager-bottom, #cl-pg-bot) .jump, :is(#pager-bottom, #cl-pg-bot) .x { display:none; }
+  :is(#pager-bottom, #cl-pg-bot).jumping .pages { display:none; }
+  :is(#pager-bottom, #cl-pg-bot).jumping .jump { display:flex; height:44px; }
+  :is(#pager-bottom, #cl-pg-bot).jumping .x { display:block; order:3; font-size:18px; }
+  :is(#pager-bottom, #cl-pg-bot) .jump button { height:32px; min-width:0; padding:0 12px; font-size:15px; background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
 }
 
 /* Ordinateur : à gauche, un rail d'icônes (sections, thème, réglages, compte) et, sur la liste des titres,
@@ -969,12 +969,12 @@ label.inline { display:flex; gap:6px; align-items:center; }
   .view-pop[hidden] { display:none; }
   .view-pop b { display:block; margin:0 0 8px; font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.6px; color:var(--muted); }
   .view-pop .seg { margin:0 0 14px; } .view-pop .seg:last-child { margin:0; } .view-pop .seg button { flex:1; white-space:nowrap; }
-  #pager-top { margin:0 0 0 auto; flex-wrap:nowrap; gap:12px; }
-  #pager-top .info { font-size:13px; white-space:nowrap; }
-  #pager-top .pages { flex-wrap:nowrap; }
-  #pager-top button { height:38px; min-width:38px; }
-  #pager-top .arr svg { display:block; width:17px; height:17px; margin:auto; }
-  @container (max-width:820px) { #pager-top .info { display:none; } }
+  :is(#pager-top, #cl-pg-top) { margin:0 0 0 auto; flex-wrap:nowrap; gap:12px; }
+  :is(#pager-top, #cl-pg-top) .info { font-size:13px; white-space:nowrap; }
+  :is(#pager-top, #cl-pg-top) .pages { flex-wrap:nowrap; }
+  :is(#pager-top, #cl-pg-top) button { height:38px; min-width:38px; }
+  :is(#pager-top, #cl-pg-top) .arr svg { display:block; width:17px; height:17px; margin:auto; }
+  @container (max-width:820px) { :is(#pager-top, #cl-pg-top) .info { display:none; } }
   main, #drawer { grid-column:2; }
   main { width:100%; padding:24px 40px 48px; }
   .grid { --tile:150px; gap:16px; } :root[data-tiles="s"] .grid { --tile:120px; gap:12px; } :root[data-tiles="l"] .grid { --tile:200px; }
@@ -2380,7 +2380,11 @@ button.ac-name:hover { text-decoration:underline; }
   .cl-bar #cl-kind { flex:1 1 100%; display:flex; } .cl-bar #cl-kind button { flex:1 1 auto; padding-inline:6px; }
   .cl-bar #cl-sort { flex:1 1 0; min-width:0; }
 }
-.cl-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:18px 16px; }
+.cl-grid { row-gap:16px; }
+/* Taille des tuiles de la Médiathèque (retour du 26 décembre 2026) : la grille .grid, le titre dessous, la pastille ronde. */
+.grid.cl-grid .cl-p { border-radius:12px; }
+.grid.cl-grid .cl-t b { font-size:13.5px; } .grid.cl-grid .cl-t small { font-size:12px; }
+@media (max-width:600px) { .grid.cl-grid .cl-p { border-radius:8px; } .grid.cl-grid .cl-t b { font-size:12.5px; } .grid.cl-grid .cl-t small { font-size:11.5px; } }
 .cl-t { position:relative; display:flex; flex-direction:column; gap:4px; min-width:0; }
 .cl-open { display:flex; flex-direction:column; gap:7px; padding:0; border:0; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; border-radius:12px; }
 .cl-open:hover .cl-p { box-shadow:0 0 0 2px var(--accent); }
@@ -2410,7 +2414,7 @@ button.ac-name:hover { text-decoration:underline; }
 .cl-add img { width:34px; aspect-ratio:2/3; object-fit:cover; border-radius:5px; background:var(--card2); }
 .cl-add span { display:grid; gap:1px; }
 @media (max-width:759px) {
-  .cl-grid { grid-template-columns:repeat(3, minmax(0, 1fr)); gap:14px 10px; }
+  .cl-grid { row-gap:12px; }
   .cl-in { gap:14px; padding:14px; }
   .cl-in > .cl-p { width:90px; }
   .cl-in h2 { font-size:22px; }
