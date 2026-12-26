@@ -3143,3 +3143,6 @@ main .rq-q select { height:34px; min-height:0; border-radius:10px; font-size:13.
   .jg-bar { margin-bottom:16px; }
   .rq-q { margin-top:0; }
 }
+/* Fiche : Suivi attend l'état lu dans Radarr / Sonarr */
+#mf-follow.mf-wait { opacity:.55; }
+@media (min-width:601px) { #mf-follow { display:inline-flex; align-items:center; gap:6px; } #mf-follow > svg { display:block; width:16px; height:16px; } }

@@ -5524,12 +5524,14 @@ async function openMedia(id, push = true, nav = false) {
   else if (history.state?.media && history.state.media !== id) history.replaceState({ ...history.state, media: id }, "", location.href);
   // Suivi et fichiers par saison et par épisode, d'après Radarr / Sonarr (retour du 26 décembre 2026)
   const pa = d.arr?.all?.[0];
-  if (pa && (d.type === "Series" || d.can_delete)) {
+  if (pa) {
     api(`/api/activity/parts?instance=${encodeURIComponent(pa[0])}&arr_id=${pa[1]}`).then((p) => {
       if (MF.id !== id) return;
       MF.parts = { ...p, instance: pa[0], arr_id: pa[1] };
       if (d.type === "Series") mfFiles(d);
-    }).catch(() => {});
+      const fb = $("#mf-follow"), t = acTarget(d);
+      if (fb && t) fb.replaceWith(mfFollowBtn(d, t[0], t[1]));
+    }).catch(() => { if (MF.id === id) $("#mf-follow")?.classList.remove("mf-wait"); });
   }
   if (d.type === "Series") {
     api(`/api/items/${id}/seasons`).then((ss) => {
@@ -8653,11 +8655,21 @@ function acFiche(d) {
     }), { cls: "", short: L("Chercher") }),
     icAct(L("Recherche manuelle"), IC.list, guard(() => acReleases(iid, aid, d)), { cls: "", short: L("Manuelle") }),
     icAct(L("Vérifier"), IC.pulse, guard(() => acDiagnose(iid, aid, d.display)), { cls: "", short: L("Vérifier") }),  // « Diagnostic » renommé (retour du 24 décembre 2026)
-    icAct(L("Suivi oui / non"), IC.eye, guard(async () => {
-      const r = await api(`/api/activity/diagnose?instance=${encodeURIComponent(iid)}&arr_id=${aid}`);
-      await api("/api/activity/monitor", { json: { instance: iid, arr_id: aid, on: !r.monitored } });
-      toast(r.monitored ? L`${d.display} n'est plus suivi` : L`${d.display} est suivi`, true);
-    }), { cls: "", short: L("Suivi") }));
+    mfFollowBtn(d, iid, aid));
+}
+// Suivi : œil ouvert « Suivi », œil barré « Non suivi », d'après Radarr / Sonarr (retour du 26 décembre 2026) ;
+// tant que l'état n'est pas connu, le bouton attend.
+function mfFollowBtn(d, iid, aid) {
+  const on = MF.parts && MF.d?.id === d.id ? MF.parts.monitored : null;
+  const b = icAct(on === false ? L("Non suivi") : L("Suivi"), on === false ? IC.eyeOff : IC.eye, guard(async () => {
+    const was = on ?? (await api(`/api/activity/diagnose?instance=${encodeURIComponent(iid)}&arr_id=${aid}`)).monitored;
+    await api("/api/activity/monitor", { json: { instance: iid, arr_id: aid, on: !was } });
+    toast(was ? L`${d.display} n'est plus suivi` : L`${d.display} est suivi`, true);
+    if (MF.parts && MF.id === d.id) { MF.parts.monitored = !was; b.replaceWith(mfFollowBtn(d, iid, aid)); }
+  }), { cls: "", short: on === false ? L("Non suivi") : L("Suivi") });
+  b.id = "mf-follow";
+  if (on === null) b.classList.add("mf-wait");
+  return b;
 }
 // Sorties d'un film, d'une saison ou d'un épisode (maquette 1 validée le 23 décembre 2026) : la liste de Radarr / Sonarr,
 // dans l'ordre de leur profil, les refusées à la fin avec leurs raisons ; filtre Acceptées / Refusées / Toutes,

@@ -160,6 +160,12 @@ def radarr_movie(mid: int):  # fiche minimale (26 décembre 2026)
     return m or Response(status_code=404)
 
 
+@app.get("/api/v3/moviefile")
+def radarr_moviefiles(movieId: int = 0):  # fichiers d'un film (suivi et suppression des fichiers seuls)
+    m = next((x for x in RADARR if x["id"] == movieId), None)
+    return [{"id": movieId, "relativePath": m["title"] + ".mkv", "size": 4 * 10**9}] if m else []
+
+
 @app.get("/api/v3/history/movie")
 def radarr_history(movieId: int = 0):
     return [{"id": 1, "eventType": "grabbed", "date": "2026-12-20T10:00:00Z", "sourceTitle": "Oppenheimer.2023.MULTi.2160p.WEB.H265",
@@ -185,7 +191,9 @@ def radarr_releases(movieId: int = 0):  # recherche manuelle : sorties trouvées
 async def radarr_editor(request: Request):
     b = await request.json()
     for m in RADARR:
-        if m["id"] in b["movieIds"]:
+        if m["id"] in b["movieIds"] and "monitored" in b:  # suivi oui / non (fiche, 26 décembre 2026)
+            m["monitored"] = bool(b["monitored"])
+        elif m["id"] in b["movieIds"]:
             t = set(m["tags"])
             m["tags"] = sorted(t | set(b["tags"]) if b["applyTags"] == "add" else t - set(b["tags"]))
     return []
