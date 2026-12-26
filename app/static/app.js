@@ -549,7 +549,8 @@ function renderPager(box, total, pages, o = /** @type {{page?: number, n?: numbe
       el("span", { class: "info muted" }, L`${fmt(first)}–${fmt(last)} sur ${fmt(total)}`),
       el("span", { class: "pages" },
         btn(arrow("M15 6l-6 6 6 6"), cur - 1, { class: "arr", "aria-label": L("Page précédente"), title: L("Page précédente") }),
-        ...nums,
+        // Médiathèque : « Page 3 sur 53 » entre les flèches, comme les Manquants (retour du 26 décembre 2026)
+        ...(box.id === "pager-top" ? [el("span", { class: "pg-of muted" }, L`Page ${cur} sur ${fmt(pages)}`)] : nums),
         btn(arrow("M9 6l6 6-6 6"), cur + 1, { class: "arr", "aria-label": L("Page suivante"), title: L("Page suivante") })));
     return;
   }
@@ -7660,17 +7661,19 @@ function acDrawMissing() {
   };
   const pages = Math.max(1, Math.ceil(d.groups / d.per)), from = (d.page - 1) * d.per + 1;
   const go = (p) => { m.page = p; guard(loadMissing)(); };
-  const foot = () => el("div", { class: "ac-mf" }, el("span", { class: "muted" }, L`${fmtN(from)}–${fmtN(from + d.items.length - 1)} sur ${fmtN(d.groups)}`),
-    pages > 1 ? el("span", { class: "ac-pg" },
-      el("button", { type: "button", class: "icon-btn", disabled: d.page <= 1, "aria-label": L("Page précédente"), onclick: () => go(d.page - 1) }, svgIcon("M15 6l-6 6 6 6")),
-      el("span", { class: "muted" }, L`Page ${d.page} sur ${pages}`),
-      el("button", { type: "button", class: "icon-btn", disabled: d.page >= pages, "aria-label": L("Page suivante"), onclick: () => go(d.page + 1) }, svgIcon("M9 6l6 6-6 6"))) : "");
+  const pg = () => pages > 1 ? el("span", { class: "ac-pg" },
+    el("button", { type: "button", class: "icon-btn", disabled: d.page <= 1, "aria-label": L("Page précédente"), onclick: () => go(d.page - 1) }, svgIcon("M15 6l-6 6 6 6")),
+    el("span", { class: "muted" }, L`Page ${d.page} sur ${pages}`),
+    el("button", { type: "button", class: "icon-btn", disabled: d.page >= pages, "aria-label": L("Page suivante"), onclick: () => go(d.page + 1) }, svgIcon("M9 6l6 6-6 6"))) : "";
+  const foot = () => el("div", { class: "ac-mf" }, el("span", { class: "muted" }, L`${fmtN(from)}–${fmtN(from + d.items.length - 1)} sur ${fmtN(d.groups)}`), pg());
+  // Pages en haut aussi, comme la Médiathèque (retour du 26 décembre 2026)
+  const top = () => pages > 1 ? el("nav", { class: "ac-mtop", "aria-label": L("Pages (haut)") }, pg()) : "";
   // Tuiles (choix du 26 décembre 2026, mélange de A et B) : l'affiche comme dans la Médiathèque, titre et année
   // incrustés, nombre d'épisodes (ou date de sortie à venir) en pastille, case en haut à droite ; Chercher et Recherche
   // manuelle sous l'affiche.
   if (AC.mview === "cards") {
     const sep = () => el("span", { class: "sr-only" }, ", ");
-    $("#ac-body").replaceChildren(el("ul", { class: "grid ac-mgrid", "aria-label": L("Manquants") }, ...d.items.map((g) => {
+    $("#ac-body").replaceChildren(top(), el("ul", { class: "grid ac-mgrid", "aria-label": L("Manquants") }, ...d.items.map((g) => {
       const key = acMKey(g), ref = g.instance && g.arr_id ? { instance: g.instance, arr_id: g.arr_id } : null;
       const open = g.item ? () => guard(openMedia)(g.item) : ref ? () => guard(openTitle)(ref) : null;
       const year = g.year || (g.date ? new Date(g.date).getFullYear() : "");
@@ -7689,7 +7692,7 @@ function acDrawMissing() {
     return;
   }
   const allKeys = d.items.map((g) => [acMKey(g), acMWhat(g)]), allOn = allKeys.every(([k]) => m.sel.has(k));
-  $("#ac-body").replaceChildren(el("div", { class: "ac-mtab" + (up ? " up" : ""), role: "table", "aria-label": L("Manquants") },
+  $("#ac-body").replaceChildren(top(), el("div", { class: "ac-mtab" + (up ? " up" : ""), role: "table", "aria-label": L("Manquants") },
     el("div", { class: "ac-mh", role: "row" },
       el("span", { role: "columnheader" }, el("input", { type: "checkbox", class: "ac-ck", checked: allOn, "aria-label": L("Choisir toute la page"),
         onchange: (e) => { for (const [k, w] of allKeys) { if (e.target.checked) m.sel.set(k, w); else m.sel.delete(k); } acDrawMissing(); } })),

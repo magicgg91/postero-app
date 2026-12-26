@@ -975,6 +975,8 @@ label.inline { display:flex; gap:6px; align-items:center; }
   :is(#pager-top, #cl-pg-top) .pages { flex-wrap:nowrap; }
   :is(#pager-top, #cl-pg-top) button { height:38px; min-width:38px; }
   :is(#pager-top, #cl-pg-top) .arr svg { display:block; width:17px; height:17px; margin:auto; }
+  #pager-top .pg-of { padding:0 4px; font-size:13px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  #pager-top .pages { align-items:center; gap:8px; }
   @container (max-width:820px) { :is(#pager-top, #cl-pg-top) .info { display:none; } }
   main, #drawer { grid-column:2; }
   main { width:100%; padding:24px 40px 48px; }
@@ -2206,6 +2208,7 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-mf { grid-column:1 / -1; display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 14px; border-top:1px solid var(--line); font-size:13px; }
 .ac-pg { display:flex; gap:8px; align-items:center; }
 .ac-pg .icon-btn { width:30px; height:30px; padding:0; display:inline-grid; place-items:center; }
+.ac-mtop { display:flex; justify-content:flex-end; margin:0 0 10px; font-size:13px; }
 
 @media (max-width: 999px) {
   .ac-view, .ac-hide-m { display:none; }
