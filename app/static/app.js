@@ -2739,7 +2739,7 @@ function jgText(e) {
     const names = e.group.map((h) => h.name);
     return { title: nt(names.length, "{n} affiche posée", "{n} affiches posées"), sub: listOf(names),
       more: () => el("ul", { class: "jg-items" }, ...e.group.map((h) => el("li", {},
-        el("button", { type: "button", class: "jg-link", onclick: () => openDrawer(h.item_id) }, h.name),
+        el("button", { type: "button", class: "jg-link", onclick: () => openMedia(h.item_id) }, h.name),
         el("span", { class: "muted" }, SRC_LABEL[srcKind(h)] || srcKind(h)),
         h.undone ? el("span", { class: "muted" }, L("restaurée")) : ""))) };
   }
@@ -2747,12 +2747,12 @@ function jgText(e) {
     return { title: L`Affiche posée sur **${e.name}**`, sub: [SRC_LABEL[srcKind(e)] || srcKind(e), MODE_LABEL[e.mode] || e.mode].join(" · "),
       more: () => el("div", { class: "jg-pair" }, el("div", { class: "h-pair" }, histThumb({ ...e, id: e.hid }, "before"),
         el("span", { class: "h-arrow", "aria-hidden": "true" }, "→"), histThumb({ ...e, id: e.hid }, "after")),
-        el("button", { type: "button", class: "jg-link", onclick: () => openDrawer(e.item_id) }, L("Voir le titre"))) };
+        el("button", { type: "button", class: "jg-link", onclick: () => openMedia(e.item_id) }, L("Voir le titre"))) };
   }
   if (e.kind === "scan" && e.action === "analysis_one") {
     return { title: L`Fichiers relus : **${d.title || "?"}**`, sub: [nt(d.files || 0, "{n} fichier lu", "{n} fichiers lus"),
       d.errors ? nt(d.errors, "{n} erreur", "{n} erreurs") : ""].filter(Boolean).join(" · "),
-      more: d.id ? () => el("button", { type: "button", class: "jg-link", onclick: () => openDrawer(d.id) }, L("Voir le titre")) : undefined };
+      more: d.id ? () => el("button", { type: "button", class: "jg-link", onclick: () => openMedia(d.id) }, L("Voir le titre")) : undefined };
   }
   if (e.kind === "scan" && e.action === "analysis") {
     return { title: L("Analyse des fichiers terminée"), sub: [nt(d.probed || 0, "{n} fichier lu", "{n} fichiers lus"), d.files != null ? nt(d.files, "sur {n}", "sur {n}") : "",
@@ -2782,7 +2782,7 @@ function jgText(e) {
       reco_ignore: [d.rule ? L`**${t}** : recommandation ignorée` : L`**${t}** : recommandations ignorées`, d.type ? RECO_NAMES[d.type] || d.type : L("toutes")],
       reco_restore: [d.rule ? L`**${t}** : recommandation reprise` : L`**${t}** : recommandations reprises`, d.type ? RECO_NAMES[d.type] || d.type : L("toutes")],
     }[e.action];
-    if (T) return { title: T[0], sub: T[1], more: d.id ? () => el("button", { type: "button", class: "jg-link", onclick: () => openDrawer(d.id) }, L("Voir le titre")) : undefined };
+    if (T) return { title: T[0], sub: T[1], more: d.id ? () => el("button", { type: "button", class: "jg-link", onclick: () => openMedia(d.id) }, L("Voir le titre")) : undefined };
   }
   if (e.kind === "scan") {
     if (e.action === "error") return { title: L("Scan en échec"), sub: d.error || "" };
@@ -2861,7 +2861,7 @@ function jgText(e) {
       arr: () => ({ title: ({ imported: L`**${d.title}** importé`, grabbed: L`**${d.title}** récupéré`, failed: L`Échec : **${d.title}**`,
         deleted: L`**${d.title}** supprimé`, renamed: L`**${d.title}** renommé`, ignored: L`**${d.title}** ignoré` })[d.event] || `**${d.title}**`,
       sub: [d.by && d.by !== JG_BY[e.actor] ? d.by : "", d.release, d.reason].filter(Boolean).join(" · "),
-      more: d.item ? () => el("button", { type: "button", class: "jg-link", onclick: () => openDrawer(d.item) }, L("Voir le titre"))
+      more: d.item ? () => el("button", { type: "button", class: "jg-link", onclick: () => openMedia(d.item) }, L("Voir le titre"))
         : d.arr_id && d.instance ? () => el("button", { type: "button", class: "jg-link", onclick: () => guard(openTitle)({ instance: d.instance, arr_id: d.arr_id }) }, L("Voir la fiche"))
           : undefined }),
     }[e.action];

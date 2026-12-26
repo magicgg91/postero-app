@@ -3086,3 +3086,25 @@ main .seg.kseg > button.kb, main .seg.ac-vsw > button { height:28px; min-height:
 main .ac-act > button, main .ac-head .ac-act > .ic-m { height:34px; min-height:0; min-width:34px; white-space:nowrap; }
 main .ac-head .ac-act > .ic-m { width:34px; }
 main #f-sort { height:34px; }
+
+/* Collections : la barre (types, filtres, tri, pages) reste en haut au défilement (retour du 26 décembre 2026). */
+#cl-body .cl-bar { position:sticky; top:0; z-index:4; margin:0 -8px 12px; padding:8px;
+  background:color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); }
+@media (max-width:999px) {
+  #cl-body .cl-bar, #cl-body .cl-bar.hscroll { top:var(--head-h, 57px); margin:0 -14px 12px; padding:6px 14px; }
+}
+/* Calendrier : Agenda / Semaine / Mois à la hauteur des autres boutons (retour du 26 décembre 2026). */
+main .ac-head .ac-kslot .seg > button, main .ac-kslot .seg > button { height:28px; min-height:0; padding-top:0; padding-bottom:0; }
+main .ac-head .ac-kslot .seg, main .ac-kslot .seg { padding:2px; height:auto; min-height:0; align-self:center; }
+@media (max-width:999px) {
+  /* Médiathèque : icône Scanner centrée (le texte caché ne prend plus de ligne de la grille). */
+  .tools > #scan { display:flex; align-items:center; justify-content:center; }
+}
+/* Rechercher : bouton Chercher et listes à la taille compacte (retour du 26 décembre 2026). */
+main .rq-q .rq-go { height:34px; min-height:0; border-radius:10px; padding:0 14px; font-size:13.5px; }
+main .rq-q select { height:34px; min-height:0; border-radius:10px; font-size:13.5px; padding-top:0; padding-bottom:0; }
+@media (max-width:999px) {
+  /* Manquants : mêmes espaces que la Médiathèque autour de la barre de filtres (retour du 26 décembre 2026). */
+  body[data-tab="missing"] .ac-head { margin-top:-4px; margin-bottom:10px; }
+  body[data-tab="missing"] #ac-body > .pager.pgx:first-child { margin-top:0; }
+}
