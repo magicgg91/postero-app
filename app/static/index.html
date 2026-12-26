@@ -996,9 +996,15 @@
 <dialog id="del-dlg" class="del-dlg" aria-labelledby="del-title">
   <h2 id="del-title">Supprimer</h2>
   <p id="del-sub" class="muted del-sub"></p>
+  <!-- Fiche (choix A du 26 décembre 2026) : les fichiers seuls, par Radarr / Sonarr, le titre reste ; ou le titre retiré. -->
+  <div id="del-mode" class="seg del-mode" role="radiogroup" aria-label="Que supprimer" hidden>
+    <label><input type="radio" name="del-mode" value="files" checked><span>Fichiers seulement</span></label>
+    <label><input type="radio" name="del-mode" value="all"><span id="del-mode-all">Retirer de Radarr</span></label>
+  </div>
   <fieldset id="del-pick" class="del-pick" hidden><legend class="sr-only">Quoi supprimer</legend></fieldset>
   <div id="del-rows" class="del-rows"></div>
   <div id="del-skip" class="del-skip"></div>
+  <label id="del-again" class="check del-again" hidden><input type="checkbox" id="del-search" checked> Chercher une autre sortie ensuite</label>
   <div class="del-bt"><button type="button" id="del-cancel">Annuler</button><button type="button" id="del-go" class="danger-fill" disabled>Supprimer</button></div>
 </dialog>
 <!-- Activité : une fenêtre pour chaque action (retrait, import manuel, sorties, ajout, partage, diagnostic). -->

@@ -147,6 +147,42 @@ def run(item_ids: list[str], seasons: dict, by_id: dict) -> dict:
     return {"done": len(done), "bytes": freed, "failed": failed}
 
 
+def run_files(item_id: str, seasons: list[int] | None, episodes: list[list[int]] | None, search: bool, by_id: dict) -> dict:
+    """Efface les fichiers d'un titre sans le retirer de Radarr ni de Sonarr (retour du 26 décembre 2026), dans chaque
+    instance qui l'a et où la suppression est autorisée : le film ; pour une série, tout, des saisons ou des épisodes.
+    Pas de sauvegarde ici : la corbeille de Radarr et de Sonarr les garde (choix de Guillaume). search : chercher une
+    autre sortie ensuite. Un titre protégé n'est jamais touché."""
+    cfg = config.load()
+    p = plan([item_id], {}, by_id, cfg, live=False)
+    if not p["rows"]:
+        if p["protected"]:
+            raise UserError(tr("Titre protégé par le tag {tags}", tags=", ".join(p["protected"][0]["tags"])))
+        if p["blocked"]:
+            raise UserError(tr("Suppression coupée pour {svc}", svc=", ".join(p["blocked"][0]["services"])))
+        raise UserError(tr("Titre hors de Radarr et Sonarr"))
+    r = p["rows"][0]
+    eps = [[int(a), int(b)] for a, b in episodes or []]
+    nums = sorted({int(n) for n in seasons or []})
+    freed, failed, found = 0, [], False
+    for s, aid in r["arr"]:
+        arr = deps.make_arr(s, cfg)
+        try:
+            size, ids = arr.delete_files(aid, nums, eps)
+            freed += size
+            found = found or bool(size or ids)
+            if search and (ids or arr.kind == "radarr"):
+                arr.search(aid) if arr.kind == "radarr" else arr.search(episode_ids=ids)
+        except Exception as e:  # noqa: BLE001 : l'instance suivante est tentée, l'erreur est dite
+            failed.append(str(e) if isinstance(e, UserError) else tr("{name} n'a pas répondu", name=conns.name_of(s, cfg)))
+    if not found and not failed:
+        raise UserError(tr("Aucun fichier à supprimer"))
+    what = "film" if r["type"] == "Movie" else "episodes" if eps else "seasons" if nums else "series"
+    db.add_event("action", "delete_files", {"name": r["name"], "what": what, "seasons": nums,
+                                            "episodes": [f"S{a:02d}E{b:02d}" for a, b in eps][:ITEMS_KEPT], "bytes": freed,
+                                            "services": ", ".join(r["names"]), "search": bool(search), "failed": failed})
+    return {"bytes": freed, "failed": failed, "search": bool(search)}
+
+
 def forget_instance(iid: str) -> None:
     """Instance supprimée : elle sort des instances autorisées (une instance ajoutée plus tard sous le même
     identifiant ne l'est pas d'office)."""

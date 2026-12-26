@@ -592,7 +592,12 @@ button.icon { display:flex; background:none; border:0; color:var(--muted); paddi
 #tab-history .jg-head { align-items:flex-start; }
 .jg-q { height:40px; flex:0 1 300px; }
 .jg-bar { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:0 0 14px; }
-.jg-bar select { height:38px; border-radius:8px; width:auto; }
+.jg-bar select { height:34px; border-radius:8px; width:auto; font-size:13.5px; padding-top:0; padding-bottom:0; }
+/* Une seule ligne sur ordinateur (retour du 26 décembre 2026) : le type en boutons, sa liste seulement au téléphone */
+.jg-bar #jg-kind-m { display:none; }
+#jg-kind { padding:2px; border-radius:10px; }
+#jg-kind button { padding:5px 10px; font-size:13.5px; border-radius:8px; white-space:nowrap; }
+@media (min-width:1000px) { .jg-bar { flex-wrap:nowrap; gap:8px; } .jg-bar > * { flex:none; } }
 .jg-list { background:var(--card); border:1px solid var(--line); border-radius:14px; overflow:hidden; }
 .jg-list .empty { padding:20px 16px; margin:0; }
 #tab-history:has(#jg-more:not([hidden])) .jg-list { border-radius:14px 14px 0 0; }
@@ -610,6 +615,8 @@ button.jg-t { background:none; border:0; padding:0; text-align:left; font:inheri
 button.jg-t::after { content:""; display:inline-block; width:6px; height:6px; margin:0 0 2px 8px; border:solid var(--muted); border-width:0 1.6px 1.6px 0; transform:rotate(45deg); }
 button.jg-t[aria-expanded="true"]::after { transform:rotate(-135deg); margin-bottom:-1px; }
 button.jg-t:hover { color:var(--accent); }
+.jg-name { background:none; border:0; padding:0; font:inherit; font-weight:700; color:inherit; text-align:left; cursor:pointer; text-decoration:underline; text-decoration-color:color-mix(in srgb, currentColor 35%, transparent); text-underline-offset:3px; }
+.jg-name:hover { color:var(--accent); text-decoration-color:currentColor; }
 .jg-s { font-size:13px; overflow-wrap:anywhere; }
 .jg-m { display:none; }
 .jg-by { font-size:13px; padding-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -694,10 +701,6 @@ label.inline { display:flex; gap:6px; align-items:center; }
 .grid .empty { grid-column:1 / -1; }
 @media (max-width:600px) {
   header { gap:10px; } .brand { font-size:20px; }
-  .pager { justify-content:center; } .pager .info { width:100%; text-align:center; }
-  .pager .pages { gap:3px; justify-content:center; } .pager button { min-width:34px; padding:0 4px; }
-  :is(#pager-top, #cl-pg-top) .jump, :is(#pager-bottom, #cl-pg-bot):has(.jump) .info { display:none; } /* téléphone : le champ en bas seulement */
-  :is(#pager-bottom, #cl-pg-bot) .jump { order:2; }
   .pager .jump input { font-size:16px; } /* sous 16 px, l'iPhone zoome sur le champ */
   .grid { --cols:3; grid-template-columns:repeat(var(--cols), minmax(0, 1fr)); gap:8px; } .tile { border-radius:8px; }
   :root[data-tiles="s"] .grid { --cols:4; gap:6px; } :root[data-tiles="l"] .grid { --cols:2; gap:10px; }
@@ -888,16 +891,6 @@ label.inline { display:flex; gap:6px; align-items:center; }
   .src-sum .c { color:var(--accent); font-weight:600; font-size:15px; white-space:nowrap; }
   /* Pages : une seule navigation, sous les affiches (rien ne flotte sur la liste) ; le champ en touchant la page en cours. */
   body[data-tab="items"] main { padding-bottom:calc(var(--tabbar) + 16px); }
-  :is(#pager-bottom, #cl-pg-bot) { justify-content:center; flex-wrap:nowrap; gap:6px; margin:20px 0 8px; }
-  #cl-pg-top.mini { justify-content:center; flex-wrap:nowrap; gap:6px; }
-  :is(#pager-bottom, #cl-pg-bot, #cl-pg-top.mini) .pages { flex-wrap:nowrap; gap:6px; }
-  :is(#pager-bottom, #cl-pg-bot, #cl-pg-top.mini) button { height:44px; min-width:44px; padding:0 4px; font-size:20px; }
-  :is(#pager-bottom, #cl-pg-bot, #cl-pg-top.mini) .cur { min-width:96px; padding:0 14px; font-size:16px; font-weight:600; font-variant-numeric:tabular-nums; }
-  :is(#pager-bottom, #cl-pg-bot, #cl-pg-top.mini) .info, :is(#pager-bottom, #cl-pg-bot, #cl-pg-top.mini) .jump, :is(#pager-bottom, #cl-pg-bot, #cl-pg-top.mini) .x { display:none; }
-  :is(#pager-bottom, #cl-pg-bot, #cl-pg-top.mini).jumping .pages { display:none; }
-  :is(#pager-bottom, #cl-pg-bot, #cl-pg-top.mini).jumping .jump { display:flex; height:44px; }
-  :is(#pager-bottom, #cl-pg-bot, #cl-pg-top.mini).jumping .x { display:block; order:3; font-size:18px; }
-  :is(#pager-bottom, #cl-pg-bot, #cl-pg-top.mini) .jump button { height:32px; min-width:0; padding:0 12px; font-size:15px; background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
 }
 
 /* Ordinateur : à gauche, un rail d'icônes (sections, thème, réglages, compte) et, sur la liste des titres,
@@ -951,14 +944,16 @@ label.inline { display:flex; gap:6px; align-items:center; }
      n'est lu que par les lecteurs d'écran : le statut et son nombre sont dans le panneau des filtres. */
   .list-head { position:relative; z-index:6; container-type:inline-size; justify-content:flex-start; align-items:center; gap:8px; margin:18px 0 16px; }
   .list-head #list-title { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-  .lh-title { display:flex; align-items:center; gap:10px; min-width:0; }
-  .lh-title #scan { height:38px; padding:0 12px; gap:0; display:inline-flex; align-items:center; border-radius:10px; font-size:13.5px; font-weight:600; white-space:nowrap;
+  /* Scanner dans la barre du haut, avant la recherche ; « il y a 2 h » dans son info-bulle (maquette 2 du 26 décembre 2026) */
+  .lh-title { display:none; }
+  .list-head #sel-start { margin-left:0; }
+  .list-head #f-sort { width:auto; }
+  .tools > #scan { order:0; height:34px; padding:0 12px; gap:0; display:inline-flex; align-items:center; border-radius:10px; font-size:13.5px; font-weight:600; white-space:nowrap;
     background:var(--card); color:var(--text); border:1px solid var(--line); }
-  .lh-title #scan:hover:not(:disabled) { border-color:var(--muted); }
-  .lh-title #scan svg { display:block; width:16px; height:16px; margin-right:7px; color:var(--accent); }
-  .lh-title #scan .opt { white-space:pre; }
-  .lh-title #scan:disabled svg { animation:spin 1s linear infinite; }
-  #scan-ago { display:inline; font-size:13px; white-space:nowrap; margin-right:6px; }
+  .tools > #scan:hover:not(:disabled) { border-color:var(--muted); }
+  .tools > #scan svg { display:block; width:16px; height:16px; margin-right:7px; color:var(--accent); }
+  .tools > #scan .opt { white-space:pre; }
+  .tools > #scan:disabled svg { animation:spin 1s linear infinite; }
   .list-head .list-opts, .list-head .lbl-sort { display:none; }
   #f-sort { height:38px; }
   .view-wrap { display:block; position:relative; }
@@ -970,14 +965,6 @@ label.inline { display:flex; gap:6px; align-items:center; }
   .view-pop[hidden] { display:none; }
   .view-pop b { display:block; margin:0 0 8px; font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.6px; color:var(--muted); }
   .view-pop .seg { margin:0 0 14px; } .view-pop .seg:last-child { margin:0; } .view-pop .seg button { flex:1; white-space:nowrap; }
-  :is(#pager-top, #cl-pg-top) { margin:0 0 0 auto; flex-wrap:nowrap; gap:12px; }
-  :is(#pager-top, #cl-pg-top) .info { font-size:13px; white-space:nowrap; }
-  :is(#pager-top, #cl-pg-top) .pages { flex-wrap:nowrap; }
-  :is(#pager-top, #cl-pg-top) button { height:38px; min-width:38px; }
-  :is(#pager-top, #cl-pg-top) .arr svg { display:block; width:17px; height:17px; margin:auto; }
-  #pager-top .pg-of { padding:0 4px; font-size:13px; white-space:nowrap; font-variant-numeric:tabular-nums; }
-  #pager-top .pages { align-items:center; gap:8px; }
-  @container (max-width:820px) { :is(#pager-top, #cl-pg-top) .info { display:none; } }
   main, #drawer { grid-column:2; }
   main { width:100%; padding:24px 40px 48px; }
   .grid { --tile:150px; gap:16px; } :root[data-tiles="s"] .grid { --tile:120px; gap:12px; } :root[data-tiles="l"] .grid { --tile:200px; }
@@ -1187,6 +1174,21 @@ button.danger-fill:disabled { opacity:.5; }
 .del-skip p { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin:0; padding:8px 10px; border-radius:10px; background:var(--card2); font-size:13.5px; }
 .del-skip .names { margin-left:auto; color:var(--muted); }
 .del-bt { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+/* Fiche (choix A du 26 décembre 2026) : « Fichiers seulement | Retirer de… », arbre série › saisons › épisodes */
+.del-mode { display:grid; grid-template-columns:1fr 1fr; margin:0 0 12px; }
+.del-mode[hidden] { display:none; }
+.del-mode label { position:relative; display:grid; place-items:center; min-height:30px; border-radius:8px; font-weight:600; font-size:13.5px; color:var(--muted); cursor:pointer; text-align:center; }
+.del-mode label:has(input:checked) { background:var(--card); color:var(--text); box-shadow:0 1px 2px #0003; }
+.del-mode label:has(input:focus-visible) { outline:2px solid var(--accent); outline-offset:1px; }
+.del-mode input { position:absolute; opacity:0; pointer-events:none; }
+.del-srow { display:flex; align-items:center; border-top:1px solid var(--line); }
+.del-srow label { flex:1; border-top:0 !important; padding-left:4px; }
+.del-chev { flex:none; width:30px; height:30px; min-height:0; padding:0; margin-left:6px; border:0; background:none; color:var(--muted); border-radius:7px; }
+.del-eps[hidden] { display:none; }
+.del-pick .del-ep { padding-left:44px; min-height:34px; font-size:13.5px; }
+.del-pick .del-ep span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.del-again { margin:10px 0 0; min-height:32px; font-size:14px; }
+.del-again[hidden] { display:none; }
 .mf-del { color:var(--err); border-color:color-mix(in srgb, var(--err) 45%, var(--line)); }
 .sel-act.sel-del { color:var(--err); }
 .del-svcs { list-style:none; margin:6px 0 0; padding:0; display:grid; }
@@ -1196,6 +1198,7 @@ button.danger-fill:disabled { opacity:.5; }
   .del-dlg { width:100%; max-width:none; height:100%; max-height:none; margin:0; border:0; border-radius:0; padding:calc(16px + env(safe-area-inset-top)) 16px 16px; }
   .del-row { grid-template-columns:minmax(0, 1fr) auto; } .del-row .svc { display:none; }
   .del-bt { display:grid; grid-template-columns:1fr 1fr; } .del-bt button { min-height:46px; }
+  #del-dlg .del-bt { grid-template-columns:auto 1fr; } #del-dlg .del-bt button { white-space:nowrap; } #del-dlg #del-cancel { padding:0 16px; }
 }
 #nd-form { display:grid; }
 #nd-form > b { font-size:16px; margin-bottom:12px; }
@@ -2178,7 +2181,7 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-day + .ac-day { border-top:1px solid var(--line); }
 .ac-dh { margin:0; font-size:14px; font-weight:700; text-transform:none; letter-spacing:0; }
 .ac-day.today .ac-dh, .ac-wrow.today .ac-dh, .ac-mdet .ac-dh { color:var(--accent-txt); }
-.ac-dl { display:grid; gap:6px; }
+.ac-dl { display:grid; grid-template-columns:minmax(0, 1fr); gap:6px; }
 .ac-cr { display:flex; gap:10px; align-items:center; min-width:0; }
 .ac-cr .ac-po { width:24px; height:36px; border-radius:4px; }
 .ac-cr-t { display:flex; gap:8px; align-items:baseline; min-width:0; flex:1; }
@@ -2239,9 +2242,6 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-srch svg { width:14px; height:14px; }
 .ac-srch.sm { height:28px; font-size:12.5px; padding:0 9px; }
 .ac-mf { grid-column:1 / -1; display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 14px; border-top:1px solid var(--line); font-size:13px; }
-.ac-pg { display:flex; gap:8px; align-items:center; }
-.ac-pg .icon-btn { width:30px; height:30px; padding:0; display:inline-grid; place-items:center; }
-.ac-mtop { display:flex; justify-content:flex-end; margin:0 0 10px; font-size:13px; }
 
 @media (max-width: 999px) {
   .ac-view, .ac-hide-m { display:none; }
@@ -2275,7 +2275,7 @@ button.ac-name:hover { text-decoration:underline; }
   .ac-wrow { display:block; padding:12px 14px; }
   .ac-wrow.empty { display:none; }
   .ac-wrow .ac-dh { width:auto; margin-bottom:8px; }
-  .ac-wl { display:grid; }
+  .ac-wl { display:grid; grid-template-columns:minmax(0, 1fr); }
   .ac-chip { width:100%; }
   .ac-mwrap { grid-template-columns:1fr; }
   .ac-month { padding:6px; gap:3px; }
@@ -2302,8 +2302,21 @@ button.ac-name:hover { text-decoration:underline; }
 .mf-shead .mf-srow { flex:1; min-width:0; }
 .mf-find { flex:none; white-space:nowrap; padding:3px 10px; font-size:12.5px; height:auto; min-height:30px; display:inline-flex; align-items:center; gap:5px; }
 .mf-find .ico { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:2; }
-.mf-eps.dl .mf-ep { grid-template-columns:40px minmax(0, 1fr) 54px 64px 120px 58px 64px 72px 96px; }
-.mf-eps.dl .mf-find { justify-self:end; }
+.mf-eps.dl .mf-ep { grid-template-columns:40px minmax(0, 1fr) 54px 64px 120px 58px 64px 72px auto; }
+/* Suivi (œil) et corbeille par saison et par épisode (choix B du 26 décembre 2026) */
+.mf-acts { display:flex; align-items:center; justify-content:flex-end; gap:2px; }
+.mf-ic { flex:none; width:30px; height:30px; min-height:0; padding:0; display:grid; place-items:center; border:0; background:none; color:var(--muted); border-radius:8px; }
+.mf-ic svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.mf-ic.on { color:var(--accent); }
+.mf-ic:hover { background:var(--card2); color:var(--text); }
+.mf-ic.bin:hover { color:var(--err); }
+.mf-files-head .mf-ic { margin-left:2px; }
+.delf-pop { position:fixed; z-index:60; background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:12px; padding:12px 14px; box-shadow:0 10px 30px #0008; font-size:14px; }
+.delf-h { margin:0 0 2px; font-weight:700; }
+.delf-s { margin:0 0 8px; font-size:13px; }
+.delf-again { margin:0; min-height:32px; font-size:13.5px; }
+.delf-bt { display:flex; justify-content:flex-end; gap:8px; margin-top:8px; }
+.mf-eps.dl .mf-acts { justify-self:end; }
 .ac-dlg.ac-wide { width:min(1440px, calc(100vw - 24px)); }
 .ac-wide .ac-dlg-body { max-height:70vh; }
 .rel-bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
@@ -2331,7 +2344,7 @@ button.ac-name:hover { text-decoration:underline; }
 .rel-m { display:none; font-size:12.5px; }
 @media (max-width:759px) {
   .mf-eps.dl .mf-ep { grid-template-columns:36px minmax(0, 1fr) auto auto; grid-template-areas:"n m s b" "f f f b"; }
-  .mf-eps.dl .mf-find { grid-area:b; }
+  .mf-eps.dl .mf-acts { grid-area:b; }
   .mf-ep .mf-find-l { display:none; }
   .mf-find { padding:3px 9px; }
   .rel-t thead { display:none; }
@@ -2743,6 +2756,7 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
 .fl-body .ac-fx .fx-btn:not(:has(.fx-v)) .fx-l { flex:1; }
 .fl-body .ac-fx .fx-btn.on { background:none; } .fl-body .ac-fx .fx-btn.on .fx-l::after { content:""; }
 .fl-body .ac-fx .fx-btn svg { width:18px; height:18px; }
+.fl-body .ac-fx .fx-h { margin:0; padding:14px 14px 4px; font-size:16px; font-weight:600; }
 .fl-body .ac-fx .fx-pop { padding:0 6px 8px; } .fl-body .ac-fx .fx-opt { min-height:44px; font-size:15.5px; }
 /* Demandes : lignes plus basses, plus de titres à l'écran (même maquette) */
 .ac-rqr { min-height:44px; padding-top:2px; padding-bottom:2px; }
@@ -2766,9 +2780,9 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
   #mf-reread:not([hidden]) { margin-left:auto; }
 }
 @media (max-width:999px) {  /* Médiathèque : « Scanner » en icône au bout de la ligne des outils (retour du 24 décembre 2026) */
-  .tools > #scan { margin-left:auto; width:44px; height:44px; padding:0; display:grid; place-items:center; font-size:0; border-radius:12px;
-    background:none; color:var(--text); border:1px solid transparent; }
-  .tools > #scan svg { display:block; width:21px; height:21px; }
+  .tools > #scan { margin-left:auto; width:34px; height:34px; padding:0; display:grid; place-items:center; font-size:0; border-radius:10px;
+    background:var(--card); color:var(--text); border:1px solid var(--line); }
+  .tools > #scan svg { display:block; width:17px; height:17px; }
   .tools > #scan:disabled svg { animation:spin 1s linear infinite; }
 }
 
@@ -3034,8 +3048,41 @@ span.ac-mtt:hover { transform:none; box-shadow:none; }
   #cl-body .cl-fb { display:inline-flex; align-items:center; justify-content:center; width:40px; height:40px; padding:0; }
   #cl-body .cl-fb svg { width:18px; height:18px; }
   #cl-body .cl-fb .lbl { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
-  #cl-body .cl-bar > #cl-pg-top { flex:1 1 100%; margin:4px 0 0; }
-  #cl-body .cl-bar > #cl-pg-top:empty { display:none; }
   #fl-body > .cl-bare { width:100%; height:44px; justify-content:flex-start; }
   #fl-body > #cl-sort { width:100%; }
 }
+
+/* Navigation entre pages, la même partout (maquette 2 du 26 décembre 2026) : « ‹ Page 3 sur 53 › » en haut et en bas,
+   à droite sur ordinateur, centrée sur téléphone ; « Page 3 sur 53 » ouvre le champ « Page _ / N OK ». */
+.pager.pgx { display:flex; flex-wrap:nowrap; justify-content:flex-end; align-items:center; gap:6px; margin:10px 0; }
+.pager.pgx .pages { display:flex; flex-wrap:nowrap; align-items:center; gap:6px; }
+.pager.pgx button { height:34px; min-width:34px; padding:0; border-radius:9px; font-size:13.5px; }
+.pager.pgx .arr svg { display:block; width:16px; height:16px; margin:auto; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.pager.pgx .pg-of { padding:0 8px; background:none; border-color:transparent; color:var(--muted); white-space:nowrap; font-variant-numeric:tabular-nums; }
+.pager.pgx .pg-of:hover { color:var(--text); border-color:var(--line); }
+.pager.pgx .jump, .pager.pgx .x { display:none; }
+.pager.pgx.jumping .pages { display:none; }
+.pager.pgx.jumping .jump { display:flex; height:34px; }
+.pager.pgx.jumping .x { display:block; min-width:34px; }
+.pager.pgx .jump button { height:26px; min-width:0; padding:0 10px; background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
+.list-head .pager.pgx { margin:0 0 0 auto; }
+#cl-body .cl-bar > #cl-pg-top { margin:0 0 0 auto; }
+#cl-body .cl-bar > #cl-pg-top:empty, .pager.pgx:empty { display:none; }
+@media (max-width:600px) {
+  .pager.pgx, .list-head .pager.pgx { justify-content:center; margin:10px 0; }
+  #cl-body .cl-bar > #cl-pg-top { flex:1 1 100%; margin:4px 0 0; justify-content:center; }
+}
+/* Barres d'outils : une seule taille compacte partout (maquette 2 du 26 décembre 2026) : boutons, listes et recherche à
+   34 px, groupes de choix à 32 px (boutons de 28 px). */
+main .seg { padding:2px; border-radius:10px; gap:2px; height:auto; }
+main .seg > button { height:28px; min-height:0; padding:0 10px; font-size:13.5px; border-radius:8px; }
+main :is(.ac-fb, .fl-btn, .fx-btn, #jg-fb, .icon-btn, .tb-btn, #sel-start, #view-btn, .ac-tool button, .cl-bar > button):not(.seg button):not(.pager button) { height:34px; min-height:0; min-width:34px; font-size:13.5px; padding-top:0; padding-bottom:0; }
+main :is(.icon-btn, .ac-fb) svg { width:17px; height:17px; }
+main :is(.tools, .list-head, .fline, .cl-bar, .ac-bar, .jg-bar, .ac-tool) select { height:34px; min-height:0; font-size:13.5px; padding-top:0; padding-bottom:0; }
+main label.search { height:34px; min-height:0; }
+main label.search input, main label.search #f-q { height:32px; min-height:0; }
+main .seg.kseg, main .seg.ac-vsw { padding:2px; height:auto; min-height:0; }
+main .seg.kseg > button.kb, main .seg.ac-vsw > button { height:28px; min-height:0; padding-top:0; padding-bottom:0; font-size:13.5px; }
+main .ac-act > button, main .ac-head .ac-act > .ic-m { height:34px; min-height:0; min-width:34px; white-space:nowrap; }
+main .ac-head .ac-act > .ic-m { width:34px; }
+main #f-sort { height:34px; }

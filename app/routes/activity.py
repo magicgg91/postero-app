@@ -3,7 +3,7 @@ actions sur un titre (ajout, recherche, sorties, suivi, diagnostic, import manue
 from typing import Literal
 
 import httpx
-from fastapi import APIRouter, HTTPException, Path, Response
+from fastapi import APIRouter, HTTPException, Path, Query, Response
 from pydantic import BaseModel, Field
 
 from .. import activity
@@ -186,11 +186,19 @@ class MonitorIn(BaseModel):
     instance: str = Field(pattern=ID)
     arr_id: int
     on: bool
+    season: int | None = None
+    episode_ids: list[int] = Field(default_factory=list, max_length=5000)
+    label: str = Field(default="", max_length=40)
 
 
 @router.post("/api/activity/monitor")
 def monitor(body: MonitorIn):
-    return activity.monitor(body.instance, body.arr_id, body.on)
+    return activity.monitor(body.instance, body.arr_id, body.on, season=body.season, episode_ids=body.episode_ids, label=body.label)
+
+
+@router.get("/api/activity/parts")
+def parts(instance: str = Query(pattern=ID), arr_id: int = Query()):
+    return activity.parts(instance, arr_id)
 
 
 @router.get("/api/activity/title")

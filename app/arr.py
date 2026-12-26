@@ -171,6 +171,73 @@ class Arr:
             self._req("DELETE", "/episodefile/bulk", json={"episodeFileIds": [int(f["id"]) for f in files]})
         return sum(int(f.get("size") or 0) for f in files)
 
+    def parts(self, arr_id: int) -> dict:
+        """Fichiers d'un film (Radarr), ou saisons et épisodes d'une série (Sonarr) : suivi, fichier, taille. Pour
+        supprimer des fichiers sans retirer le titre et pour suivre une saison ou un épisode (26 décembre 2026)."""
+        if self.kind == "radarr":
+            m = self.item(arr_id)
+            files = [{"id": int(f["id"]), "name": f.get("relativePath") or f.get("path") or "", "size": int(f.get("size") or 0)}
+                     for f in self._req("GET", "/moviefile", params={"movieId": int(arr_id)}) or []]
+            return {"monitored": bool(m.get("monitored")), "files": files}
+        s = self.item(arr_id)
+        sizes = {int(f["id"]): int(f.get("size") or 0) for f in self._req("GET", "/episodefile", params={"seriesId": int(arr_id)}) or []}
+        eps = []
+        for e in self._req("GET", "/episode", params={"seriesId": int(arr_id)}) or []:
+            fid = int(e.get("episodeFileId") or 0) if e.get("hasFile") else 0
+            eps.append({"id": int(e["id"]), "season": int(e.get("seasonNumber") or 0), "episode": int(e.get("episodeNumber") or 0),
+                        "title": e.get("title") or "", "monitored": bool(e.get("monitored")), "file": fid, "size": sizes.get(fid, 0)})
+        eps.sort(key=lambda e: (e["season"], e["episode"]))
+        seasons = sorted(({"season": int(x["seasonNumber"]), "monitored": bool(x.get("monitored"))}
+                          for x in s.get("seasons") or [] if "seasonNumber" in x), key=lambda x: x["season"])
+        return {"monitored": bool(s.get("monitored")), "seasons": seasons, "episodes": eps}
+
+    def delete_files(self, arr_id: int, seasons: list[int] | None = None, episodes: list[list[int]] | None = None) -> tuple[int, list[int]]:
+        """Efface des fichiers sans retirer le titre (retour du 26 décembre 2026) : le film, ou, pour une série, tout,
+        des saisons ou des épisodes ([saison, épisode]). La corbeille du service les garde s'il en a une. Le suivi
+        reste ce qu'il était : un service qui l'enlève à la suppression le voit remis. Renvoie (taille effacée,
+        épisodes concernés)."""
+        if self.kind == "radarr":
+            on = bool(self.item(arr_id).get("monitored"))
+            files = self._req("GET", "/moviefile", params={"movieId": int(arr_id)}) or []
+            for f in files:
+                self._req("DELETE", f"/moviefile/{int(f['id'])}")
+            if on and files and not self.item(arr_id).get("monitored"):
+                self.set_monitored(arr_id, True)
+            return sum(int(f.get("size") or 0) for f in files), []
+        want_s = {int(n) for n in seasons or []}
+        want_e = {(int(a), int(b)) for a, b in episodes or []}
+        every = not want_s and not want_e
+
+        def hit(e: dict) -> bool:
+            n = int(e.get("seasonNumber") or 0)
+            return every or n in want_s or (n, int(e.get("episodeNumber") or 0)) in want_e
+        eps = [e for e in self._req("GET", "/episode", params={"seriesId": int(arr_id)}) or [] if hit(e) and e.get("hasFile")]
+        fids = sorted({int(e["episodeFileId"]) for e in eps if e.get("episodeFileId")})
+        if not fids:
+            return 0, []
+        sizes = {int(f["id"]): int(f.get("size") or 0) for f in self._req("GET", "/episodefile", params={"seriesId": int(arr_id)}) or []}
+        self._req("DELETE", "/episodefile/bulk", json={"episodeFileIds": fids})
+        was = {int(e["id"]) for e in eps if e.get("monitored")}
+        if was:
+            now = {int(e["id"]) for e in self._req("GET", "/episode", params={"seriesId": int(arr_id)}) or [] if e.get("monitored")}
+            if was - now:
+                self.set_episodes_monitored(sorted(was - now), True)
+        return sum(sizes.get(f, 0) for f in fids), [int(e["id"]) for e in eps]
+
+    def set_season_monitored(self, arr_id: int, season: int, on: bool) -> None:
+        """Suit une saison ou cesse de la suivre (Sonarr), avec ses épisodes, comme le fait le service."""
+        s = self._req("GET", f"/series/{int(arr_id)}") or {}
+        for x in s.get("seasons") or []:
+            if x.get("seasonNumber") == int(season):
+                x["monitored"] = bool(on)
+        self._req("PUT", f"/series/{int(arr_id)}", json=s)
+        ids = [int(e["id"]) for e in self._req("GET", "/episode", params={"seriesId": int(arr_id)}) or [] if e.get("seasonNumber") == int(season)]
+        if ids:
+            self.set_episodes_monitored(ids, on)
+
+    def set_episodes_monitored(self, ids: list[int], on: bool) -> None:
+        self._req("PUT", "/episode/monitor", json={"episodeIds": [int(i) for i in ids], "monitored": bool(on)})
+
     def edit_tags(self, ids: list[int], tag_ids: list[int], add: bool) -> None:
         """Ajoute ou retire des tags sur des titres, en une requête (éditeur en lot du service)."""
         if not ids or not tag_ids:

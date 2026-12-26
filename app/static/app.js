@@ -514,50 +514,25 @@ function writeUrl(push) {
   listSearch = listPart(location.search);
 }
 
-// Numéros affichés : une fenêtre de 10 pages (5 sur petit écran) autour de la page courante,
-// avec la première et la dernière toujours visibles.
-function pageWindow(page, pages, size) {
-  let from = Math.max(1, page - Math.floor((size - 1) / 2));
-  const to = Math.min(pages, from + size - 1);
-  from = Math.max(1, to - size + 1);
-  const out = [];
-  if (from > 1) out.push(1, from > 2 ? "…" : null);
-  for (let i = from; i <= to; i++) out.push(i);
-  if (to < pages) out.push(to < pages - 1 ? "…" : null, pages);
-  return out.filter((x) => x !== null);
-}
-
 // Pages de la Médiathèque ; les Collections passent o : leur page, le nombre par page, le changement de page, la position
 // (haut, bas) et le libellé du total (retour du 26 décembre 2026 : « pagination comme la Médiathèque »).
-function renderPager(box, total, pages, o = /** @type {{page?: number, n?: number, go?: (p: number) => void, pos?: string, info?: (a: string, b: string, c: string, p: number, n: number) => string}} */ ({})) {
-  const cur = o.page ?? F.page, per = o.n ?? F.n, go = o.go ?? goPage, pos = o.pos ?? (box.id === "pager-top" ? "top" : box.id === "pager-bottom" ? "bottom" : "");
-  if (!total) { box.replaceChildren(); return; }
-  const first = (cur - 1) * per + 1, last = Math.min(total, cur * per);
-  const small = window.matchMedia("(max-width: 600px)").matches;
-  // Ordinateur, au-dessus de la grille : sur la ligne du tri, « 1–60 sur 6 409 » et trois numéros autour de la page.
-  const compact = pos === "top" && matchMedia("(min-width:1000px)").matches;
-  const size = compact ? 3 : 5;
+// Partout la même navigation (maquette 2 du 26 décembre 2026) : « ‹ Page 3 sur 53 › », en haut et en bas, à droite sur
+// ordinateur, centrée sur téléphone. Toucher « Page 3 sur 53 » ouvre le champ « Page _ / N OK » ; ✕, Échap ou ailleurs le ferme.
+function renderPager(box, total, pages, o = /** @type {{page?: number, n?: number, go?: (p: number) => void}} */ ({})) {
+  const cur = o.page ?? F.page, go = o.go ?? goPage;
+  box.classList.add("pgx"); box.classList.remove("jumping");
+  if (!total || pages <= 1) { box.replaceChildren(); return; }
   const btn = (label, page, attrs = {}) =>
     el("button", { type: "button", disabled: page < 1 || page > pages || page === cur, onclick: () => go(page), ...attrs }, label);
-  const nums = pageWindow(cur, pages, size).map((x) => x === "…"
-    ? el("span", { class: "gap muted" }, "…")
-    : btn(String(x), x, { class: x === cur ? "num on" : "num", "aria-current": x === cur ? "page" : false, title: L`Page ${x}` }));
-  if (compact) {
-    const arrow = (d) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true");
-      s.innerHTML = `<path d="${d}"></path>`; return s; };
-    box.replaceChildren(
-      el("span", { class: "info muted" }, L`${fmt(first)}–${fmt(last)} sur ${fmt(total)}`),
-      el("span", { class: "pages" },
-        btn(arrow("M15 6l-6 6 6 6"), cur - 1, { class: "arr", "aria-label": L("Page précédente"), title: L("Page précédente") }),
-        // Médiathèque : « Page 3 sur 53 » entre les flèches, comme les Manquants (retour du 26 décembre 2026)
-        ...(box.id === "pager-top" ? [el("span", { class: "pg-of muted" }, L`Page ${cur} sur ${fmt(pages)}`)] : nums),
-        btn(arrow("M9 6l6 6-6 6"), cur + 1, { class: "arr", "aria-label": L("Page suivante"), title: L("Page suivante") })));
-    return;
-  }
+  const arrow = (d) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true");
+    s.innerHTML = `<path d="${d}"></path>`; return s; };
   // « Aller à la page » : champ texte numérique (pas de flèches, clavier numérique sur iPhone), Entrée ou « OK ».
   const input = el("input", { type: "text", inputmode: "numeric", pattern: "[0-9]*", autocomplete: "off", enterkeyhint: "go",
     placeholder: String(cur), "aria-label": L`Numéro de page, de 1 à ${pages}` });
   input.addEventListener("input", () => { input.value = input.value.replace(/\D/g, "").slice(0, 5); input.classList.remove("bad"); });
+  const close = () => box.classList.remove("jumping");
+  input.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } });
+  input.addEventListener("blur", () => setTimeout(() => { if (!box.contains(document.activeElement)) close(); }, 150));
   const jump = el("form", { class: "jump", title: L`Aller à une page (1 à ${pages})`,
     onsubmit: (e) => {
       e.preventDefault();
@@ -567,33 +542,15 @@ function renderPager(box, total, pages, o = /** @type {{page?: number, n?: numbe
     } },
   el("label", {}, el("span", { class: "muted" }, L("Page")), input, el("span", { class: "muted" }, `/ ${fmt(pages)}`)),
   el("button", { type: "submit" }, "OK"));
-  // Téléphone et tablette (8 décembre 2026) : une seule navigation, sous les affiches, avec les boutons de page :
-  // ‹, page en cours, ›. Toucher la page en cours ouvre le champ « Page _ / N OK » ; ✕, Échap ou toucher ailleurs le ferme.
-  if (pos === "bottom" && matchMedia("(max-width:999px)").matches) {
-    box.classList.remove("jumping");
-    if (pages <= 1) { box.replaceChildren(); return; }
-    const close = () => box.classList.remove("jumping");
-    input.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
-    input.addEventListener("blur", () => setTimeout(() => { if (!box.contains(document.activeElement)) close(); }, 150));
-    box.replaceChildren(
-      el("span", { class: "pages" },
-        btn("‹", cur - 1, { "aria-label": L("Page précédente") }),
-        el("button", { type: "button", class: "cur", "aria-label": L`${cur} / ${fmt(pages)} : aller à une page`,
-          onclick: () => { box.classList.add("jumping"); input.value = ""; input.classList.remove("bad"); input.focus(); } }, `${cur} / ${fmt(pages)}`),
-        btn("›", cur + 1, { "aria-label": L("Page suivante") })),
-      jump,
-      el("button", { type: "button", class: "x", "aria-label": L("Annuler"), onclick: close }, "✕"));
-    return;
-  }
+  const of = L`Page ${cur} sur ${fmt(pages)}`;
   box.replaceChildren(
-    pages > 10 ? jump : "",
-    el("span", { class: "info muted" }, o.info ? o.info(fmt(first), fmt(last), fmt(total), cur, pages) : L`${first}–${last} sur ${total} titre(s) · page ${cur} sur ${pages}`),
     el("span", { class: "pages" },
-      small ? "" : btn("«", 1, { title: L("Première page"), "aria-label": L("Première page") }),
-      btn(small ? "‹" : L("‹ Précédent"), cur - 1, { "aria-label": small ? L("Page précédente") : null }),
-      ...nums,
-      btn(small ? "›" : "Suivant ›", cur + 1, { "aria-label": small ? L("Page suivante") : null }),
-      small ? "" : btn("»", pages, { title: L`Dernière page (${pages})`, "aria-label": L("Dernière page") })));
+      btn(arrow("M15 6l-6 6 6 6"), cur - 1, { class: "arr", "aria-label": L("Page précédente"), title: L("Page précédente") }),
+      el("button", { type: "button", class: "pg-of", "aria-label": L`${of} : aller à une page`, title: L("Aller à une page"),
+        onclick: () => { box.classList.add("jumping"); input.value = ""; input.classList.remove("bad"); input.focus(); } }, of),
+      btn(arrow("M9 6l6 6-6 6"), cur + 1, { class: "arr", "aria-label": L("Page suivante"), title: L("Page suivante") })),
+    jump,
+    el("button", { type: "button", class: "x", "aria-label": L("Annuler"), onclick: close }, "✕"));
 }
 
 const fmt = (n) => n.toLocaleString(LOCALE);
@@ -1250,7 +1207,7 @@ function ago(t) {
 function showScanAgo() {
   $("#scan-ago").textContent = lastScan ? ago(lastScan) : L("jamais scanné");
   $("#scan-ago").title = lastScan ? L("Dernier scan : ") + new Date(lastScan * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" }) : "";
-  $("#scan").title = matchMedia("(max-width:999px)").matches ? (lastScan ? L("Dernier scan ") + ago(lastScan) : L("Jamais scanné")) : "";
+  $("#scan").title = lastScan ? L("Dernier scan ") + ago(lastScan) : L("Jamais scanné");
 }
 setInterval(() => { if (!$("#tab-items").hidden) showScanAgo(); }, 60000);
 
@@ -2898,7 +2855,7 @@ function jgText(e) {
       failed: () => ({ title: d.what ? L`Refusé : **${d.what}**` : L`Action refusée par ${d.service}`,
         sub: [`${d.service} ${d.code}`, d.message].filter(Boolean).join(" · ") }),
       grab: () => ({ title: L("Sortie envoyée au téléchargement"), sub: [jgSvc(d.instance), d.release].filter(Boolean).join(" · ") }),
-      monitor: () => ({ title: d.on ? L("Suivi activé") : L("Suivi désactivé"), sub: jgSvc(d.instance) }),
+      monitor: () => ({ title: d.on ? L("Suivi activé") : L("Suivi désactivé"), sub: [d.part, jgSvc(d.instance)].filter(Boolean).join(" · ") }),
       import: () => ({ title: L`**${d.title}** importé à la main`, sub: [d.by, nt(d.files || 0, "{n} fichier", "{n} fichiers")].filter(Boolean).join(" · ") }),
       // ce que Radarr et Sonarr font eux-mêmes (relevé de leur historique) ; « Par » : Radarr ou Sonarr
       arr: () => ({ title: ({ imported: L`**${d.title}** importé`, grabbed: L`**${d.title}** récupéré`, failed: L`Échec : **${d.title}**`,
@@ -2931,6 +2888,14 @@ function jgText(e) {
       more: () => el("table", { class: "jg-tab" }, el("tbody", {}, ...items.slice(0, 50).map(([name, w, nums, svc]) => el("tr", {},
         el("th", { scope: "row" }, name), el("td", { class: "muted" }, what(w, nums)), el("td", { class: "muted" }, svc))),
         ...fail.slice(0, 50).map(([name, err]) => el("tr", {}, el("th", { scope: "row" }, name), el("td", { colspan: "2", class: "jg-st" }, err))))) };
+  }
+  // Fichiers effacés sans retirer le titre (retour du 26 décembre 2026)
+  if (e.action === "delete_files") {
+    const eps = d.episodes || [], fail = d.failed || [];
+    const what = d.what === "film" ? L("fichier du film") : d.what === "episodes" ? listOf(eps, 4) : d.what === "seasons" ? seasonsText(d.seasons || []) : L("toute la série");
+    return { title: L`Fichiers de **${d.name}** supprimés`,
+      sub: [what, d.bytes ? L`${size(d.bytes)} libérés` : "", d.services, d.search ? L("recherche lancée") : "",
+        fail.length ? fail.join(" · ") : ""].filter(Boolean).join(" · ") };
   }
   if (e.action === "import_rescan") return { title: L("Dossier d'import relu"), sub: nt(d.count || 0, "{n} affiche", "{n} affiches") };
   if (e.action === "import_upload") return { title: nt(d.saved || 0, "{n} affiche importée", "{n} affiches importées"),
@@ -2974,7 +2939,18 @@ function jgRow(e) {
   const t = jgText(e), when = new Date(e.ts * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
   const by = JG_BY[e.actor] || e.actor || "";
   const open = JG.open.has(e.id), [d, circle] = JG_ICON[e.kind] || JG_ICON.action;
-  const title = t.more
+  // Détail réduit à « Voir la fiche » / « Voir le titre » (retour du 26 décembre 2026) : pas de chevron, le nom du titre
+  // ouvre directement sa fiche.
+  const only = t.more?.(), link = only instanceof HTMLButtonElement && only.classList.contains("jg-link") ? only : null;
+  if (link) {
+    const parts = rich(t.title), i = parts.findIndex((x) => x instanceof HTMLElement);
+    const name = (x) => el("button", { type: "button", class: "jg-name", title: link.textContent, onclick: () => link.click() }, x);
+    if (i < 0) parts.splice(0, parts.length, name(t.title)); else parts[i] = name(parts[i]);
+    t.more = undefined;
+    t.title = "";
+    t.parts = parts;
+  }
+  const title = t.parts ? el("div", { class: "jg-t" }, ...t.parts) : t.more
     ? el("button", { type: "button", class: "jg-t", "aria-expanded": String(open), onclick: () => {
       if (JG.open.has(e.id)) JG.open.delete(e.id); else JG.open.add(e.id);
       renderJournal();
@@ -3824,6 +3800,7 @@ function placeListControls() {
     $(".list-opts").prepend(sortLabel);
     $("#slot-opts").append($(".list-opts"));
     $("#f-type").after($("#scan"));  // une action, pas un filtre (retour du 24 décembre 2026) : en icône au bout de la ligne, après les types
+    $("#grid").before($("#pager-top"));  // pages en haut aussi, au-dessus des affiches (maquette 2 du 26 décembre 2026)
     closeViewPop(false);
     limitLabels();
   } else {
@@ -3831,10 +3808,12 @@ function placeListControls() {
     $(".tools").prepend($("#list-title"));
     $(".fline").append($("#f-type"), $("#fbar"));
     limitLabels();
-    $("#scan-ago").before($("#scan"));
-    // Une ligne : Scanner, « il y a 2 h », tri, Affichage (nombre par page et taille des vignettes), pages.
+    // Scanner dans la barre du haut, avant la recherche ; dessous : Sélectionner, tri, Affichage à gauche, pages à droite
+    // (maquette 2 du 26 décembre 2026).
+    $(".tools label.search").before($("#scan"));
     $(".view-wrap").before(sortLabel);
     $(".view-wrap").before($(".list-opts"));
+    $(".list-head").append($("#pager-top"));
     closeSheet();
   }
 }
@@ -4024,6 +4003,7 @@ const IC = {
   add: "M12 5v14M5 12h14", clean: "M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14", pause: "M8 5v14M16 5v14", play: "M7 4l13 8-13 8z",
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4", list: "M4 6h16M4 12h16M4 18h10", pulse: "M3 12h4l3-8 4 16 3-8h4", filt: "M4 6h16M7 12h10M10 18h4",
   eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+  trash: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
   eyeOff: "M3 3l18 18M10.6 5.1A10 10 0 0 1 22 12a17 17 0 0 1-3 3.6M6.6 6.6A17 17 0 0 0 2 12s4 7 10 7a9.7 9.7 0 0 0 5.4-1.6",
 };
 /** @param {string} label @param {string} d @param {(e: Event) => any} onclick @param {{ short?: string, cls?: string, attrs?: object }} [o] */
@@ -5091,7 +5071,8 @@ if (document.body.dataset.tab !== "home") refreshMenuCounts().catch(() => {});  
 // --- fiche d'un média (maquette 3 du 22 décembre 2026) --------------------------------------
 // Tout sur une page : bandeau, affiche, titre, qualité, statut, puis Fichier, Affiche (et saisons) et Historique.
 // « Changer l'affiche » ouvre l'éditeur ; le fermer ramène à la fiche (entrée d'historique « media »).
-const MF = { id: null, d: /** @type {any} */ (null), opener: null, nav: false, path: "", open: /** @type {Set<string>} */ (new Set()) };
+const MF = { id: null, d: /** @type {any} */ (null), opener: null, nav: false, path: "", open: /** @type {Set<string>} */ (new Set()),
+  parts: /** @type {any} */ (null) };
 const mfDur = (sec) => { const mn = Math.round(sec / 60); return mn >= 60 ? L`${Math.floor(mn / 60)} h ${String(mn % 60).padStart(2, "0")}` : L`${mn} min`; };
 const mfRate = (b) => (b / 1e6).toLocaleString(LOCALE, { maximumFractionDigits: 1 }) + L(" Mb/s");
 const mfLangs = (codes) => (codes || []).map(audioLang).join(", ");
@@ -5218,6 +5199,16 @@ function mfFiles(d) {
   const dl = series ? acTarget(d) : null;
   const find = (label, text, scope) => el("button", { type: "button", class: "small mf-find", title: label, "aria-label": label,
     onclick: guard(() => acReleases(dl[0], dl[1], d, scope)) }, strokeIcon("m20 20-4.5-4.5", [11, 11, 6.5]), el("span", { class: "mf-find-l" }, text));
+  // Suivi (œil) et suppression du fichier (corbeille) par saison et par épisode (choix B du 26 décembre 2026)
+  const P = series && dl && MF.parts?.episodes ? MF.parts : null;
+  const pEp = (f) => P?.episodes.find((e) => e.season === f.season && e.episode === f.episode);
+  const icB = (label, path, onclick, cls = "") => el("button", { type: "button", class: "mf-ic " + cls, title: label, "aria-label": label, onclick }, svgPath(path));
+  const eye = (on, label, go) => icB(on ? L`Ne plus suivre ${label}` : L`Suivre ${label}`, on ? IC.eye : IC.eyeOff, guard(go), on ? "on" : "off");
+  const epEye = (f) => { const e = pEp(f); return e ? eye(e.monitored, L`l'épisode ${f.episode}`, () => mfMonitor(d, { episode: e }, !e.monitored)) : el("span", {}); };
+  const epBin = (f) => { const e = pEp(f); return e?.file && d.can_delete ? icB(L`Supprimer le fichier de l'épisode ${f.episode}`, IC.trash, (ev) => mfBin(d, ev.currentTarget, { eps: [e] }), "bin") : el("span", {}); };
+  const sEye = (x) => { const ps = P?.seasons.find((y) => y.season === x.season); return ps ? eye(ps.monitored, mfSeason(x.season).toLowerCase(), () => mfMonitor(d, { season: x.season }, !ps.monitored)) : el("span", {}); };
+  const sBin = (x) => { const eps = (P?.episodes || []).filter((e) => e.season === x.season && e.file);
+    return eps.length && d.can_delete ? icB(L`Supprimer les fichiers de la ${mfSeason(x.season).toLowerCase()}`, IC.trash, (ev) => mfBin(d, ev.currentTarget, { season: x.season, eps }), "bin") : el("span", {}); };
   // Codec audio et canaux ensemble (« E-AC3 5.1 ») : les canaux comptent dans la note Audio (23 décembre 2026).
   const aud = (x) => [x.acodec, x.ch].filter(Boolean).join(" ");
   // Saison dépliée (maquette du 24 décembre 2026) : sur téléphone, l'épisode tient sur une ligne ; la ligne de la saison
@@ -5238,7 +5229,8 @@ function mfFiles(d) {
       ...tech.map((t) => el("span", { class: "mf-ep-t" }, t || "")),
       el("span", { class: "mf-ep-s" }, f.size ? size(f.size) : ""), el("span", { class: "mf-ep-fit" }, fitCell(f)),
       el("span", { class: "mf-ep-m" }, ...meta, f.fit === "over" ? [" · ", fitCell(f)] : ""),
-      dl ? (f.season != null && f.episode != null ? find(L`Chercher les sorties de l'épisode ${f.episode}`, L("Chercher"), { season: f.season, episode: f.episode }) : el("span", {})) : "");
+      dl ? el("span", { class: "mf-acts" }, f.season != null && f.episode != null ? find(L`Chercher les sorties de l'épisode ${f.episode}`, L("Chercher"), { season: f.season, episode: f.episode }) : "",
+        P ? epEye(f) : "", P ? epBin(f) : "") : "");
   };
   if (!series) {
     $("#mf-unfold").hidden = true;
@@ -5247,12 +5239,13 @@ function mfFiles(d) {
   // Téléphone, une seule saison (maquette B du 24 décembre 2026) : ses épisodes directement, sans ligne de saison ;
   // le titre la nomme, la recherche de sorties est en icône à côté.
   const phoneOne = m.seasons.length === 1 && matchMedia("(max-width:759px)").matches;
-  $("#mf-files .mf-files-head .mf-find")?.remove();
+  $("#mf-files .mf-files-head").querySelectorAll(".mf-find, .mf-ic").forEach((b) => b.remove());
   if (phoneOne) {
     const x = m.seasons[0];
     $("#mf-unfold").hidden = true;
     if (x.season != null) $("#mf-files-h").textContent = L`Épisodes · ${mfSeason(x.season)}`;
     if (dl && x.season != null) $("#mf-files-h").after(find(L`Chercher les sorties de la ${mfSeason(x.season).toLowerCase()}`, "", { season: x.season }));
+    if (P && x.season != null) $("#mf-files-h").parentElement?.append(sEye(x), sBin(x));
     const fit = x.over ? el("span", { class: "warn" }, nt(x.over, "{n} trop gros", "{n} trop gros")) : x.judged ? el("span", { class: "ok" }, L("Dans la cible")) : "";
     return $("#mf-files-body").replaceChildren(
       el("p", { class: "mf-s1 muted" }, [nt(x.files, "{n} ép.", "{n} ép."), size(x.size)].join(" · "), fit ? [" · ", fit] : ""),
@@ -5286,9 +5279,58 @@ function mfFiles(d) {
         ...scored, el("span", { class: "mf-ep-s" }, size(x.size)), el("span", { class: "mf-sfit" }, fit),
         el("span", { class: "mf-ep-m" }, [...cells, size(x.size).replace(" ", "\u00a0")].filter(Boolean).join(" · "), fit ? [" · ", fit.cloneNode(true)] : ""));
     return el("div", { class: "mf-season" + (open ? " open" : "") },
-      dl && x.season != null ? el("div", { class: "mf-shead" }, head, find(L`Chercher les sorties de la ${mfSeason(x.season).toLowerCase()}`, mfSeason(x.season), { season: x.season })) : head,
+      dl && x.season != null ? el("div", { class: "mf-shead" }, head, find(L`Chercher les sorties de la ${mfSeason(x.season).toLowerCase()}`, mfSeason(x.season), { season: x.season }),
+        P ? sEye(x) : "", P ? sBin(x) : "") : head,
       open ? el("ul", { class: "mf-eps" + (dl ? " dl" : ""), id }, ...m.files.filter((f) => f.season === x.season).map((f) => fileRow(f, x))) : "");
   }));
+}
+// Suivi d'une saison (avec ses épisodes) ou d'un épisode, par Sonarr ; la fiche se met à jour sur place.
+async function mfMonitor(d, /** @type {{season?: number, episode?: any}} */ w, on) {
+  const P = MF.parts, ep = w.episode, label = ep ? `S${String(ep.season).padStart(2, "0")}E${String(ep.episode).padStart(2, "0")}` : mfSeason(w.season ?? 0);
+  await api("/api/activity/monitor", { json: { instance: P.instance, arr_id: P.arr_id, on, label,
+    ...(ep ? { episode_ids: [ep.id] } : { season: w.season }) } });
+  if (ep) ep.monitored = on;
+  else { P.seasons.forEach((x) => { if (x.season === w.season) x.monitored = on; }); P.episodes.forEach((e) => { if (e.season === w.season) e.monitored = on; }); }
+  toast(on ? L`${label} est suivi` : L`${label} n'est plus suivi`, true);
+  mfFiles(d);
+}
+// Corbeille d'une saison ou d'un épisode : petite confirmation sur place (choix B du 26 décembre 2026) ; le fichier part
+// par Radarr / Sonarr (leur corbeille le garde), le titre reste.
+function mfBin(d, btn, /** @type {{season?: number, eps: any[]}} */ w) {
+  document.querySelector(".delf-pop")?.remove();
+  const one = w.season == null, e0 = w.eps[0];
+  const bytes = [...new Map(w.eps.map((e) => [e.file, e.size])).values()].reduce((a, b) => a + b, 0);
+  const id = "delf-h", search = el("input", { type: "checkbox", checked: true });
+  const close = () => { pop.remove(); btn.focus(); };
+  const go = el("button", { type: "button", class: "danger-fill small", onclick: guard(async () => {
+    go.disabled = true;
+    try { await delFiles(d, one ? { episodes: [[e0.season, e0.episode]] } : { seasons: [w.season] }, search.checked); } finally { pop.remove(); }
+  }) }, L("Supprimer"));
+  const pop = el("div", { class: "delf-pop", role: "dialog", "aria-labelledby": id,
+    onkeydown: (/** @type {KeyboardEvent} */ ev) => { if (ev.key === "Escape") { ev.stopPropagation(); ev.preventDefault(); close(); } } },
+    el("p", { class: "delf-h", id }, one ? L`Supprimer le fichier de l'épisode ${e0.episode} ?` : L`Supprimer les fichiers de la ${mfSeason(w.season ?? 0).toLowerCase()} ?`),
+    el("p", { class: "muted delf-s" }, [one ? e0.title : nt(w.eps.length, "{n} fichier", "{n} fichiers"), size(bytes)].filter(Boolean).join(" · ")),
+    el("label", { class: "check delf-again" }, search, " ", L("Chercher une autre sortie ensuite")),
+    el("div", { class: "delf-bt" }, el("button", { type: "button", class: "small", onclick: close }, L("Annuler")), go));
+  (btn.closest("dialog") || document.body).append(pop);
+  const r = btn.getBoundingClientRect(), w0 = Math.min(300, innerWidth - 16);
+  pop.style.width = w0 + "px";
+  pop.style.left = Math.max(8, Math.min(innerWidth - w0 - 8, r.right - w0)) + "px";
+  const h = pop.offsetHeight;
+  pop.style.top = (r.bottom + 6 + h > innerHeight - 8 ? Math.max(8, r.top - h - 6) : r.bottom + 6) + "px";
+  go.focus();
+  setTimeout(() => document.addEventListener("pointerdown", function out(ev) {
+    if (!pop.isConnected) return document.removeEventListener("pointerdown", out, true);
+    if (!pop.contains(/** @type {Node} */ (ev.target))) { pop.remove(); document.removeEventListener("pointerdown", out, true); }
+  }, true));
+}
+// Efface des fichiers sans retirer le titre, puis recharge la fiche et la Médiathèque.
+async function delFiles(d, /** @type {{seasons?: number[], episodes?: number[][]}} */ what, search) {
+  const r = await api("/api/delete/files", { method: "POST", json: { item: d.id, seasons: what.seasons || [], episodes: what.episodes || [], search } });
+  toast([r.bytes ? L`${size(r.bytes)} libérés` : L("Fichiers supprimés"), r.search ? L("recherche lancée") : "",
+    r.failed.length ? nt(r.failed.length, "{n} erreur (voir le Journal)", "{n} erreurs (voir le Journal)") : ""].filter(Boolean).join(" · "), !r.failed.length);
+  if (MF.id === d.id) guard(openMedia)(d.id, false);
+  guard(loadItems)();
 }
 // « Relire » (retour du 23 décembre 2026) : relit les fichiers de ce seul titre, après un remplacement ou pour vérifier
 // une valeur, sans attendre l'analyse de toute la médiathèque.
@@ -5412,7 +5454,7 @@ function mfCopyBtn(text, label, done, code) {
 async function openMedia(id, push = true, nav = false) {
   const d = await api("/api/items/" + id);
   if (MF.id !== id) MF.open.clear();
-  MF.id = id;
+  MF.id = id; MF.parts = null;
   const dlg = /** @type {HTMLDialogElement} */ ($("#media"));
   dlg.classList.remove("mf-min"); $("#mf-mini").hidden = true;
   if (!dlg.open) { MF.opener = document.activeElement; MF.nav = nav; }
@@ -5480,6 +5522,15 @@ async function openMedia(id, push = true, nav = false) {
   $("#mf-title").focus();
   if (push) history.pushState({ media: id }, "", location.href);
   else if (history.state?.media && history.state.media !== id) history.replaceState({ ...history.state, media: id }, "", location.href);
+  // Suivi et fichiers par saison et par épisode, d'après Radarr / Sonarr (retour du 26 décembre 2026)
+  const pa = d.arr?.all?.[0];
+  if (pa && (d.type === "Series" || d.can_delete)) {
+    api(`/api/activity/parts?instance=${encodeURIComponent(pa[0])}&arr_id=${pa[1]}`).then((p) => {
+      if (MF.id !== id) return;
+      MF.parts = { ...p, instance: pa[0], arr_id: pa[1] };
+      if (d.type === "Series") mfFiles(d);
+    }).catch(() => {});
+  }
   if (d.type === "Series") {
     api(`/api/items/${id}/seasons`).then((ss) => {
       if (MF.id !== id || !ss.length) return;
@@ -5687,12 +5738,23 @@ $("#sel-posters").addEventListener("click", guard(openLotDlg));
 // --- Suppression de médias (maquette validée le 22 décembre 2026) ---------------------------------------------------
 // Instances où la suppression est autorisée (Réglages › Suppression) : sans elles, pas de bouton « Supprimer ».
 let DEL_ON = /** @type {string[]} */ ([]);
-const DEL = { items: /** @type {string[]} */ ([]), series: "", from: "", pv: /** @type {any} */ (null), seq: 0 };
+const DEL = { items: /** @type {string[]} */ ([]), series: "", from: "", pv: /** @type {any} */ (null), seq: 0,
+  files: false, sel: /** @type {Set<string>} */ (new Set()), open: /** @type {Set<number>} */ (new Set()) };
 const seasonsText = (nums) => nums.length === 1 ? L`saison ${nums[0]}`
   : L`saisons ${nums.slice(0, -1).join(", ")}` + L(" et ") + nums[nums.length - 1];
 /** Ouvre le récapitulatif : items (sélection) ou une série de la fiche (choix des saisons). */
 async function openDelete(items, series, from) {
   Object.assign(DEL, { items, series: series || "", from, pv: null });
+  // Fiche : « Fichiers seulement » d'abord, quand Radarr / Sonarr a donné les fichiers du titre
+  const P = from === "fiche" && MF.parts && MF.d?.id === items[0] ? MF.parts : null;
+  $("#del-mode").hidden = !P;
+  if (P) {
+    $("#del-mode-all").textContent = L`Retirer de ${P.kind === "radarr" ? "Radarr" : "Sonarr"}`;
+    /** @type {HTMLInputElement} */ ($("#del-mode input[value=files]")).checked = true;
+    DEL.sel = new Set(); DEL.open = new Set();
+    return delMode();
+  }
+  DEL.files = false; $("#del-again").hidden = true;
   const pick = $("#del-pick");
   pick.hidden = !series;
   pick.replaceChildren(pick.firstElementChild);
@@ -5708,9 +5770,92 @@ async function openDelete(items, series, from) {
   if (!dlg.open) dlg.showModal();
   await delPreview();
 }
+// Choix A : « Fichiers seulement » (film : son fichier ; série : série, saisons, épisodes en arbre) ou « Retirer de… ».
+async function delMode() {
+  DEL.files = /** @type {HTMLInputElement} */ ($("#del-mode input:checked")).value === "files";
+  $("#del-again").hidden = !DEL.files;
+  const dlg = /** @type {HTMLDialogElement} */ ($("#del-dlg"));
+  const pick = $("#del-pick");
+  pick.replaceChildren(pick.firstElementChild);
+  $("#del-rows").replaceChildren(); $("#del-skip").replaceChildren();
+  if (!DEL.files) {
+    DEL.from = "fiche";
+    pick.hidden = !DEL.series;
+    if (DEL.series) {
+      const ss = await api(`/api/delete/seasons/${encodeURIComponent(DEL.series)}`);
+      const total = ss.reduce((a, x) => a + x.size, 0);
+      const box = (v, label, sz, on) => el("label", {}, el("input", { type: "checkbox", value: v, checked: on }), el("span", {}, label), el("small", {}, sz ? size(sz) : ""));
+      pick.append(box("all", L("Série entière"), total, true), ...ss.map((x) => box(String(x.season), x.season ? L`Saison ${x.season}` : L("Spéciaux"), x.size, false)));
+    }
+    if (!dlg.open) dlg.showModal();
+    return delPreview();
+  }
+  const P = MF.parts;
+  $("#del-title").textContent = MF.d?.display || "";
+  if (P.kind === "radarr") {
+    pick.hidden = true;
+    const bytes = P.files.reduce((a, f) => a + f.size, 0);
+    $("#del-sub").textContent = [...P.files.map((f) => f.name.slice(f.name.lastIndexOf("/") + 1)), bytes ? size(bytes) : ""].filter(Boolean).join(" · ");
+    const go = /** @type {HTMLButtonElement} */ ($("#del-go"));
+    go.textContent = P.files.length > 1 ? nt(P.files.length, "Supprimer {n} fichier", "Supprimer {n} fichiers") + " · " + size(bytes) : L`Supprimer le fichier · ${size(bytes)}`;
+    go.disabled = !P.files.length;
+    if (!dlg.open) dlg.showModal();
+    return;
+  }
+  pick.hidden = false;
+  $("#del-sub").textContent = "";
+  delTree();
+  if (!dlg.open) dlg.showModal();
+}
+$("#del-mode").addEventListener("change", guard(delMode));
+// Arbre de la série : épisodes qui ont un fichier, par saison ; une saison se déplie (chevron).
+const delEps = () => MF.parts.episodes.filter((/** @type {any} */ e) => e.file);
+const delKey = (/** @type {any} */ e) => `${e.season}:${e.episode}`;
+function delTree() {
+  const pick = $("#del-pick"), eps = delEps(), bySeason = new Map();
+  for (const e of eps) { if (!bySeason.has(e.season)) bySeason.set(e.season, []); bySeason.get(e.season).push(e); }
+  const sz = (list) => size([...new Map(list.map((e) => [e.file, e.size])).values()].reduce((a, b) => a + b, 0));
+  const box = (v, label, list, extra = {}) => el("label", extra, el("input", { type: "checkbox", value: v }), el("span", {}, label), el("small", {}, sz(list)));
+  pick.replaceChildren(pick.firstElementChild, box("all", L("Série entière"), eps),
+    ...[...bySeason].flatMap(([n, list]) => {
+      const open = DEL.open.has(n), id = `del-s-${n}`, name = n ? L`Saison ${n}` : L("Spéciaux");
+      const chev = el("button", { type: "button", class: "del-chev", "aria-expanded": String(open), "aria-controls": id,
+        "aria-label": open ? L`Replier ${name}` : L`Déplier ${name}`, title: open ? L`Replier ${name}` : L`Déplier ${name}`,
+        onclick: () => { if (open) DEL.open.delete(n); else DEL.open.add(n); delTree(); } }, open ? "▾" : "▸");
+      return [el("div", { class: "del-srow" }, chev, box("s:" + n, name, list)),
+        el("div", { class: "del-eps", id, hidden: !open }, ...list.map((e) => box("e:" + delKey(e), [`E${String(e.episode).padStart(2, "0")}`, e.title].filter(Boolean).join(" · "), [e], { class: "del-ep" })))];
+    }));
+  delSync();
+}
+// Cases d'après la sélection (épisodes) : une saison cochée si tous ses épisodes le sont, à moitié sinon.
+function delSync() {
+  const eps = delEps(), sel = DEL.sel;
+  for (const b of /** @type {NodeListOf<HTMLInputElement>} */ ($("#del-pick").querySelectorAll("input"))) {
+    const list = b.value === "all" ? eps : b.value.startsWith("s:") ? eps.filter((e) => e.season === Number(b.value.slice(2))) : eps.filter((e) => "e:" + delKey(e) === b.value);
+    const n = list.filter((e) => sel.has(delKey(e))).length;
+    b.checked = n > 0 && n === list.length; b.indeterminate = n > 0 && n < list.length;
+  }
+  const chosen = eps.filter((e) => sel.has(delKey(e))), files = new Map(chosen.map((e) => [e.file, e.size]));
+  const bytes = [...files.values()].reduce((a, b) => a + b, 0), go = /** @type {HTMLButtonElement} */ ($("#del-go"));
+  go.textContent = files.size === 1 ? L`Supprimer le fichier · ${size(bytes)}` : nt(files.size, "Supprimer {n} fichier", "Supprimer {n} fichiers") + (files.size ? " · " + size(bytes) : "");
+  go.disabled = !files.size;
+}
+// Ce que la sélection demande au serveur : tout, des saisons entières, des épisodes.
+function delFilesBody() {
+  const eps = delEps(), sel = DEL.sel;
+  if (eps.every((e) => sel.has(delKey(e)))) return {};
+  const seasons = [...new Set(eps.map((e) => e.season))].filter((n) => eps.filter((e) => e.season === n).every((e) => sel.has(delKey(e))));
+  return { seasons, episodes: eps.filter((e) => sel.has(delKey(e)) && !seasons.includes(e.season)).map((e) => [e.season, e.episode]) };
+}
 // Série : « Série entière » et les saisons s'excluent ; rien de coché, rien à supprimer.
 $("#del-pick").addEventListener("change", (e) => {
-  const t = /** @type {HTMLInputElement} */ (e.target), boxes = [...$("#del-pick").querySelectorAll("input")];
+  const t = /** @type {HTMLInputElement} */ (e.target);
+  if (DEL.files) {
+    const eps = delEps(), list = t.value === "all" ? eps : t.value.startsWith("s:") ? eps.filter((x) => x.season === Number(t.value.slice(2))) : eps.filter((x) => "e:" + delKey(x) === t.value);
+    for (const x of list) { if (t.checked) DEL.sel.add(delKey(x)); else DEL.sel.delete(delKey(x)); }
+    return delSync();
+  }
+  const boxes = [...$("#del-pick").querySelectorAll("input")];
   if (t.value === "all" && t.checked) boxes.forEach((b) => { if (b !== t) b.checked = false; });
   else if (t.checked) boxes[0].checked = false;
   guard(delPreview)();
@@ -5760,6 +5905,12 @@ async function delPreview() {
 $("#del-cancel").addEventListener("click", () => $("#del-dlg").close());
 $("#del-go").addEventListener("click", guard(async () => {
   const b = /** @type {HTMLButtonElement} */ ($("#del-go"));
+  if (DEL.files) {
+    b.disabled = true;
+    try { await delFiles(MF.d, MF.parts.kind === "radarr" ? {} : delFilesBody(), /** @type {HTMLInputElement} */ ($("#del-search")).checked); }
+    finally { b.disabled = false; }
+    return $("#del-dlg").close();
+  }
   b.disabled = true;
   try {
     const r = await api("/api/delete", { method: "POST", json: delBody() });
@@ -7134,6 +7285,11 @@ function acFx(key, label, opts, set, toggle) {
     el("div", { class: "fx-list" }, ...opts.map(([v, t, n]) => el("button", { type: "button", class: "fx-opt", "data-v": v, "aria-pressed": String(set.has(v)),
       onclick: () => { AC.fxOpen = key; toggle(v); requestAnimationFrame(() => /** @type {HTMLElement | null} */ (document.querySelector(`#${id} .fx-opt[data-v="${CSS.escape(v)}"]`))?.focus()); } },
       el("span", { class: "box", "aria-hidden": "true" }), el("span", { class: "lbl" }, t), el("span", { class: "n" }, fmtN(n))))));
+  // Feuille Filtres du téléphone (retour du 26 décembre 2026) : chaque liste dépliée, tous les choix à l'écran.
+  if (phone.matches) {
+    pop.hidden = false; pop.removeAttribute("aria-label"); pop.setAttribute("aria-labelledby", id + "-h");
+    return el("div", { class: "fx ac-fx fx-flat", "data-k": key }, el("h3", { class: "fx-h", id: id + "-h" }, label), pop);
+  }
   const btn = el("button", { type: "button", class: "fx-btn" + (summary ? " on" : ""), "aria-expanded": String(open), "aria-controls": id,
     onclick: () => { const o = AC.fxOpen !== key; document.querySelectorAll(".ac-fx").forEach((x) => acFxShow(x, false)); acFxShow(box, o); } },
   el("span", { class: "fx-l" }, label), summary ? " " : "", summary ? el("span", { class: "fx-v" }, summary) : "", chev());
@@ -7142,6 +7298,7 @@ function acFx(key, label, opts, set, toggle) {
   return box;
 }
 function acFxShow(box, on) {
+  if (box.classList.contains("fx-flat")) return;
   const pop = box.querySelector(".fx-pop"), btn = box.querySelector(".fx-btn");
   pop.hidden = !on; btn.setAttribute("aria-expanded", String(on));
   if (on) AC.fxOpen = box.dataset.k; else if (AC.fxOpen === box.dataset.k) AC.fxOpen = "";
@@ -7665,13 +7822,10 @@ function acDrawMissing() {
   };
   const pages = Math.max(1, Math.ceil(d.groups / d.per)), from = (d.page - 1) * d.per + 1;
   const go = (p) => { m.page = p; guard(loadMissing)(); };
-  const pg = () => pages > 1 ? el("span", { class: "ac-pg" },
-    el("button", { type: "button", class: "icon-btn", disabled: d.page <= 1, "aria-label": L("Page précédente"), onclick: () => go(d.page - 1) }, svgIcon("M15 6l-6 6 6 6")),
-    el("span", { class: "muted" }, L`Page ${d.page} sur ${pages}`),
-    el("button", { type: "button", class: "icon-btn", disabled: d.page >= pages, "aria-label": L("Page suivante"), onclick: () => go(d.page + 1) }, svgIcon("M9 6l6 6-6 6"))) : "";
-  const foot = () => el("div", { class: "ac-mf" }, el("span", { class: "muted" }, L`${fmtN(from)}–${fmtN(from + d.items.length - 1)} sur ${fmtN(d.groups)}`), pg());
-  // Pages en haut aussi, comme la Médiathèque (retour du 26 décembre 2026)
-  const top = () => pages > 1 ? el("nav", { class: "ac-mtop", "aria-label": L("Pages (haut)") }, pg()) : "";
+  // Pages en haut et en bas, la même navigation que la Médiathèque (maquette 2 du 26 décembre 2026)
+  const pager = (label) => { if (pages <= 1) return ""; const n = el("nav", { class: "pager", "aria-label": label }); renderPager(n, d.groups, pages, { page: d.page, go }); return n; };
+  const foot = () => el("div", { class: "ac-mf" }, el("span", { class: "muted" }, L`${fmtN(from)}–${fmtN(from + d.items.length - 1)} sur ${fmtN(d.groups)}`));
+  const top = () => pager(L("Pages (haut)")), bot = () => pager(L("Pages (bas)"));
   // Tuiles (choix du 26 décembre 2026, mélange de A et B) : l'affiche comme dans la Médiathèque, titre et année
   // incrustés, nombre d'épisodes (ou date de sortie à venir) en pastille, case en haut à droite ; Chercher et Recherche
   // manuelle sous l'affiche.
@@ -7692,7 +7846,7 @@ function acDrawMissing() {
       return el("li", { class: "ac-mtile" },
         el("span", { class: "ac-mtp" }, t, box(key, acMWhat(g), L`Choisir ${g.title}`)),
         el("span", { class: "ac-mtb" }, srch(acMWhat(g), g.title), g.arr_id ? pick(g, g.title, scopeOf(g)) : ""));
-    })), foot());
+    })), foot(), bot());
     return;
   }
   const allKeys = d.items.map((g) => [acMKey(g), acMWhat(g)]), allOn = allKeys.every(([k]) => m.sel.has(k));
@@ -7701,7 +7855,7 @@ function acDrawMissing() {
       el("span", { role: "columnheader" }, el("input", { type: "checkbox", class: "ac-ck", checked: allOn, "aria-label": L("Choisir toute la page"),
         onchange: (e) => { for (const [k, w] of allKeys) { if (e.target.checked) m.sel.set(k, w); else m.sel.delete(k); } acDrawMissing(); } })),
       ...[["", ""], ["", ""], ["title", L("Titre")], ["kind", L("Type")], ["count", L("Manquant")], ["date", L("Sortie")], ["", ""], ["by", L("Par")], ["", ""]].map(acMTh)),
-    ...rows, foot()));
+    ...rows, foot()), bot());
 }
 
 // --- Demandes Seerr ---------------------------------------------------------------------------------------------
@@ -8017,10 +8171,7 @@ function clDraw() {
   const pages = Math.max(1, Math.ceil(rows.length / F.n));
   CL.page = Math.min(CL.page, pages);
   const go = (p) => { CL.page = p; clDraw(); window.scrollTo({ top: 0, behavior: "smooth" }); };
-  const info = (a, b, c, p, n) => L`${a}–${b} sur ${c} collection(s) · page ${p} sur ${n}`;
-  // Téléphone : ‹ page › en haut aussi, comme en bas (choix du 26 décembre 2026)
-  $("#cl-pg-top").classList.toggle("mini", phone.matches);
-  for (const [id, pos] of [["#cl-pg-top", phone.matches ? "bottom" : "top"], ["#cl-pg-bot", "bottom"]]) renderPager($(id), rows.length, pages, { page: CL.page, n: F.n, go, pos, info });
+  for (const id of ["#cl-pg-top", "#cl-pg-bot"]) renderPager($(id), rows.length, pages, { page: CL.page, n: F.n, go });
   const shown = rows.slice((CL.page - 1) * F.n, CL.page * F.n);
   if (CL.view === "grid") {
     box.replaceChildren(el("div", { class: "grid cl-grid" }, ...shown.map((c) => el("div", { class: "cl-t" },

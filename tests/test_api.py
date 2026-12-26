@@ -2222,7 +2222,8 @@ def _fake_arr():
         "radarr": {"tags": [{"id": 1, "label": "keep"}], "items": [
             {"id": 1, "title": "Dune", "year": 2021, "tmdbId": 438631, "tags": [1], "sizeOnDisk": 1000, "titleSlug": "dune-2021",
              "path": "/m/Dune"},
-            {"id": 2, "title": "Autre", "year": 2020, "tmdbId": 999, "tags": [], "sizeOnDisk": 500, "titleSlug": "autre"}]},
+            {"id": 2, "title": "Autre", "year": 2020, "tmdbId": 999, "tags": [], "sizeOnDisk": 500, "titleSlug": "autre"}],
+                   "mfiles": [{"id": 41, "movieId": 1, "relativePath": "Dune (2021).mkv", "size": 1000}]},
         "sonarr": {"tags": [], "items": [
             {"id": 5, "title": "Severance", "year": 2022, "tvdbId": 371980, "tmdbId": 95396, "tags": [],
              "statistics": {"sizeOnDisk": 2000}, "titleSlug": "severance", "path": "/s/Severance",
@@ -2230,7 +2231,10 @@ def _fake_arr():
                          {"seasonNumber": 2, "monitored": True, "statistics": {"sizeOnDisk": 800}}]}],
                    "files": [{"id": 31, "seriesId": 5, "seasonNumber": 1, "size": 1200},
                              {"id": 32, "seriesId": 5, "seasonNumber": 2, "size": 500},
-                             {"id": 33, "seriesId": 5, "seasonNumber": 2, "size": 300}]},
+                             {"id": 33, "seriesId": 5, "seasonNumber": 2, "size": 300}],
+                   "episodes": [{"id": 101, "seriesId": 5, "seasonNumber": 1, "episodeNumber": 1, "title": "Good News", "episodeFileId": 31, "monitored": True},
+                                {"id": 102, "seriesId": 5, "seasonNumber": 2, "episodeNumber": 1, "title": "Hello", "episodeFileId": 32, "monitored": True},
+                                {"id": 103, "seriesId": 5, "seasonNumber": 2, "episodeNumber": 2, "title": "Goodbye", "episodeFileId": 33, "monitored": False}]},
         "offers": {"movie/438631": ["Netflix"], "movie/999": [], "tv/95396": ["Apple TV"]},
         "calls": [],
     }
@@ -2278,9 +2282,40 @@ def _fake_arr():
             if path == "/api/v3/episodefile/bulk" and req.method == "DELETE":
                 ids = json.loads(req.content)["episodeFileIds"]
                 s["files"] = [f for f in s["files"] if f["id"] not in ids]
+                for e in s.get("episodes", []):  # comme un Sonarr réglé pour ne plus suivre un épisode effacé
+                    if e["episodeFileId"] in ids and s.get("unmonitor_deleted"):
+                        e["monitored"] = False
                 return httpx.Response(200)
+            # Fichiers sans le titre (26 décembre 2026) : épisodes, suivi, fichiers de film, recherche
+            if path == "/api/v3/episode" and req.method == "GET":
+                have = {f["id"] for f in s.get("files", [])}
+                return httpx.Response(200, json=[{**e, "hasFile": e["episodeFileId"] in have} for e in s.get("episodes", [])
+                                                 if e["seriesId"] == int(req.url.params["seriesId"])])
+            if path == "/api/v3/episode/monitor" and req.method == "PUT":
+                b = json.loads(req.content)
+                for e in s.get("episodes", []):
+                    if e["id"] in b["episodeIds"]:
+                        e["monitored"] = b["monitored"]
+                s.setdefault("monitor", []).append((sorted(b["episodeIds"]), b["monitored"]))
+                return httpx.Response(202, json=[])
+            if path == "/api/v3/moviefile":
+                return httpx.Response(200, json=[f for f in s.get("mfiles", []) if f["movieId"] == int(req.url.params["movieId"])])
+            m = re.fullmatch(r"/api/v3/moviefile/(\d+)", path)
+            if m and req.method == "DELETE":
+                f = next(x for x in s["mfiles"] if x["id"] == int(m[1]))
+                s["mfiles"].remove(f)
+                next(x for x in s["items"] if x["id"] == f["movieId"])["monitored"] = False  # comme un Radarr réglé ainsi
+                return httpx.Response(200)
+            if path == "/api/v3/command":
+                s.setdefault("commands", []).append(json.loads(req.content))
+                return httpx.Response(201, json={})
             if path.endswith("/editor"):
                 b = json.loads(req.content)
+                if "monitored" in b:
+                    for it in s["items"]:
+                        if it["id"] in (b.get("movieIds") or b.get("seriesIds")):
+                            it["monitored"] = b["monitored"]
+                    return httpx.Response(202, json=[])
                 ids = b.get("movieIds") or b.get("seriesIds")
                 for it in s["items"]:
                     if it["id"] in ids:
@@ -3295,6 +3330,62 @@ def test_suppression_de_medias(env, monkeypatch):
         assert config.load()["delete_allowed"] == ["radarr", "seerr"]
     finally:
         config.forget(["seerr_url", "seerr_key"])
+
+
+def test_suppression_des_fichiers_seuls(env, monkeypatch):
+    """Retour du 26 décembre 2026 : effacer les fichiers d'un film, d'une série, d'une saison ou d'un épisode sans
+    retirer le titre de Radarr ni de Sonarr ; pas de sauvegarde dans Postero ; le suivi reste ce qu'il était ;
+    « Chercher une autre sortie ensuite » ; suivi d'une saison et d'un épisode ; noté au journal."""
+    from app import arr, tags
+    client, *_rest, calls = env
+    calls["items"]["L2"][0]["ProviderIds"] = {"Tvdb": "371980", "Tmdb": "95396"}
+    client.post("/api/scan")
+    st, handler, _tm = _fake_arr()
+    st["radarr"]["items"][0].update({"tags": [], "monitored": True})
+    monkeypatch.setattr(deps, "make_arr", lambda kind, cfg=None: arr.Arr(
+        kind, (cfg or config.load())[kind + "_url"], "k-" + kind, transport=httpx.MockTransport(handler(kind))))
+    config.save({"radarr_url": "http://radarr:7878", "radarr_key": "k-radarr", "sonarr_url": "http://sonarr:8989",
+                 "sonarr_key": "k-sonarr", "streaming_tags": {}})
+    tags.sync()
+    # Saisons, épisodes et fichiers, avec leur suivi
+    p = client.get("/api/activity/parts", params={"instance": "sonarr", "arr_id": 5}).json()
+    assert [(e["season"], e["episode"], e["file"], e["size"], e["monitored"]) for e in p["episodes"]] == [
+        (1, 1, 31, 1200, True), (2, 1, 32, 500, True), (2, 2, 33, 300, False)]
+    assert p["seasons"] == [{"season": 1, "monitored": True}, {"season": 2, "monitored": True}] and p["kind"] == "sonarr"
+    assert client.get("/api/activity/parts", params={"instance": "radarr", "arr_id": 1}).json()["files"] == [
+        {"id": 41, "name": "Dune (2021).mkv", "size": 1000}]
+    # Suppression coupée par défaut
+    assert client.post("/api/delete/files", json={"item": "20", "episodes": [[2, 1]]}).status_code == 400
+    config.save({"delete_allowed": ["radarr", "sonarr"]})
+    # Un épisode : son fichier seul, il reste suivi même si Sonarr l'enlève, puis une recherche de cet épisode
+    st["sonarr"]["unmonitor_deleted"] = True
+    r = client.post("/api/delete/files", json={"item": "20", "episodes": [[2, 1]], "search": True}).json()
+    assert r == {"bytes": 500, "failed": [], "search": True}
+    assert [f["id"] for f in st["sonarr"]["files"]] == [31, 33] and st["sonarr"]["items"][0]["title"] == "Severance"
+    assert st["sonarr"]["monitor"] == [([102], True)] and st["sonarr"]["commands"] == [{"name": "EpisodeSearch", "episodeIds": [102]}]
+    # Une saison : l'épisode non suivi le reste ; plus rien à effacer ensuite
+    r = client.post("/api/delete/files", json={"item": "20", "seasons": [2]}).json()
+    assert r["bytes"] == 300 and [f["id"] for f in st["sonarr"]["files"]] == [31] and len(st["sonarr"]["monitor"]) == 1
+    assert client.post("/api/delete/files", json={"item": "20", "seasons": [2]}).status_code == 400
+    # Le film : fichier effacé, Dune reste dans Radarr et suivi
+    r = client.post("/api/delete/files", json={"item": "10"}).json()
+    assert r["bytes"] == 1000 and st["radarr"]["mfiles"] == [] and st["radarr"]["items"][0]["monitored"] is True
+    assert st["radarr"].get("deleted") is None and "10" in {i["id"] for i in client.get("/api/items?status=all").json()["items"]}
+    ev = [e["detail"] for e in db.events(0) if e["action"] == "delete_files"]
+    assert [(d["name"], d["what"], d["episodes"], d["seasons"], d["bytes"], d["search"]) for d in ev] == [
+        ("Dune", "film", [], [], 1000, False), ("Severance", "seasons", [], [2], 300, False),
+        ("Severance", "episodes", ["S02E01"], [], 500, True)]
+    # Un titre protégé n'est jamais touché
+    st["radarr"]["items"][0]["tags"] = [1]
+    tags.sync()
+    assert client.post("/api/delete/files", json={"item": "10"}).status_code == 400
+    # Suivi d'une saison (avec ses épisodes) et d'un épisode
+    client.post("/api/activity/monitor", json={"instance": "sonarr", "arr_id": 5, "on": False, "season": 1, "label": "saison 1"})
+    assert st["sonarr"]["items"][0]["seasons"][0]["monitored"] is False and st["sonarr"]["monitor"][-1] == ([101], False)
+    client.post("/api/activity/monitor", json={"instance": "sonarr", "arr_id": 5, "on": True, "episode_ids": [103], "label": "S02E02"})
+    assert st["sonarr"]["monitor"][-1] == ([103], True)
+    ev = [e for e in db.events(0) if e["action"] == "monitor"]
+    assert ev[0]["detail"]["part"] == "S02E02" and ev[1]["detail"]["part"] == "saison 1"
 
 
 def test_score_filtres_fiche_accueil_statistiques(env):
