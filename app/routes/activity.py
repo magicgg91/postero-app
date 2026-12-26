@@ -98,11 +98,12 @@ class SearchIn(BaseModel):
     instance: str | None = Field(default=None, pattern=ID)
     arr_id: int | None = None
     episode_ids: list[int] = Field(default_factory=list, max_length=500)
+    season: int | None = Field(default=None, ge=0, le=999)
 
 
 @router.post("/api/activity/search")
 def search(body: SearchIn):
-    return activity.search(body.instance, body.arr_id, body.episode_ids)
+    return activity.search(body.instance, body.arr_id, body.episode_ids, season=body.season)
 
 
 @router.get("/api/activity/requests")
@@ -190,6 +191,12 @@ class MonitorIn(BaseModel):
 @router.post("/api/activity/monitor")
 def monitor(body: MonitorIn):
     return activity.monitor(body.instance, body.arr_id, body.on)
+
+
+@router.get("/api/activity/title")
+def title(instance: str | None = None, arr_id: int | None = None, kind: Literal["movie", "series"] | None = None,
+          tmdb: int | None = None, tvdb: int | None = None):
+    return activity.title(instance, arr_id, kind, tmdb, tvdb)
 
 
 @router.get("/api/activity/diagnose")

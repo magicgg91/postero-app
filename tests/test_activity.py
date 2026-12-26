@@ -169,6 +169,8 @@ def test_calendrier_manquants_recherche(stack):
     assert client.get("/api/activity/poster/radarr-9/3").status_code == 404
     client.post("/api/activity/search", json={"instance": sev["instance"], "episode_ids": [103]})
     assert s.state["commands"][-1] == ("sonarr", {"name": "EpisodeSearch", "episodeIds": [103]})
+    client.post("/api/activity/search", json={"instance": sev["instance"], "arr_id": sev["arr_id"], "season": 2})  # une saison
+    assert s.state["commands"][-1] == ("sonarr", {"name": "SeasonSearch", "seriesId": sev["arr_id"], "seasonNumber": 2})
     client.post("/api/activity/search", json={"instance": "radarr", "arr_id": 3})
     assert s.state["commands"][-1] == ("radarr", {"name": "MoviesSearch", "movieIds": [3]})
     client.post("/api/activity/search", json={})  # tous les manquants, partout
@@ -205,6 +207,25 @@ def test_sante_liste_noire_indexeurs(stack):
     assert [i["name"] for i in ix["items"] if i["disabled_till"]] == ["Tracker C"]
     assert client.post("/api/activity/indexers/1/test").json() == {"ok": True}
     assert client.post("/api/activity/indexers/3/test").json() == {"ok": False, "detail": "Délai dépassé"}
+
+
+def test_fiche_minimale(stack):
+    """Fiche d'un titre pas encore dans la Médiathèque : par instance et numéro, ou par numéro TMDB ou TVDB."""
+    client, s = stack
+    f = client.get("/api/activity/title?instance=radarr&arr_id=1").json()
+    assert (f["source"], f["media"], f["title"], f["missing"], f["has_file"]) == ("arr", "movie", "Dune : Deuxième partie", 1, False)
+    assert f["poster"] == "/api/activity/poster/radarr/1" and f["page"].endswith("/movie/dune-part-two")
+    assert f["tmdb_url"] == "https://www.themoviedb.org/movie/693134"
+    assert [q["id"] for q in f["queue"]] == [501] and f["queue"][0]["progress"] == 0.72
+    assert client.get("/api/activity/title?kind=movie&tmdb=693134").json()["arr_id"] == 1
+    sev = client.get("/api/activity/title?kind=series&tvdb=371980").json()
+    assert (sev["instance"], sev["arr_id"], sev["media"], sev["missing"]) == ("sonarr", 10, "series", 2)
+    assert client.get("/api/activity/title?kind=series&tmdb=95396").json()["arr_id"] == 10
+    con = client.get("/api/activity/title?kind=movie&tmdb=974576").json()  # pas dans Radarr : la fiche vient de Seerr
+    assert (con["source"], con["title"], con["arr_id"], con["media"]) == ("seerr", "Conclave", None, "movie")
+    sq = client.get("/api/activity/title?kind=series&tmdb=93405").json()
+    assert (sq["source"], sq["media"], [x["n"] for x in sq["seasons"]]) == ("seerr", "series", [1, 2, 3])
+    assert client.get("/api/activity/title?kind=x&tmdb=1").status_code == 422
 
 
 def test_ajout_sorties_suivi_diagnostic(stack):

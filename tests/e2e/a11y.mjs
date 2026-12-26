@@ -305,9 +305,10 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.locator("#ac-filt .ac-cview button, #ac-kind .ac-cview button").nth(0).click();
     await page.waitForSelector("#ac-body .ac-agenda, #ac-body .ac-empty");
     await audit(page, `${tag}, Activité, Agenda`);
-    await page.click('#ac-tabs [data-v="missing"]');
+    await menu("[data-tab=missing]");  // Médiathèque › Manquants (26 décembre 2026)
     await page.waitForSelector("#ac-body .ac-mtab, #ac-body .ac-empty");
-    await audit(page, `${tag}, Activité, Manquants`);
+    if (await page.locator("#ac-tabs").isVisible()) problems.push(`${tag} : onglets de l'Activité visibles dans Manquants`);
+    await audit(page, `${tag}, Médiathèque, Manquants`);
     if (dev === "ordinateur" && await page.locator("#ac-body .ac-mh button").count()) {  // tri sur les titres de colonne
       await page.locator("#ac-body .ac-mh button").first().click();
       await page.waitForSelector('#ac-body .ac-mh [aria-sort="ascending"]');
@@ -325,6 +326,17 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
       await audit(page, `${tag}, Manquants, recherche manuelle`);
       await page.click("#ac-dlg-close");
     }
+    // Fiche minimale d'un titre pas encore dans la Médiathèque, depuis son nom dans les Manquants
+    const mini = page.locator("#ac-body button.ac-name");
+    if (await mini.count()) {
+      await mini.first().click();
+      await page.waitForSelector("#media[open]");
+      await page.waitForTimeout(300);
+      await audit(page, `${tag}, fiche minimale`);
+      await page.click("#mf-close");
+      await page.waitForSelector("#media:not([open])");
+    }
+    await menu("[data-tab=activity]");
     await page.click('#ac-tabs [data-v="requests"]');
     await page.waitForSelector("#ac-body [data-req]");
     await audit(page, `${tag}, Activité, Demandes`);
