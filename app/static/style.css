@@ -2048,6 +2048,11 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-view:empty, .ac-filt:empty { display:none; }
 .ac-filt { display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end; margin-left:auto; }
 .ac-filt .seg button { white-space:nowrap; padding:7px 10px; }
+/* Manquants (retour du 26 décembre 2026) : Tout / Films / Séries et les filtres à gauche, l'affichage à droite, comme ailleurs */
+@media (min-width: 1000px) {
+  body[data-tab="missing"] .ac-tabrow .ac-filt { order:1; margin-left:0; justify-content:flex-start; }
+  body[data-tab="missing"] .ac-tabrow .ac-view { order:2; margin-left:auto; }
+}
 .ac-tabrow .ac-tabs button { padding:7px 11px; }
 .ac-n { opacity:.6; margin-left:5px; font-weight:500; font-variant-numeric:tabular-nums; }
 .ac-fb { height:38px; padding:0 10px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--muted); font-weight:600; white-space:nowrap; }
@@ -2555,7 +2560,8 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
   .ac-head .ac-kslot .seg { flex:0 1 auto; min-width:0; }
   .ac-head .ac-kslot .seg button { height:38px; padding:0 8px; font-size:13.5px; min-width:0; }
   .ac-head .ac-act { order:2; margin-left:auto; flex-wrap:nowrap; gap:6px; }
-  .ac-head .ac-fslot { order:3; }
+  .ac-head .ac-fslot { order:3; display:flex; align-items:center; gap:6px; flex:none; }
+  .ac-fslot .ac-vsw { flex:none; } .ac-fslot .ac-vsw button { width:38px; height:34px; min-height:0; padding:0; display:inline-grid; place-items:center; }
   .ac-fslot .fl-btn { position:relative; display:grid; place-items:center; width:40px; height:40px; padding:0; border-radius:10px; flex:none; }
   .ac-fslot .fl-btn .lbl { display:none; }
   .ac-fslot .fl-btn svg { width:18px; height:18px; }
@@ -2710,6 +2716,28 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
 .fl-body select, .fl-body .ac-sort, .fl-body .ac-qsort { flex:1 1 100%; }
 .fl-body select { width:100%; height:42px; font-size:16px; }
 .fl-body .ac-sep { display:none; }
+/* Demandes : Par et État en listes à cocher (maquette du 26 décembre 2026) ; dans la feuille du téléphone, des rangées qui
+   se déplient */
+.ac-fx { position:relative; flex:none; }
+.ac-fx .fx-btn { height:36px; padding:0 10px 0 12px; border:1px solid var(--line); background:var(--card); color:var(--text); max-width:320px; }
+.ac-fx .fx-btn:hover { border-color:var(--muted); }
+.ac-fx .fx-btn.on { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 10%, var(--card)); }
+.ac-fx .fx-btn.on .fx-l { color:var(--accent-txt); } .ac-fx .fx-btn.on .fx-l::after { content:" :"; }
+.ac-fx .fx-btn[aria-expanded="true"] svg { transform:rotate(180deg); }
+.ac-filt .ac-fx .fx-pop { position:absolute; right:0; top:calc(100% + 6px); z-index:30; min-width:220px; width:max-content; max-width:min(360px, calc(100vw - 40px));
+  max-height:min(60vh, 420px); overflow-y:auto; padding:8px; border-radius:12px; background:var(--card2); border:1px solid var(--line); box-shadow:0 14px 40px var(--shadow); }
+.ac-fx .fx-opt .lbl { white-space:nowrap; overflow-wrap:normal; }
+.fl-body .ac-fx { flex:1 1 100%; border:1px solid var(--line); border-radius:14px; background:var(--bg); }
+.fl-body .ac-fx .fx-btn { display:flex; width:100%; max-width:none; height:auto; min-height:50px; padding:0 14px; border:0; background:none; font-size:16px;
+  justify-content:flex-start; text-align:left; }
+.fl-body .ac-fx .fx-btn .fx-l { flex:none; } .fl-body .ac-fx .fx-btn .fx-v { flex:1; text-align:right; font-weight:500; }
+.fl-body .ac-fx .fx-btn:not(:has(.fx-v)) .fx-l { flex:1; }
+.fl-body .ac-fx .fx-btn.on { background:none; } .fl-body .ac-fx .fx-btn.on .fx-l::after { content:""; }
+.fl-body .ac-fx .fx-btn svg { width:18px; height:18px; }
+.fl-body .ac-fx .fx-pop { padding:0 6px 8px; } .fl-body .ac-fx .fx-opt { min-height:44px; font-size:15.5px; }
+/* Demandes : lignes plus basses, plus de titres à l'écran (même maquette) */
+.ac-rqr { min-height:44px; padding-top:2px; padding-bottom:2px; }
+@media (min-width: 1000px) { .ac-rqr .ac-po { width:24px; height:36px; } }
 .fl-n { display:inline-grid; place-items:center; min-width:18px; height:18px; padding:0 5px; margin-left:2px; border-radius:9px; background:var(--accent); color:var(--accent-ink, #fff); font-size:11.5px; font-weight:700; }
 @media (max-width:600px) {
   .ac-filt .fl-btn, #jg-fb { display:inline-flex; align-items:center; gap:6px; height:34px; padding:0 12px; margin-left:auto; flex:none; }
@@ -2893,7 +2921,6 @@ button.mf-ep-n { padding:0; min-height:0; height:auto; border:0; background:none
   grid-template-columns:48px minmax(180px, 1fr) max-content max-content max-content max-content max-content max-content; } /* 48 : l'affiche (34) et le retrait de la ligne */
 .ac-rqh, .ac-rqr { display:grid; grid-column:1 / -1; grid-template-columns:subgrid; column-gap:16px; align-items:center; padding:0 14px; }
 .ac-rqh { min-height:38px; color:var(--muted); font-size:12.5px; border-bottom:1px solid var(--line); white-space:nowrap; }
-.ac-rqr { min-height:58px; padding-top:4px; padding-bottom:4px; }
 .ac-rqr + .ac-rqr { border-top:1px solid var(--line); }
 .ac-rq-t { min-width:0; display:flex; flex-direction:column; gap:2px; } .ac-rq-t .ac-name { text-align:left; overflow-wrap:anywhere; }
 .ac-rq-m { display:none; font-size:12.5px; }

@@ -388,7 +388,7 @@ const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", 
 // Accueil personnalisable (plus bas) : déclaré ici, setTab le lit dès le chargement.
 // Activité (reprise d'arr-mcp) : déclarée tôt, loadConn et setTab la lisent (voir la fin du fichier).
 const AC = { sub: "file", svc: /** @type {any} */ (null), cal: { view: "week", at: new Date(), day: "", hide: false }, timer: 0, q: /** @type {any} */ (null),
-  kind: "all", qst: /** @type {Set<string>} */ (new Set()), rby: "", rst: "", req: /** @type {any[]} */ ([]),
+  kind: "all", qst: /** @type {Set<string>} */ (new Set()), rby: /** @type {Set<string>} */ (new Set()), rst: /** @type {Set<string>} */ (new Set()), fxOpen: "", req: /** @type {any[]} */ ([]),
   rview: (() => { try { return localStorage.getItem("postero.acrview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
   mview: (() => { try { return localStorage.getItem("postero.acmview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
   rsort: (() => { try { const v = JSON.parse(localStorage.getItem("postero.acrsort") || "null"); if (v && v.k) return { k: String(v.k), desc: !!v.desc }; } catch (_) { /* rien */ } return { k: "date", desc: true }; })(), qview: (() => { try { return localStorage.getItem("postero.acview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
@@ -7021,17 +7021,27 @@ function acBar(filters, view = null, kind = null) {
   if (!phone.matches) { $("#ac-filt").replaceChildren(...f); if (flDlg.open && !flBack) flDlg.close(); return; }
   const keep = f.filter((x) => x.classList?.contains("seg")), rest = f.filter((x) => !keep.includes(x) && !x.classList?.contains("ac-sep"));
   // Maquette B2 du 26 décembre 2026 : une ligne d'outils pareille partout, les segments à gauche, les actions puis Filtres à
-  // droite ; l'affichage des Demandes (Tableau ou Tuiles) passe dans la feuille.
-  if (view?.classList.contains("ac-rvsw")) { $("#ac-view").replaceChildren(); rest.push(view); }
-  if (view?.classList.contains("ac-kvsw")) { $("#ac-view").replaceChildren(); keep.push(view); }  // Manquants : à côté du type
-  const n = rest.filter((x) => x.getAttribute?.("aria-pressed") === "true" && !x.classList.contains("fl-mode")).length;
-  const fb = rest.length ? el("button", { type: "button", class: "ac-fb fl-btn", "aria-haspopup": "dialog",
-    "aria-label": L("Filtres") + (n ? " · " + nt(n, "{n} filtre", "{n} filtres") : ""), onclick: () => flOpen(rest) },
-  svgPath(IC.filt), el("span", { class: "lbl" }, L("Filtres")), n ? el("span", { class: "fl-n" }, String(n)) : "") : "";
+  // droite. L'affichage (Tableau ou Tuiles) y reste aussi, à droite (retour du 26 décembre 2026 : pas dans la feuille
+  // Filtres s'il y a la place) ; s'il n'y en a pas, il passe dans la feuille.
+  const side = view?.classList.contains("ac-rvsw") || view?.classList.contains("ac-kvsw") ? view : null;
+  if (side) $("#ac-view").replaceChildren();
+  const n = rest.reduce((a, x) => a + (x.classList?.contains("ac-fx") ? x.querySelectorAll('.fx-opt[aria-pressed="true"]').length
+    : x.getAttribute?.("aria-pressed") === "true" && !x.classList.contains("fl-mode") ? 1 : 0), 0);
+  const sheet = [...rest];
+  const fb = el("button", { type: "button", class: "ac-fb fl-btn", "aria-haspopup": "dialog",
+    "aria-label": L("Filtres") + (n ? " · " + nt(n, "{n} filtre", "{n} filtres") : ""), onclick: () => flOpen(sheet) },
+  svgPath(IC.filt), el("span", { class: "lbl" }, L("Filtres")), n ? el("span", { class: "fl-n" }, String(n)) : "");
   $("#ac-kind").replaceChildren(...(kind ? [kind] : []), ...keep);
   $("#ac-filt").replaceChildren();
-  $("#ac-fslot").replaceChildren(...(fb ? [fb] : []));
-  if (flDlg.open && !flBack) $("#fl-body").replaceChildren(...rest);
+  $("#ac-fslot").replaceChildren(...(side ? [side] : []), ...(rest.length ? [fb] : []));
+  if (side && acToolTight(side)) { sheet.push(side); $("#ac-fslot").replaceChildren(fb); }
+  if (flDlg.open && !flBack) $("#fl-body").replaceChildren(...sheet);
+}
+/** Vrai si l'affichage, posé à droite de la ligne d'outils, n'y tient pas à côté des segments. @param {Element} side */
+function acToolTight(side) {
+  const k = $("#ac-kind").getBoundingClientRect(), r = side.getBoundingClientRect(), slot = $("#ac-fslot").getBoundingClientRect();
+  const squeezed = [$("#ac-kind"), ...$("#ac-kind").querySelectorAll(".seg")].some((x) => x.scrollWidth > x.clientWidth + 1);  // segments tassés
+  return r.width > 0 && (squeezed || r.left < k.right + 6 || r.top > k.bottom - 4 || slot.right > document.documentElement.clientWidth);
 }
 phone.addEventListener("change", () => { if (AC.bar) acBar(...AC.bar); acActFit(); acNavPlace(); hdSync(); });
 // Téléphone (retour du 26 décembre 2026 : « titre et commentaire dans la barre du haut comme pour l'Activité ; pareil
@@ -7097,6 +7107,38 @@ new MutationObserver((recs) => {
   if (recs.every((r) => [...r.addedNodes, ...r.removedNodes].every((x) => x instanceof Element && x.matches(".ac-ovb")))) return;
   acActFit();
 }).observe($("#ac-act"), { childList: true });
+/** Liste à cocher de l'Activité (Demandes : Par, État) : un bouton qui ouvre la liste dessous ; dans la feuille Filtres
+ *  du téléphone, une rangée qui se déplie. Rester ouverte après un choix : la liste est refaite, le focus revient au choix.
+ *  @param {string} key @param {string} label @param {[string, string, number][]} opts @param {Set<string>} set @param {(v: string) => void} toggle */
+function acFx(key, label, opts, set, toggle) {
+  const open = AC.fxOpen === key, id = "acfx-" + key;
+  const summary = opts.filter(([v]) => set.has(v)).map(([, t]) => t).join(", ");
+  const pop = el("div", { class: "fx-pop", id, role: "group", "aria-label": label, hidden: !open },
+    el("div", { class: "fx-list" }, ...opts.map(([v, t, n]) => el("button", { type: "button", class: "fx-opt", "data-v": v, "aria-pressed": String(set.has(v)),
+      onclick: () => { AC.fxOpen = key; toggle(v); requestAnimationFrame(() => /** @type {HTMLElement | null} */ (document.querySelector(`#${id} .fx-opt[data-v="${CSS.escape(v)}"]`))?.focus()); } },
+      el("span", { class: "box", "aria-hidden": "true" }), el("span", { class: "lbl" }, t), el("span", { class: "n" }, fmtN(n))))));
+  const btn = el("button", { type: "button", class: "fx-btn" + (summary ? " on" : ""), "aria-expanded": String(open), "aria-controls": id,
+    "aria-label": summary ? `${label} : ${summary}` : label,
+    onclick: () => { const o = AC.fxOpen !== key; document.querySelectorAll(".ac-fx").forEach((x) => acFxShow(x, false)); acFxShow(box, o); } },
+  el("span", { class: "fx-l" }, label), summary ? el("span", { class: "fx-v" }, summary) : "", chev());
+  const box = el("div", { class: "fx ac-fx", "data-k": key }, btn, pop);
+  return box;
+}
+function acFxShow(box, on) {
+  const pop = box.querySelector(".fx-pop"), btn = box.querySelector(".fx-btn");
+  pop.hidden = !on; btn.setAttribute("aria-expanded", String(on));
+  if (on) AC.fxOpen = box.dataset.k; else if (AC.fxOpen === box.dataset.k) AC.fxOpen = "";
+}
+// Un clic ailleurs ou Échap referme la liste (pas dans la feuille du téléphone, où elle reste dépliée)
+document.addEventListener("pointerdown", (e) => {
+  const t = /** @type {HTMLElement} */ (e.target);
+  document.querySelectorAll("#ac-filt .ac-fx").forEach((x) => { if (!x.contains(t)) acFxShow(/** @type {HTMLElement} */ (x), false); });
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const x = /** @type {HTMLElement | null} */ (document.querySelector("#ac-filt .ac-fx:has(.fx-pop:not([hidden]))"));
+  if (x) { acFxShow(x, false); /** @type {HTMLElement} */ (x.querySelector(".fx-btn")).focus(); }
+});
 const acToggle = (label, on, onclick, cls = "") => el("button", { type: "button", class: "ac-fb " + cls, "aria-pressed": String(!!on), onclick }, label);
 
 // --- File -------------------------------------------------------------------------------------------------------
@@ -7662,25 +7704,24 @@ function acDrawRequests() {
     await loadRequests();
   }) }, label);
   const ofKind = all.filter((r) => AC.kind === "all" || reqMedia(r) === AC.kind);
-  const byOk = (r) => !AC.rby || (r.by || "") === AC.rby, stOk = (r) => !AC.rst || r.status === AC.rst;
+  const byOk = (r) => !AC.rby.size || AC.rby.has(r.by || ""), stOk = (r) => !AC.rst.size || AC.rst.has(r.status);
   const kinds = { all: all.length, movie: all.filter((r) => reqMedia(r) === "movie").length, series: all.filter((r) => reqMedia(r) === "series").length };
   const people = [...new Set(all.map((r) => r.by).filter(Boolean))].sort((a, b) => a.localeCompare(b, LOCALE));
   const n = (x) => el("span", { class: "ac-n" }, fmtN(x));
-  const byBtns = people.length > 1 || AC.rby ? people.map((p) => acToggle(el("span", {}, p, " ", n(ofKind.filter((r) => r.by === p && stOk(r)).length)), AC.rby === p,
-    () => { AC.rby = AC.rby === p ? "" : p; acDrawRequests(); })) : [];
-  const stBtns = Object.keys(REQ_STATUS).map((k) => {
-    const c = ofKind.filter((r) => r.status === k && byOk(r)).length;
-    return c || AC.rst === k ? acToggle(el("span", {}, L(REQ_STATUS[k][0]).replace(/^./, (x) => x.toUpperCase()), " ", n(c)), AC.rst === k,
-      () => { AC.rst = AC.rst === k ? "" : k; acDrawRequests(); }, REQ_STATUS[k][1] === "err" ? "bad" : "") : "";
-  });
-  const on = AC.kind !== "all" || AC.rby || AC.rst;
+  // Par et État : des listes à cocher (maquette du 26 décembre 2026, choix de Guillaume), plusieurs choix à la fois
+  const cap = (t) => L(t).replace(/^./, (x) => x.toUpperCase());
+  const flip = (set) => (v) => { if (set.has(v)) set.delete(v); else set.add(v); acDrawRequests(); };
+  const byFx = people.length > 1 || AC.rby.size ? acFx("rby", L("Par"), people.map((p) => /** @type {[string, string, number]} */ ([p, p, ofKind.filter((r) => r.by === p && stOk(r)).length])), AC.rby, flip(AC.rby)) : "";
+  const stOpts = Object.keys(REQ_STATUS).map((k) => /** @type {[string, string, number]} */ ([k, cap(REQ_STATUS[k][0]), ofKind.filter((r) => r.status === k && byOk(r)).length]))
+    .filter(([k, , c]) => c || AC.rst.has(k));
+  const stFx = acFx("rst", L("État"), stOpts, AC.rst, flip(AC.rst));
+  const on = AC.kind !== "all" || AC.rby.size || AC.rst.size;
   const tiles = AC.rview === "cards";
   const view = el("div", { class: "seg ac-vsw ac-rvsw", role: "group", "aria-label": L("Affichage") }, ...AC_VIEWS.map(([k, t, d]) =>
     el("button", { type: "button", "aria-pressed": String(AC.rview === k), "aria-label": L(t), title: L(t), onclick: () => {
       AC.rview = k; try { localStorage.setItem("postero.acrview", k); } catch (_) { /* rien */ } acDrawRequests(); } }, svgIcon(d))));
-  acBar([acKindSeg(kinds, acDrawRequests), byBtns.length ? el("span", { class: "ac-sep", "aria-hidden": "true" }) : "", ...byBtns,
-    el("span", { class: "ac-sep", "aria-hidden": "true" }), ...stBtns,
-    on ? el("button", { type: "button", class: "fx-reset", onclick: () => { AC.kind = "all"; AC.rby = ""; AC.rst = ""; acDrawRequests(); } }, L("Tout effacer")) : ""],
+  acBar([acKindSeg(kinds, acDrawRequests), byFx, stFx,
+    on ? el("button", { type: "button", class: "fx-reset", onclick: () => { AC.kind = "all"; AC.rby.clear(); AC.rst.clear(); acDrawRequests(); } }, L("Tout effacer")) : ""],
   all.length ? view : null);
   const items = acReqSorted(ofKind.filter((r) => byOk(r) && stOk(r)));
   const name = (r) => acName(r, r.tmdb ? { kind: reqMedia(r) === "series" ? "series" : "movie", tmdb: r.tmdb } : null);
