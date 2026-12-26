@@ -8,7 +8,7 @@ import time
 from urllib.parse import urlencode
 from collections import Counter
 
-from . import analysis, config, db, score, streaming, tags
+from . import analysis, config, db, genre_names, score, streaming, tags
 
 # Anneaux de la page Statistiques ; avec genre et tag (des barres : un titre en a plusieurs), ce sont aussi ses
 # filtres croisés (maquette statx du 22 décembre 2026).
@@ -169,7 +169,7 @@ def _titles(cfg: dict) -> list[dict]:
                     "res": tech.get("res"), "vcodec": tech.get("vcodec"), "acodec": tech.get("acodec"),
                     "langs": tech.get("langs"), "hdr": hdr, "platform": _platform(names),
                     "gb": _gb(size), "fit": judged, "decade": _decade(it.get("year")), "note": _note(it.get("rating")),
-                    "genre": sorted(set((it.get("genres") or "").split("|")) - {""}),
+                    "genre": sorted({genre_names.canon(g) for g in (it.get("genres") or "").split("|") if g}),
                     "platforms": [k for k in streaming.PLATFORMS if k in found], "offers_read": names is not None,
                     "name": it.get("name") or "", "year": it.get("year"), "tags": a["tags"] if a else [],
                     "service": a["service"] if a else None, "arr": [a["service"], a["arr_id"]] if a else None,
@@ -305,7 +305,7 @@ def _filter_index(by_id: dict, tag_idx: dict | None, cfg: dict) -> dict[str, dic
         t["size"] = t.get("size") or (a["size"] if a and a.get("size") else None)
         t["gb"] = _gb(t["size"])
         t["year"] = _decade(it.get("year"))
-        t["genre"] = set((it.get("genres") or "").split("|")) - {""} or {"none"}
+        t["genre"] = {genre_names.canon(g) for g in (it.get("genres") or "").split("|") if g} or {"none"}
         t["note"] = _note(it.get("rating"))
         tmdb = it.get("tmdb") or (a and a.get("tmdb"))
         names = offers.get(f"{'movie' if it['type'] == 'Movie' else 'tv'}:{int(tmdb)}:{country}") if tmdb else None

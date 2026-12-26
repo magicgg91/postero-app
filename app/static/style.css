@@ -2496,7 +2496,7 @@ button.ac-name:hover { text-decoration:underline; }
 .gn-dup { font-size:11.5px; padding:1px 7px; border-radius:999px; white-space:nowrap; background:color-mix(in srgb,var(--warn) 18%,transparent); color:color-mix(in srgb,var(--warn) 70%,var(--text)); }
 .gn-ul { margin:0 0 10px; padding-left:18px; line-height:1.6; }
 .gn-pick { display:grid; gap:6px; font-weight:600; }
-.gn-pick select { min-height:44px; }
+.gn-pick select, .gn-pick input { min-height:44px; font-weight:400; }
 @media (max-width:600px) {
   .gn-c > .gn-row:not(.gn-all) { flex-wrap:wrap; }
   .gn-c > .gn-row:not(.gn-all) .gn-sp { flex-basis:100%; height:0; }

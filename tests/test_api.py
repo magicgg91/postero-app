@@ -3549,6 +3549,22 @@ def test_collections_page(env, monkeypatch):
         config.forget(["seerr_url", "seerr_key"])
 
 
+def test_genres_rapproches_sans_fusion(env):
+    """Retour du 26 décembre 2026 : « Comedy » et « Comédie » ne font qu'un genre dans la Médiathèque et les
+    Statistiques (nom français, traduit par l'interface), sans rien écrire dans le serveur ; un ancien filtre
+    « Comedy » trouve les deux."""
+    client, tmp, imp, calls = env
+    calls["items"]["L1"][0]["Genres"] = ["Comedy"]
+    calls["items"]["L1"].append({"Id": "11", "Type": "Movie", "Name": "Arrival", "Path": "/m/Arrival.mkv", "Genres": ["Comédie", "sci-fi"]})
+    client.post("/api/scan")
+    bars = {b["label"]: b["count"] for b in client.get("/api/stats?kind=all&by=count&filters=%7B%7D").json()["genres"]["bars"]}
+    assert bars.get("Comédie") == 2 and "Comedy" not in bars and bars.get("Science-Fiction") == 1
+    for v in ("Comedy", "Comédie"):
+        assert {it["id"] for it in client.get(f"/api/items?genre={v}").json()["items"]} >= {"10", "11"}
+    assert not calls.get("saved")
+    assert {x["name"]: x["canon"] for x in client.get("/api/genres").json()["genres"]}["Comedy"] == "Comédie"
+
+
 def test_genres_fusion(env):
     """Réglages › Genres (maquette 3) : doublons anglais / français et écrits autrement, fusion par l'API d'Emby avec
     verrou des genres, sauvegarde au Journal et « Annuler », « Ignorer »."""

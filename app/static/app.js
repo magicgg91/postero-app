@@ -712,6 +712,15 @@ function audioLang(code) {
   try { n = langNames.of(code) || code; } catch { /* code inconnu : tel quel */ }
   return n.charAt(0).toLocaleUpperCase(LOCALE) + n.slice(1);
 }
+// Genres rapprochés par le serveur sous leur nom français (genre_names.canon) : affichés dans la langue de l'interface
+// (retour du 26 décembre 2026).
+const GENRE_L = /** @type {Record<string, string>} */ ({ "Aventure": L("Aventure"), "Comédie": L("Comédie"), "Documentaire": L("Documentaire"),
+  "Drame": L("Drame"), "Familial": L("Familial"), "Fantastique": L("Fantastique"), "Histoire": L("Histoire"), "Horreur": L("Horreur"),
+  "Musique": L("Musique"), "Mystère": L("Mystère"), "Science-Fiction": L("Science-Fiction"), "Guerre": L("Guerre"), "Téléfilm": L("Téléfilm"),
+  "Action & Aventure": L("Action & Aventure"), "Enfants": L("Enfants"), "Actualités": L("Actualités"), "Réalité": L("Réalité"),
+  "Science-Fiction & Fantastique": L("Science-Fiction & Fantastique"), "Feuilleton": L("Feuilleton"), "Guerre & Politique": L("Guerre & Politique"),
+  "Biographie": L("Biographie"), "Sport": L("Sport"), "Comédie musicale": L("Comédie musicale"), "Suspense": L("Suspense"), "Mini-série": L("Mini-série") });
+const genreName = (g) => GENRE_L[g] || g;
 function fileValue(k, v) {
   if (v === "?") return L("Inconnu");
   if (k === "sub" && v === "nofr") return L("Sans français");
@@ -720,7 +729,7 @@ function fileValue(k, v) {
   if (k === "gb") return GB_NAMES[v] || v;
   if (k === "note") return NOTE_NAMES[v] || v;
   if (k === "year") return v === "none" ? L("Sans année") : v === "old" ? L("Avant 1970") : L`Années ${v}`;
-  if (k === "genre" && v === "none") return L("Sans genre");
+  if (k === "genre") return v === "none" ? L("Sans genre") : genreName(v);
   if (k === "plat") return v === "none" ? L("Aucune") : PLAT_NAMES[v] || v;
   if (k === "fit") return FIT_NAMES[v] || v;
   if (k === "score") return SCORE_NAMES[v] || v;
@@ -6733,7 +6742,7 @@ function stTags(o) {
 function stGenres(o) {
   const bars = o.genres?.bars || [];
   if (!ST.f.genre && bars.every((b) => b.label === "none")) return "";
-  return stBars("genre", "Genres", bars, (t) => el("span", { class: "tb-lab" }, t.label));
+  return stBars("genre", "Genres", bars, (t) => el("span", { class: "tb-lab" }, genreName(t.label)));
 }
 // Une valeur se retrouve dans la Médiathèque ? Toutes, « Inconnu » compris, sauf « Autres » des plateformes.
 const stMappable = () => Object.entries(ST.f).every(([k, vals]) => vals.every((x) => !(k === "platform" && x !== "none" && !ST.data.plat_keys[x])));
@@ -8337,13 +8346,17 @@ async function loadGenres() {
 }
 // « Fusionner dans… » : le genre cible au choix, puis la même confirmation.
 function gnPick(g, all) {
-  const sel = el("select", { "aria-label": L("Genre cible") }, ...all.filter((x) => x.name !== g.name).map((x) => el("option", { value: x.name }, `${x.name} (${fmt(x.count)})`)));
+  // Genre cible : un genre de la liste ou un autre nom saisi (retour du 26 décembre 2026)
+  const list = el("datalist", { id: "gn-dst-list" }, ...all.filter((x) => x.name !== g.name).map((x) => el("option", { value: x.name }, nt(x.count, "{n} titre", "{n} titres"))));
+  const sel = el("input", { type: "text", list: "gn-dst-list", maxlength: "60", autocomplete: "off", value: g.canon && g.canon !== g.name ? g.canon : "" });
   const go = el("button", { type: "button", class: "primary" }, L("Suivant"));
-  go.addEventListener("click", () => {
-    const dst = all.find((x) => x.name === sel.value);
-    if (dst) gnConfirm([{ src: g.name, src_n: g.count, dst: dst.name, dst_n: dst.count }]);
-  });
-  acOpen(L`Fusionner « ${g.name} » dans…`, nt(g.count, "{n} titre", "{n} titres"), [el("label", { class: "gn-pick" }, L("Genre cible"), sel)],
+  const next = () => {
+    const name = sel.value.trim(), dst = all.find((x) => x.name === name);
+    if (name && name !== g.name) gnConfirm([{ src: g.name, src_n: g.count, dst: name, dst_n: dst ? dst.count : 0 }]);
+  };
+  go.addEventListener("click", next);
+  sel.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); next(); } });
+  acOpen(L`Fusionner « ${g.name} » dans…`, nt(g.count, "{n} titre", "{n} titres"), [el("label", { class: "gn-pick" }, L("Genre cible"), sel), list],
     [el("button", { type: "button", onclick: acClose }, L("Annuler")), go]);
   sel.focus();
 }
