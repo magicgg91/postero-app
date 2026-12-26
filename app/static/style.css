@@ -2560,6 +2560,8 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
   .ac-head .ac-kslot .seg { flex:0 1 auto; min-width:0; }
   .ac-head .ac-kslot .seg button { height:38px; padding:0 8px; font-size:13.5px; min-width:0; }
   .ac-head .ac-act { order:2; margin-left:auto; flex-wrap:nowrap; gap:6px; }
+  /* Manquants : icônes seules, le nombre est dans la barre du haut (retour du 26 décembre 2026) */
+  body[data-tab="missing"] #ac-kind .kseg .ac-n { display:none; }
   .ac-head .ac-fslot { order:3; display:flex; align-items:center; gap:6px; flex:none; }
   .ac-fslot .ac-vsw { flex:none; } .ac-fslot .ac-vsw button { width:38px; height:34px; min-height:0; padding:0; display:inline-grid; place-items:center; }
   .ac-fslot .fl-btn { position:relative; display:grid; place-items:center; width:40px; height:40px; padding:0; border-radius:10px; flex:none; }
@@ -2629,6 +2631,8 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
   .home-head > :not(:first-child) { grid-column:2; grid-row:1; }
   .home-head .small:not(.ic-m), .home-head > button:not(.ic-m), .home-head .ac-act > button:not(.ic-m) { height:34px; min-height:0; padding:0 12px; font-size:14px; }
   .st-head .st-ctl { grid-column:1 / -1; grid-row:3; margin-top:8px; }
+  /* Titre parti dans la barre du haut : le résumé monte à côté du bouton (Accueil : « Dernier scan… » et Modifier) */
+  .home-head:has(> div:first-child > h2.hd-moved) > div:first-child > p:not(.hd-moved) { grid-row:1; grid-column:1; }
   /* Tuiles de chiffres : moins hautes, détail sur une ligne */
   .h-group { margin-bottom:14px; } .h-group > h3 { margin:0 0 6px; }
   .h-tiles, .st-tiles { gap:8px; }

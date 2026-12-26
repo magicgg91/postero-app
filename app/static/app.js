@@ -7053,6 +7053,8 @@ function hdSync() {
   const tab = document.body.dataset.tab || "", on = phone.matches && tab !== "home";
   document.body.classList.toggle("hd-on", on);
   document.querySelectorAll(".hd-moved").forEach((x) => x.classList.remove("hd-moved"));
+  // Accueil sur téléphone : le logo en haut, la barre du bas dit la page ; le titre « Accueil » en double part
+  if (phone.matches && tab === "home") $("#tab-home h2")?.classList.add("hd-moved");
   if (!on || tab === "activity" || tab === "missing") return;
   const sec = $("#tab-" + tab);
   const h = sec && [...sec.querySelectorAll("h2")].find((x) => !x.closest("dialog, .cl-hero, .set-card, .sm-h, .fgroup") && !x.classList.contains("sm-h"));
@@ -7064,11 +7066,13 @@ function hdSync() {
   $("#hd-title").textContent = title;
   $("#hd-sub").textContent = sub.trim();
   if (!h) return;
-  const wrap = h.parentElement;
-  const only = wrap && [...wrap.children].every((x) => x === h || x === next && !x.matches("button, label, input, select, div, nav"));
-  (only && wrap !== sec ? wrap : h).classList.add("hd-moved");
+  // Le titre et son résumé, chacun caché à part : leur bloc n'a pas de boîte sur téléphone (display:contents)
+  h.classList.add("hd-moved");
   if (tab === "items") { $("#hd-sub").textContent = $("#scan-ago").textContent; $("#scan-ago").classList.add("hd-moved"); }  // le titre change de place selon la largeur
-  if (!only && next && sub && !n && next.textContent === sub) next.classList.add("hd-moved");
+  if (next && sub && !n && next.textContent === sub) next.classList.add("hd-moved");
+  // Premier groupe qui porte le nom de la page (Réglages › « RÉGLAGES ») : en double avec la barre
+  const g = sec.querySelector(".sm-h");
+  if (g && g.textContent.trim().toLowerCase() === title.toLowerCase()) g.classList.add("hd-moved");
 }
 // Le titre suit l'écran : changement de page, résumé rempli plus tard (chargement), retour à la liste des collections…
 {
