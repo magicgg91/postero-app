@@ -3108,3 +3108,38 @@ main .rq-q select { height:34px; min-height:0; border-radius:10px; font-size:13.
   body[data-tab="missing"] .ac-head { margin-top:-4px; margin-bottom:10px; }
   body[data-tab="missing"] #ac-body > .pager.pgx:first-child { margin-top:0; }
 }
+
+/* Espaces identiques sur tous les écrans (retour du 26 décembre 2026).
+   Téléphone : 8 px sous la barre du site, 8 px entre deux barres et avant les pages, 12 px avant le contenu.
+   Ordinateur : 16 px sous le titre, 12 px entre deux barres, 16 px avant le contenu. */
+@media (max-width:999px) {
+  main { padding-top:8px; }
+  body[data-tab="items"] main { padding-top:0; }
+  .tools { padding-top:8px; }
+  #pager-top { margin:8px 0 12px; }
+  #cl-body .cl-bar, #cl-body .cl-bar.hscroll { margin-top:-6px; margin-bottom:2px; }
+  #cl-body #cl-pg-top { margin:0 0 12px; }
+  #cl-body #cl-pg-top:is(:empty, [hidden]) + #cl-list { margin-top:4px; }
+  #tab-activity .ac-tabrow, #tab-activity .ac-tabrow .ac-tabs { margin:0; }
+  .home-head { margin-bottom:12px; }
+  #tab-activity .home-head.ac-head { margin:8px 0 12px; }
+  body[data-tab="missing"] #tab-activity .home-head.ac-head { margin-top:0; }
+  #tab-search > .home-head { margin:0; }
+  #tab-stats .st-head { row-gap:0; }
+  #rc-body .cl-bar.hscroll { row-gap:8px; }
+  #ac-body .ac-rq-ok > button { height:34px; min-height:0; padding-top:0; padding-bottom:0; }
+  body[data-tab="missing"] #ac-body > .pager.pgx:first-child { margin:-4px 0 12px; }
+  .rq-q { margin-top:0; }
+  .st-head .st-ctl { margin-top:0; }
+  #rc-body .cl-top { margin:0; }
+  #rc-body .cl-bar.hscroll { margin-bottom:12px; }
+}
+@media (min-width:1000px) {
+  .home-head { margin:0 0 16px; }
+  .list-head { margin:12px 0 16px; }
+  #cl-body .cl-top { margin-bottom:8px; }
+  #cl-body .cl-bar { margin-bottom:8px; }
+  #rc-body .cl-top { margin-bottom:16px; }
+  .jg-bar { margin-bottom:16px; }
+  .rq-q { margin-top:0; }
+}
