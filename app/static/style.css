@@ -1920,6 +1920,7 @@ button.ac-name:hover { text-decoration:underline; }
 .hl-disk .ac-bar { margin:0; }
 /* Calendrier */
 .ac-nav { display:flex; gap:4px; align-items:center; }
+.ac-nav > .icon-btn, .ac-rb > .icon-btn { width:34px; height:34px; padding:0; display:inline-grid; place-items:center; } /* comme les boutons voisins (button.small) */
 .ac-dlg { width:min(640px, calc(100vw - 24px)); }
 .ac-dlg-head { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
 .ac-dlg-body { display:flex; flex-direction:column; gap:10px; max-height:60vh; overflow:auto; margin:10px 0; }
@@ -2062,15 +2063,17 @@ button.ac-name:hover { text-decoration:underline; }
 
 /* File : tableau */
 .ac-q { background:var(--card); border:1px solid var(--line); border-radius:16px; overflow:hidden; display:grid; column-gap:12px;
-  grid-template-columns:34px minmax(150px, 2.2fr) max-content max-content max-content max-content minmax(90px, 1fr) max-content max-content minmax(100px, 1.3fr) max-content; }
+  grid-template-columns:max-content 34px minmax(200px, 3fr) max-content minmax(90px, 1fr) max-content max-content minmax(100px, 1.3fr) max-content; }
 .ac-qh, .ac-qr { display:grid; grid-column:1 / -1; grid-template-columns:subgrid; align-items:center; padding:0 12px; }
 .ac-qh { min-height:36px; color:var(--muted); font-size:12.5px; border-bottom:1px solid var(--line); white-space:nowrap; }
 .ac-qr { min-height:46px; }
 .ac-qr + .ac-qr { border-top:1px solid var(--line); }
+/* Nom de la sortie en entier : sous le titre, sur une ligne jusqu'au bout de la rangée (maquette du 26 décembre 2026) */
+.ac-c-rel { grid-column:3 / -1; min-width:0; margin:-10px 0 9px; font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .ac-c-po .ac-po { display:block; width:22px; height:33px; border-radius:4px; }
 .ac-c-po .ac-po-none, .ac-mr .ac-po-none { display:grid; }
 .ac-c-t { min-width:0; display:flex; flex-direction:column; }
-.ac-c-by, .ac-c-q, .ac-c-sz, .ac-c-rate, .ac-c-eta { white-space:nowrap; font-variant-numeric:tabular-nums; font-size:14px; }
+.ac-c-sz, .ac-c-rate, .ac-c-eta { white-space:nowrap; font-variant-numeric:tabular-nums; font-size:14px; }
 .ac-c-sz, .ac-c-rate, .ac-c-eta { text-align:right; }
 .ac-c-p { display:flex; gap:8px; align-items:center; }
 .ac-c-p .ac-bar { flex:1; margin:0; height:5px; }
@@ -2078,7 +2081,7 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-c-st { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13.5px; font-weight:600; }
 .ac-c-st .ac-dot { margin-right:7px; vertical-align:1px; }
 .ac-c-x { display:flex; gap:4px; align-items:center; justify-content:flex-end; }
-.ac-c-x .icon-btn { width:30px; height:30px; }
+.ac-c-x .icon-btn { width:30px; height:30px; padding:0; display:inline-grid; place-items:center; }
 .ac-c-x .icon-btn svg { width:16px; height:16px; }
 .ac-c-x .ac-more { display:none; }
 .ac-imp-b { color:var(--warn); }
@@ -2094,9 +2097,10 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-q.cards .ac-c-p { grid-area:p; } .ac-q.cards .ac-pct { display:none; }
 .ac-q.cards .ac-c-st { grid-area:s; font-size:12.5px; }
 .ac-q.cards .ac-c-x { grid-area:x; flex-direction:column; align-self:start; }
-.ac-q.cards .ac-c-b, .ac-q.cards .ac-c-by, .ac-q.cards .ac-c-q, .ac-q.cards .ac-c-sz, .ac-q.cards .ac-c-rate, .ac-q.cards .ac-c-eta { display:none; }
+.ac-q.cards .ac-c-rel { grid-column:1 / -1; margin:4px 0 0; font-size:12px; white-space:normal; overflow-wrap:anywhere; }
+.ac-q.cards .ac-c-b, .ac-q.cards .ac-c-sz, .ac-q.cards .ac-c-rate, .ac-q.cards .ac-c-eta { display:none; }
 .ac-q.cards .ac-pct2 { display:inline; margin-left:auto; font-size:13px; white-space:nowrap; }
-.ac-q.cards .ac-c-x .ac-imp-b { display:none; } .ac-q.cards .ac-c-x .ac-more { display:inline-flex; }
+.ac-q.cards .ac-c-x .ac-imp-b { display:none; } .ac-q.cards .ac-c-x .ac-more { display:inline-grid; }
 
 /* Calendrier */
 .ac-agenda, .ac-wk, .ac-month, .ac-mdet { background:var(--card); border:1px solid var(--line); border-radius:16px; }
@@ -2167,7 +2171,7 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-srch.sm { height:28px; font-size:12.5px; padding:0 9px; }
 .ac-mf { grid-column:1 / -1; display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 14px; border-top:1px solid var(--line); font-size:13px; }
 .ac-pg { display:flex; gap:8px; align-items:center; }
-.ac-pg .icon-btn { width:30px; height:30px; }
+.ac-pg .icon-btn { width:30px; height:30px; padding:0; display:inline-grid; place-items:center; }
 
 @media (max-width: 999px) {
   .ac-view, .ac-hide-m { display:none; }
@@ -2183,12 +2187,13 @@ button.ac-name:hover { text-decoration:underline; }
   .ac-c-po, .ac-q.cards .ac-c-po { grid-area:po; align-self:start; } .ac-c-po .ac-po, .ac-q.cards .ac-c-po .ac-po { width:24px; height:36px; }
   .ac-c-t { grid-area:t; } .ac-c-b2, .ac-q.cards .ac-c-b2 { display:inline; } .ac-pct2, .ac-q.cards .ac-pct2 { display:inline; margin-left:auto; font-size:12.5px; white-space:nowrap; flex:none; }
   .ac-m { display:block; font-size:12.5px; margin-top:2px; } .ac-q.cards .ac-m2 { display:none; }
+  .ac-c-rel, .ac-q.cards .ac-c-rel { grid-column:2 / -1; margin:0; font-size:12px; white-space:normal; overflow-wrap:anywhere; }
   .ac-c-p, .ac-q.cards .ac-c-p { grid-area:p; margin-top:4px; } .ac-pct { display:none; }
   .ac-qr:not([data-state="downloading"]) .ac-c-p { display:none; }
-  .ac-c-b, .ac-c-by, .ac-c-q, .ac-c-sz, .ac-c-rate, .ac-c-eta, .ac-c-st, .ac-q.cards .ac-c-st { display:none; }
+  .ac-c-b, .ac-c-sz, .ac-c-rate, .ac-c-eta, .ac-c-st, .ac-q.cards .ac-c-st { display:none; }
   .ac-c-x, .ac-q.cards .ac-c-x { grid-area:x; flex-direction:row; align-self:start; }
   .ac-c-x > :not(.ac-more) { display:none; }
-  .ac-c-x .ac-more { display:inline-flex; }
+  .ac-c-x .ac-more { display:inline-grid; }
   .ac-m .ac-st { font-weight:600; }
   /* Calendrier */
   .ac-agenda { padding:2px 14px; }

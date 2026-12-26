@@ -386,7 +386,7 @@ const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", 
 // Accueil personnalisable (plus bas) : déclaré ici, setTab le lit dès le chargement.
 // Activité (reprise d'arr-mcp) : déclarée tôt, loadConn et setTab la lisent (voir la fin du fichier).
 const AC = { sub: "file", svc: /** @type {any} */ (null), cal: { view: "week", at: new Date(), day: "", hide: false }, timer: 0, q: /** @type {any} */ (null),
-  kind: "all", qst: "", rby: "", rst: "", req: /** @type {any[]} */ ([]), qview: (() => { try { return localStorage.getItem("postero.acview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
+  kind: "all", qst: /** @type {Set<string>} */ (new Set()), rby: "", rst: "", req: /** @type {any[]} */ ([]), qview: (() => { try { return localStorage.getItem("postero.acview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
   qextra: /** @type {any[]} */ ([]), bar: /** @type {any} */ (null), calData: /** @type {any} */ (null), missData: /** @type {any} */ (null),
   miss: { when: "aired", sort: "recent", page: 1, open: new Set(), sel: new Map() } };
 const HOME = { h: /** @type {any} */ (null), edit: false, draft: /** @type {any} */ (null), reset: false,
@@ -5302,7 +5302,8 @@ function adRender(d) {
     return [el("dt", {}, L(label)), el("dd", {}, raw || ""), el("dd", { class: "r" + (diff.has(k) ? " w" : "") }, val || ""),
       diff.has(k) ? el("dd", { class: "ad-srv" }, sees(seen)) : ""];
   };
-  const sec = (title, ...body) => { txt.push("", L(title)); return el("section", { class: "ad-sec" }, el("h3", {}, L(title)), ...body); };
+  // body est une fonction : le titre de la section entre dans le texte copié avant ses lignes (retour du 26 décembre 2026)
+  const sec = (title, body) => { txt.push("", title); return el("section", { class: "ad-sec" }, el("h3", {}, title), ...body()); };
   const src = d.analysed ? (d.at ? L`Analyse des fichiers, le ${adDate(d.at, true)}` : L("Analyse des fichiers"))
     : d.error ? L`Illisible : ${d.error}` : L("Pas encore analysé");
   const file = [d.size ? size(d.size) : "", d.mtime ? L`modifié le ${adDate(d.mtime)}` : ""].filter(Boolean).join(" · ");
@@ -5310,11 +5311,12 @@ function adRender(d) {
   const parts = [el("p", { class: "ad-src" }, el("span", {}, src), file ? el("span", {}, file) : "")];
   if (d.analysed) {
     const mbps = d.bitrate ? L`${(d.bitrate / 1e6).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} Mb/s` : "";
-    parts.push(sec("Vidéo", el("dl", { class: "ad-dl" },
+    parts.push(sec(L("Vidéo"), () => [el("dl", { class: "ad-dl" },
       ...row("Image", d.w && d.h ? `${d.w} × ${d.h}` : "", d.res, "res", srvRes),
       ...row("Codec", [d.vraw, d.vprofile].filter(Boolean).join(" · "), d.vcodec, "vcodec", srv.vcodec),
       ...row("HDR", [d.transfer, d.primaries].filter(Boolean).join(" · "), d.hdr, "hdr", srv.hdr),
-      ...row("Débit", mbps, ""), ...row("Durée", d.duration ? mfDur(d.duration) : "", ""))));
+      ...row("Débit", mbps, ""), ...row("Durée", d.duration ? mfDur(d.duration) : "", ""))]));
+    parts.push(sec(L("Audio"), () => {
     const aud = d.audio?.length
       ? el("table", { class: "ad-t" }, el("thead", {}, el("tr", {}, ...["Piste", "Langue", "Codec", "Canaux", ""].map((h) => el("th", {}, h ? L(h) : "")))),
         el("tbody", {}, ...d.audio.map((a, i) => {
@@ -5327,24 +5329,32 @@ function adRender(d) {
     const audSrv = [diff.has("acodec") || diff.has("ch") ? [srv.acodec, srv.ch].filter(Boolean).join(" ") : "",
       diff.has("langs") ? adLangs(srv.langs) : ""].filter(Boolean).join(" · ");
     if (audSrv) txt.push(sees(audSrv));
-    parts.push(sec("Audio", aud, audSrv ? el("p", { class: "ad-srv" }, sees(audSrv)) : ""));
+    return [aud, audSrv ? el("p", { class: "ad-srv" }, sees(audSrv)) : ""];
+    }));
     const subs = d.subtitles ? d.subtitles.map((x) => (x.lang ? audioLang(x.lang) : L("Inconnue")) + (x.forced ? " " + L("(forcés)") : ""))
       : (d.subs || []).map(audioLang);
-    txt.push(subs.join(", ") || L("Aucun"));
-    parts.push(sec("Sous-titres", subs.length ? el("div", { class: "ad-chips" }, ...subs.map((x) => el("span", { class: "ad-chip" }, x)))
-      : el("p", { class: "muted" }, L("Aucun"))));
+    parts.push(sec(L("Sous-titres"), () => { txt.push(subs.join(", ") || L("Aucun"));
+      return [subs.length ? el("div", { class: "ad-chips" }, ...subs.map((x) => el("span", { class: "ad-chip" }, x))) : el("p", { class: "muted" }, L("Aucun"))]; }));
   }
   // Ce que dit le nom : coché quand l'analyse dit la même chose, en orange avec la valeur de l'analyse sinon
   const mine = { res: d.res, vcodec: d.vcodec, hdr: d.hdr, version: d.version, acodec: d.acodec, ch: d.ch, atmos: d.atmos ? "Atmos" : L("sans Atmos") };
   const hints = (d.hints || []).map((h) => h.same === false ? `${h.text} (${L`analyse : ${mine[h.key] || "?"}`})` : h.text);
-  txt.push("", L("Nom du fichier"), hints.join(", ") || "—");
-  parts.push(sec("Nom du fichier", hints.length ? el("div", { class: "ad-chips" }, ...(d.hints || []).map((h, i) =>
-    el("span", { class: "ad-chip" + (h.same === true ? " ok" : h.same === false ? " no" : "") }, hints[i])))
-    : el("p", { class: "muted" }, "—")));
+  parts.push(sec(L("Nom du fichier"), () => { txt.push(hints.join(", ") || "—");
+    return [hints.length ? el("div", { class: "ad-chips" }, ...(d.hints || []).map((h, i) =>
+      el("span", { class: "ad-chip" + (h.same === true ? " ok" : h.same === false ? " no" : "") }, hints[i])))
+      : el("p", { class: "muted" }, "—")]; }));
   AD.text = txt.filter((x, i, a) => x !== "" || a[i - 1] !== "").join("\n").trim();
   $("#ad-body").replaceChildren(...parts);
 }
 $("#ad-x").addEventListener("click", () => adDlg.close());
+// Clic à côté de la fenêtre : elle se ferme (retour du 26 décembre 2026). Le clic doit commencer et finir hors du cadre,
+// pour qu'une sélection de texte qui déborde ne la ferme pas.
+{
+  const out = (e) => { const r = adDlg.getBoundingClientRect(); return e.target === adDlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom); };
+  let down = false;
+  adDlg.addEventListener("pointerdown", (e) => { down = out(e); });
+  adDlg.addEventListener("click", (e) => { if (down && out(e)) adDlg.close(); down = false; });
+}
 $("#ad-copy").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(AD.text); toast(L("Détail copié"), true); }
   catch { const r = document.createRange(); r.selectNodeContents($("#ad-body")); getSelection()?.removeAllRanges(); getSelection()?.addRange(r); }
@@ -6958,7 +6968,8 @@ const acToggle = (label, on, onclick, cls = "") => el("button", { type: "button"
 
 // --- File -------------------------------------------------------------------------------------------------------
 // Maquette retenue le 23 décembre 2026 : tableau dense avec le type de chaque titre ; sur ordinateur, un
-// interrupteur passe aux cartes ; sur téléphone, liste. Filtres d'état : un clic choisit, un second l'enlève.
+// interrupteur passe aux cartes ; sur téléphone, liste. Filtres d'état : chacun s'allume ou s'éteint d'un clic et ils
+// se combinent (demande du 26 décembre 2026 : « En pause » et « Actifs » ensemble) ; aucun allumé : tout.
 const AC_QST = { active: ["Actifs", ["downloading", "queued", "importing"]], paused: ["En pause", ["paused"]],
   blocked: ["Bloqués", ["blocked", "failed"]], seed: ["Partage", ["seeding", "done"]] };
 async function loadQueue() {
@@ -7004,15 +7015,16 @@ function acDrawQueue() {
       AC.qview = k; try { localStorage.setItem("postero.acview", k); } catch (_) { /* rien */ } acDrawQueue(); } }, svgIcon(d))));
   acBar([acKindSeg(kinds, acDrawQueue), ...Object.entries(AC_QST).map(([k, [t, st]]) => {
     const n = ofKind.filter((i) => st.includes(i.state)).length;
-    return n || AC.qst === k ? acToggle(el("span", {}, L(/** @type {string} */ (t)), " ", el("span", { class: "ac-n" }, fmtN(n))), AC.qst === k,
-      () => { AC.qst = AC.qst === k ? "" : k; acDrawQueue(); }, k === "blocked" ? "bad" : "") : "";
+    const on = AC.qst.has(k);
+    return n || on ? acToggle(el("span", {}, L(/** @type {string} */ (t)), " ", el("span", { class: "ac-n" }, fmtN(n))), on,
+      () => { if (on) AC.qst.delete(k); else AC.qst.add(k); acDrawQueue(); }, k === "blocked" ? "bad" : "") : "";
   })], q.items.length ? view : null);
-  const items = ofKind.filter((i) => !AC.qst || AC_QST[AC.qst][1].includes(i.state));
+  const items = ofKind.filter((i) => !AC.qst.size || [...AC.qst].some((k) => AC_QST[k][1].includes(i.state)));
   const cards = AC.qview === "cards";
   const body = !q.items.length ? el("p", { class: "ac-empty muted" }, L("Aucun téléchargement."))
     : !items.length ? el("p", { class: "ac-empty muted" }, L("Aucun téléchargement pour ce filtre."))
       : el("div", { class: "ac-q" + (cards ? " cards" : ""), role: "table", "aria-label": L("File de téléchargement") },
-        el("div", { class: "ac-qh", role: "row" }, ...["", L("Titre"), L("Type"), L("Par"), L("Qualité"), L("Taille"), L("Avancement"), L("Vitesse"), L("Reste"), L("État"), ""]
+        el("div", { class: "ac-qh", role: "row" }, ...[L("Type"), "", L("Titre"), L("Taille"), L("Avancement"), L("Vitesse"), L("Reste"), L("État"), ""]
           .map((t) => el("span", { role: "columnheader" }, t))), ...items.map(acQueueRow));
   $("#ac-body").replaceChildren(body, el("div", { class: "ac-cards" }, ...(AC.qextra || [])));
 }
@@ -7026,16 +7038,16 @@ function acQueueRow(it) {
     svgIcon(it.state === "paused" ? "M7 4l13 8-13 8z" : "M8 5v14M16 5v14")) : "";
   const name = it.item ? el("button", { type: "button", class: "link ac-name", onclick: () => guard(openMedia)(it.item) }, it.title) : el("b", { class: "ac-name" }, it.title);
   const short = (it.quality || "").replace(/^(WEBDL|WEBRip|Bluray|HDTV|Remux)-/i, "");
+  // Maquette du 26 décembre 2026 : le type en premier, ni Par ni Qualité (la qualité se lit dans le nom de la sortie) ;
+  // le nom de la sortie en entier sous le titre (une ligne dans le tableau, à la ligne dans les cartes et sur téléphone)
   return el("div", { class: "ac-qr", role: "row", "data-state": it.state },
+    el("span", { role: "cell", class: "ac-c-b" }, acBadge(it.media)),
     el("span", { role: "cell", class: "ac-c-po" }, acPoster(it)),
     el("span", { role: "cell", class: "ac-c-t" }, el("span", { class: "ac-tl" }, el("span", { class: "ac-c-b2" }, acBadge(it.media)), name,
       el("span", { class: "ac-pct2 muted" }, it.progress ? pct + " %" : "")),
     el("small", { class: "ac-m muted" }, el("span", { class: "ac-st " + tone }, acStateText(it)),
       [dl && it.eta != null ? acEta(it.eta) : "", short, it.size ? size(it.size) : ""].filter(Boolean).map((x) => " · " + x).join("")),
     el("small", { class: "ac-m2 muted" }, [it.by, it.quality, it.size ? size(it.size) : ""].filter(Boolean).join(" · "))),
-    el("span", { role: "cell", class: "ac-c-b" }, acBadge(it.media)),
-    el("span", { role: "cell", class: "ac-c-by muted" }, it.by),
-    el("span", { role: "cell", class: "ac-c-q muted" }, it.quality || "—"),
     el("span", { role: "cell", class: "ac-c-sz" }, it.size ? size(it.size) : "—"),
     el("span", { role: "cell", class: "ac-c-p" }, el("span", { class: "ac-bar " + tone, role: "progressbar", "aria-label": L`Avancement de ${it.title}`,
       "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(pct) }, el("i", { style: `width:${Math.min(100, (it.progress || 0) * 100)}%` })),
@@ -7051,7 +7063,8 @@ function acQueueRow(it) {
       el("button", { type: "button", class: "icon-btn", "aria-label": L`Retirer ${it.title}`, title: L("Retirer"), onclick: guard(() => acRemove(it)) }, svgIcon("M6 6l12 12M18 6L6 18")),
       el("button", { type: "button", class: "icon-btn ac-more", "aria-label": L`Actions pour ${it.title}`, title: L("Actions"),
         "aria-haspopup": "menu", "aria-expanded": "false", onclick: (e) => acActions(/** @type {HTMLElement} */ (e.currentTarget), it) },
-      svgIcon("M5 12h.01M12 12h.01M19 12h.01"))));
+      svgIcon("M5 12h.01M12 12h.01M19 12h.01"))),
+    it.release ? el("span", { role: "cell", class: "ac-c-rel muted", title: it.release }, it.release) : "");
 }
 // Téléphone et vue en cartes : « ⋯ » ouvre les actions d'un téléchargement sous le bouton (retour du 25 décembre
 // 2026 : plus de fenêtre qui monte du bas). Le nom du titre ouvre déjà sa fiche.

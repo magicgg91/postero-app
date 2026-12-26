@@ -9,6 +9,7 @@ import datetime as dt
 import re
 import threading
 import time
+import unicodedata
 
 import httpx
 
@@ -68,15 +69,45 @@ def _has(cfg: dict, svc: str) -> bool:
     return bool(cfg.get(svc + "_url") and cfg.get(svc + "_key"))
 
 
+def _norm(name: str) -> str:
+    """Nom comparable : sans casse, accents, ponctuation ni espaces (« Spider-Man: No Way Home » → « spidermannowayhome »)."""
+    return re.sub(r"[^0-9a-z]", "", unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().casefold())
+
+
 def _index() -> dict:
-    """Titres de la Médiathèque par numéro TMDB (films) et TVDB (séries) : affiche et fiche dans Postero."""
+    """Titres de la Médiathèque par numéro TMDB (films) et TVDB (séries), et par nom (et année pour un film) pour
+    les téléchargements que seul le client connaît (en partage) : affiche et fiche dans Postero."""
     out: dict = {}
     for i in _by_id().values():
-        if i["type"] == "Movie" and i.get("tmdb"):
-            out[("tmdb", int(i["tmdb"]))] = i["id"]
-        elif i["type"] == "Series" and i.get("tvdb"):
-            out[("tvdb", int(i["tvdb"]))] = i["id"]
+        if i["type"] == "Movie":
+            if i.get("tmdb"):
+                out[("tmdb", int(i["tmdb"]))] = i["id"]
+            if i.get("name") and i.get("year"):
+                out.setdefault(("movie", _norm(i["name"]), int(i["year"])), i["id"])
+        elif i["type"] == "Series":
+            if i.get("tvdb"):
+                out[("tvdb", int(i["tvdb"]))] = i["id"]
+            if i.get("name"):
+                out.setdefault(("series", _norm(i["name"])), i["id"])
+                if i.get("year"):  # « Doctor Who (2005) » dans le nom du téléchargement
+                    out.setdefault(("series", _norm(i["name"]) + str(i["year"])), i["id"])
     return out
+
+
+def _by_name(name: str, idx: dict) -> str | None:
+    """Fiche d'un téléchargement d'après son nom : « Alien.Romulus.2024.2160p » (film et année),
+    « The.Bear.S03E02.1080p » ou « Doctor.Who.2005.S01 » (série)."""
+    m = re.match(r"(.+?)[ ._]+S\d\d(?:E\d\d)?\b", name, re.I)
+    if m:
+        t = re.sub(r"[ ._(\[]+((?:19|20)\d\d)[ ._)\]]*$", r" \1", m.group(1))
+        return idx.get(("series", _norm(t))) or idx.get(("series", _norm(re.sub(r" (?:19|20)\d\d$", "", t))))
+    m = re.match(r"(.+?)[ ._(\[]+((?:19|20)\d\d)(?:[ ._)\]]|$)", name)
+    if m:
+        y = int(m.group(2))
+        for d in (0, -1, 1):  # l'année du nom diffère parfois d'un an de celle du serveur
+            if (hit := idx.get(("movie", _norm(m.group(1)), y + d))):
+                return hit
+    return None
 
 
 def _link(row: dict, idx: dict) -> dict:
@@ -205,7 +236,7 @@ def queue(cfg: dict | None = None) -> dict:
                     "quality": "", "size": t["size"], "progress": t["progress"], "rate": t["rate"],
                     "eta": t["eta"] if t["eta"] >= 0 else None, "timeleft": "", "ratio": t["ratio"], "hash": h,
                     "state": _state(None, t), "messages": [t["error"]] if t["error"] else [], "arr_id": None,
-                    "tmdb": None, "tvdb": None, "item": None, "download_id": "", "episode_ids": [], "tracked": False})
+                    "tmdb": None, "tvdb": None, "item": _by_name(t["name"], idx), "download_id": "", "episode_ids": [], "tracked": False})
     order = {"blocked": 0, "failed": 1, "importing": 2, "downloading": 3, "queued": 4, "paused": 5, "seeding": 6, "done": 7}
     out.sort(key=lambda x: (order.get(x["state"], 9), -(x["rate"] or 0), x["title"].lower()))
     return {"items": out, "client": clients[0] if clients else None, "clients": clients, "degraded": degraded,
