@@ -6937,6 +6937,8 @@ function acConfirm(title, sub, label, extra = null) {
 function setAcSub(sub) {
   AC.sub = sub;
   document.querySelectorAll("#ac-tabs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === sub)));
+  $("#hd-nav").replaceChildren(); $("#hd-sub").textContent = "";
+  $("#hd-title").textContent = $(`#ac-tabs button[data-v="${CSS.escape(sub)}"]`)?.textContent || "";
   $("#ac-body").replaceChildren(el("p", { class: "muted" }, L("Chargement…")));
   $("#ac-act").replaceChildren();
   acBar([]);
@@ -6984,14 +6986,30 @@ function acBar(filters, view = null, kind = null) {
   const f = filters.filter(Boolean);
   if (!phone.matches) { $("#ac-filt").replaceChildren(...f); if (flDlg.open && !flBack) flDlg.close(); return; }
   const keep = f.filter((x) => x.classList?.contains("seg")), rest = f.filter((x) => !keep.includes(x) && !x.classList?.contains("ac-sep"));
+  // Maquette B2 du 26 décembre 2026 : une ligne d'outils pareille partout, les segments à gauche, les actions puis Filtres à
+  // droite ; l'affichage des Demandes (Tableau ou Tuiles) passe dans la feuille.
+  if (view?.classList.contains("ac-rvsw")) { $("#ac-view").replaceChildren(); rest.push(view); }
   const n = rest.filter((x) => x.getAttribute?.("aria-pressed") === "true" && !x.classList.contains("fl-mode")).length;
   const fb = rest.length ? el("button", { type: "button", class: "ac-fb fl-btn", "aria-haspopup": "dialog",
     "aria-label": L("Filtres") + (n ? " · " + nt(n, "{n} filtre", "{n} filtres") : ""), onclick: () => flOpen(rest) },
   svgPath(IC.filt), el("span", { class: "lbl" }, L("Filtres")), n ? el("span", { class: "fl-n" }, String(n)) : "") : "";
-  if (kind && fb) { $("#ac-filt").replaceChildren(...keep); $("#ac-fslot").replaceChildren(fb); } else $("#ac-filt").replaceChildren(...keep, fb);
+  $("#ac-kind").replaceChildren(...(kind ? [kind] : []), ...keep);
+  $("#ac-filt").replaceChildren();
+  $("#ac-fslot").replaceChildren(...(fb ? [fb] : []));
   if (flDlg.open && !flBack) $("#fl-body").replaceChildren(...rest);
 }
-phone.addEventListener("change", () => { if (AC.bar) acBar(...AC.bar); acActFit(); });
+phone.addEventListener("change", () => { if (AC.bar) acBar(...AC.bar); acActFit(); acNavPlace(); });
+/** Bandeau du téléphone (maquette B2) : titre de la page, résumé court, flèches du Calendrier. */
+function acHead(short) {
+  $("#hd-title").textContent = $("#ac-title").textContent;
+  $("#hd-sub").textContent = short;
+  acNavPlace();
+}
+function acNavPlace() {
+  const nav = document.querySelector("#ac-act .ac-nav") || document.querySelector("#hd-nav .ac-nav"), hd = $("#hd-nav");
+  if (!nav || AC.sub !== "cal") { hd.replaceChildren(); return; }
+  if (phone.matches) { if (nav.parentElement !== hd) hd.replaceChildren(nav); } else if (nav.parentElement === hd) $("#ac-act").prepend(nav);
+}
 // « ⋯ » (téléphone) : au-delà de deux boutons d'action, le premier reste, les autres passent dans un menu.
 function acActFit() {
   const box = $("#ac-act");
@@ -7045,6 +7063,8 @@ async function loadQueue() {
     left ? el("span", {}, L("reste"), " ", el("b", {}, acEta(left))) : "",
     free.length ? el("span", { title: free.map((c) => L`${c.name} : ${size(c.free)} libres sur ${c.dir}`).join("\n") }, L("libre"), " ",
       el("b", {}, size(free.reduce((a, c) => a + c.free, 0)))) : ""));
+  acHead(q.items.length ? [nt(q.items.length, "{n} élément", "{n} éléments"), rate ? "↓ " + acRate(rate) : "", left ? L("reste") + " " + acEta(left) : ""].filter(Boolean).join(" · ")
+    : L("Aucun téléchargement"));
   const paused = q.items.length && q.items.every((i) => !["downloading", "queued", "seeding"].includes(i.state));
   $("#ac-act").replaceChildren(
     s.arr.length ? icAct(L("Ajouter un titre"), IC.add, () => acAdd()) : "",
@@ -7291,6 +7311,13 @@ function acDayEntries(items) {
   return out;
 }
 /** Agenda : la période montrée (retour du 26 décembre 2026 : après « Précédent », ce ne sont plus les 30 prochains jours). */
+/** Période courte du bandeau : « 21 – 27 déc. », « 27 oct. – 26 nov. ». */
+function acShortSpan(a, b) {
+  const y = a.getFullYear() !== b.getFullYear() || a.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {};
+  const f = (x, o) => x.toLocaleDateString(LOCALE, { ...o, .../** @type {any} */ (y) });
+  return a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear() ? `${a.getDate()} – ${f(b, { day: "numeric", month: "short" })}`
+    : `${f(a, { day: "numeric", month: "short" })} – ${f(b, { day: "numeric", month: "short" })}`;
+}
 function acAgendaSpan(a, b, today) {
   if (acIso(a) === today) return L("30 prochains jours");
   if (acIso(b) === today) return L("30 derniers jours");
@@ -7326,8 +7353,10 @@ function acDrawCal() {
     AC.cal.at = x; AC.cal.day = ""; guard(loadCal)(); };
   $("#ac-act").replaceChildren(el("div", { class: "ac-nav" },
     el("button", { type: "button", class: "icon-btn", "aria-label": L("Période précédente"), onclick: () => step(-1) }, svgIcon("M15 6l-6 6 6 6")),
-    el("button", { type: "button", class: "small", onclick: () => { AC.cal.at = new Date(); AC.cal.day = ""; guard(loadCal)(); } }, L("Aujourd'hui")),
+    icAct(L("Aujourd'hui"), "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z", () => { AC.cal.at = new Date(); AC.cal.day = ""; guard(loadCal)(); }),
     el("button", { type: "button", class: "icon-btn", "aria-label": L("Période suivante"), onclick: () => step(1) }, svgIcon("M9 6l6 6-6 6"))));
+  acHead([v === "month" ? span : v === "agenda" && (acIso(a) === today || acIso(b) === today) ? acAgendaSpan(a, b, today) : acShortSpan(a, b),
+    nt(inRange.length, "{n} sortie", "{n} sorties")].join(" · "));
   acBar([acKindSeg(null, acDrawCal),
     el("div", { class: "seg ac-cview", role: "group", "aria-label": L("Affichage") }, ...[["agenda", L("Agenda")], ["week", L("Semaine")], ["month", L("Mois")]].map(([k, t]) =>
       el("button", { type: "button", "aria-pressed": String(v === k), onclick: () => { AC.cal.view = k; AC.cal.day = ""; guard(loadCal)(); } }, t))),
@@ -7411,11 +7440,12 @@ function acDrawMissing() {
   $("#ac-sub").textContent = [up ? nt(c.movie + c.episodes, "{n} pas encore sorti", "{n} pas encore sortis") : nt(d.total, "{n} sorti sans fichier", "{n} sortis sans fichier"),
     [c.series ? nt(c.series, "{n} série", "{n} séries") : "", c.movie ? nt(c.movie, "{n} film", "{n} films") : ""].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
   const nsel = m.sel.size;
+  acHead(up ? nt(c.movie + c.episodes, "{n} pas encore sorti", "{n} pas encore sortis") : nt(d.total, "{n} sans fichier", "{n} sans fichier"));
   $("#ac-act").replaceChildren(
-    el("button", { type: "button", class: "small", disabled: !nsel, onclick: guard(async () => {
+    icAct(nsel ? L`Chercher la sélection (${nsel})` : L("Chercher la sélection"), IC.search, guard(async () => {
       await acMSearch([...m.sel.values()], nt(nsel, "Recherche lancée : {n} élément", "Recherche lancée : {n} éléments"));
       m.sel.clear(); acDrawMissing();
-    }) }, nsel ? L`Chercher la sélection (${nsel})` : L("Chercher la sélection")),
+    }), { attrs: { disabled: !nsel } }),
     d.total && !up ? el("button", { type: "button", class: "small ac-hide-m", onclick: guard(async () => {
       await api("/api/activity/search", { json: {} });
       toast(L("Recherche lancée pour tous les manquants"), true);
@@ -7505,6 +7535,7 @@ async function loadRequests() {
   const pend = d.items.filter((r) => r.status === "pending").length;
   $("#ac-title").textContent = L("Demandes");
   $("#ac-sub").textContent = nt(pend, "{n} en attente", "{n} en attente");
+  acHead($("#ac-sub").textContent);
   acDrawRequests();
 }
 // Filtres (demande du 23 décembre 2026) : type, demandé par, statut ; un clic choisit, un second l'enlève.
@@ -7531,7 +7562,7 @@ function acDrawRequests() {
   });
   const on = AC.kind !== "all" || AC.rby || AC.rst;
   const tiles = AC.rview === "cards";
-  const view = el("div", { class: "seg ac-vsw", role: "group", "aria-label": L("Affichage") }, ...AC_VIEWS.map(([k, t, d]) =>
+  const view = el("div", { class: "seg ac-vsw ac-rvsw", role: "group", "aria-label": L("Affichage") }, ...AC_VIEWS.map(([k, t, d]) =>
     el("button", { type: "button", "aria-pressed": String(AC.rview === k), "aria-label": L(t), title: L(t), onclick: () => {
       AC.rview = k; try { localStorage.setItem("postero.acrview", k); } catch (_) { /* rien */ } acDrawRequests(); } }, svgIcon(d))));
   acBar([acKindSeg(kinds, acDrawRequests), byBtns.length ? el("span", { class: "ac-sep", "aria-hidden": "true" }) : "", ...byBtns,

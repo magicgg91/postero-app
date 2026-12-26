@@ -335,7 +335,7 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     const nReq = await page.locator("#ac-body [data-req]").count();
     // (téléphone : dans la feuille « Filtres »)
     const fbar = dev !== "ordinateur" ? "#fl-body" : "#ac-filt";
-    if (dev !== "ordinateur") { await page.click("#ac-filt .fl-btn"); await page.waitForSelector("#fl-dlg[open]"); }
+    if (dev !== "ordinateur") { await page.click("#ac-fslot .fl-btn"); await page.waitForSelector("#fl-dlg[open]"); }
     await page.locator(`${fbar} .ac-fb`, { hasText: "Léo" }).click();
     if (await page.locator("#ac-body [data-req]").count() !== 1) throw new Error("filtre « demandé par » sans effet");
     await audit(page, `${tag}, Activité, Demandes filtrées`);

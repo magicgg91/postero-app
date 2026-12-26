@@ -2288,7 +2288,10 @@
   "File": "Queue",
   "30 derniers jours": "Last 30 days",
   "Du {0} au {1}": "{0} to {1}",
-  "Demandée": "Requested"
+  "Demandée": "Requested",
+  "{n} sans fichier": "{n} without a file",
+  "{n} élément": "{n} item",
+  "{n} éléments": "{n} items"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
