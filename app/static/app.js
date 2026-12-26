@@ -7164,12 +7164,14 @@ const acSortSel = (cards) => el("label", { class: "ac-qsort" + (cards ? "" : " a
     ...AC_QSORT.flatMap(([k, t, , d]) => [d, !d].map((desc) => el("option", { value: `${k}:${desc ? 1 : 0}`, selected: AC.qsort.k === k && AC.qsort.desc === desc },
       `${L(t)} ${desc ? "↓" : "↑"}`)))));
 const AC_VIEWS = [["table", "Tableau", "M4 6h16M4 12h16M4 18h16"], ["cards", "Cartes", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"]];
+const acNarrow = matchMedia("(max-width: 999px)");
+acNarrow.addEventListener("change", () => { if (AC.q && AC.sub === "file") acDrawQueue(); });
 function acDrawQueue() {
   const q = AC.q;
   if (!q) return;
   const kinds = { all: q.items.length, movie: q.items.filter((i) => i.media === "movie").length, series: q.items.filter((i) => i.media === "series").length };
   const ofKind = q.items.filter((i) => AC.kind === "all" || i.media === AC.kind);
-  const cards = AC.qview === "cards";
+  const cards = AC.qview === "cards" || acNarrow.matches;  // téléphone et tablette : toujours les cartes (maquette A du 26 décembre 2026)
   const view = el("div", { class: "seg ac-vsw", role: "group", "aria-label": L("Affichage") }, ...AC_VIEWS.map(([k, t, d]) =>
     el("button", { type: "button", "aria-pressed": String(AC.qview === k), "aria-label": L(t), title: L(t), onclick: () => {
       AC.qview = k; try { localStorage.setItem("postero.acview", k); } catch (_) { /* rien */ } acDrawQueue(); } }, svgIcon(d))));

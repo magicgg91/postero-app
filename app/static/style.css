@@ -2104,8 +2104,9 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-imp-b { color:var(--warn); }
 .ac-m .ac-st.ok, .ac-pct2 { font-weight:600; }
 
-/* File : cartes (ordinateur ; maquette B du 26 décembre 2026 : icône d'état, % en bas à droite, type sous l'affiche, barre au bord) */
-@media (min-width: 1000px) {
+/* File : cartes (ordinateur ; maquette B du 26 décembre 2026 : icône d'état, % en bas à droite, type sous l'affiche, barre au bord).
+   Téléphone et tablette : les mêmes cartes, toujours (maquette A du 26 décembre 2026, choix de Guillaume). */
+@media all {
   .ac-q.cards { grid-template-columns:repeat(auto-fill, minmax(290px, 1fr)); gap:8px; background:none; border:0; border-radius:0; overflow:visible; }
   .ac-q.cards .ac-qh { display:none; }
   .ac-q.cards .ac-qr { position:relative; overflow:hidden; grid-column:auto; grid-template-columns:40px minmax(0, 1fr) auto; grid-template-areas:"po t x" "po r r";
@@ -2206,21 +2207,21 @@ button.ac-name:hover { text-decoration:underline; }
   .ac-filt { margin-left:0; justify-content:flex-start; width:100%; }
   .ac-tabrow .ac-tabs { width:100%; }
   .ac-tabrow .ac-tabs button { flex:1; }
-  /* File : liste, quelle que soit la vue choisie sur ordinateur */
-  .ac-q, .ac-q.cards { display:block; background:var(--card); border:1px solid var(--line); border-radius:14px; overflow:hidden; }
+  /* File : les cartes de l'ordinateur (maquette A du 26 décembre 2026) ; la liste ci-dessous reste pour un tableau */
+  .ac-q:not(.cards) { display:block; background:var(--card); border:1px solid var(--line); border-radius:14px; overflow:hidden; }
   .ac-q .ac-qh { display:none; }
-  .ac-qr, .ac-q.cards .ac-qr { display:grid; grid-template-columns:24px minmax(0, 1fr) auto; grid-template-areas:"po t x" "po p x"; gap:2px 10px;
+  .ac-qr { display:grid; grid-template-columns:24px minmax(0, 1fr) auto; grid-template-areas:"po t x" "po p x"; gap:2px 10px;
     padding:9px 12px; border:0; border-radius:0; background:none; }
-  .ac-qr + .ac-qr, .ac-q.cards .ac-qr + .ac-qr { border-top:1px solid var(--line); }
-  .ac-c-po, .ac-q.cards .ac-c-po { grid-area:po; align-self:start; } .ac-c-po .ac-po, .ac-q.cards .ac-c-po .ac-po { width:24px; height:36px; }
-  .ac-c-t { grid-area:t; } .ac-c-b2, .ac-q.cards .ac-c-b2 { display:inline; } .ac-pct2, .ac-q.cards .ac-pct2 { display:inline; margin-left:auto; font-size:12.5px; white-space:nowrap; flex:none; }
-  .ac-m { display:block; font-size:12.5px; margin-top:2px; } .ac-q.cards .ac-m2 { display:none; }
-  .ac-c-rel, .ac-q.cards .ac-c-rel { grid-column:2 / -1; margin:0; font-size:12px; white-space:normal; overflow-wrap:anywhere; }
-  .ac-c-p, .ac-q.cards .ac-c-p { grid-area:p; margin-top:4px; } .ac-pct { display:none; }
-  .ac-qr:not([data-state="downloading"]) .ac-c-p { display:none; }
-  .ac-c-b, .ac-c-sz, .ac-c-rate, .ac-c-eta, .ac-c-st, .ac-q.cards .ac-c-st { display:none; }
-  .ac-c-x, .ac-q.cards .ac-c-x { grid-area:x; flex-direction:row; align-self:start; }
-  .ac-c-x > :not(.ac-more) { display:none; }
+  .ac-qr + .ac-qr { border-top:1px solid var(--line); }
+  .ac-c-po { grid-area:po; align-self:start; } .ac-c-po .ac-po { width:24px; height:36px; }
+  .ac-c-t { grid-area:t; } .ac-c-b2 { display:inline; } .ac-pct2 { display:inline; margin-left:auto; font-size:12.5px; white-space:nowrap; flex:none; }
+  .ac-m { display:block; font-size:12.5px; margin-top:2px; }
+  .ac-c-rel { grid-column:2 / -1; margin:0; font-size:12px; white-space:normal; overflow-wrap:anywhere; }
+  .ac-c-p { grid-area:p; margin-top:4px; } .ac-pct { display:none; }
+  .ac-q:not(.cards) .ac-qr:not([data-state="downloading"]) .ac-c-p { display:none; }
+  .ac-c-b, .ac-c-sz, .ac-c-rate, .ac-c-eta, .ac-c-st { display:none; }
+  .ac-c-x { grid-area:x; flex-direction:row; align-self:start; }
+  .ac-q:not(.cards) .ac-c-x > :not(.ac-more) { display:none; }
   .ac-c-x .ac-more { display:inline-grid; }
   .ac-m .ac-st { font-weight:600; }
   /* Calendrier */
