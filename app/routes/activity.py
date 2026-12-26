@@ -80,8 +80,8 @@ def calendar(start: str, end: str):
 @router.get("/api/activity/missing")
 def missing(kind: Literal["all", "movie", "series"] = "all", when: Literal["aired", "upcoming"] = "aired",
             sort: Literal["recent", "old", "title", "title_desc", "kind", "kind_desc", "count", "count_desc", "by", "by_desc"] = "recent",
-            page: int = 1, per: int = 50, fresh: bool = False):
-    return activity.missing(kind, when, sort, max(1, page), max(1, min(per, 200)), fresh)
+            page: int = 1, per: int = 50, fresh: bool = False, q: str = Query("", max_length=100)):
+    return activity.missing(kind, when, sort, max(1, page), max(1, min(per, 200)), fresh, q=q)
 
 
 @router.get("/api/activity/poster/{instance}/{arr_id}")

@@ -3085,7 +3085,7 @@ main label.search input, main label.search #f-q { height:32px; min-height:0; }
 main .seg.kseg, main .seg.ac-vsw { padding:2px; height:auto; min-height:0; }
 main .seg.kseg > button.kb, main .seg.ac-vsw > button { height:28px; min-height:0; padding-top:0; padding-bottom:0; font-size:13.5px; }
 main .ac-act > button, main .ac-head .ac-act > .ic-m { height:34px; min-height:0; min-width:34px; white-space:nowrap; }
-main .ac-head .ac-act > .ic-m { width:34px; }
+@media (max-width:600px) { main .ac-head .ac-act > .ic-m { width:34px; } }  /* icône seule au téléphone ; libellé sur ordinateur (retour du 26 décembre 2026 : « Cher… » tronqué) */
 main #f-sort { height:34px; }
 
 /* Collections : la barre (types, filtres, tri, pages) reste en haut au défilement (retour du 26 décembre 2026). */

@@ -155,6 +155,8 @@ def test_calendrier_manquants_recherche(stack):
     films = client.get("/api/activity/missing?kind=movie&sort=title").json()
     assert [i["title"] for i in films["items"]] == ["Dune : Deuxième partie", "The Brutalist"] and films["groups"] == 2
     assert client.get("/api/activity/missing?kind=series&per=1&page=2").json()["items"][0]["media"] == "series"
+    q = client.get("/api/activity/missing?q=deuxieme").json()  # champ de recherche (26 décembre 2026) : sans accents
+    assert [i["title"] for i in q["items"]] == ["Dune : Deuxième partie"] and q["groups"] == 1
     # Tri sur les titres de colonne : titre inversé, type, nombre manquant (le plus d'abord), Par
     t = lambda q: [i["title"] for i in client.get(f"/api/activity/missing?sort={q}").json()["items"]]  # noqa: E731
     assert t("title_desc") == sorted(t("title"), key=str.lower, reverse=True)
@@ -350,6 +352,24 @@ def test_partage_rapproche_par_titre_original_et_par_radarr(monkeypatch):
     assert activity._by_name("Dexter.Resurrection.S02E07.FRENCH.1080p", names)["arr_id"] == 3
     assert activity._by_name("Gone.2000.1080p", names) is None
 
+
+
+def test_partage_rapproche_par_autre_titre_de_radarr_et_pourcent(monkeypatch):
+    """Retour du 26 décembre 2026 (« 100 Percent Wolf », « Emergency Declaration » non rattachés) : « % » s'écrit
+    « Percent » dans le nom du téléchargement ; Radarr réglé en français donne le titre anglais dans ses autres
+    titres, qui ne remplacent jamais le titre principal d'un autre film."""
+    monkeypatch.setattr(activity, "_by_id", lambda: {
+        "e1": {"id": "e1", "type": "Movie", "name": "100% loup", "original": "100% Wolf", "year": 2020, "tmdb": None}})
+    assert activity._by_name("100.Percent.Wolf.2020.FRENCH.1080p.WEB.H264-LOST", activity._index()) == "e1"
+    monkeypatch.setattr(activity, "_instances", lambda cfg, kind=None: [{"id": "radarr", "kind": "radarr"}])
+    monkeypatch.setattr(activity.db, "arr_media", lambda: [
+        {"service": "radarr", "arr_id": 5, "title": "Défense d'atterrir", "year": 2022, "tmdb": 626872, "tvdb": None,
+         "names": ["비상선언", "Emergency Declaration"]},
+        {"service": "radarr", "arr_id": 6, "title": "Heat", "year": 1995, "tmdb": 949, "tvdb": None, "names": []},
+        {"service": "radarr", "arr_id": 8, "title": "Chaleur", "year": 1995, "tmdb": 1, "tvdb": None, "names": ["Heat"]}])
+    names = activity._arr_names({})
+    assert activity._by_name("Emergency.Declaration.2022.MULTi.1080p.WEB.x264-FW", names)["arr_id"] == 5
+    assert activity._by_name("Heat.1995.1080p", names)["arr_id"] == 6
 
 def test_demandes_rattachees_a_la_mediatheque(stack, monkeypatch):
     """Demande d'un titre déjà là : l'affiche de la médiathèque, par le numéro, sinon par le nom et l'année
