@@ -308,6 +308,7 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await menu("[data-tab=missing]");  // Médiathèque › Manquants (26 décembre 2026)
     await page.waitForSelector("#ac-body .ac-mtab, #ac-body .ac-empty");
     if (await page.locator("#ac-tabs").isVisible()) problems.push(`${tag} : onglets de l'Activité visibles dans Manquants`);
+    if (dev === "ordinateur" && !(await page.locator("#ac-filt .seg, #ac-kind .seg").first().isVisible())) problems.push(`${tag} : Tout / Films / Séries absent des Manquants`);
     await audit(page, `${tag}, Médiathèque, Manquants`);
     if (dev === "ordinateur" && await page.locator("#ac-body .ac-mh button").count()) {  // tri sur les titres de colonne
       await page.locator("#ac-body .ac-mh button").first().click();
@@ -333,9 +334,25 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
       await page.waitForSelector("#media[open]");
       await page.waitForTimeout(300);
       await audit(page, `${tag}, fiche minimale`);
-      await page.click("#mf-close");
-      await page.waitForSelector("#media[open]", { state: "detached" });
+      if (dev === "ordinateur") {  // clic sur le fond : la fiche se ferme, la page reste (un seul retour en arrière)
+        await page.mouse.click(5, 400);
+        await page.waitForSelector("#media[open]", { state: "detached" });
+        await page.waitForTimeout(300);
+        if ((await page.evaluate(() => document.body.dataset.tab)) !== "missing") problems.push(`${tag} : fermer la fiche par le fond quitte les Manquants`);
+      } else {
+        await page.click("#mf-close");
+        await page.waitForSelector("#media[open]", { state: "detached" });
+      }
     }
+    // Manquants en tuiles : affiche, case, Chercher et Recherche manuelle sous l'affiche ; retour au tableau
+    const mv = page.locator("#tab-activity .ac-kvsw button");
+    if (await mv.count()) {
+      await mv.nth(1).click();
+      await page.waitForSelector("#ac-body .ac-mgrid .ac-mtile");
+      await audit(page, `${tag}, Manquants, tuiles`);
+      await mv.nth(0).click();
+      await page.waitForSelector("#ac-body .ac-mtab");
+    } else problems.push(`${tag} : affichage Tableau / Tuiles absent des Manquants`);
     await menu("[data-tab=activity]");
     await page.click('#ac-tabs [data-v="requests"]');
     await page.waitForSelector("#ac-body [data-req]");
@@ -382,6 +399,23 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await menu("[data-tab=collections]");
     await page.waitForSelector("#cl-body .cl-open");
     await audit(page, `${tag}, Collections`);
+    // Mêmes tuiles et mêmes pages que la Médiathèque (26 décembre 2026) : 75 collections, une page pleine, la page 2
+    const cl = await page.evaluate(() => {
+      const src = CL.data.items, out = [];
+      for (let i = 0; i < 75; i++) out.push({ ...src[i % src.length], id: src[i % src.length].id, title: `${src[i % src.length].title} ${i}` });
+      CL.data.items = out; clDraw();
+      return { n: F.n, shown: document.querySelectorAll("#cl-list .cl-t").length, grid: !!document.querySelector("#cl-list .grid.cl-grid"),
+        pages: document.querySelectorAll("#cl-pg-bot .pages button").length };
+    });
+    if (!cl.grid || cl.shown !== Math.min(75, cl.n) || !cl.pages) problems.push(`${tag} : Collections sans les tuiles ou les pages de la Médiathèque (${JSON.stringify(cl)})`);
+    else {
+      await audit(page, `${tag}, Collections, pages`);
+      await page.locator("#cl-pg-bot .pages button").last().click();
+      if (await page.evaluate(() => CL.page) !== 2) problems.push(`${tag} : Collections, la page suivante ne s'ouvre pas`);
+    }
+    await page.goto(BASE + "/");
+    await menu("[data-tab=collections]");
+    await page.waitForSelector("#cl-body .cl-open");
     await page.locator("#cl-body .cl-open").first().click();
     await page.waitForSelector("#cl-body .cl-x");
     await audit(page, `${tag}, Collection`);

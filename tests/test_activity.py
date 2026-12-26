@@ -180,10 +180,13 @@ def test_calendrier_manquants_recherche(stack):
 
 def test_demandes_seerr(stack):
     client, s = stack
+    s.state["seerr"]["titles"]["movie/974576"]["posterPath"] = "/conclave.jpg"  # ici seulement : les essais du navigateur n'ont pas TMDB
+    activity._TITLES.clear()
     d = client.get("/api/activity/requests").json()
     assert [(r["title"], r["status"], r["by"]) for r in d["items"]] == [
         ("Conclave", "pending", "Camille"), ("Silo", "pending", "Léo"), ("Heat", "completed", "Camille")]
     assert d["items"][1]["seasons"] == [2] and d["items"][0]["year"] == 2024
+    assert d["items"][0]["poster"] == "https://image.tmdb.org/t/p/w342/conclave.jpg" and d["items"][1]["poster"] == ""  # affiche de Seerr
     client.post("/api/activity/requests/7", json={"action": "approve"})
     client.post("/api/activity/requests/8", json={"action": "decline"})
     client.post("/api/activity/requests/6", json={"action": "delete"})
@@ -325,3 +328,36 @@ def test_diagnostic_alertes_du_titre_seulement():
     m = {"title": "Murder Party", "tmdbId": 777}
     assert _health_for([other, mine, idx, info], m, has_file=True) == [mine]
     assert _health_for([other, idx], m, has_file=False) == [idx]
+
+
+def test_partage_rapproche_par_titre_original_et_par_radarr(monkeypatch):
+    """Téléchargement que seul le client connaît : retrouvé par le titre original du serveur (« Piège de cristal »
+    affiché, « Die Hard » original), sinon par le titre de Radarr ou Sonarr (retour du 26 décembre 2026)."""
+    monkeypatch.setattr(activity, "_by_id", lambda: {
+        "e1": {"id": "e1", "type": "Movie", "name": "Piège de cristal", "original": "Die Hard", "year": 1988, "tmdb": None},
+        "e2": {"id": "e2", "type": "Series", "name": "Le Bureau des légendes", "original": "", "year": 2015, "tvdb": None}})
+    idx = activity._index()
+    assert activity._by_name("Die.Hard.1988.MULTi.1080p.WEB.H264-CHiLL", idx) == "e1"
+    assert activity._by_name("Piege.De.Cristal.1988.1080p", idx) == "e1"
+    assert activity._by_name("Deadfall.2012.MULTi.1080p.WEB.H265-CHiLL", idx) is None
+    monkeypatch.setattr(activity, "_instances", lambda cfg, kind=None: [{"id": "radarr", "kind": "radarr"}, {"id": "sonarr", "kind": "sonarr"}])
+    monkeypatch.setattr(activity.db, "arr_media", lambda: [
+        {"service": "radarr", "arr_id": 7, "title": "Deadfall", "year": 2012, "tmdb": 77, "tvdb": None},
+        {"service": "sonarr", "arr_id": 3, "title": "Dexter: Resurrection", "year": 2025, "tmdb": None, "tvdb": 449},
+        {"service": "radarr-9", "arr_id": 1, "title": "Gone", "year": 2000, "tmdb": 1, "tvdb": None}])  # instance retirée
+    names = activity._arr_names({})
+    assert activity._by_name("Deadfall.2012.MULTi.1080p.WEB.H265-CHiLL", names) == {"instance": "radarr", "arr_id": 7, "tmdb": 77, "tvdb": None}
+    assert activity._by_name("Dexter.Resurrection.S02E07.FRENCH.1080p", names)["arr_id"] == 3
+    assert activity._by_name("Gone.2000.1080p", names) is None
+
+
+def test_demandes_rattachees_a_la_mediatheque(stack, monkeypatch):
+    """Demande d'un titre déjà là : l'affiche de la médiathèque, par le numéro, sinon par le nom et l'année
+    (retour du 26 décembre 2026 : affiche absente des Demandes, pourtant affichée dans la médiathèque)."""
+    client, _ = stack
+    monkeypatch.setattr(activity, "_by_id", lambda: {
+        "m1": {"id": "m1", "type": "Movie", "name": "Heat", "original": "", "year": 1995, "tmdb": 1009},
+        "s1": {"id": "s1", "type": "Series", "name": "Silo", "original": "", "year": 2023, "tvdb": None}})
+    d = {r["title"]: r for r in client.get("/api/activity/requests").json()["items"]}
+    assert (d["Heat"]["item"], d["Heat"]["poster"]) == ("m1", "")  # numéro TMDB différent : par le nom et l'année
+    assert d["Silo"]["item"] == "s1" and d["Conclave"]["item"] is None

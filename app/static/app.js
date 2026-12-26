@@ -390,6 +390,7 @@ const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", 
 const AC = { sub: "file", svc: /** @type {any} */ (null), cal: { view: "week", at: new Date(), day: "", hide: false }, timer: 0, q: /** @type {any} */ (null),
   kind: "all", qst: /** @type {Set<string>} */ (new Set()), rby: "", rst: "", req: /** @type {any[]} */ ([]),
   rview: (() => { try { return localStorage.getItem("postero.acrview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
+  mview: (() => { try { return localStorage.getItem("postero.acmview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
   rsort: (() => { try { const v = JSON.parse(localStorage.getItem("postero.acrsort") || "null"); if (v && v.k) return { k: String(v.k), desc: !!v.desc }; } catch (_) { /* rien */ } return { k: "date", desc: true }; })(), qview: (() => { try { return localStorage.getItem("postero.acview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
   qsort: /** @type {{k: string, desc: boolean}} */ ((() => { try { const v = JSON.parse(localStorage.getItem("postero.acsort") || "null"); return v && typeof v.k === "string" ? { k: v.k, desc: !!v.desc } : { k: "", desc: false }; } catch (_) { return { k: "", desc: false }; } })()),
   bar: /** @type {any} */ (null), calData: /** @type {any} */ (null), missData: /** @type {any} */ (null),
@@ -526,45 +527,48 @@ function pageWindow(page, pages, size) {
   return out.filter((x) => x !== null);
 }
 
-function renderPager(box, total, pages) {
+// Pages de la Médiathèque ; les Collections passent o : leur page, le nombre par page, le changement de page, la position
+// (haut, bas) et le libellé du total (retour du 26 décembre 2026 : « pagination comme la Médiathèque »).
+function renderPager(box, total, pages, o = /** @type {{page?: number, n?: number, go?: (p: number) => void, pos?: string, info?: (a: string, b: string, c: string, p: number, n: number) => string}} */ ({})) {
+  const cur = o.page ?? F.page, per = o.n ?? F.n, go = o.go ?? goPage, pos = o.pos ?? (box.id === "pager-top" ? "top" : box.id === "pager-bottom" ? "bottom" : "");
   if (!total) { box.replaceChildren(); return; }
-  const first = (F.page - 1) * F.n + 1, last = Math.min(total, F.page * F.n);
+  const first = (cur - 1) * per + 1, last = Math.min(total, cur * per);
   const small = window.matchMedia("(max-width: 600px)").matches;
   // Ordinateur, au-dessus de la grille : sur la ligne du tri, « 1–60 sur 6 409 » et trois numéros autour de la page.
-  const compact = box.id === "pager-top" && matchMedia("(min-width:1000px)").matches;
+  const compact = pos === "top" && matchMedia("(min-width:1000px)").matches;
   const size = compact ? 3 : 5;
   const btn = (label, page, attrs = {}) =>
-    el("button", { type: "button", disabled: page < 1 || page > pages || page === F.page, onclick: () => goPage(page), ...attrs }, label);
-  const nums = pageWindow(F.page, pages, size).map((x) => x === "…"
+    el("button", { type: "button", disabled: page < 1 || page > pages || page === cur, onclick: () => go(page), ...attrs }, label);
+  const nums = pageWindow(cur, pages, size).map((x) => x === "…"
     ? el("span", { class: "gap muted" }, "…")
-    : btn(String(x), x, { class: x === F.page ? "num on" : "num", "aria-current": x === F.page ? "page" : false, title: L`Page ${x}` }));
+    : btn(String(x), x, { class: x === cur ? "num on" : "num", "aria-current": x === cur ? "page" : false, title: L`Page ${x}` }));
   if (compact) {
     const arrow = (d) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true");
       s.innerHTML = `<path d="${d}"></path>`; return s; };
     box.replaceChildren(
       el("span", { class: "info muted" }, L`${fmt(first)}–${fmt(last)} sur ${fmt(total)}`),
       el("span", { class: "pages" },
-        btn(arrow("M15 6l-6 6 6 6"), F.page - 1, { class: "arr", "aria-label": L("Page précédente"), title: L("Page précédente") }),
+        btn(arrow("M15 6l-6 6 6 6"), cur - 1, { class: "arr", "aria-label": L("Page précédente"), title: L("Page précédente") }),
         ...nums,
-        btn(arrow("M9 6l6 6-6 6"), F.page + 1, { class: "arr", "aria-label": L("Page suivante"), title: L("Page suivante") })));
+        btn(arrow("M9 6l6 6-6 6"), cur + 1, { class: "arr", "aria-label": L("Page suivante"), title: L("Page suivante") })));
     return;
   }
   // « Aller à la page » : champ texte numérique (pas de flèches, clavier numérique sur iPhone), Entrée ou « OK ».
   const input = el("input", { type: "text", inputmode: "numeric", pattern: "[0-9]*", autocomplete: "off", enterkeyhint: "go",
-    placeholder: String(F.page), "aria-label": L`Numéro de page, de 1 à ${pages}` });
+    placeholder: String(cur), "aria-label": L`Numéro de page, de 1 à ${pages}` });
   input.addEventListener("input", () => { input.value = input.value.replace(/\D/g, "").slice(0, 5); input.classList.remove("bad"); });
   const jump = el("form", { class: "jump", title: L`Aller à une page (1 à ${pages})`,
     onsubmit: (e) => {
       e.preventDefault();
       const v = parseInt(input.value, 10);
       if (!v) { input.classList.add("bad"); input.focus(); return; }
-      goPage(Math.min(pages, Math.max(1, v)));
+      go(Math.min(pages, Math.max(1, v)));
     } },
   el("label", {}, el("span", { class: "muted" }, L("Page")), input, el("span", { class: "muted" }, `/ ${fmt(pages)}`)),
   el("button", { type: "submit" }, "OK"));
   // Téléphone et tablette (8 décembre 2026) : une seule navigation, sous les affiches, avec les boutons de page :
   // ‹, page en cours, ›. Toucher la page en cours ouvre le champ « Page _ / N OK » ; ✕, Échap ou toucher ailleurs le ferme.
-  if (box.id === "pager-bottom" && matchMedia("(max-width:999px)").matches) {
+  if (pos === "bottom" && matchMedia("(max-width:999px)").matches) {
     box.classList.remove("jumping");
     if (pages <= 1) { box.replaceChildren(); return; }
     const close = () => box.classList.remove("jumping");
@@ -572,22 +576,22 @@ function renderPager(box, total, pages) {
     input.addEventListener("blur", () => setTimeout(() => { if (!box.contains(document.activeElement)) close(); }, 150));
     box.replaceChildren(
       el("span", { class: "pages" },
-        btn("‹", F.page - 1, { "aria-label": L("Page précédente") }),
-        el("button", { type: "button", class: "cur", "aria-label": L`${F.page} / ${fmt(pages)} : aller à une page`,
-          onclick: () => { box.classList.add("jumping"); input.value = ""; input.classList.remove("bad"); input.focus(); } }, `${F.page} / ${fmt(pages)}`),
-        btn("›", F.page + 1, { "aria-label": L("Page suivante") })),
+        btn("‹", cur - 1, { "aria-label": L("Page précédente") }),
+        el("button", { type: "button", class: "cur", "aria-label": L`${cur} / ${fmt(pages)} : aller à une page`,
+          onclick: () => { box.classList.add("jumping"); input.value = ""; input.classList.remove("bad"); input.focus(); } }, `${cur} / ${fmt(pages)}`),
+        btn("›", cur + 1, { "aria-label": L("Page suivante") })),
       jump,
       el("button", { type: "button", class: "x", "aria-label": L("Annuler"), onclick: close }, "✕"));
     return;
   }
   box.replaceChildren(
     pages > 10 ? jump : "",
-    el("span", { class: "info muted" }, L`${first}–${last} sur ${total} titre(s) · page ${F.page} sur ${pages}`),
+    el("span", { class: "info muted" }, o.info ? o.info(fmt(first), fmt(last), fmt(total), cur, pages) : L`${first}–${last} sur ${total} titre(s) · page ${cur} sur ${pages}`),
     el("span", { class: "pages" },
       small ? "" : btn("«", 1, { title: L("Première page"), "aria-label": L("Première page") }),
-      btn(small ? "‹" : L("‹ Précédent"), F.page - 1, { "aria-label": small ? L("Page précédente") : null }),
+      btn(small ? "‹" : L("‹ Précédent"), cur - 1, { "aria-label": small ? L("Page précédente") : null }),
       ...nums,
-      btn(small ? "›" : "Suivant ›", F.page + 1, { "aria-label": small ? L("Page suivante") : null }),
+      btn(small ? "›" : "Suivant ›", cur + 1, { "aria-label": small ? L("Page suivante") : null }),
       small ? "" : btn("»", pages, { title: L`Dernière page (${pages})`, "aria-label": L("Dernière page") })));
 }
 
@@ -1133,10 +1137,12 @@ window.addEventListener("popstate", () => {
   else if (!media && !mtitle && $("#media").open) $("#media").close();
 });
 // Accueil : l'adresse sans filtre de liste (« / ») ; la liste des titres a toujours au moins son statut dans l'adresse.
+// Page connue : une section de la page, ou Manquants (la section de l'Activité, sans ses onglets).
+const hasPage = (/** @type {string} */ tab) => tab === "missing" || !!document.getElementById("tab-" + tab);
 function showRoute() {
   readUrl();
   const pg = new URLSearchParams(location.search).get("tab");
-  if (pg && pg !== "items" && $("#tab-" + pg)) { if (document.body.dataset.tab !== pg) setTab(pg); return; }
+  if (pg && pg !== "items" && hasPage(pg)) { if (document.body.dataset.tab !== pg) setTab(pg); return; }
   if (!listPart(location.search)) { if (document.body.dataset.tab !== "home") setTab("home"); return; }
   if (document.body.dataset.tab !== "items") setTab("items");
   guard(loadItems)();
@@ -3622,7 +3628,7 @@ $("#notify-test").addEventListener("click", guard(async () => {
   readUrl();
   // Accueil tout de suite (sans attendre les polices) : un clic dans le menu pendant le chargement n'est pas annulé.
   const list = !!listPart(location.search), page = list ? null : new URLSearchParams(location.search).get("tab");
-  if (!list && !(page && $("#tab-" + page))) setTab("home");  // une autre page : rouverte en fin de script (pageFromUrl)
+  if (!list && !(page && hasPage(page))) setTab("home");  // une autre page : rouverte en fin de script (pageFromUrl)
   api("/api/settings").then((s) => { setServer(s.server_kind); DEL_ON = s.delete_allowed || []; }).catch(() => {});
   try {
     S.fonts = await api("/api/fonts"); await loadPresets();
@@ -4649,7 +4655,7 @@ setInterval(checkReload, 60 * 60_000);
 {
   let tab = null;
   try { tab = sessionStorage.getItem(AFTER_UPDATE); sessionStorage.removeItem(AFTER_UPDATE); } catch (_) { /* rien */ }
-  if (tab && tab !== "items" && $("#tab-" + tab)) setTab(tab);
+  if (tab && tab !== "items" && hasPage(tab)) setTab(tab);
 }
 
 // Secours (Réglages › À propos) : efface les caches de Postero et son service worker, puis recharge. Les réglages
@@ -5222,7 +5228,7 @@ function mfFiles(d) {
       ...tech.map((t) => el("span", { class: "mf-ep-t" }, t || "")),
       el("span", { class: "mf-ep-s" }, f.size ? size(f.size) : ""), el("span", { class: "mf-ep-fit" }, fitCell(f)),
       el("span", { class: "mf-ep-m" }, ...meta, f.fit === "over" ? [" · ", fitCell(f)] : ""),
-      dl ? (f.season != null && f.episode != null ? find(L`Chercher une sortie pour l'épisode ${f.episode}`, L("Chercher"), { season: f.season, episode: f.episode }) : el("span", {})) : "");
+      dl ? (f.season != null && f.episode != null ? find(L`Chercher les sorties de l'épisode ${f.episode}`, L("Chercher"), { season: f.season, episode: f.episode }) : el("span", {})) : "");
   };
   if (!series) {
     $("#mf-unfold").hidden = true;
@@ -5236,7 +5242,7 @@ function mfFiles(d) {
     const x = m.seasons[0];
     $("#mf-unfold").hidden = true;
     if (x.season != null) $("#mf-files-h").textContent = L`Épisodes · ${mfSeason(x.season)}`;
-    if (dl && x.season != null) $("#mf-files-h").after(find(L`Chercher une sortie pour la ${mfSeason(x.season).toLowerCase()}`, "", { season: x.season }));
+    if (dl && x.season != null) $("#mf-files-h").after(find(L`Chercher les sorties de la ${mfSeason(x.season).toLowerCase()}`, "", { season: x.season }));
     const fit = x.over ? el("span", { class: "warn" }, nt(x.over, "{n} trop gros", "{n} trop gros")) : x.judged ? el("span", { class: "ok" }, L("Dans la cible")) : "";
     return $("#mf-files-body").replaceChildren(
       el("p", { class: "mf-s1 muted" }, [nt(x.files, "{n} ép.", "{n} ép."), size(x.size)].join(" · "), fit ? [" · ", fit] : ""),
@@ -5270,7 +5276,7 @@ function mfFiles(d) {
         ...scored, el("span", { class: "mf-ep-s" }, size(x.size)), el("span", { class: "mf-sfit" }, fit),
         el("span", { class: "mf-ep-m" }, [...cells, size(x.size).replace(" ", "\u00a0")].filter(Boolean).join(" · "), fit ? [" · ", fit.cloneNode(true)] : ""));
     return el("div", { class: "mf-season" + (open ? " open" : "") },
-      dl && x.season != null ? el("div", { class: "mf-shead" }, head, find(L`Chercher une sortie pour la ${mfSeason(x.season).toLowerCase()}`, mfSeason(x.season), { season: x.season })) : head,
+      dl && x.season != null ? el("div", { class: "mf-shead" }, head, find(L`Chercher les sorties de la ${mfSeason(x.season).toLowerCase()}`, mfSeason(x.season), { season: x.season })) : head,
       open ? el("ul", { class: "mf-eps" + (dl ? " dl" : ""), id }, ...m.files.filter((f) => f.season === x.season).map((f) => fileRow(f, x))) : "");
   }));
 }
@@ -5519,8 +5525,15 @@ $("#media").addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft") { e.preventDefault(); mfGo("prev"); }
   if (e.key === "ArrowRight") { e.preventDefault(); mfGo("next"); }
 });
+// Une seule fermeture : un clic sur le fond passe par deux gestionnaires, et deux retours en arrière quittaient la page
+// (retour du 26 décembre 2026 : fermer une fiche ouverte depuis les Demandes ramenait à la Médiathèque).
+let mfClosing = false;
 function closeMedia() {
-  if (history.state?.media || history.state?.mtitle) history.back(); else $("#media").close();
+  if (mfClosing || !$("#media").open) return;
+  if (!(history.state?.media || history.state?.mtitle)) { $("#media").close(); return; }
+  mfClosing = true;
+  addEventListener("popstate", () => { mfClosing = false; }, { once: true });
+  history.back();
 }
 // Éditeur de l'affiche : la fiche se ferme, l'éditeur prend sa place ; le fermer revient à la fiche.
 function mediaEdit(id) {
@@ -6997,6 +7010,7 @@ function acBar(filters, view = null, kind = null) {
   // Maquette B2 du 26 décembre 2026 : une ligne d'outils pareille partout, les segments à gauche, les actions puis Filtres à
   // droite ; l'affichage des Demandes (Tableau ou Tuiles) passe dans la feuille.
   if (view?.classList.contains("ac-rvsw")) { $("#ac-view").replaceChildren(); rest.push(view); }
+  if (view?.classList.contains("ac-kvsw")) { $("#ac-view").replaceChildren(); keep.push(view); }  // Manquants : à côté du type
   const n = rest.filter((x) => x.getAttribute?.("aria-pressed") === "true" && !x.classList.contains("fl-mode")).length;
   const fb = rest.length ? el("button", { type: "button", class: "ac-fb fl-btn", "aria-haspopup": "dialog",
     "aria-label": L("Filtres") + (n ? " · " + nt(n, "{n} filtre", "{n} filtres") : ""), onclick: () => flOpen(rest) },
@@ -7476,7 +7490,10 @@ function acDrawMissing() {
     acToggle(el("span", {}, L("Pas encore sortis"), c.upcoming ? el("span", { class: "ac-n" }, " " + fmtN(c.upcoming)) : ""), up, () => { if (!up) { m.when = "upcoming"; reload(); } }, "fl-mode"),
     el("label", { class: "ac-sort ac-msort" }, el("span", { class: "sr-only" }, L("Trier")), el("select", { onchange: (e) => { m.sort = e.target.value; acMSortSave(); reload(); } },
       ...(AC_MSORT.some(([k]) => k === m.sort) ? [] : [el("option", { value: m.sort, selected: true }, AC_MCOL[acMSortCol()[0]] ? L(AC_MCOL[acMSortCol()[0]]) : m.sort)]),
-      ...AC_MSORT.map(([k, t]) => el("option", { value: k, selected: m.sort === k }, L(t)))))]);
+      ...AC_MSORT.map(([k, t]) => el("option", { value: k, selected: m.sort === k }, L(t)))))],
+  el("div", { class: "seg ac-vsw ac-kvsw", role: "group", "aria-label": L("Affichage") }, ...AC_VIEWS.map(([k, t, dd]) =>
+    el("button", { type: "button", "aria-pressed": String(AC.mview === k), "aria-label": L(t), title: L(t), onclick: () => {
+      AC.mview = k; try { localStorage.setItem("postero.acmview", k); } catch (_) { /* rien */ } acDrawMissing(); } }, svgIcon(dd)))));
   if (!d.items.length) {
     $("#ac-body").replaceChildren(el("p", { class: "ac-empty muted" }, up ? L("Aucun titre suivi à venir.") : L("Rien ne manque.")));
     return;
@@ -7543,18 +7560,41 @@ function acDrawMissing() {
   };
   const pages = Math.max(1, Math.ceil(d.groups / d.per)), from = (d.page - 1) * d.per + 1;
   const go = (p) => { m.page = p; guard(loadMissing)(); };
+  const foot = () => el("div", { class: "ac-mf" }, el("span", { class: "muted" }, L`${fmtN(from)}–${fmtN(from + d.items.length - 1)} sur ${fmtN(d.groups)}`),
+    pages > 1 ? el("span", { class: "ac-pg" },
+      el("button", { type: "button", class: "icon-btn", disabled: d.page <= 1, "aria-label": L("Page précédente"), onclick: () => go(d.page - 1) }, svgIcon("M15 6l-6 6 6 6")),
+      el("span", { class: "muted" }, L`Page ${d.page} sur ${pages}`),
+      el("button", { type: "button", class: "icon-btn", disabled: d.page >= pages, "aria-label": L("Page suivante"), onclick: () => go(d.page + 1) }, svgIcon("M9 6l6 6-6 6"))) : "");
+  // Tuiles (choix du 26 décembre 2026, mélange de A et B) : l'affiche comme dans la Médiathèque, titre et année
+  // incrustés, nombre d'épisodes (ou date de sortie à venir) en pastille, case en haut à droite ; Chercher et Recherche
+  // manuelle sous l'affiche.
+  if (AC.mview === "cards") {
+    const sep = () => el("span", { class: "sr-only" }, ", ");
+    $("#ac-body").replaceChildren(el("ul", { class: "grid ac-mgrid", "aria-label": L("Manquants") }, ...d.items.map((g) => {
+      const key = acMKey(g), ref = g.instance && g.arr_id ? { instance: g.instance, arr_id: g.arr_id } : null;
+      const open = g.item ? () => guard(openMedia)(g.item) : ref ? () => guard(openTitle)(ref) : null;
+      const year = g.year || (g.date ? new Date(g.date).getFullYear() : "");
+      const chip = g.media === "series" ? nt(g.count, "{n} ép.", "{n} ép.") : up && g.date ? fmtD(g.date) : "";
+      const t = el(open ? "button" : "span", { class: "tile ac-mtt" + (g.item || g.poster ? "" : " noimg"), ...(open ? { type: "button", onclick: open } : {}) },
+        g.item || g.poster ? el("img", { loading: "lazy", alt: "", src: g.item ? `/api/emby-image/${g.item}?w=300` : g.poster,
+          onerror: (e) => { e.target.remove(); t.classList.add("noimg"); } }) : "",
+        el("span", { class: "fallback", "data-t": (g.title || "?").trim().charAt(0).toUpperCase(), "aria-hidden": "true" }),
+        el("span", { class: "over" }, el("span", { class: "t" }, g.title), sep(),
+          el("span", { class: "m" }, [g.media === "series" ? L("Série") : L("Film"), year].filter(Boolean).join(" · "))),
+        chip ? el("span", { class: "tl" }, sep(), el("span", { class: "tb" + (g.media === "series" ? " warn" : "") }, chip)) : "");
+      return el("li", { class: "ac-mtile" },
+        el("span", { class: "ac-mtp" }, t, box(key, acMWhat(g), L`Choisir ${g.title}`)),
+        el("span", { class: "ac-mtb" }, srch(acMWhat(g), g.title), g.arr_id ? pick(g, g.title, scopeOf(g)) : ""));
+    })), foot());
+    return;
+  }
   const allKeys = d.items.map((g) => [acMKey(g), acMWhat(g)]), allOn = allKeys.every(([k]) => m.sel.has(k));
   $("#ac-body").replaceChildren(el("div", { class: "ac-mtab" + (up ? " up" : ""), role: "table", "aria-label": L("Manquants") },
     el("div", { class: "ac-mh", role: "row" },
       el("span", { role: "columnheader" }, el("input", { type: "checkbox", class: "ac-ck", checked: allOn, "aria-label": L("Choisir toute la page"),
         onchange: (e) => { for (const [k, w] of allKeys) { if (e.target.checked) m.sel.set(k, w); else m.sel.delete(k); } acDrawMissing(); } })),
       ...[["", ""], ["", ""], ["title", L("Titre")], ["kind", L("Type")], ["count", L("Manquant")], ["date", L("Sortie")], ["", ""], ["by", L("Par")], ["", ""]].map(acMTh)),
-    ...rows,
-    el("div", { class: "ac-mf" }, el("span", { class: "muted" }, L`${fmtN(from)}–${fmtN(from + d.items.length - 1)} sur ${fmtN(d.groups)}`),
-      pages > 1 ? el("span", { class: "ac-pg" },
-        el("button", { type: "button", class: "icon-btn", disabled: d.page <= 1, "aria-label": L("Page précédente"), onclick: () => go(d.page - 1) }, svgIcon("M15 6l-6 6 6 6")),
-        el("span", { class: "muted" }, L`Page ${d.page} sur ${pages}`),
-        el("button", { type: "button", class: "icon-btn", disabled: d.page >= pages, "aria-label": L("Page suivante"), onclick: () => go(d.page + 1) }, svgIcon("M9 6l6 6-6 6"))) : "")));
+    ...rows, foot()));
 }
 
 // --- Demandes Seerr ---------------------------------------------------------------------------------------------
@@ -7830,7 +7870,7 @@ const kindYear = (it) => [KIND[it.type] ? KIND[it.type][0].toUpperCase() + KIND[
 const clKinds = (k) => k.length === 2 ? L("Films et séries") : k[0] === "Series" ? L("Séries") : k[0] === "Movie" ? L("Films") : "";
 // Liste comme la Médiathèque (retour du 23/12) : recherche (nom de la collection ou d'un de ses titres), Grille ou
 // Tableau, type, sans affiche, tri ; pas d'infos techniques. Filtres appliqués dans la page, sans nouvelle requête.
-Object.assign(CL, { q: "", kind: "all", bare: false, sort: "alpha", data: null,
+Object.assign(CL, { q: "", kind: "all", bare: false, sort: "alpha", data: null, page: 1, sig: "",
   view: localStorage.getItem("postero.cl-view") === "table" ? "table" : "grid" });
 const fold = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const CL_SORTS = [["alpha", "Titre (A → Z)"], ["count", "Plus de titres"], ["year", "Année (récentes)"], ["added", "Ajout récent"]];
@@ -7850,9 +7890,21 @@ function clDraw() {
   const rows = clRows(), all = CL.data.items.length, box = $("#cl-list");
   $("#cl-count").textContent = rows.length === all ? "" : L`${fmt(rows.length)} sur ${fmt(all)}`;
   const open = (c) => () => guard(clShow)(c.id);
-  if (!rows.length) { box.replaceChildren(el("p", { class: "muted" }, all ? L("Aucune collection ne correspond.") : L("Aucune collection."))); return; }
+  if (!rows.length) {
+    $("#cl-pg-top").replaceChildren(); $("#cl-pg-bot").replaceChildren();
+    box.replaceChildren(el("p", { class: "muted" }, all ? L("Aucune collection ne correspond.") : L("Aucune collection."))); return;
+  }
+  // Pages comme la Médiathèque (même nombre par page) ; un autre filtre ou tri revient à la première page.
+  const sig = [CL.q, CL.kind, CL.bare, CL.sort, CL.view].join("|");
+  if (sig !== CL.sig) { CL.sig = sig; CL.page = 1; }
+  const pages = Math.max(1, Math.ceil(rows.length / F.n));
+  CL.page = Math.min(CL.page, pages);
+  const go = (p) => { CL.page = p; clDraw(); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const info = (a, b, c, p, n) => L`${a}–${b} sur ${c} collection(s) · page ${p} sur ${n}`;
+  for (const [id, pos] of [["#cl-pg-top", "top"], ["#cl-pg-bot", "bottom"]]) renderPager($(id), rows.length, pages, { page: CL.page, n: F.n, go, pos, info });
+  const shown = rows.slice((CL.page - 1) * F.n, CL.page * F.n);
   if (CL.view === "grid") {
-    box.replaceChildren(el("div", { class: "cl-grid" }, ...rows.map((c) => el("div", { class: "cl-t" },
+    box.replaceChildren(el("div", { class: "grid cl-grid" }, ...shown.map((c) => el("div", { class: "cl-t" },
       el("button", { type: "button", class: "cl-open", onclick: open(c) },
         clPoster(`/api/emby-image/${c.id}?w=300`, c.title, c.count != null ? el("span", { class: "cl-n" }, fmt(c.count)) : ""), el("b", {}, c.title)),
       el("small", {}, clMeta(c))))));
@@ -7863,7 +7915,7 @@ function clDraw() {
     el("caption", { class: "sr-only" }, L("Collections")),
     el("thead", {}, el("tr", {}, th(L("Titre"), "c-title"), th(L("Type"), "c-type"), th(L("Titres"), "c-n"),
       th(L("Années"), "c-years"), th(L("Affiche"), "c-poster"))),
-    el("tbody", {}, ...rows.map((c) => el("tr", { "data-id": c.id },
+    el("tbody", {}, ...shown.map((c) => el("tr", { "data-id": c.id },
       el("td", { class: "c-title" }, el("button", { type: "button", class: "r-open", onclick: open(c) },
         el("img", { loading: "lazy", alt: "", src: `/api/emby-image/${c.id}?w=120`, onerror: (e) => { e.target.replaceWith(el("span", { class: "r-noimg", "aria-hidden": "true" })); } }),
         el("span", { class: "r-t" }, el("b", {}, c.title),
@@ -7896,8 +7948,9 @@ async function clList() {
   $("#cl-body").replaceChildren(top,
     el("div", { class: "cl-bar hscroll" },
       seg("cl-kind", L("Type"), CL.kind, [["all", L("Tout")], ["Movie", L("Films")], ["Series", L("Séries")], ["mixed", L("Films et séries")]], (v) => { CL.kind = v; }),
-      bare, sort, el("span", { id: "cl-count", class: "muted" })),
-    el("div", { id: "cl-list" }));
+      bare, sort, el("span", { id: "cl-count", class: "muted" }), el("nav", { class: "pager", id: "cl-pg-top", "aria-label": L("Pages (haut)") })),
+    el("div", { id: "cl-list" }),
+    el("nav", { class: "pager", id: "cl-pg-bot", "aria-label": L("Pages (bas)") }));
   clDraw();
 }
 async function clOne(id) {
@@ -7926,7 +7979,7 @@ async function clOne(id) {
           el("div", { class: "cl-acts" },
             d.editable ? el("button", { type: "button", class: "primary", onclick: () => guard(clAdd)(d) }, L("Ajouter un titre")) : "",
             el("button", { type: "button", onclick: () => openMedia(id) }, L("Changer l'affiche")))))),
-    el("div", { class: "cl-grid" },
+    el("div", { class: "grid cl-grid" },
       ...d.items.map((it) => el("div", { class: "cl-t" },
         el("button", { type: "button", class: "cl-open", onclick: () => openMedia(it.id) }, clPoster(`/api/emby-image/${it.id}?w=300`, it.title), el("b", {}, it.title)),
         el("small", {}, kindYear(it)),
@@ -8267,7 +8320,7 @@ async function openTitle(ref, push = true) {
       f.tmdb_url && { label: "TMDB", icon: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6", fn: () => { open(f.tmdb_url, "_blank", "noopener"); } }]));
     $("#mf-dl").hidden = false;
     $("#mf-dl").replaceChildren(
-      el("button", { type: "button", class: "primary", onclick: guard(() => acReleases(iid, aid, d)) }, svgIcon(IC.list), L("Chercher une sortie")),
+      el("button", { type: "button", class: "primary", onclick: guard(() => acReleases(iid, aid, d)) }, svgIcon(IC.list), L("Recherche manuelle")),
       el("button", { type: "button", onclick: guard(async () => {
         await api("/api/activity/search", { json: { instance: iid, arr_id: aid } });
         toast(series ? L("Recherche lancée pour les épisodes manquants") : L("Recherche lancée"), true);
@@ -8553,7 +8606,7 @@ async function loadMcp() {
 // quand tout ce qu'elle utilise est défini. Après une mise à jour, l'écran demandé (AFTER_UPDATE) passe avant.
 (function pageFromUrl() {
   const u = new URLSearchParams(location.search), tab = u.get("tab"), sub = u.get("sub") || "";
-  if (!tab || tab === "items" || !$("#tab-" + tab) || document.body.dataset.tab !== "items") return;  // sinon AFTER_UPDATE a déjà choisi
+  if (!tab || tab === "items" || !hasPage(tab) || document.body.dataset.tab !== "items") return;  // sinon AFTER_UPDATE a déjà choisi
   if (tab === "activity" && sub === "missing") { setTab("missing"); return; }  // ancienne adresse des Manquants
   if (tab === "activity" && $(`#ac-tabs button[data-v="${CSS.escape(sub)}"]`)) AC.sub = sub;
   setTab(tab);
