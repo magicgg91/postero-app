@@ -1178,7 +1178,7 @@ button.danger-fill:disabled { opacity:.5; }
 .del-mode { display:grid; grid-template-columns:1fr 1fr; margin:0 0 12px; }
 .del-mode[hidden] { display:none; }
 .del-mode label { position:relative; display:grid; place-items:center; min-height:30px; border-radius:8px; font-weight:600; font-size:13.5px; color:var(--muted); cursor:pointer; text-align:center; }
-.del-mode label:has(input:checked) { background:var(--card); color:var(--text); box-shadow:0 1px 2px #0003; }
+.del-mode label:has(input:checked) { background:var(--text); color:var(--bg); box-shadow:0 1px 2px #0003; }  /* comme les autres boutons à choix (retour du 26 décembre 2026) */
 .del-mode label:has(input:focus-visible) { outline:2px solid var(--accent); outline-offset:1px; }
 .del-mode input { position:absolute; opacity:0; pointer-events:none; }
 .del-srow { display:flex; align-items:center; border-top:1px solid var(--line); }
