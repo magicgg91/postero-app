@@ -386,7 +386,9 @@ const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", 
 // Accueil personnalisable (plus bas) : déclaré ici, setTab le lit dès le chargement.
 // Activité (reprise d'arr-mcp) : déclarée tôt, loadConn et setTab la lisent (voir la fin du fichier).
 const AC = { sub: "file", svc: /** @type {any} */ (null), cal: { view: "week", at: new Date(), day: "", hide: false }, timer: 0, q: /** @type {any} */ (null),
-  kind: "all", qst: /** @type {Set<string>} */ (new Set()), rby: "", rst: "", req: /** @type {any[]} */ ([]), qview: (() => { try { return localStorage.getItem("postero.acview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
+  kind: "all", qst: /** @type {Set<string>} */ (new Set()), rby: "", rst: "", req: /** @type {any[]} */ ([]),
+  rview: (() => { try { return localStorage.getItem("postero.acrview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
+  rsort: (() => { try { const v = JSON.parse(localStorage.getItem("postero.acrsort") || "null"); if (v && v.k) return { k: String(v.k), desc: !!v.desc }; } catch (_) { /* rien */ } return { k: "date", desc: true }; })(), qview: (() => { try { return localStorage.getItem("postero.acview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
   qsort: /** @type {{k: string, desc: boolean}} */ ((() => { try { const v = JSON.parse(localStorage.getItem("postero.acsort") || "null"); return v && typeof v.k === "string" ? { k: v.k, desc: !!v.desc } : { k: "", desc: false }; } catch (_) { return { k: "", desc: false }; } })()),
   bar: /** @type {any} */ (null), calData: /** @type {any} */ (null), missData: /** @type {any} */ (null),
   miss: { when: "aired", sort: "recent", page: 1, open: new Set(), sel: new Map() } };
@@ -6889,7 +6891,7 @@ async function acCount(q) {
 }
 // Affiche : celle de la médiathèque, sinon celle que garde Radarr ou Sonarr (titre pas encore là), sinon l'initiale.
 const acLetter = (it) => el("span", { class: "ac-po ac-po-none", "aria-hidden": "true" }, (it.title || "?").trim().charAt(0).toUpperCase());
-const acPoster = (it) => it.item || it.poster ? el("img", { class: "ac-po", src: it.item ? `/api/emby-image/${it.item}?w=80` : it.poster, alt: "", loading: "lazy",
+const acPoster = (it, w = 80) => it.item || it.poster ? el("img", { class: "ac-po", src: it.item ? `/api/emby-image/${it.item}?w=${w}` : it.poster, alt: "", loading: "lazy",
   onerror: (e) => e.currentTarget.replaceWith(acLetter(it)) }) : acLetter(it);
 const acEta = (s) => s == null ? "—" : s < 60 ? L("< 1 min") : s < 3600 ? L`${Math.round(s / 60)} min` : s < 86400 * 2
   ? L`${Math.floor(s / 3600)} h ${String(Math.round((s % 3600) / 60)).padStart(2, "0")}` : L`${Math.round(s / 86400)} jours`;
@@ -7528,23 +7530,76 @@ function acDrawRequests() {
       () => { AC.rst = AC.rst === k ? "" : k; acDrawRequests(); }, REQ_STATUS[k][1] === "err" ? "bad" : "") : "";
   });
   const on = AC.kind !== "all" || AC.rby || AC.rst;
+  const tiles = AC.rview === "cards";
+  const view = el("div", { class: "seg ac-vsw", role: "group", "aria-label": L("Affichage") }, ...AC_VIEWS.map(([k, t, d]) =>
+    el("button", { type: "button", "aria-pressed": String(AC.rview === k), "aria-label": L(t), title: L(t), onclick: () => {
+      AC.rview = k; try { localStorage.setItem("postero.acrview", k); } catch (_) { /* rien */ } acDrawRequests(); } }, svgIcon(d))));
   acBar([acKindSeg(kinds, acDrawRequests), byBtns.length ? el("span", { class: "ac-sep", "aria-hidden": "true" }) : "", ...byBtns,
     el("span", { class: "ac-sep", "aria-hidden": "true" }), ...stBtns,
-    on ? el("button", { type: "button", class: "fx-reset", onclick: () => { AC.kind = "all"; AC.rby = ""; AC.rst = ""; acDrawRequests(); } }, L("Tout effacer")) : ""]);
-  const items = ofKind.filter((r) => byOk(r) && stOk(r));
+    on ? el("button", { type: "button", class: "fx-reset", onclick: () => { AC.kind = "all"; AC.rby = ""; AC.rst = ""; acDrawRequests(); } }, L("Tout effacer")) : ""],
+  all.length ? view : null);
+  const items = acReqSorted(ofKind.filter((r) => byOk(r) && stOk(r)));
+  const name = (r) => r.item ? el("button", { type: "button", class: "link ac-name", onclick: () => guard(openMedia)(r.item) }, r.title) : el("b", { class: "ac-name" }, r.title);
+  const what = (r) => r.kind === "tv" ? (r.seasons.length ? nt(r.seasons.length, "{n} saison", "{n} saisons") : L("série")) : "";
+  const del = (r) => el("button", { type: "button", class: "icon-btn ac-rx", "aria-label": L`Supprimer la demande de ${r.title}`, title: L("Supprimer"),
+    onclick: () => act(r, "delete", "").click() }, svgIcon("M6 6l12 12M18 6L6 18"));
+  const okNo = (r) => r.status === "pending" ? el("span", { class: "ac-rq-ok" }, act(r, "approve", L("Accepter"), "small primary"), act(r, "decline", L("Refuser"))) : "";
+  const stOf = (r) => { const [t, tone] = REQ_STATUS[r.status] || [r.status, "muted"]; return [L(t).replace(/^./, (x) => x.toUpperCase()), tone]; };
+  const tag = (r) => el("span", { class: "ac-rk" }, acBadge(reqMedia(r)), r.is4k ? el("span", { class: "ac-r4k" }, "4K") : "", what(r) ? el("small", { class: "muted" }, what(r)) : "");
+  const th = ([k, t]) => {
+    if (!k) return el("span", { role: "columnheader" }, t);
+    const on = AC.rsort.k === k;
+    return el("span", { role: "columnheader", "aria-sort": on ? (AC.rsort.desc ? "descending" : "ascending") : "none" },
+      el("button", { type: "button", class: "rel-sh" + (on ? " on" : ""), onclick: () => {
+        AC.rsort = { k, desc: on ? !AC.rsort.desc : REQ_SORT[k] }; try { localStorage.setItem("postero.acrsort", JSON.stringify(AC.rsort)); } catch (_) { /* rien */ }
+        acDrawRequests(); } }, t, on ? el("span", { "aria-hidden": "true" }, AC.rsort.desc ? " ↓" : " ↑") : ""));
+  };
+  // Maquettes validées le 26 décembre 2026 : tableau en colonnes (date précise, état en texte), tri sur les titres de
+  // colonne ; tuiles avec l'état en pastille sur l'affiche. Téléphone : titre, état, puis demandeur et date.
   $("#ac-body").replaceChildren(!all.length ? el("p", { class: "ac-empty muted" }, L("Aucune demande."))
     : !items.length ? el("p", { class: "ac-empty muted" }, L("Aucune demande pour ce filtre."))
-      : el("ul", { class: "ac-rows" }, ...items.map((r) => {
-        const [st, tone] = REQ_STATUS[r.status] || [r.status, "muted"];
-        return el("li", { class: "ac-row" }, acPoster(r), el("span", { class: "ac-rt" },
-          r.item ? el("button", { type: "button", class: "link ac-name", onclick: () => guard(openMedia)(r.item) }, r.title) : el("b", { class: "ac-name" }, r.title),
-          el("small", { class: "muted" }, [r.year, r.kind === "tv" ? (r.seasons.length ? nt(r.seasons.length, "{n} saison", "{n} saisons") : L("série")) : L("film"), r.is4k ? "4K" : "",
-            r.by ? L`par ${r.by}` : "", acAgo(r.date)].filter(Boolean).join(" · "))),
-          el("span", { class: "ac-c-st " + tone }, L(st)),
-          el("span", { class: "ac-rb" }, r.status === "pending" ? el("span", { class: "ac-rq-ok" }, act(r, "approve", L("Accepter"), "small primary"), act(r, "decline", L("Refuser"))) : "",
-            el("button", { type: "button", class: "icon-btn", "aria-label": L`Supprimer la demande de ${r.title}`, title: L("Supprimer"), onclick: () => act(r, "delete", "").click() }, svgIcon("M6 6l12 12M18 6L6 18"))));
-      })));
+      : tiles ? el("ul", { class: "ac-rtiles", "aria-label": L("Demandes") }, ...items.map((r) => {
+        const [st, tone] = stOf(r);
+        return el("li", { class: "ac-rtile", "data-req": r.id },
+          el("span", { class: "ac-rtp" }, acPoster(r, 300), el("span", { class: "ac-rts " + tone }, st), del(r)),
+          name(r), el("small", { class: "muted ac-rtm" }, acBadge(reqMedia(r)), r.is4k ? el("span", { class: "ac-r4k" }, "4K") : "",
+            [r.year, what(r)].filter(Boolean).join(" · ")),
+          el("small", { class: "muted" }, [r.by, acReqDate(r.date)].filter(Boolean).join(" · ")), okNo(r));
+      }))
+        : el("div", { class: "ac-rq", role: "table", "aria-label": L("Demandes") },
+          el("div", { class: "ac-rqh", role: "row" }, ...[["", ""], ["title", L("Titre")], ["kind", L("Type")], ["year", L("Année")], ["by", L("Par")],
+            ["date", L("Demandée")], ["status", L("État")], ["", ""]].map(th)),
+          ...items.map((r) => {
+            const [st, tone] = stOf(r);
+            return el("div", { class: "ac-rqr", role: "row", "data-req": r.id },
+              el("span", { role: "cell", class: "ac-rq-po" }, acPoster(r)),
+              el("span", { role: "cell", class: "ac-rq-t" }, name(r),
+                el("small", { class: "ac-rq-m" }, el("span", { class: "ac-rq-st " + tone }, st), el("span", { class: "muted" }, [r.by, acReqDate(r.date)].filter(Boolean).map((x) => " · " + x).join("")))),
+              el("span", { role: "cell", class: "ac-rq-k" }, tag(r)),
+              el("span", { role: "cell", class: "ac-rq-y muted" }, r.year ? String(r.year) : ""),
+              el("span", { role: "cell", class: "ac-rq-by" }, r.by || ""),
+              el("span", { role: "cell", class: "ac-rq-d muted", title: acAgo(r.date) }, acReqDate(r.date)),
+              el("span", { role: "cell", class: "ac-rq-s ac-rq-st " + tone }, st),
+              el("span", { role: "cell", class: "ac-rq-a" }, okNo(r), del(r)));
+          })));
 }
+// Tri des demandes : sens de départ de chaque colonne (vrai : décroissant) ; par défaut, les plus récentes d'abord.
+const REQ_SORT = { title: false, kind: false, year: true, by: false, date: true, status: false };
+function acReqSorted(list) {
+  const { k, desc } = AC.rsort, st = Object.keys(REQ_STATUS);
+  const key = (r) => k === "title" ? fold(r.title) : k === "kind" ? reqMedia(r) : k === "year" ? r.year || 0 : k === "by" ? fold(r.by)
+    : k === "status" ? (st.indexOf(r.status) + 1 || 99) : r.date || "";
+  return [...list].sort((a, b) => {
+    const x = key(a), y = key(b);
+    const c = typeof x === "number" ? x - Number(y) : String(x).localeCompare(String(y), LOCALE);
+    return (desc ? -c : c) || String(b.date || "").localeCompare(String(a.date || ""));
+  });
+}
+const acReqDate = (iso) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return d.toLocaleDateString(LOCALE, { day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
+};
 
 // --- Ajouter un titre -------------------------------------------------------------------------------------------
 function acAdd() {

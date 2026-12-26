@@ -319,18 +319,28 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
       await page.click("#ac-dlg-close");
     }
     await page.click('#ac-tabs [data-v="requests"]');
-    await page.waitForSelector("#ac-body .ac-row");
+    await page.waitForSelector("#ac-body [data-req]");
     await audit(page, `${tag}, Activité, Demandes`);
+    // Tri sur les titres de colonne (ordinateur), puis la vue Tuiles
+    if (dev === "ordinateur") {
+      await page.click('#ac-body [role="columnheader"] button:has-text("Titre")');
+      await page.waitForSelector('#ac-body [aria-sort="ascending"]');
+      await page.click('#ac-view button[aria-label="Cartes"]');
+      await page.waitForSelector("#ac-body .ac-rtile");
+      await audit(page, `${tag}, Activité, Demandes en tuiles`);
+      await page.click('#ac-view button[aria-label="Tableau"]');
+      await page.waitForSelector("#ac-body .ac-rqr");
+    }
     // Filtres des demandes : demandé par, puis Tout effacer
-    const nReq = await page.locator("#ac-body .ac-row").count();
+    const nReq = await page.locator("#ac-body [data-req]").count();
     // (téléphone : dans la feuille « Filtres »)
     const fbar = dev !== "ordinateur" ? "#fl-body" : "#ac-filt";
     if (dev !== "ordinateur") { await page.click("#ac-filt .fl-btn"); await page.waitForSelector("#fl-dlg[open]"); }
     await page.locator(`${fbar} .ac-fb`, { hasText: "Léo" }).click();
-    if (await page.locator("#ac-body .ac-row").count() !== 1) throw new Error("filtre « demandé par » sans effet");
+    if (await page.locator("#ac-body [data-req]").count() !== 1) throw new Error("filtre « demandé par » sans effet");
     await audit(page, `${tag}, Activité, Demandes filtrées`);
     await page.locator(`${fbar} .fx-reset`).click();
-    if (await page.locator("#ac-body .ac-row").count() !== nReq) throw new Error("« Tout effacer » ne remet pas toutes les demandes");
+    if (await page.locator("#ac-body [data-req]").count() !== nReq) throw new Error("« Tout effacer » ne remet pas toutes les demandes");
     if (dev !== "ordinateur") await page.click("#fl-x");
     // Rechercher : Titres (par Seerr), fiche de découverte, Trackers (Prowlarr)
     await page.goto(BASE + "/");
