@@ -8082,10 +8082,12 @@ async function clOne(id) {
       ...d.missing.map((m) => {
         const b = el("button", { type: "button", class: "small primary cl-ask", "aria-label": L`Demander ${m.title}` }, L("Demander"));
         b.addEventListener("click", ask(m, b));
+        // Déjà demandé dans Seerr (ou déjà là pour lui) : le mot, pas de bouton (retour du 26 décembre 2026)
+        const done = m.state === "requested" ? L("Demandé") : m.state === "in" ? L("Disponible") : "";
         return el("div", { class: "cl-t miss" },
           el("button", { type: "button", class: "cl-open", onclick: () => guard(openTitle)({ kind: "movie", tmdb: m.tmdb }) },
             clPoster(m.poster, m.title, el("span", { class: "cl-st" }, m.released ? L("Manquant") : L("Pas encore sorti"))), el("b", {}, m.title)),
-          el("small", {}, kindYear({ type: "Movie", year: m.year })), d.seerr ? b : "");
+          el("small", {}, kindYear({ type: "Movie", year: m.year })), !d.seerr ? "" : done ? el("small", { class: "cl-asked" }, done) : b);
       })),
     !d.items.length && !d.missing.length ? el("p", { class: "muted" }, L("Aucun titre dans cette collection.")) : "");
 }
@@ -8419,7 +8421,8 @@ async function openTitle(ref, push = true) {
         await api("/api/activity/search", { json: { instance: iid, arr_id: aid } });
         toast(series ? L("Recherche lancée pour les épisodes manquants") : L("Recherche lancée"), true);
       }) }, svgIcon(IC.search), L("Recherche auto")),
-      el("button", { ...extra, onclick: guard(follow) }, svgIcon(IC.eye), L("Suivi oui / non")),
+      el("button", { ...extra, class: "mf-x mf-ic", onclick: guard(follow), "aria-pressed": String(!!f.monitored), "aria-label": L("Suivi"),
+        title: f.monitored ? L("Suivi : oui") : L("Suivi : non") }, svgIcon(f.monitored ? IC.eye : IC.eyeOff)),
       el("button", { ...extra, onclick: guard(check) }, svgIcon(IC.pulse), L("Vérifier")), more);
   } else {
     $("#mf-dl").hidden = false;

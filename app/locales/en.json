@@ -2313,7 +2313,10 @@
   "Action refusée par {0}": "Action refused by {0}",
   "Refusé : **{0}**": "Refused: **{0}**",
   "{n} recommandation": "{n} recommendation",
-  "{n} recommandations": "{n} recommendations"
+  "{n} recommandations": "{n} recommendations",
+  "Disponible": "Available",
+  "Suivi : oui": "Monitored: yes",
+  "Suivi : non": "Monitored: no"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

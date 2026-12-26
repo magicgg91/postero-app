@@ -110,9 +110,33 @@ def detail(cid: str) -> dict:
                             "released": bool(date) and date <= today,
                             "poster": f"https://image.tmdb.org/t/p/w342{p['poster_path']}" if p.get("poster_path") else None})
         missing.sort(key=lambda r: (r["year"] or 9999, r["title"].casefold()))
+    seerr = bool(cfg.get("seerr_url") and cfg.get("seerr_key"))
+    if seerr and missing:
+        _seerr_states(missing, cfg)
     sid, _ = servers.split(cid)
     return {"id": cid, "title": _display(box), "items": items, "missing": missing,
-            "editable": servers.kind_of(sid, cfg) != "plex", "seerr": bool(cfg.get("seerr_url") and cfg.get("seerr_key"))}
+            "editable": servers.kind_of(sid, cfg) != "plex", "seerr": seerr}
+
+
+def _seerr_states(missing: list[dict], cfg: dict) -> None:
+    """État de chaque film manquant dans Seerr (retour du 26 décembre 2026 : « Demander » sur un film déjà demandé
+    finissait en erreur 409) : requested (demande en attente ou en cours), in (là pour Seerr), sinon vide."""
+    s = deps.make_seerr(cfg)
+
+    def one(m: dict) -> str:
+        try:
+            mi = s.detail("movie", int(m["tmdb"])).get("mediaInfo") or {}
+        except Exception:  # noqa: BLE001 - Seerr muet : le bouton reste, Seerr dira lui-même s'il refuse
+            return ""
+        st = int(mi.get("status") or 0)
+        if st >= 4:
+            return "in"
+        if st in (2, 3) or any(int(r.get("status") or 0) in (1, 2) for r in mi.get("requests") or []):
+            return "requested"
+        return ""
+    with ThreadPoolExecutor(max_workers=min(6, len(missing))) as ex:
+        for m, st in zip(missing, ex.map(one, missing), strict=True):
+            m["state"] = st
 
 
 def candidates(cid: str, q: str = "") -> dict:
