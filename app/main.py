@@ -17,7 +17,7 @@ from PIL import UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 
-from . import auth, changelog, config, db, deps, i18n, mcp, stats
+from . import activity, auth, changelog, config, db, deps, i18n, mcp, stats
 from .catalog import AUTO
 from .deps import STATIC, BgJob, _has_data, client_ip, log, page_html
 from .errors import UserError
@@ -60,6 +60,7 @@ async def lifespan(_app: FastAPI):
     threading.Thread(target=stats.warm, daemon=True, name="stats-warm").start()
     BgJob.STOP.clear()
     AUTO.start()
+    threading.Thread(target=activity.journal_loop, args=(AUTO.stop,), daemon=True, name="arr-journal").start()
     yield
     AUTO.stop.set()
     BgJob.stop_all()
