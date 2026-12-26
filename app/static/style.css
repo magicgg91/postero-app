@@ -1178,7 +1178,7 @@ button.danger-fill:disabled { opacity:.5; }
 .del-mode { display:grid; grid-template-columns:1fr 1fr; margin:0 0 12px; }
 .del-mode[hidden] { display:none; }
 .del-mode label { position:relative; display:grid; place-items:center; min-height:30px; border-radius:8px; font-weight:600; font-size:13.5px; color:var(--muted); cursor:pointer; text-align:center; }
-.del-mode label:has(input:checked) { background:var(--card); color:var(--text); box-shadow:0 1px 2px #0003; }
+.del-mode label:has(input:checked) { background:var(--text); color:var(--bg); box-shadow:0 1px 2px #0003; }  /* comme les autres boutons à choix (retour du 26 décembre 2026) */
 .del-mode label:has(input:focus-visible) { outline:2px solid var(--accent); outline-offset:1px; }
 .del-mode input { position:absolute; opacity:0; pointer-events:none; }
 .del-srow { display:flex; align-items:center; border-top:1px solid var(--line); }
@@ -2097,6 +2097,7 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-fb { height:38px; padding:0 10px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--muted); font-weight:600; white-space:nowrap; }
 .ac-fb[aria-pressed="true"] { border-color:color-mix(in srgb, var(--accent) 60%, var(--line)); color:var(--accent-txt); background:color-mix(in srgb, var(--accent) 10%, var(--card)); }
 .ac-fb.bad { color:var(--err); }
+.ac-fb.bad[aria-pressed="true"] { color:color-mix(in srgb, var(--err) 78%, var(--text)); border-color:color-mix(in srgb, var(--err) 50%, var(--line)); background:color-mix(in srgb, var(--err) 7%, var(--card)); }
 .ac-sep { width:1px; align-self:stretch; margin:4px 2px; background:var(--line); flex:none; }
 .ac-vsw button { display:grid; place-items:center; padding:6px 9px; }
 .ac-vsw svg { width:17px; height:17px; }
@@ -2495,7 +2496,7 @@ button.ac-name:hover { text-decoration:underline; }
 .gn-dup { font-size:11.5px; padding:1px 7px; border-radius:999px; white-space:nowrap; background:color-mix(in srgb,var(--warn) 18%,transparent); color:color-mix(in srgb,var(--warn) 70%,var(--text)); }
 .gn-ul { margin:0 0 10px; padding-left:18px; line-height:1.6; }
 .gn-pick { display:grid; gap:6px; font-weight:600; }
-.gn-pick select { min-height:44px; }
+.gn-pick select, .gn-pick input { min-height:44px; font-weight:400; }
 @media (max-width:600px) {
   .gn-c > .gn-row:not(.gn-all) { flex-wrap:wrap; }
   .gn-c > .gn-row:not(.gn-all) .gn-sp { flex-basis:100%; height:0; }
@@ -3084,7 +3085,7 @@ main label.search input, main label.search #f-q { height:32px; min-height:0; }
 main .seg.kseg, main .seg.ac-vsw { padding:2px; height:auto; min-height:0; }
 main .seg.kseg > button.kb, main .seg.ac-vsw > button { height:28px; min-height:0; padding-top:0; padding-bottom:0; font-size:13.5px; }
 main .ac-act > button, main .ac-head .ac-act > .ic-m { height:34px; min-height:0; min-width:34px; white-space:nowrap; }
-main .ac-head .ac-act > .ic-m { width:34px; }
+@media (max-width:600px) { main .ac-head .ac-act > .ic-m { width:34px; } }  /* icône seule au téléphone ; libellé sur ordinateur (retour du 26 décembre 2026 : « Cher… » tronqué) */
 main #f-sort { height:34px; }
 
 /* Collections : la barre (types, filtres, tri, pages) reste en haut au défilement (retour du 26 décembre 2026). */
@@ -3142,4 +3143,48 @@ main .rq-q select { height:34px; min-height:0; border-radius:10px; font-size:13.
   #rc-body .cl-top { margin-bottom:16px; }
   .jg-bar { margin-bottom:16px; }
   .rq-q { margin-top:0; }
+}
+/* Fiche : Suivi attend l'état lu dans Radarr / Sonarr */
+#mf-follow.mf-wait { opacity:.55; }
+@media (min-width:601px) { #mf-follow { display:inline-flex; align-items:center; gap:6px; } #mf-follow > svg { display:block; width:16px; height:16px; } }
+/* Fiche au téléphone : tuiles serrées sur 3 colonnes, chemin sur une ligne, puces retirées (maquette B validée le 26 décembre 2026) */
+@media (max-width:600px) {
+  #mf-chips { display:none; }
+  .mf-pathbar { margin:12px 16px 0; padding:8px 12px; gap:4px 8px; }
+  .mf-path { gap:4px 10px; }
+  .mf-path code { font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; overflow-wrap:normal; direction:rtl; text-align:left; display:block; min-width:0; flex:1; }
+  .mf-path .mf-copy, .mf-pathbar .mf-copy { min-height:0; height:28px; padding:0 10px; font-size:13px; }
+  .mf-path dd > button { height:28px; width:28px; min-height:0; }
+  .mf-tiles { grid-template-columns:repeat(3, minmax(0,1fr)); gap:6px; margin:8px 16px 0; }
+  .mf-tile { padding:7px 9px; border-radius:10px; }
+  .mf-tile small { font-size:11px; }
+  .mf-tile b { font-size:14.5px; line-height:1.25; }
+  .mf-tile span { font-size:11px; line-height:1.3; }
+  #mf-score .qs-main .qs-big { margin:0 0 6px; } #mf-score .qs-main .qs-big b { font-size:28px; }
+}
+/* Mise en page alignée sur la Médiathèque, sur ordinateur (maquette validée le 26 décembre 2026) : informations à côté du
+   titre, recherche de même largeur partout, affichage en icônes seules (grille d'abord), boutons sans nombres. */
+#ac-q, .ac-right { display:none; }
+@media (min-width:1000px) {
+  .home-head > div:first-child { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; min-width:0; }
+  .home-head > div:first-child > p { margin:0; font-size:16.5px; font-weight:500; color:var(--muted); }
+  .home-head.ac-head { align-items:center; flex-wrap:wrap; gap:8px; }  /* écran étroit : actions, recherche et affichage passent dessous, à droite */
+  .ac-head > div:first-child { flex:1 0 auto; flex-wrap:nowrap; }
+  .ac-head .ac-tl { flex:none; }
+  .ac-head #ac-sub { white-space:nowrap; }
+  .ac-head #ac-sub b { font-weight:600; color:var(--text); }
+  .ac-head .ac-sum { display:inline; }
+  .ac-head .ac-sum > span + span::before { content:"·"; margin:0 5px; }
+  .ac-head .ac-right { display:flex; align-items:center; gap:8px; flex:none; margin-left:auto; }
+  .ac-head .ac-right #ac-q:not([hidden]) { display:flex; }
+  .ac-head .ac-act { flex:none; }
+  #ac-q:not([hidden]) { display:flex; }
+  .ac-head .ac-view { display:flex; flex:none; }
+  .ac-tabrow .ac-kslot { display:flex; }
+  .ac-tabrow .ac-kslot:empty { display:none; }
+  main :is(.tools .search, .cl-top > .search, .jg-q, .ac-head .ac-q) { flex:0 0 300px; width:300px; min-width:0; }
+  main .ac-vsw > button:last-child { order:-1; }
+  main :is(.ac-n, .cl-bar button .n) { display:none; }
+  #f-view .lbl, #cl-view .lbl { display:none; }
+  #f-view button, #cl-view button { width:38px; padding:0; display:inline-grid; place-items:center; }
 }

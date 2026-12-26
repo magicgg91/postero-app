@@ -103,7 +103,11 @@ class Arr:
             out.append({"id": int(m["id"]), "title": m.get("title") or "", "year": m.get("year") or None,
                         "tmdb": m.get("tmdbId") or None, "tvdb": m.get("tvdbId") or None,
                         "tags": [int(t) for t in m.get("tags") or []], "size": int(size or 0),
-                        "path": m.get("path") or "", "slug": slug, "health": _health(self.kind, m)})
+                        "path": m.get("path") or "", "slug": slug, "health": _health(self.kind, m),
+                        # Titre original et autres titres (anglais quand Radarr est réglé en français) : rapprochement
+                        # des téléchargements en partage par leur nom (retour du 26 décembre 2026)
+                        "names": list(dict.fromkeys(n for n in [m.get("originalTitle"), *(a.get("title") for a in m.get("alternateTitles") or [])]
+                                                    if n and n != m.get("title")))[:30]})
         return out
 
     def cutoff_unmet(self) -> int | None:

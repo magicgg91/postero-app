@@ -73,6 +73,7 @@ def _has(cfg: dict, svc: str) -> bool:
 
 def _norm(name: str) -> str:
     """Nom comparable : sans casse, accents, ponctuation ni espaces (« Spider-Man: No Way Home » → « spidermannowayhome »)."""
+    name = name.replace("%", " percent ").replace("&", " and ")  # « 100% Wolf » : « 100.Percent.Wolf »
     return re.sub(r"[^0-9a-z]", "", unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().casefold())
 
 
@@ -105,18 +106,23 @@ def _arr_names(cfg: dict) -> dict:
     fiche (par le numéro TMDB ou TVDB) ou sa fiche minimale et son affiche."""
     kinds = {i["id"]: i["kind"] for i in _instances(cfg)}
     out: dict = {}
-    for m in db.arr_media():
-        kind, t = kinds.get(m["service"]), _norm(m.get("title") or "")
-        if not t or not kind:
-            continue
-        ref = {"instance": m["service"], "arr_id": int(m["arr_id"]), "tmdb": m.get("tmdb") or None,
-               "tvdb": m.get("tvdb") or None if kind == "sonarr" else None}
-        if kind == "radarr" and m.get("year"):
-            out.setdefault(("movie", t, int(m["year"])), ref)
-        elif kind == "sonarr":
-            out.setdefault(("series", t), ref)
-            if m.get("year"):
-                out.setdefault(("series", t + str(m["year"])), ref)
+    rows = db.arr_media()
+    # Titre principal de chaque service d'abord, puis titres originaux et autres titres (« Emergency Declaration »
+    # quand Radarr affiche « Défense d'atterrir ») : un autre titre ne prend jamais la place d'un titre principal
+    for alt in (False, True):
+        for m in rows:
+            kind = kinds.get(m["service"])
+            if not kind:
+                continue
+            ref = {"instance": m["service"], "arr_id": int(m["arr_id"]), "tmdb": m.get("tmdb") or None,
+                   "tvdb": m.get("tvdb") or None if kind == "sonarr" else None}
+            for t in {_norm(n) for n in (m.get("names") or [] if alt else [m.get("title") or ""])} - {""}:
+                if kind == "radarr" and m.get("year"):
+                    out.setdefault(("movie", t, int(m["year"])), ref)
+                elif kind == "sonarr":
+                    out.setdefault(("series", t), ref)
+                    if m.get("year"):
+                        out.setdefault(("series", t + str(m["year"])), ref)
     return out
 
 
@@ -489,11 +495,11 @@ def _missing_rows(i: dict, cfg: dict, fresh: bool = False) -> tuple[list, int]:
 
 
 def missing(kind: str = "all", when: str = "aired", sort: str = "recent", page: int = 1, per: int = 50,
-            fresh: bool = False, cfg: dict | None = None) -> dict:
+            fresh: bool = False, cfg: dict | None = None, q: str = "") -> dict:
     """Suivis sans fichier, toutes instances réunies : un film par ligne, les épisodes d'une série réunis sur la
     ligne de la série (episodes). kind : all, movie, series ; when : aired (déjà sortis) ou upcoming (pas encore
     sortis, surtout des films que Radarr compte aussi) ; sort : recent, old (date), title, kind, count, by et
-    leur forme _desc (ordre inverse) ; per 0 : tout.
+    leur forme _desc (ordre inverse) ; per 0 : tout ; q : texte cherché dans le titre (26 décembre 2026).
     counts : films, épisodes, séries et à venir, pour les filtres."""
     cfg = _cfg(cfg)
     degraded: list = []
@@ -529,7 +535,8 @@ def missing(kind: str = "all", when: str = "aired", sort: str = "recent", page: 
             g["date"], g["first"] = max(g["date"], r["date"]), min(g["first"], r["date"])
             g["episodes"].append({"id": r["episode_ids"][0], "season": r.get("season"), "episode": r.get("episode"),
                                   "name": r.get("name") or "", "date": r["date"]})
-    items = [g for g in groups.values() if kind == "all" or g["media"] == kind]
+    nq = _norm(q or "")
+    items = [g for g in groups.values() if (kind == "all" or g["media"] == kind) and (not nq or nq in _norm(g["title"] or ""))]
     for g in items:
         g["episodes"].sort(key=lambda e: (e["season"] or 0, e["episode"] or 0), reverse=True)
         g["seasons"] = sorted({e["season"] for e in g["episodes"] if e["season"] is not None})

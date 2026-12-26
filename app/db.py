@@ -53,7 +53,7 @@ def init() -> None:
             CREATE TABLE IF NOT EXISTS poster_sig(key TEXT PRIMARY KEY, sig TEXT);
             CREATE TABLE IF NOT EXISTS arr_media(
               service TEXT, arr_id INTEGER, tmdb INTEGER, tvdb INTEGER, title TEXT, year INTEGER, tags TEXT,
-              size INTEGER, path TEXT, slug TEXT, PRIMARY KEY(service, arr_id));
+              size INTEGER, path TEXT, slug TEXT, names TEXT, PRIMARY KEY(service, arr_id));
             CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY, kind TEXT, name TEXT, url TEXT, key TEXT, pos REAL);
             CREATE TABLE IF NOT EXISTS server_items(item_id TEXT, server TEXT, rid TEXT, PRIMARY KEY(item_id, server));
             CREATE TABLE IF NOT EXISTS streaming_cache(key TEXT PRIMARY KEY, ts REAL, offers TEXT);
@@ -81,6 +81,8 @@ def init() -> None:
         for table in ("history", "scans"):  # journal global : qui a agi
             if "actor" not in {r[1] for r in c.execute(f"PRAGMA table_info({table})")}:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN actor TEXT")
+        if "names" not in {r[1] for r in c.execute("PRAGMA table_info(arr_media)")}:  # autres titres (26 décembre 2026)
+            c.execute("ALTER TABLE arr_media ADD COLUMN names TEXT")
     with conn() as c:
         # Journal WAL : les lectures (l'interface) n'attendent pas les écritures (scan, lots). Réglage gardé
         # dans le fichier de la base ; posé hors transaction.
@@ -488,9 +490,10 @@ def delete_preset(name: str) -> None:
 def arr_replace(service: str, rows: list[dict]) -> None:
     with conn() as c:
         c.execute("DELETE FROM arr_media WHERE service=?", (service,))
-        c.executemany("INSERT INTO arr_media VALUES(?,?,?,?,?,?,?,?,?,?)",
+        c.executemany("INSERT INTO arr_media(service, arr_id, tmdb, tvdb, title, year, tags, size, path, slug, names) "
+                      "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                       [(service, r["id"], r["tmdb"], r["tvdb"], r["title"], r["year"], json.dumps(r["tags"]),
-                        r["size"], r["path"], r["slug"]) for r in rows])
+                        r["size"], r["path"], r["slug"], json.dumps(r.get("names") or [], ensure_ascii=False)) for r in rows])
 
 
 def arr_clear(service: str) -> None:
@@ -503,6 +506,7 @@ def arr_media() -> list[dict]:
         rows = [dict(r) for r in c.execute("SELECT * FROM arr_media")]
     for r in rows:
         r["tags"] = json.loads(r["tags"] or "[]")
+        r["names"] = json.loads(r.get("names") or "[]")
     return rows
 
 

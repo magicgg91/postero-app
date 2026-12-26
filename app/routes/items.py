@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from collections import Counter
 
-from .. import analysis, config, conns, db, delete, deps, journal, fanart, notify, paths, servers, similar, stats, streaming, tags, tpdb
+from .. import analysis, config, conns, db, delete, deps, genre_names, journal, fanart, notify, paths, servers, similar, stats, streaming, tags, tpdb
 from ..badges import state as badges_state  # « badges » est aussi un paramètre de la liste
 from ..repose import state as repose_state  # « repose » aussi
 from ..catalog import (
@@ -85,7 +85,9 @@ def _order_sizes(sort: str, by_id: dict, fidx: dict | None, idx: dict | None) ->
 
 
 def _file_params(*values) -> dict:
-    return dict(zip(FILE_KEYS, values, strict=True))
+    d = dict(zip(FILE_KEYS, values, strict=True))
+    d["genre"] = [genre_names.canon(g) for g in d["genre"]]  # « Comedy » d'un ancien lien : « Comédie »
+    return d
 
 
 def _tag_index(by_id: dict, f: Filters) -> dict | None:

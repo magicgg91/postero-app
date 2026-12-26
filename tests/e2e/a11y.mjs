@@ -288,12 +288,9 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
       await audit(page, `${tag}, Activité, actions`);
       await page.keyboard.press("Escape");
       await page.waitForSelector(".pop-menu", { state: "detached" });
-      await page.click("#ac-act .ac-ovb");  // « ⋯ » : Nettoyer, Tout mettre en pause
-      await page.waitForSelector(".pop-menu [role=menuitem]");  // menu sous le bouton : la barre du bas reste (26 décembre 2026)
-      if (!await page.locator("#tabbar").isVisible()) throw new Error("barre du bas cachée par le menu ⋯");
-      await audit(page, `${tag}, Activité, menu ⋯`);
-      await page.keyboard.press("Escape");
-      await page.waitForSelector(".pop-menu", { state: "detached" });
+      // Nettoyer et Pause seulement (« Ajouter un titre » retiré, 26 décembre 2026) : deux boutons, pas de « ⋯ »
+      if (await page.locator("#ac-act .ac-ovb").count()) problems.push(`${tag} : « ⋯ » dans la File pour deux actions`);
+      if (await page.locator('#ac-act button[aria-label="Ajouter un titre"], #ac-act button[aria-label="Add a title"]').count()) problems.push(`${tag} : « Ajouter un titre » encore dans la File`);
     } else {
       await page.locator("#ac-view button").nth(1).click();  // vue Cartes, ordinateur seulement
       await page.waitForSelector("#ac-body .ac-q.cards");
@@ -308,7 +305,14 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.waitForSelector("#ac-body .ac-agenda, #ac-body .ac-empty");
     await audit(page, `${tag}, Activité, Agenda`);
     await menu("[data-tab=missing]");  // Médiathèque › Manquants (26 décembre 2026)
-    await page.waitForSelector("#ac-body .ac-mtab, #ac-body .ac-empty");
+    await page.waitForSelector("#ac-body .ac-mtab, #ac-body .ac-mgrid, #ac-body .ac-empty");
+    // Sans choix gardé : la grille (26 décembre 2026) ; la suite part du tableau
+    const mgrid = await page.locator("#ac-body .ac-mgrid").count();
+    if (await page.locator("#ac-body .ac-mtab").count()) problems.push(`${tag} : Manquants pas en grille par défaut`);
+    if (mgrid) {
+      await page.locator("#tab-activity .ac-kvsw button").nth(0).click();
+      await page.waitForSelector("#ac-body .ac-mtab");
+    }
     if (await page.locator("#ac-tabs").isVisible()) problems.push(`${tag} : onglets de l'Activité visibles dans Manquants`);
     if (dev === "ordinateur" && !(await page.locator("#ac-filt .seg, #ac-kind .seg").first().isVisible())) problems.push(`${tag} : Tout / Films / Séries absent des Manquants`);
     await audit(page, `${tag}, Médiathèque, Manquants`);
@@ -455,7 +459,7 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await audit(page, `${tag}, Genres, fusion`);
     await page.click("#ac-dlg-close");
     await page.locator("#gn-body .gn-list button").first().click();
-    await page.waitForSelector("#ac-dlg[open] .gn-pick select");
+    await page.waitForSelector("#ac-dlg[open] .gn-pick input");
     await page.waitForTimeout(400);  // fin de l'ouverture de la fenêtre (fond assombri)
     await audit(page, `${tag}, Genres, fusionner dans`);
     await page.click("#ac-dlg-close");

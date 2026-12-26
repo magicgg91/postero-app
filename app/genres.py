@@ -6,35 +6,20 @@ La fusion lit la fiche complète de chaque titre, remplace le genre, ajoute « G
 actualisation des métadonnées ne le remet pas) et l'enregistre par l'API du serveur. Les genres et les verrous de
 chaque titre sont gardés au Journal avant l'écriture (sauvegarde) : « Annuler » les remet tels quels. Plex : non."""
 import threading
-import unicodedata
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 from . import config, db, deps, journal
 from .catalog import _by_id, _display
 from .errors import UserError
+from .genre_names import EN_FR, FR, _norm, canon
 from .i18n import tr
 
-# Genres de TMDB (source des métadonnées d'Emby et de Jellyfin) : nom anglais → nom français
-EN_FR = {
-    "Adventure": "Aventure", "Comedy": "Comédie", "Documentary": "Documentaire", "Drama": "Drame", "Family": "Familial",
-    "Fantasy": "Fantastique", "History": "Histoire", "Horror": "Horreur", "Music": "Musique", "Mystery": "Mystère",
-    "Science Fiction": "Science-Fiction", "War": "Guerre", "TV Movie": "Téléfilm", "Action & Adventure": "Action & Aventure",
-    "Kids": "Enfants", "News": "Actualités", "Reality": "Réalité", "Sci-Fi & Fantasy": "Science-Fiction & Fantastique",
-    "Soap": "Feuilleton", "War & Politics": "Guerre & Politique", "Biography": "Biographie", "Sport": "Sport",
-    "Musical": "Comédie musicale", "Suspense": "Suspense", "Children": "Enfants", "Mini-Series": "Mini-série",
-}
-FR = set(EN_FR.values())
 WORKERS = 6
 # Avancement de la fusion en cours (retour du 23/12 : « aucune idée de l'avancement ») : lu par /api/genres/progress
 # pendant que la fusion tourne ; titres traités sur le total.
 PROGRESS: dict = {"running": False, "src": "", "dst": "", "done": 0, "total": 0}
 _PLOCK = threading.Lock()
-
-
-def _norm(g: str) -> str:
-    s = unicodedata.normalize("NFKD", g).encode("ascii", "ignore").decode().casefold()
-    return "".join(ch for ch in s if ch.isalnum())
 
 
 def _titles(by_id: dict) -> list[dict]:
@@ -72,7 +57,7 @@ def listing() -> dict:
     pairs = [(s, d) for s, d in pairs if f"{s}\t{d}" not in ign]
     dup = {s for s, _ in pairs}
     return {"titles": len(titles),
-            "genres": [{"name": g, "count": counts[g], "dup": g in dup} for g in sorted(counts, key=str.casefold)],
+            "genres": [{"name": g, "count": counts[g], "dup": g in dup, "canon": canon(g)} for g in sorted(counts, key=str.casefold)],
             "pairs": [{"src": s, "src_n": counts[s], "dst": d, "dst_n": counts[d]} for s, d in pairs]}
 
 

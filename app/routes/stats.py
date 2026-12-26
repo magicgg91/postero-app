@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from .. import analysis, config, score, stats
+from .. import analysis, config, genre_names, score, stats
 
 router = APIRouter()
 
@@ -16,6 +16,8 @@ def stats_overview(kind: Literal["all", "Movie", "Series"] = "all", by: Literal[
     """filters : filtres croisés de la page, en JSON ({"res": ["4K"], "platform": ["Netflix"]})."""
     try:
         flt = json.loads(filters) if filters else {}
+        if isinstance(flt, dict) and isinstance(flt.get("genre"), list):
+            flt["genre"] = [genre_names.canon(g) if isinstance(g, str) else g for g in flt["genre"]]
     except ValueError:
         flt = {}
     return stats.overview(kind, by, flt if isinstance(flt, dict) else {})

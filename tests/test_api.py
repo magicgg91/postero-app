@@ -2899,7 +2899,7 @@ def test_filtres_titre_et_gestion(env):
     db.stream_put("movie:438631:FR", ["Netflix", "Canal+"])
     fc = client.get("/api/items?status=all").json()["file_counts"]
     assert fc["year"] == {"2020": 2} and fc["note"] == {"8": 1, "7": 1}
-    assert fc["genre"] == {"Aventure": 1, "Drame": 1, "Science Fiction": 1}
+    assert fc["genre"] == {"Aventure": 1, "Drame": 1, "Science-Fiction": 1}  # rapprochés sous le nom français (26 décembre 2026)
     assert fc["gb"] == {"20-50": 1, "?": 1} and fc["plat"] == {"netflix": 1, "canal": 1}  # Severance : ni taille, ni offre lue
     assert fc["res"] == {"4K": 1, "?": 1} and "?" not in fc["plat"] and "?" not in fc["year"]  # « Inconnu » des Statistiques
     ids = lambda q: sorted(i["id"] for i in client.get("/api/items?status=all&" + q).json()["items"])  # noqa: E731
@@ -3547,6 +3547,22 @@ def test_collections_page(env, monkeypatch):
         assert d["seerr"] and [x["state"] for x in d["missing"]] == ["requested", ""]
     finally:  # les tests suivants partent sans Seerr
         config.forget(["seerr_url", "seerr_key"])
+
+
+def test_genres_rapproches_sans_fusion(env):
+    """Retour du 26 décembre 2026 : « Comedy » et « Comédie » ne font qu'un genre dans la Médiathèque et les
+    Statistiques (nom français, traduit par l'interface), sans rien écrire dans le serveur ; un ancien filtre
+    « Comedy » trouve les deux."""
+    client, tmp, imp, calls = env
+    calls["items"]["L1"][0]["Genres"] = ["Comedy"]
+    calls["items"]["L1"].append({"Id": "11", "Type": "Movie", "Name": "Arrival", "Path": "/m/Arrival.mkv", "Genres": ["Comédie", "sci-fi"]})
+    client.post("/api/scan")
+    bars = {b["label"]: b["count"] for b in client.get("/api/stats?kind=all&by=count&filters=%7B%7D").json()["genres"]["bars"]}
+    assert bars.get("Comédie") == 2 and "Comedy" not in bars and bars.get("Science-Fiction") == 1
+    for v in ("Comedy", "Comédie"):
+        assert {it["id"] for it in client.get(f"/api/items?genre={v}").json()["items"]} >= {"10", "11"}
+    assert not calls.get("saved")
+    assert {x["name"]: x["canon"] for x in client.get("/api/genres").json()["genres"]}["Comedy"] == "Comédie"
 
 
 def test_genres_fusion(env):

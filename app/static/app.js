@@ -388,12 +388,14 @@ const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", 
 // Accueil personnalisable (plus bas) : déclaré ici, setTab le lit dès le chargement.
 // Activité (reprise d'arr-mcp) : déclarée tôt, loadConn et setTab la lisent (voir la fin du fichier).
 const AC = { sub: "file", svc: /** @type {any} */ (null), cal: { view: "week", at: new Date(), day: "", hide: false }, timer: 0, q: /** @type {any} */ (null),
-  kind: "all", qst: /** @type {Set<string>} */ (new Set()), rby: /** @type {Set<string>} */ (new Set()), rst: /** @type {Set<string>} */ (new Set()), fxOpen: "", req: /** @type {any[]} */ ([]),
+  kind: "all", qst: /** @type {Set<string>} */ (new Set(["active", "paused", "blocked"])), rby: /** @type {Set<string>} */ (new Set()), rst: /** @type {Set<string>} */ (new Set()), fxOpen: "", req: /** @type {any[]} */ ([]),
   rview: (() => { try { return localStorage.getItem("postero.acrview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
-  mview: (() => { try { return localStorage.getItem("postero.acmview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
+  // choix gardé ; sans choix : la grille (acMView, 26 décembre 2026)
+  mview: /** @type {string} */ ((() => { try { return localStorage.getItem("postero.acmview") || ""; } catch (_) { return ""; } })()),
   rsort: (() => { try { const v = JSON.parse(localStorage.getItem("postero.acrsort") || "null"); if (v && v.k) return { k: String(v.k), desc: !!v.desc }; } catch (_) { /* rien */ } return { k: "date", desc: true }; })(), qview: (() => { try { return localStorage.getItem("postero.acview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
   qsort: /** @type {{k: string, desc: boolean}} */ ((() => { try { const v = JSON.parse(localStorage.getItem("postero.acsort") || "null"); return v && typeof v.k === "string" ? { k: v.k, desc: !!v.desc } : { k: "", desc: false }; } catch (_) { return { k: "", desc: false }; } })()),
   bar: /** @type {any} */ (null), calData: /** @type {any} */ (null), missData: /** @type {any} */ (null),
+  find: { file: "", requests: "", missing: "" },  // champ de recherche en tête, sur ordinateur (26 décembre 2026)
   miss: { when: "aired", sort: (() => { try { const v = localStorage.getItem("postero.acmsort") || ""; return /^(recent|old|(title|kind|count|by)(_desc)?)$/.test(v) ? v : "recent"; } catch (_) { return "recent"; } })(), page: 1, open: new Set(), sel: new Map() } };
 const HOME = { h: /** @type {any} */ (null), edit: false, draft: /** @type {any} */ (null), reset: false,
   filters: /** @type {Record<string, {n: number, size: number}>} */ ({}), stats: /** @type {any} */ (null), addOpen: false, q: "" };
@@ -712,6 +714,15 @@ function audioLang(code) {
   try { n = langNames.of(code) || code; } catch { /* code inconnu : tel quel */ }
   return n.charAt(0).toLocaleUpperCase(LOCALE) + n.slice(1);
 }
+// Genres rapprochés par le serveur sous leur nom français (genre_names.canon) : affichés dans la langue de l'interface
+// (retour du 26 décembre 2026).
+const GENRE_L = /** @type {Record<string, string>} */ ({ "Aventure": L("Aventure"), "Comédie": L("Comédie"), "Documentaire": L("Documentaire"),
+  "Drame": L("Drame"), "Familial": L("Familial"), "Fantastique": L("Fantastique"), "Histoire": L("Histoire"), "Horreur": L("Horreur"),
+  "Musique": L("Musique"), "Mystère": L("Mystère"), "Science-Fiction": L("Science-Fiction"), "Guerre": L("Guerre"), "Téléfilm": L("Téléfilm"),
+  "Action & Aventure": L("Action & Aventure"), "Enfants": L("Enfants"), "Actualités": L("Actualités"), "Réalité": L("Réalité"),
+  "Science-Fiction & Fantastique": L("Science-Fiction & Fantastique"), "Feuilleton": L("Feuilleton"), "Guerre & Politique": L("Guerre & Politique"),
+  "Biographie": L("Biographie"), "Sport": L("Sport"), "Comédie musicale": L("Comédie musicale"), "Suspense": L("Suspense"), "Mini-série": L("Mini-série") });
+const genreName = (g) => GENRE_L[g] || g;
 function fileValue(k, v) {
   if (v === "?") return L("Inconnu");
   if (k === "sub" && v === "nofr") return L("Sans français");
@@ -720,7 +731,7 @@ function fileValue(k, v) {
   if (k === "gb") return GB_NAMES[v] || v;
   if (k === "note") return NOTE_NAMES[v] || v;
   if (k === "year") return v === "none" ? L("Sans année") : v === "old" ? L("Avant 1970") : L`Années ${v}`;
-  if (k === "genre" && v === "none") return L("Sans genre");
+  if (k === "genre") return v === "none" ? L("Sans genre") : genreName(v);
   if (k === "plat") return v === "none" ? L("Aucune") : PLAT_NAMES[v] || v;
   if (k === "fit") return FIT_NAMES[v] || v;
   if (k === "score") return SCORE_NAMES[v] || v;
@@ -5524,12 +5535,14 @@ async function openMedia(id, push = true, nav = false) {
   else if (history.state?.media && history.state.media !== id) history.replaceState({ ...history.state, media: id }, "", location.href);
   // Suivi et fichiers par saison et par épisode, d'après Radarr / Sonarr (retour du 26 décembre 2026)
   const pa = d.arr?.all?.[0];
-  if (pa && (d.type === "Series" || d.can_delete)) {
+  if (pa) {
     api(`/api/activity/parts?instance=${encodeURIComponent(pa[0])}&arr_id=${pa[1]}`).then((p) => {
       if (MF.id !== id) return;
       MF.parts = { ...p, instance: pa[0], arr_id: pa[1] };
       if (d.type === "Series") mfFiles(d);
-    }).catch(() => {});
+      const fb = $("#mf-follow"), t = acTarget(d);
+      if (fb && t) fb.replaceWith(mfFollowBtn(d, t[0], t[1]));
+    }).catch(() => { if (MF.id === id) $("#mf-follow")?.classList.remove("mf-wait"); });
   }
   if (d.type === "Series") {
     api(`/api/items/${id}/seasons`).then((ss) => {
@@ -6731,7 +6744,7 @@ function stTags(o) {
 function stGenres(o) {
   const bars = o.genres?.bars || [];
   if (!ST.f.genre && bars.every((b) => b.label === "none")) return "";
-  return stBars("genre", "Genres", bars, (t) => el("span", { class: "tb-lab" }, t.label));
+  return stBars("genre", "Genres", bars, (t) => el("span", { class: "tb-lab" }, genreName(t.label)));
 }
 // Une valeur se retrouve dans la Médiathèque ? Toutes, « Inconnu » compris, sauf « Autres » des plateformes.
 const stMappable = () => Object.entries(ST.f).every(([k, vals]) => vals.every((x) => !(k === "platform" && x !== "none" && !ST.data.plat_keys[x])));
@@ -7171,8 +7184,38 @@ const acBadge = (media) => el("span", { class: "ac-badge " + (media === "series"
 // dans la feuille « Filtres » ; le chiffre du bouton compte les filtres posés (hors Sortis / Pas encore sortis).
 // kind : Tout / Films / Séries sur la ligne du titre (File, maquette B du 26 décembre 2026 : une rangée de gagnée ;
 // sur téléphone, Filtres monte aussi sur cette ligne).
+// Ordinateur (maquette validée le 26 décembre 2026, mise en page alignée sur la Médiathèque) : les informations à côté
+// du titre ; en tête à droite, les actions, la recherche puis l'affichage ; Tout / Films / Séries sur la ligne des
+// filtres. Téléphone et tablette : inchangés.
+const acDesk = matchMedia("(min-width:1000px)");
+function acDeskPlace() {
+  const head = $(".ac-head"), kind = $("#ac-kind"), view = $("#ac-view"), q = $("#ac-q"), act = $("#ac-act"), right = $("#ac-right");
+  if (acDesk.matches) {
+    $(".ac-tabrow").insertBefore(kind, $("#ac-filt"));
+    // un seul bloc à droite : il passe dessous en entier sur un écran étroit ; rien n'est déplacé s'il est en place
+    // (déplacer le champ lui ôterait le curseur pendant la saisie)
+    if (right.children[0] !== act || right.children[1] !== q || right.children[2] !== view) right.append(act, q, view);
+  } else {
+    $(".ac-tl").append(kind);
+    $(".ac-tabrow").insertBefore(view, $("#ac-filt"));
+    if (act.nextElementSibling !== right) head.insertBefore(act, right);
+    if (q.parentElement !== right) right.append(q);
+  }
+  const sub = AC.sub === "file" || AC.sub === "requests" || AC.sub === "missing" ? AC.sub : "";
+  q.hidden = !sub;
+  const inp = /** @type {HTMLInputElement} */ ($("#ac-q-in"));
+  if (sub && inp.value !== AC.find[sub]) inp.value = AC.find[sub];
+}
+/** Affichage de Manquants : le choix gardé, sinon la grille. */
+const acMView = () => AC.mview === "table" ? "table" : "cards";
+/** Vrai si un des noms contient le texte cherché (ordinateur), sans casse ni accents. @param {...string} names */
+function acFound(...names) {
+  const sub = AC.sub === "requests" ? "requests" : "file", q = acDesk.matches ? fold(AC.find[sub].trim()) : "";
+  return !q || names.some((n) => n && fold(n).includes(q));
+}
 function acBar(filters, view = null, kind = null) {
   AC.bar = [filters, view, kind];
+  acDeskPlace();
   $("#ac-body").inert = false;
   $("#ac-view").replaceChildren(...(view ? [view] : []));
   $("#ac-kind").replaceChildren(...(kind ? [kind] : []));
@@ -7204,6 +7247,18 @@ function acToolTight(side) {
   return r.width > 0 && (squeezed || r.left < k.right + 6 || r.top > k.bottom - 4 || slot.right > document.documentElement.clientWidth);
 }
 phone.addEventListener("change", () => { if (AC.bar) acBar(...AC.bar); acActFit(); acNavPlace(); hdSync(); });
+acDesk.addEventListener("change", () => { if (!AC.bar) return; if (AC.sub === "missing") guard(loadMissing)(); else if (AC.sub === "file") acDrawQueue(); else if (AC.sub === "requests") acDrawRequests(); else acBar(...AC.bar); });
+{
+  let t = 0;
+  $("#ac-q-in").addEventListener("input", (e) => {
+    const sub = AC.sub, v = /** @type {HTMLInputElement} */ (e.target).value;
+    if (sub !== "file" && sub !== "requests" && sub !== "missing") return;
+    AC.find[sub] = v;
+    if (sub === "file") acDrawQueue();
+    else if (sub === "requests") acDrawRequests();
+    else { clearTimeout(t); t = setTimeout(() => { AC.miss.page = 1; AC.miss.sel.clear(); guard(loadMissing)(); }, 250); }
+  });
+}
 // Téléphone (retour du 26 décembre 2026 : « titre et commentaire dans la barre du haut comme pour l'Activité ; pareil
 // pour la Médiathèque et toutes les pages sauf l'Accueil ») : le titre de la page et son résumé passent dans le bandeau,
 // à la place du logo ; l'en-tête de la page est caché. L'Activité et les Manquants le font déjà (acHead).
@@ -7320,7 +7375,8 @@ const acToggle = (label, on, onclick, cls = "") => el("button", { type: "button"
 // --- File -------------------------------------------------------------------------------------------------------
 // Maquette retenue le 23 décembre 2026 : tableau dense avec le type de chaque titre ; sur ordinateur, un
 // interrupteur passe aux cartes ; sur téléphone, liste. Filtres d'état : chacun s'allume ou s'éteint d'un clic et ils
-// se combinent (demande du 26 décembre 2026 : « En pause » et « Actifs » ensemble) ; aucun allumé : tout.
+// se combinent (demande du 26 décembre 2026 : « En pause » et « Actifs » ensemble) ; aucun allumé : tout. Par défaut,
+// Actifs, En pause et Bloqués ; le partage et les terminés masqués (retour du 26 décembre 2026).
 const AC_QST = { active: ["Actifs", ["downloading", "queued", "importing"]], paused: ["En pause", ["paused"]],
   blocked: ["Bloqués", ["blocked", "failed"]], seed: ["Partage", ["seeding", "done"]] };
 async function loadQueue() {
@@ -7345,10 +7401,10 @@ async function loadQueue() {
   acHead(q.items.length ? [nt(q.items.length, "{n} élément", "{n} éléments"), rate ? "↓ " + acRate(rate) : "", left ? L("reste") + " " + acEta(left) : ""].filter(Boolean).join(" · ")
     : L("Aucun téléchargement"));
   const paused = q.items.length && q.items.every((i) => !["downloading", "queued", "seeding"].includes(i.state));
+  // Sans « Ajouter un titre » (Rechercher et la fiche le font) ; « Pause » / « Reprendre » (26 décembre 2026)
   $("#ac-act").replaceChildren(
-    s.arr.length ? icAct(L("Ajouter un titre"), IC.add, () => acAdd()) : "",
     icAct(L("Nettoyer"), IC.clean, guard(acClean)),
-    s.clients.length ? icAct(paused ? L("Tout reprendre") : L("Tout mettre en pause"), paused ? IC.play : IC.pause, guard(async () => {
+    s.clients.length ? icAct(paused ? L("Reprendre") : L("Pause"), paused ? IC.play : IC.pause, guard(async () => {
       await api("/api/activity/queue/pause", { json: { resume: paused } });
       toast(paused ? L("Téléchargements repris") : L("Téléchargements en pause"), true);
       await loadQueue();
@@ -7399,7 +7455,7 @@ function acDrawQueue() {
     return n || on ? acToggle(el("span", {}, L(/** @type {string} */ (t)), " ", el("span", { class: "ac-n" }, fmtN(n))), on,
       () => { if (on) AC.qst.delete(k); else AC.qst.add(k); acDrawQueue(); }, k === "blocked" ? "bad" : "") : "";
   }), q.items.length > 1 ? acSortSel(cards) : ""], q.items.length ? view : null, acKindSeg(kinds, acDrawQueue));
-  const items = acSorted(ofKind.filter((i) => !AC.qst.size || [...AC.qst].some((k) => AC_QST[k][1].includes(i.state))));
+  const items = acSorted(ofKind.filter((i) => (!AC.qst.size || [...AC.qst].some((k) => AC_QST[k][1].includes(i.state))) && acFound(i.title, i.name)));
   // un clic trie, un second inverse, un troisième revient à l'ordre de la file
   const th = (t) => {
     const col = AC_QSORT.find((c) => L(c[1]) === t);
@@ -7710,7 +7766,8 @@ function acMSortSave() { try { localStorage.setItem("postero.acmsort", AC.miss.s
 const acMKey = (g) => `${g.instance}:${g.media}:${g.arr_id}`;
 async function loadMissing() {
   const m = AC.miss;
-  const d = await api(`/api/activity/missing?kind=${AC.kind}&when=${m.when}&sort=${m.sort}&page=${m.page}&per=50`);
+  const q = acDesk.matches ? AC.find.missing.trim() : "";
+  const d = await api(`/api/activity/missing?kind=${AC.kind}&when=${m.when}&sort=${m.sort}&page=${m.page}&per=50${q ? "&q=" + encodeURIComponent(q) : ""}`);
   if (AC.sub !== "missing") return;
   AC.missData = d;
   acDrawMissing();
@@ -7754,7 +7811,7 @@ function acDrawMissing() {
       ...(AC_MSORT.some(([k]) => k === m.sort) ? [] : [el("option", { value: m.sort, selected: true }, AC_MCOL[acMSortCol()[0]] ? L(AC_MCOL[acMSortCol()[0]]) : m.sort)]),
       ...AC_MSORT.map(([k, t]) => el("option", { value: k, selected: m.sort === k }, L(t)))))],
   el("div", { class: "seg ac-vsw ac-kvsw", role: "group", "aria-label": L("Affichage") }, ...AC_VIEWS.map(([k, t, dd]) =>
-    el("button", { type: "button", "aria-pressed": String(AC.mview === k), "aria-label": L(t), title: L(t), onclick: () => {
+    el("button", { type: "button", "aria-pressed": String(acMView() === k), "aria-label": L(t), title: L(t), onclick: () => {
       AC.mview = k; try { localStorage.setItem("postero.acmview", k); } catch (_) { /* rien */ } acDrawMissing(); } }, svgIcon(dd)))));
   if (!d.items.length) {
     $("#ac-body").replaceChildren(el("p", { class: "ac-empty muted" }, up ? L("Aucun titre suivi à venir.") : L("Rien ne manque.")));
@@ -7829,7 +7886,7 @@ function acDrawMissing() {
   // Tuiles (choix du 26 décembre 2026, mélange de A et B) : l'affiche comme dans la Médiathèque, titre et année
   // incrustés, nombre d'épisodes (ou date de sortie à venir) en pastille, case en haut à droite ; Chercher et Recherche
   // manuelle sous l'affiche.
-  if (AC.mview === "cards") {
+  if (acMView() === "cards") {
     const sep = () => el("span", { class: "sr-only" }, ", ");
     $("#ac-body").replaceChildren(top(), el("ul", { class: "grid ac-mgrid", "aria-label": L("Manquants") }, ...d.items.map((g) => {
       const key = acMKey(g), ref = g.instance && g.arr_id ? { instance: g.instance, arr_id: g.arr_id } : null;
@@ -7901,7 +7958,7 @@ function acDrawRequests() {
   acBar([acKindSeg(kinds, acDrawRequests), byFx, stFx,
     on ? el("button", { type: "button", class: "fx-reset", onclick: () => { AC.kind = "all"; AC.rby.clear(); AC.rst.clear(); acDrawRequests(); } }, L("Tout effacer")) : ""],
   all.length ? view : null);
-  const items = acReqSorted(ofKind.filter((r) => byOk(r) && stOk(r)));
+  const items = acReqSorted(ofKind.filter((r) => byOk(r) && stOk(r) && acFound(r.title)));
   const name = (r) => acName(r, r.tmdb ? { kind: reqMedia(r) === "series" ? "series" : "movie", tmdb: r.tmdb } : null);
   const what = (r) => r.kind === "tv" ? (r.seasons.length ? nt(r.seasons.length, "{n} saison", "{n} saisons") : L("série")) : "";
   const del = (r) => el("button", { type: "button", class: "icon-btn ac-rx", "aria-label": L`Supprimer la demande de ${r.title}`, title: L("Supprimer"),
@@ -7963,42 +8020,6 @@ const acReqDate = (iso) => {
   const d = new Date(iso);
   return d.toLocaleDateString(LOCALE, { day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
 };
-
-// --- Ajouter un titre -------------------------------------------------------------------------------------------
-function acAdd() {
-  const s = acSvcs();
-  const inst = el("select", { id: "ac-add-inst", "aria-label": L("Service") }, ...s.arr.map((a) => el("option", { value: a.id }, `${a.name} · ${a.kind === "radarr" ? L("films") : L("séries")}`)));
-  const q = el("input", { type: "search", id: "ac-add-q", placeholder: L("Titre à chercher"), "aria-label": L("Titre à chercher"), autocomplete: "off" });
-  const out = el("div", { class: "ac-add-res", "aria-live": "polite" });
-  const run = guard(async () => {
-    const term = /** @type {HTMLInputElement} */ (q).value.trim();
-    if (term.length < 2) return;
-    out.replaceChildren(el("p", { class: "muted" }, L("Recherche…")));
-    const iid = /** @type {HTMLSelectElement} */ (inst).value, r = await api(`/api/activity/lookup?instance=${encodeURIComponent(iid)}&term=${encodeURIComponent(term)}`);
-    out.replaceChildren(...(r.items.length ? r.items.map((m) => el("div", { class: "ac-row" },
-      m.poster && /^https:\/\//.test(m.poster) ? el("span", { class: "ac-po ac-po-none", "aria-hidden": "true" }, m.title.charAt(0)) : acPoster(m),
-      el("span", { class: "ac-rt" }, el("b", {}, m.title, m.year ? ` (${m.year})` : ""), el("small", { class: "muted ac-ov" }, m.overview)),
-      m.arr_id ? el("span", { class: "muted" }, L("déjà là")) : el("button", { type: "button", class: "small", onclick: () => acAddPick(iid, m, r.options) }, L("Ajouter"))))
-      : [el("p", { class: "muted" }, L("Aucun résultat."))]));
-  });
-  q.addEventListener("keydown", (e) => { if (/** @type {KeyboardEvent} */ (e).key === "Enter") { e.preventDefault(); run(); } });
-  acOpen(L("Ajouter un titre"), "", [el("div", { class: "ac-add-q" }, inst, q, el("button", { type: "button", class: "primary small", onclick: run }, L("Chercher"))), out], []);
-  /** @type {HTMLElement} */ (q).focus({ preventScroll: true });
-}
-function acAddPick(iid, m, opts) {
-  const root = el("select", { id: "ac-root" }, ...opts.roots.map((r) => el("option", { value: r.path }, `${r.path} · ${L`${size(r.free)} libres`}`)));
-  const prof = el("select", { id: "ac-prof" }, ...opts.profiles.map((p) => el("option", { value: String(p.id) }, p.name)));
-  const mon = el("input", { type: "checkbox", id: "ac-mon", checked: true }), srch = el("input", { type: "checkbox", id: "ac-srch", checked: true });
-  acOpen(L`Ajouter ${m.title}`, m.year ? String(m.year) : "", el("div", { class: "ac-form" },
-    el("label", { for: "ac-root" }, L("Dossier")), root, el("label", { for: "ac-prof" }, L("Profil de qualité")), prof,
-    el("label", { class: "check" }, mon, " ", L("Suivre (télécharger les sorties)")), el("label", { class: "check" }, srch, " ", L("Chercher tout de suite"))),
-  [el("button", { type: "button", onclick: acClose }, L("Annuler")), el("button", { type: "button", class: "primary", onclick: guard(async () => {
-    const r = await api("/api/activity/add", { json: { instance: iid, ref: m.tmdb && !m.tvdb ? m.tmdb : m.tvdb || m.tmdb, root: /** @type {HTMLSelectElement} */ (root).value,
-      profile: Number(/** @type {HTMLSelectElement} */ (prof).value), monitored: /** @type {HTMLInputElement} */ (mon).checked, search: /** @type {HTMLInputElement} */ (srch).checked } });
-    acClose(); toast(L`${r.title} ajouté`, true);
-    if (["activity", "missing"].includes(document.body.dataset.tab || "")) guard(loadActivity)();
-  }) }, L("Ajouter"))]);
-}
 
 // --- Rechercher (maquette 2 validée le 23 décembre 2026) ------------------------------------------------------------
 // Titres : TMDB (par Seerr sans clé TMDB) ; « Demander » passe par Seerr, puis Radarr ou Sonarr selon leurs profils.
@@ -8334,13 +8355,17 @@ async function loadGenres() {
 }
 // « Fusionner dans… » : le genre cible au choix, puis la même confirmation.
 function gnPick(g, all) {
-  const sel = el("select", { "aria-label": L("Genre cible") }, ...all.filter((x) => x.name !== g.name).map((x) => el("option", { value: x.name }, `${x.name} (${fmt(x.count)})`)));
+  // Genre cible : un genre de la liste ou un autre nom saisi (retour du 26 décembre 2026)
+  const list = el("datalist", { id: "gn-dst-list" }, ...all.filter((x) => x.name !== g.name).map((x) => el("option", { value: x.name }, nt(x.count, "{n} titre", "{n} titres"))));
+  const sel = el("input", { type: "text", list: "gn-dst-list", maxlength: "60", autocomplete: "off", value: g.canon && g.canon !== g.name ? g.canon : "" });
   const go = el("button", { type: "button", class: "primary" }, L("Suivant"));
-  go.addEventListener("click", () => {
-    const dst = all.find((x) => x.name === sel.value);
-    if (dst) gnConfirm([{ src: g.name, src_n: g.count, dst: dst.name, dst_n: dst.count }]);
-  });
-  acOpen(L`Fusionner « ${g.name} » dans…`, nt(g.count, "{n} titre", "{n} titres"), [el("label", { class: "gn-pick" }, L("Genre cible"), sel)],
+  const next = () => {
+    const name = sel.value.trim(), dst = all.find((x) => x.name === name);
+    if (name && name !== g.name) gnConfirm([{ src: g.name, src_n: g.count, dst: name, dst_n: dst ? dst.count : 0 }]);
+  };
+  go.addEventListener("click", next);
+  sel.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); next(); } });
+  acOpen(L`Fusionner « ${g.name} » dans…`, nt(g.count, "{n} titre", "{n} titres"), [el("label", { class: "gn-pick" }, L("Genre cible"), sel), list],
     [el("button", { type: "button", onclick: acClose }, L("Annuler")), go]);
   sel.focus();
 }
@@ -8653,11 +8678,21 @@ function acFiche(d) {
     }), { cls: "", short: L("Chercher") }),
     icAct(L("Recherche manuelle"), IC.list, guard(() => acReleases(iid, aid, d)), { cls: "", short: L("Manuelle") }),
     icAct(L("Vérifier"), IC.pulse, guard(() => acDiagnose(iid, aid, d.display)), { cls: "", short: L("Vérifier") }),  // « Diagnostic » renommé (retour du 24 décembre 2026)
-    icAct(L("Suivi oui / non"), IC.eye, guard(async () => {
-      const r = await api(`/api/activity/diagnose?instance=${encodeURIComponent(iid)}&arr_id=${aid}`);
-      await api("/api/activity/monitor", { json: { instance: iid, arr_id: aid, on: !r.monitored } });
-      toast(r.monitored ? L`${d.display} n'est plus suivi` : L`${d.display} est suivi`, true);
-    }), { cls: "", short: L("Suivi") }));
+    mfFollowBtn(d, iid, aid));
+}
+// Suivi : œil ouvert « Suivi », œil barré « Non suivi », d'après Radarr / Sonarr (retour du 26 décembre 2026) ;
+// tant que l'état n'est pas connu, le bouton attend.
+function mfFollowBtn(d, iid, aid) {
+  const on = MF.parts && MF.d?.id === d.id ? MF.parts.monitored : null;
+  const b = icAct(on === false ? L("Non suivi") : L("Suivi"), on === false ? IC.eyeOff : IC.eye, guard(async () => {
+    const was = on ?? (await api(`/api/activity/diagnose?instance=${encodeURIComponent(iid)}&arr_id=${aid}`)).monitored;
+    await api("/api/activity/monitor", { json: { instance: iid, arr_id: aid, on: !was } });
+    toast(was ? L`${d.display} n'est plus suivi` : L`${d.display} est suivi`, true);
+    if (MF.parts && MF.id === d.id) { MF.parts.monitored = !was; b.replaceWith(mfFollowBtn(d, iid, aid)); }
+  }), { cls: "", short: on === false ? L("Non suivi") : L("Suivi") });
+  b.id = "mf-follow";
+  if (on === null) b.classList.add("mf-wait");
+  return b;
 }
 // Sorties d'un film, d'une saison ou d'un épisode (maquette 1 validée le 23 décembre 2026) : la liste de Radarr / Sonarr,
 // dans l'ordre de leur profil, les refusées à la fin avec leurs raisons ; filtre Acceptées / Refusées / Toutes,
