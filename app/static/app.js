@@ -390,7 +390,7 @@ const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", 
 const AC = { sub: "file", svc: /** @type {any} */ (null), cal: { view: "week", at: new Date(), day: "", hide: false }, timer: 0, q: /** @type {any} */ (null),
   kind: "all", qst: /** @type {Set<string>} */ (new Set(["active", "paused", "blocked"])), rby: /** @type {Set<string>} */ (new Set()), rst: /** @type {Set<string>} */ (new Set()), fxOpen: "", req: /** @type {any[]} */ ([]),
   rview: (() => { try { return localStorage.getItem("postero.acrview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
-  // choix gardé ; sans choix : la grille sur ordinateur, le tableau ailleurs (acMView, 26 décembre 2026)
+  // choix gardé ; sans choix : la grille (acMView, 26 décembre 2026)
   mview: /** @type {string} */ ((() => { try { return localStorage.getItem("postero.acmview") || ""; } catch (_) { return ""; } })()),
   rsort: (() => { try { const v = JSON.parse(localStorage.getItem("postero.acrsort") || "null"); if (v && v.k) return { k: String(v.k), desc: !!v.desc }; } catch (_) { /* rien */ } return { k: "date", desc: true }; })(), qview: (() => { try { return localStorage.getItem("postero.acview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
   qsort: /** @type {{k: string, desc: boolean}} */ ((() => { try { const v = JSON.parse(localStorage.getItem("postero.acsort") || "null"); return v && typeof v.k === "string" ? { k: v.k, desc: !!v.desc } : { k: "", desc: false }; } catch (_) { return { k: "", desc: false }; } })()),
@@ -7206,8 +7206,8 @@ function acDeskPlace() {
   const inp = /** @type {HTMLInputElement} */ ($("#ac-q-in"));
   if (sub && inp.value !== AC.find[sub]) inp.value = AC.find[sub];
 }
-/** Affichage de Manquants : le choix gardé, sinon la grille sur ordinateur et le tableau ailleurs. */
-const acMView = () => AC.mview === "cards" || AC.mview === "table" ? AC.mview : acDesk.matches ? "cards" : "table";
+/** Affichage de Manquants : le choix gardé, sinon la grille. */
+const acMView = () => AC.mview === "table" ? "table" : "cards";
 /** Vrai si un des noms contient le texte cherché (ordinateur), sans casse ni accents. @param {...string} names */
 function acFound(...names) {
   const sub = AC.sub === "requests" ? "requests" : "file", q = acDesk.matches ? fold(AC.find[sub].trim()) : "";
@@ -7401,12 +7401,10 @@ async function loadQueue() {
   acHead(q.items.length ? [nt(q.items.length, "{n} élément", "{n} éléments"), rate ? "↓ " + acRate(rate) : "", left ? L("reste") + " " + acEta(left) : ""].filter(Boolean).join(" · ")
     : L("Aucun téléchargement"));
   const paused = q.items.length && q.items.every((i) => !["downloading", "queued", "seeding"].includes(i.state));
-  // Ordinateur (26 décembre 2026) : sans « Ajouter un titre » (Rechercher et la fiche le font), « Pause » / « Reprendre »
-  const desk = acDesk.matches;
+  // Sans « Ajouter un titre » (Rechercher et la fiche le font) ; « Pause » / « Reprendre » (26 décembre 2026)
   $("#ac-act").replaceChildren(
-    s.arr.length && !desk ? icAct(L("Ajouter un titre"), IC.add, () => acAdd()) : "",
     icAct(L("Nettoyer"), IC.clean, guard(acClean)),
-    s.clients.length ? icAct(paused ? (desk ? L("Reprendre") : L("Tout reprendre")) : desk ? L("Pause") : L("Tout mettre en pause"), paused ? IC.play : IC.pause, guard(async () => {
+    s.clients.length ? icAct(paused ? L("Reprendre") : L("Pause"), paused ? IC.play : IC.pause, guard(async () => {
       await api("/api/activity/queue/pause", { json: { resume: paused } });
       toast(paused ? L("Téléchargements repris") : L("Téléchargements en pause"), true);
       await loadQueue();
@@ -8022,42 +8020,6 @@ const acReqDate = (iso) => {
   const d = new Date(iso);
   return d.toLocaleDateString(LOCALE, { day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
 };
-
-// --- Ajouter un titre -------------------------------------------------------------------------------------------
-function acAdd() {
-  const s = acSvcs();
-  const inst = el("select", { id: "ac-add-inst", "aria-label": L("Service") }, ...s.arr.map((a) => el("option", { value: a.id }, `${a.name} · ${a.kind === "radarr" ? L("films") : L("séries")}`)));
-  const q = el("input", { type: "search", id: "ac-add-q", placeholder: L("Titre à chercher"), "aria-label": L("Titre à chercher"), autocomplete: "off" });
-  const out = el("div", { class: "ac-add-res", "aria-live": "polite" });
-  const run = guard(async () => {
-    const term = /** @type {HTMLInputElement} */ (q).value.trim();
-    if (term.length < 2) return;
-    out.replaceChildren(el("p", { class: "muted" }, L("Recherche…")));
-    const iid = /** @type {HTMLSelectElement} */ (inst).value, r = await api(`/api/activity/lookup?instance=${encodeURIComponent(iid)}&term=${encodeURIComponent(term)}`);
-    out.replaceChildren(...(r.items.length ? r.items.map((m) => el("div", { class: "ac-row" },
-      m.poster && /^https:\/\//.test(m.poster) ? el("span", { class: "ac-po ac-po-none", "aria-hidden": "true" }, m.title.charAt(0)) : acPoster(m),
-      el("span", { class: "ac-rt" }, el("b", {}, m.title, m.year ? ` (${m.year})` : ""), el("small", { class: "muted ac-ov" }, m.overview)),
-      m.arr_id ? el("span", { class: "muted" }, L("déjà là")) : el("button", { type: "button", class: "small", onclick: () => acAddPick(iid, m, r.options) }, L("Ajouter"))))
-      : [el("p", { class: "muted" }, L("Aucun résultat."))]));
-  });
-  q.addEventListener("keydown", (e) => { if (/** @type {KeyboardEvent} */ (e).key === "Enter") { e.preventDefault(); run(); } });
-  acOpen(L("Ajouter un titre"), "", [el("div", { class: "ac-add-q" }, inst, q, el("button", { type: "button", class: "primary small", onclick: run }, L("Chercher"))), out], []);
-  /** @type {HTMLElement} */ (q).focus({ preventScroll: true });
-}
-function acAddPick(iid, m, opts) {
-  const root = el("select", { id: "ac-root" }, ...opts.roots.map((r) => el("option", { value: r.path }, `${r.path} · ${L`${size(r.free)} libres`}`)));
-  const prof = el("select", { id: "ac-prof" }, ...opts.profiles.map((p) => el("option", { value: String(p.id) }, p.name)));
-  const mon = el("input", { type: "checkbox", id: "ac-mon", checked: true }), srch = el("input", { type: "checkbox", id: "ac-srch", checked: true });
-  acOpen(L`Ajouter ${m.title}`, m.year ? String(m.year) : "", el("div", { class: "ac-form" },
-    el("label", { for: "ac-root" }, L("Dossier")), root, el("label", { for: "ac-prof" }, L("Profil de qualité")), prof,
-    el("label", { class: "check" }, mon, " ", L("Suivre (télécharger les sorties)")), el("label", { class: "check" }, srch, " ", L("Chercher tout de suite"))),
-  [el("button", { type: "button", onclick: acClose }, L("Annuler")), el("button", { type: "button", class: "primary", onclick: guard(async () => {
-    const r = await api("/api/activity/add", { json: { instance: iid, ref: m.tmdb && !m.tvdb ? m.tmdb : m.tvdb || m.tmdb, root: /** @type {HTMLSelectElement} */ (root).value,
-      profile: Number(/** @type {HTMLSelectElement} */ (prof).value), monitored: /** @type {HTMLInputElement} */ (mon).checked, search: /** @type {HTMLInputElement} */ (srch).checked } });
-    acClose(); toast(L`${r.title} ajouté`, true);
-    if (["activity", "missing"].includes(document.body.dataset.tab || "")) guard(loadActivity)();
-  }) }, L("Ajouter"))]);
-}
 
 // --- Rechercher (maquette 2 validée le 23 décembre 2026) ------------------------------------------------------------
 // Titres : TMDB (par Seerr sans clé TMDB) ; « Demander » passe par Seerr, puis Radarr ou Sonarr selon leurs profils.

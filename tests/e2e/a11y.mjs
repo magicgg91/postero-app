@@ -288,7 +288,7 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
       await audit(page, `${tag}, Activité, actions`);
       await page.keyboard.press("Escape");
       await page.waitForSelector(".pop-menu", { state: "detached" });
-      await page.click("#ac-act .ac-ovb");  // « ⋯ » : Nettoyer, Tout mettre en pause
+      await page.click("#ac-act .ac-ovb");  // « ⋯ » : Nettoyer, Pause
       await page.waitForSelector(".pop-menu [role=menuitem]");  // menu sous le bouton : la barre du bas reste (26 décembre 2026)
       if (!await page.locator("#tabbar").isVisible()) throw new Error("barre du bas cachée par le menu ⋯");
       await audit(page, `${tag}, Activité, menu ⋯`);
@@ -309,10 +309,9 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await audit(page, `${tag}, Activité, Agenda`);
     await menu("[data-tab=missing]");  // Médiathèque › Manquants (26 décembre 2026)
     await page.waitForSelector("#ac-body .ac-mtab, #ac-body .ac-mgrid, #ac-body .ac-empty");
-    // Sans choix gardé : la grille sur ordinateur, le tableau ailleurs (26 décembre 2026) ; la suite part du tableau
+    // Sans choix gardé : la grille (26 décembre 2026) ; la suite part du tableau
     const mgrid = await page.locator("#ac-body .ac-mgrid").count();
-    if (mgrid && dev !== "ordinateur") problems.push(`${tag} : Manquants en grille par défaut hors ordinateur`);
-    if (dev === "ordinateur" && await page.locator("#ac-body .ac-mtab").count()) problems.push(`${tag} : Manquants pas en grille par défaut`);
+    if (await page.locator("#ac-body .ac-mtab").count()) problems.push(`${tag} : Manquants pas en grille par défaut`);
     if (mgrid) {
       await page.locator("#tab-activity .ac-kvsw button").nth(0).click();
       await page.waitForSelector("#ac-body .ac-mtab");
