@@ -288,12 +288,9 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
       await audit(page, `${tag}, Activité, actions`);
       await page.keyboard.press("Escape");
       await page.waitForSelector(".pop-menu", { state: "detached" });
-      await page.click("#ac-act .ac-ovb");  // « ⋯ » : Nettoyer, Pause
-      await page.waitForSelector(".pop-menu [role=menuitem]");  // menu sous le bouton : la barre du bas reste (26 décembre 2026)
-      if (!await page.locator("#tabbar").isVisible()) throw new Error("barre du bas cachée par le menu ⋯");
-      await audit(page, `${tag}, Activité, menu ⋯`);
-      await page.keyboard.press("Escape");
-      await page.waitForSelector(".pop-menu", { state: "detached" });
+      // Nettoyer et Pause seulement (« Ajouter un titre » retiré, 26 décembre 2026) : deux boutons, pas de « ⋯ »
+      if (await page.locator("#ac-act .ac-ovb").count()) problems.push(`${tag} : « ⋯ » dans la File pour deux actions`);
+      if (await page.locator('#ac-act button[aria-label="Ajouter un titre"], #ac-act button[aria-label="Add a title"]').count()) problems.push(`${tag} : « Ajouter un titre » encore dans la File`);
     } else {
       await page.locator("#ac-view button").nth(1).click();  // vue Cartes, ordinateur seulement
       await page.waitForSelector("#ac-body .ac-q.cards");
