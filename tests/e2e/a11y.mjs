@@ -431,9 +431,9 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.click("#ac-dlg-close");
     await page.goto(BASE + "/");
     await menu("[data-tab=health]");
-    await page.waitForSelector("#hl-body .st-card");
+    await page.waitForSelector("#hl-body :is(.hl-card, .hl-sec)");
     await audit(page, `${tag}, Santé`);
-    for (const part of ["set-conn", "set-emby", "set-files", "set-models", "set-mcp", "account", "backups", "set-about"]) {
+    for (const part of ["set-conn", "set-emby", "set-files", "set-models", "set-blocklist", "set-mcp", "account", "backups", "set-about"]) {
       await page.goto(BASE + "/");
       await menu("[data-tab=settings]");
       await page.waitForTimeout(200);

@@ -2090,7 +2090,7 @@ button.ac-name:hover { text-decoration:underline; }
   .ac-tabrow .ac-view { order:2; margin-left:auto; }
 }
 .ac-tabrow .ac-tabs button { padding:7px 11px; }
-.ac-n { opacity:.6; margin-left:5px; font-weight:500; font-variant-numeric:tabular-nums; }
+.ac-n { opacity:.9; margin-left:5px; font-weight:500; font-variant-numeric:tabular-nums; }
 .ac-fb { height:38px; padding:0 10px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--muted); font-weight:600; white-space:nowrap; }
 .ac-fb[aria-pressed="true"] { border-color:color-mix(in srgb, var(--accent) 60%, var(--line)); color:var(--accent-txt); background:color-mix(in srgb, var(--accent) 10%, var(--card)); }
 .ac-fb.bad { color:var(--err); }
