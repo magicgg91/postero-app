@@ -384,7 +384,7 @@ const FILE_KEYS = ["res", "hdr", "vcodec", "acodec", "version", "lang", "sub", "
 const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", "hdr", "vcodec", "acodec", "lang", "sub", "version", "gb"]], [L("Titre"), ["year", "genre", "note"]],
   [L("Qualité"), ["score", "reco"]], [L("Gestion"), ["fit", "plat"]]]);
 // Mes filtres : filtres de la Médiathèque enregistrés dans la base (nom et adresse de la liste).
-// builtin : « Place récupérable » (mes plateformes, sans tag protégé), donné par le serveur, sans « Supprimer ».
+// builtin : « Place récupérable » (mes plateformes, sans tag protégé), donné par le serveur ; cur : le dernier appliqué (nom prérempli).
 // Accueil personnalisable (plus bas) : déclaré ici, setTab le lit dès le chargement.
 // Activité (reprise d'arr-mcp) : déclarée tôt, loadConn et setTab la lisent (voir la fin du fichier).
 const AC = { sub: "file", svc: /** @type {any} */ (null), cal: { view: "week", at: new Date(), day: "", hide: false }, timer: 0, q: /** @type {any} */ (null),
@@ -397,7 +397,7 @@ const AC = { sub: "file", svc: /** @type {any} */ (null), cal: { view: "week", a
   miss: { when: "aired", sort: (() => { try { const v = localStorage.getItem("postero.acmsort") || ""; return /^(recent|old|(title|kind|count|by)(_desc)?)$/.test(v) ? v : "recent"; } catch (_) { return "recent"; } })(), page: 1, open: new Set(), sel: new Map() } };
 const HOME = { h: /** @type {any} */ (null), edit: false, draft: /** @type {any} */ (null), reset: false,
   filters: /** @type {Record<string, {n: number, size: number}>} */ ({}), stats: /** @type {any} */ (null), addOpen: false, q: "" };
-const SAVED = { list: /** @type {{id: number, name: string, query: string}[]} */ ([]), builtin: /** @type {{id: string, name: string, query: string}[]} */ ([]) };
+const SAVED = { list: /** @type {{id: number, name: string, query: string}[]} */ ([]), builtin: /** @type {{id: string, name: string, query: string}[]} */ ([]), cur: "" };
 // Même filtre, quel que soit l'ordre des paramètres de l'adresse.
 const sameQuery = (a, b) => {
   const n = (q) => [...new URLSearchParams(q)].map(([k, v]) => k + "=" + v).sort().join("&");
@@ -653,30 +653,35 @@ function savedGroup() {
   const key = "saved", id = "fx-saved", open = FX.open === key, cur = savedQuery();
   const btn = el("button", { type: "button", class: "fx-btn", "aria-expanded": String(open), "aria-controls": id,
     onclick: () => openFx(FX.open === key ? "" : key) }, el("span", { class: "fx-l" }, L("Mes filtres")), chev());
-  const builtin = SAVED.builtin.map((f) => el("div", { class: "fx-saved" },
-    el("button", { type: "button", class: "fx-opt fx-pick", "aria-current": sameQuery(f.query, cur) ? "true" : false, onclick: () => applySaved(f) },
-      el("span", { class: "lbl" }, f.name))));
-  const rows = SAVED.list.map((f) => el("div", { class: "fx-saved" },
+  // « Place récupérable » (donné par le serveur) se supprime comme les autres (retour du 26 décembre 2026)
+  const del = (f) => guard(async () => {
+    await api("/api/filters/" + f.id, { method: "DELETE" });
+    if (SAVED.cur === f.name) SAVED.cur = "";
+    await loadSaved();
+  });
+  const rows = [...SAVED.builtin, ...SAVED.list].map((f) => el("div", { class: "fx-saved" },
     el("button", { type: "button", class: "fx-opt fx-pick", "aria-current": sameQuery(f.query, cur) ? "true" : false, onclick: () => applySaved(f) },
       el("span", { class: "lbl" }, f.name)),
-    el("button", { type: "button", class: "icon-btn fx-del", "aria-label": L`Supprimer le filtre ${f.name}`, title: L`Supprimer le filtre ${f.name}`,
-      onclick: guard(async () => { SAVED.list = (await api("/api/filters/" + f.id, { method: "DELETE" })).filters; renderSaved(); }) })));
+    el("button", { type: "button", class: "icon-btn fx-del", "aria-label": L`Supprimer le filtre ${f.name}`, title: L`Supprimer le filtre ${f.name}`, onclick: del(f) })));
   for (const r of rows) r.querySelector(".fx-del").innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>';
   const form = activeFilters() ? el("form", { class: "fx-save", onsubmit: guard(async (e) => {
     e.preventDefault();
     const name = $("#fx-save-name").value.trim();
     if (!name) return;
-    SAVED.list = (await api("/api/filters", { json: { name, query: savedQuery() } })).filters;
+    await api("/api/filters", { json: { name, query: savedQuery() } });
+    SAVED.cur = name;
     toast(L`Filtre ${name} enregistré`, true);
-    renderSaved();
-  }) }, el("input", { id: "fx-save-name", "aria-label": L("Nom du filtre"), placeholder: L("Nom du filtre"), maxlength: "60", autocomplete: "off" }),
+    await loadSaved();
+  }) }, // Modifier un filtre : l'appliquer, changer les filtres, Enregistrer sous le même nom (prérempli)
+  el("input", { id: "fx-save-name", "aria-label": L("Nom du filtre"), placeholder: L("Nom du filtre"), maxlength: "60", autocomplete: "off", value: SAVED.cur }),
   el("button", { type: "submit", class: "primary" }, L("Enregistrer"))) : "";
   const pop = el("div", { class: "fx-pop", id, role: "group", "aria-label": L("Mes filtres"), hidden: !open },
-    rows.length || builtin.length ? el("div", { class: "fx-list" }, ...builtin, ...rows) : "", form,
-    !rows.length && !builtin.length && !form ? el("p", { class: "muted fx-empty" }, L("Aucun filtre enregistré.")) : "");
+    rows.length ? el("div", { class: "fx-list" }, ...rows) : "", form,
+    !rows.length && !form ? el("p", { class: "muted fx-empty" }, L("Aucun filtre enregistré.")) : "");
   return el("div", { class: "fx", "data-k": key }, btn, pop);
 }
 function applySaved(f) {
+  SAVED.cur = f.name;
   history.pushState(null, "", "/?" + (f.query || "status=all"));
   listSearch = listPart(location.search);
   FX.open = ""; FX.added.clear();

@@ -197,9 +197,13 @@ SAVED_MAX = 50  # filtres enregistrés au plus
 @router.get("/api/filters")
 def saved_filters():
     """Mes filtres : filtres de la Médiathèque enregistrés (nom et adresse de la liste, sans la page) ; en tête,
-    « Place récupérable » (mes plateformes, sans tag protégé), d'après les réglages et sans « Supprimer »."""
+    « Place récupérable » (mes plateformes, sans tag protégé), d'après les réglages. Il se supprime comme les autres
+    (retour du 26 décembre 2026) ; enregistré sous son nom après changement, le filtre enregistré prend sa place."""
     rec = stats.recoverable_query(config.load())
-    return {"filters": db.filters_list(), "builtin": [{"id": "rec", "name": tr("Place récupérable"), "query": rec}] if rec else []}
+    have = db.filters_list()
+    name = tr("Place récupérable")
+    off = db.meta_get("rec_filter_off") or any(f["name"].casefold() == name.casefold() for f in have)
+    return {"filters": have, "builtin": [{"id": "rec", "name": name, "query": rec}] if rec and not off else []}
 
 
 @router.post("/api/filters")
@@ -214,6 +218,13 @@ def saved_filter_put(body: SavedFilterIn):
     if len(have) >= SAVED_MAX and name not in {f["name"] for f in have}:
         raise UserError(tr("{n} filtres au plus : supprimez-en un d'abord", n=SAVED_MAX))
     return {"id": db.filter_save(name, query), "filters": db.filters_list()}
+
+
+@router.delete("/api/filters/rec")
+def saved_filter_rec_delete():
+    """« Place récupérable » retiré de Mes filtres (la tuile de l'Accueil reste)."""
+    db.meta_set("rec_filter_off", True)
+    return {"filters": db.filters_list()}
 
 
 @router.delete("/api/filters/{fid}")

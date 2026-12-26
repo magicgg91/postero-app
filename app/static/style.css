@@ -1808,7 +1808,7 @@ body:not([data-tab="items"]) #f-view { display:none; }
 .fx-saved { display:flex; align-items:center; gap:2px; }
 .fx-saved .fx-pick { flex:1; min-width:0; }
 .fx-saved .fx-pick[aria-current="true"] { color:var(--accent-txt); font-weight:600; }
-.fx-del { width:30px; height:30px; flex:none; } .fx-del svg { width:15px; height:15px; }
+.fx-del { width:30px; height:30px; flex:none; padding:0; display:grid; place-items:center; } .fx-del svg { width:15px; height:15px; }  /* croix centrée (ordinateur aussi) */
 .fx-save { display:flex; gap:8px; padding:10px; border-top:1px solid var(--line); }
 .fx-list + .fx-save { margin-top:4px; } .fx-pop > .fx-save:first-child { border-top:0; }
 .fx-save input { flex:1; min-width:0; }

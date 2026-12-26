@@ -2811,6 +2811,14 @@ def test_seerr_streaming_et_place_recuperable(env, monkeypatch):
         assert b == [{"id": "rec", "name": "Place récupérable", "query": "status=all&plat=netflix&plat=apple&notag=keep"}]
         d = client.get("/api/items?" + b[0]["query"]).json()
         assert [i["id"] for i in d["items"]] == ["20"] and d["size"] == sev and d["subs"] == ["netflix", "apple"]
+        # Il se remplace (enregistré sous son nom) et se supprime comme les autres (retour du 26 décembre 2026)
+        fid = client.post("/api/filters", json={"name": "place récupérable", "query": "status=all&plat=netflix"}).json()["id"]
+        assert client.get("/api/filters").json()["builtin"] == []
+        client.delete(f"/api/filters/{fid}")
+        assert client.get("/api/filters").json()["builtin"] == b
+        assert client.delete("/api/filters/rec").json() == {"filters": []}
+        assert client.get("/api/filters").json()["builtin"] == [] and client.get("/api/home").json()["rec"] == {"n": 1, "size": sev}
+        db.meta_set("rec_filter_off", False)  # remis pour la suite (et dans finally)
         # Sans tag protégé, Dune compte ; l'ancien « Inclure » a disparu (les filtres se cumulent)
         config.save({"protected_tags": []})
         assert client.get("/api/streaming").json()["recoverable"]["n"] == 2
@@ -2822,6 +2830,7 @@ def test_seerr_streaming_et_place_recuperable(env, monkeypatch):
     finally:
         config.save({"radarr_url": "", "sonarr_url": "", "seerr_url": "", "streaming_tags": {}, "protected_tags": ["keep"]})
         config.forget(["seerr_key"])
+        db.meta_set("rec_filter_off", False)
         tags.sync()
 
 
