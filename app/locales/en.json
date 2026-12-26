@@ -2291,7 +2291,8 @@
   "Demandée": "Requested",
   "{n} sans fichier": "{n} without a file",
   "{n} élément": "{n} item",
-  "{n} éléments": "{n} items"
+  "{n} éléments": "{n} items",
+  "Cartes": "Cards"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

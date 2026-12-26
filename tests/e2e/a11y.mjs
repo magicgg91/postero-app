@@ -299,10 +299,10 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
       await page.locator("#ac-view button").nth(0).click();
     }
     await page.click('#ac-tabs [data-v="cal"]');
-    await page.locator("#ac-filt .ac-cview button").nth(2).click();
+    await page.locator("#ac-filt .ac-cview button, #ac-kind .ac-cview button").nth(2).click();
     await page.waitForSelector("#ac-body .ac-month");
     await audit(page, `${tag}, Activité, Calendrier`);
-    await page.locator("#ac-filt .ac-cview button").nth(0).click();
+    await page.locator("#ac-filt .ac-cview button, #ac-kind .ac-cview button").nth(0).click();
     await page.waitForSelector("#ac-body .ac-agenda, #ac-body .ac-empty");
     await audit(page, `${tag}, Activité, Agenda`);
     await page.click('#ac-tabs [data-v="missing"]');
@@ -323,12 +323,12 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await audit(page, `${tag}, Activité, Demandes`);
     // Tri sur les titres de colonne (ordinateur), puis la vue Tuiles
     if (dev === "ordinateur") {
-      await page.click('#ac-body [role="columnheader"] button:has-text("Titre")');
+      await page.locator("#ac-body .ac-rqh button").first().click();
       await page.waitForSelector('#ac-body [aria-sort="ascending"]');
-      await page.click('#ac-view button[aria-label="Cartes"]');
+      await page.locator("#ac-view button").nth(1).click();
       await page.waitForSelector("#ac-body .ac-rtile");
       await audit(page, `${tag}, Activité, Demandes en tuiles`);
-      await page.click('#ac-view button[aria-label="Tableau"]');
+      await page.locator("#ac-view button").nth(0).click();
       await page.waitForSelector("#ac-body .ac-rqr");
     }
     // Filtres des demandes : demandé par, puis Tout effacer
