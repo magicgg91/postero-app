@@ -233,7 +233,7 @@ body.modal-open main { display:none; }
 .src { grid-area:src; } .cmp { grid-area:cmp; } .insp { grid-area:insp; padding:0; }
 .note { color:var(--muted); font-size:13px; margin:10px 2px; overflow-wrap:anywhere; } .note:empty { display:none; } .note.center { text-align:center; }
 .note a { color:var(--accent); }
-button.small { height:34px; padding:0 12px; font-size:13px; }
+:where(button).small { height:34px; padding:0 12px; font-size:13px; }  /* priorité d'une classe : les boutons à icône qui fixent taille et marge l'emportent (icônes décentrées, 26 décembre 2026) */
 .tp-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
 .tp-actions .more { flex:1; border-color:var(--accent); color:var(--accent); font-weight:600; }
 
@@ -1881,6 +1881,10 @@ body:not([data-tab="items"]) #f-view { display:none; }
 /* --- Activité et Santé (reprise d'arr-mcp, maquettes queue et cal du 22 décembre 2026) ------------------------- */
 #nav button[hidden] { display:none; }
 .ac-head { align-items:flex-start; }
+.ac-tl { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+.ac-tl h2 { margin:0; }
+.ac-kslot:empty, .ac-fslot:empty { display:none; }
+.ac-kslot .seg button { white-space:nowrap; padding:7px 10px; }
 .ac-act { display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end; }
 .ac-tabs { width:max-content; max-width:100%; overflow-x:auto; margin:0 0 16px; }
 .ac-tabs button[hidden] { display:none; }
@@ -2174,7 +2178,7 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-m-d, .ac-m-r, .ac-m-by { white-space:nowrap; font-variant-numeric:tabular-nums; }
 .ac-m-x { display:flex; justify-content:flex-end; gap:6px; }
 .ac-ck { width:18px; height:18px; margin:0; accent-color:var(--accent); }
-.ac-chev { width:26px; height:26px; }
+.ac-chev { width:26px; height:26px; padding:0; display:inline-grid; place-items:center; min-height:0; }
 .ac-chev svg { width:16px; height:16px; }
 .ac-srch { display:inline-flex; gap:6px; align-items:center; white-space:nowrap; }
 .ac-srch svg { width:14px; height:14px; }
@@ -2314,9 +2318,14 @@ button.ac-name:hover { text-decoration:underline; }
 .rq-p { position:relative; display:block; aspect-ratio:2/3; border-radius:10px; overflow:hidden; background:var(--card2); }
 .rq-p img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
 .rq-l { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:38px; font-weight:700; color:var(--muted); }
-.rq-st { position:absolute; left:6px; top:6px; font-size:11.5px; font-weight:700; padding:2px 8px; border-radius:999px; background:#000b; color:#fff; white-space:nowrap; }
-.rq-st.in { background:var(--ok); } .rq-st.req { background:#b45309; } .rq-st.part { background:#0369a1; }
-p > .rq-st { position:static; display:inline-block; }
+/* État d'un résultat : icône sur fond plein et contour franc, lisible sur toute affiche ; le mot sous le titre */
+.rq-st { --c:#34d399; position:absolute; right:6px; top:6px; display:grid; place-items:center; width:26px; height:26px; border-radius:50%;
+  background:#111116; border:2px solid var(--c); color:var(--c); box-shadow:0 1px 3px #0008; }
+.rq-st svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; }
+.rq-st.req { --c:#fbbf24; } .rq-st.part { --c:#60a5fa; }
+.rq-s { font-weight:600; color:#34d399; } .rq-s.req { color:var(--warn); } .rq-s.part { color:var(--info); }
+:root[data-theme="light"] .rq-s.in { color:#047857; }
+@media (prefers-color-scheme: light) { :root:not([data-theme]) .rq-s.in { color:#047857; } }
 .rq-k { display:inline-block; font-size:11.5px; padding:1px 8px; border-radius:999px; border:1px solid var(--line); color:var(--muted); white-space:nowrap; }
 .rq-t .rel-tt { overflow-wrap:anywhere; }
 .rq-dlg { display:grid; grid-template-columns:150px minmax(0, 1fr); gap:16px; align-items:start; }
@@ -2509,6 +2518,16 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
   .ac-head > div:first-child { display:contents; }
   #ac-title { grid-column:1; font-size:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .ac-head .ac-act { grid-column:2; grid-row:1; flex-wrap:nowrap; gap:6px; }
+  .ac-head:has(.ac-kslot:not(:empty)) { grid-template-columns:auto minmax(0, 1fr) auto auto; }
+  .ac-head .ac-tl { display:contents; }
+  .ac-head .ac-kslot { grid-column:2; grid-row:1; min-width:0; justify-self:start; }
+  .ac-head .ac-kslot .seg button { height:34px; padding:0 8px; font-size:13.5px; }
+  .home-head.ac-head:has(.ac-kslot:not(:empty)) > .ac-act { grid-column:4; }
+  .home-head.ac-head > .ac-fslot { grid-column:3; grid-row:1; }
+  .ac-fslot .fl-btn { position:relative; display:grid; place-items:center; width:36px; height:36px; padding:0; border-radius:10px; }
+  .ac-fslot .fl-btn .lbl { display:none; }
+  .ac-fslot .fl-btn svg { width:18px; height:18px; }
+  .ac-fslot .fl-n { position:absolute; top:-5px; right:-5px; margin:0; }
   #ac-sub { grid-column:1 / -1; margin:0; font-size:13px; }
   .ic-m { position:relative; display:grid; place-items:center; flex:none; width:36px; height:36px; min-height:0; padding:0; border-radius:10px; }
   .ic-m > svg { display:block; width:18px; height:18px; }
@@ -2571,7 +2590,7 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
   .home-head h2 { grid-column:1; margin:0; }
   .home-head > div:first-child > p { grid-column:1 / -1; grid-row:2; margin:0; font-size:13px; }
   .home-head > :not(:first-child) { grid-column:2; grid-row:1; }
-  .home-head .small, .home-head > button, .home-head .ac-act > button:not(.ic-m) { height:34px; min-height:0; padding:0 12px; font-size:14px; }
+  .home-head .small:not(.ic-m), .home-head > button:not(.ic-m), .home-head .ac-act > button:not(.ic-m) { height:34px; min-height:0; padding:0 12px; font-size:14px; }
   .st-head .st-ctl { grid-column:1 / -1; grid-row:3; margin-top:8px; }
   /* Tuiles de chiffres : moins hautes, détail sur une ligne */
   .h-group { margin-bottom:14px; } .h-group > h3 { margin:0 0 6px; }

@@ -6970,16 +6970,21 @@ function acKindSeg(counts, onPick) {
 const acBadge = (media) => el("span", { class: "ac-badge " + (media === "series" ? "s" : "f") }, media === "series" ? L("Série") : L("Film"));
 // Téléphone (choix B du 24 décembre 2026) : les choix en segments restent sur la ligne, les autres filtres passent
 // dans la feuille « Filtres » ; le chiffre du bouton compte les filtres posés (hors Sortis / Pas encore sortis).
-function acBar(filters, view = null) {
-  AC.bar = [filters, view];
+// kind : Tout / Films / Séries sur la ligne du titre (File, maquette B du 26 décembre 2026 : une rangée de gagnée ;
+// sur téléphone, Filtres monte aussi sur cette ligne).
+function acBar(filters, view = null, kind = null) {
+  AC.bar = [filters, view, kind];
   $("#ac-view").replaceChildren(...(view ? [view] : []));
+  $("#ac-kind").replaceChildren(...(kind ? [kind] : []));
+  $("#ac-fslot").replaceChildren();
   const f = filters.filter(Boolean);
   if (!phone.matches) { $("#ac-filt").replaceChildren(...f); if (flDlg.open && !flBack) flDlg.close(); return; }
   const keep = f.filter((x) => x.classList?.contains("seg")), rest = f.filter((x) => !keep.includes(x) && !x.classList?.contains("ac-sep"));
   const n = rest.filter((x) => x.getAttribute?.("aria-pressed") === "true" && !x.classList.contains("fl-mode")).length;
-  $("#ac-filt").replaceChildren(...keep, rest.length ? el("button", { type: "button", class: "ac-fb fl-btn", "aria-haspopup": "dialog",
+  const fb = rest.length ? el("button", { type: "button", class: "ac-fb fl-btn", "aria-haspopup": "dialog",
     "aria-label": L("Filtres") + (n ? " · " + nt(n, "{n} filtre", "{n} filtres") : ""), onclick: () => flOpen(rest) },
-  svgPath(IC.filt), el("span", { class: "lbl" }, L("Filtres")), n ? el("span", { class: "fl-n" }, String(n)) : "") : "");
+  svgPath(IC.filt), el("span", { class: "lbl" }, L("Filtres")), n ? el("span", { class: "fl-n" }, String(n)) : "") : "";
+  if (kind && fb) { $("#ac-filt").replaceChildren(...keep); $("#ac-fslot").replaceChildren(fb); } else $("#ac-filt").replaceChildren(...keep, fb);
   if (flDlg.open && !flBack) $("#fl-body").replaceChildren(...rest);
 }
 phone.addEventListener("change", () => { if (AC.bar) acBar(...AC.bar); acActFit(); });
@@ -7024,7 +7029,7 @@ async function loadQueue() {
   acCount(q).catch(() => {});
   acDegraded(q.degraded);
   const s = acSvcs();
-  $("#ac-title").textContent = L("File de téléchargement");
+  $("#ac-title").textContent = L("File");
   const live = q.items.filter((i) => i.state === "downloading");
   const rate = live.reduce((a, i) => a + (i.rate || 0), 0), left = Math.max(0, ...live.map((i) => i.eta || 0));
   const free = q.clients.filter((c) => c.free != null);
@@ -7083,12 +7088,12 @@ function acDrawQueue() {
   const view = el("div", { class: "seg ac-vsw", role: "group", "aria-label": L("Affichage") }, ...AC_VIEWS.map(([k, t, d]) =>
     el("button", { type: "button", "aria-pressed": String(AC.qview === k), "aria-label": L(t), title: L(t), onclick: () => {
       AC.qview = k; try { localStorage.setItem("postero.acview", k); } catch (_) { /* rien */ } acDrawQueue(); } }, svgIcon(d))));
-  acBar([acKindSeg(kinds, acDrawQueue), ...Object.entries(AC_QST).map(([k, [t, st]]) => {
+  acBar([...Object.entries(AC_QST).map(([k, [t, st]]) => {
     const n = ofKind.filter((i) => st.includes(i.state)).length;
     const on = AC.qst.has(k);
     return n || on ? acToggle(el("span", {}, L(/** @type {string} */ (t)), " ", el("span", { class: "ac-n" }, fmtN(n))), on,
       () => { if (on) AC.qst.delete(k); else AC.qst.add(k); acDrawQueue(); }, k === "blocked" ? "bad" : "") : "";
-  }), q.items.length > 1 ? acSortSel(cards) : ""], q.items.length ? view : null);
+  }), q.items.length > 1 ? acSortSel(cards) : ""], q.items.length ? view : null, acKindSeg(kinds, acDrawQueue));
   const items = acSorted(ofKind.filter((i) => !AC.qst.size || [...AC.qst].some((k) => AC_QST[k][1].includes(i.state))));
   // un clic trie, un second inverse, un troisième revient à l'ordre de la file
   const th = (t) => {
@@ -7567,10 +7572,12 @@ function acAddPick(iid, m, opts) {
 // --- Rechercher (maquette 2 validée le 23 décembre 2026) ------------------------------------------------------------
 // Titres : TMDB (par Seerr sans clé TMDB) ; « Demander » passe par Seerr, puis Radarr ou Sonarr selon leurs profils.
 // Trackers : recherche libre de Prowlarr ; « Télécharger » envoie la sortie au client par défaut de Prowlarr.
-const RQ = { tab: "titles", kind: "all", sort: "seeders", desc: true, seq: 0, timer: 0, idx: false,
+const RQ = { tab: "titles", kind: "all", sort: "seeders", desc: true, seq: 0, idx: false,
   q: { titles: "", trackers: "" }, res: { titles: null, trackers: null } };
 const rqWhat = (r) => [r.kind === "movie" ? L("Film") : L("Série"), r.year].filter(Boolean).join(" · ");
-const RQ_STATE = { in: ["Dans la médiathèque", "in"], requested: ["Demandé", "req"], partial: ["En partie là", "part"] };
+// État d'un résultat : une icône à contour franc sur l'affiche, le mot sous le titre (maquette B du 26 décembre 2026).
+const RQ_STATE = { in: ["Dans la médiathèque", "in", "M5 12.5l4.5 4.5L19 7.5"], requested: ["Demandé", "req", "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4.5l3 2"],
+  partial: ["En partie là", "part", "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 4v16"] };
 const rqAge = (a) => a == null ? "—" : a < 1 ? L("aujourd'hui") : a < 365 ? L`${a} j` : nt(Math.floor(a / 365), "{n} an", "{n} ans");
 function rqPress(box, v) {
   box.querySelectorAll("button[data-v]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
@@ -7929,7 +7936,6 @@ async function rqIndexers() {
     ...d.items.filter((i) => i.enabled).map((i) => el("option", { value: String(i.id) }, i.name)));
 }
 async function rqRun() {
-  clearTimeout(RQ.timer);
   const tab = RQ.tab, q = RQ.q[tab] = /** @type {HTMLInputElement} */ ($("#rq-in")).value.trim(), seq = ++RQ.seq;
   if (q.length < 2) { RQ.res[tab] = null; rqDraw(); return; }
   $("#rq-msg").textContent = tab === "trackers" ? L("Recherche sur les indexeurs…") : L("Recherche…");
@@ -7948,11 +7954,11 @@ function rqDraw() {
   if (!d || d.error) { $("#rq-msg").textContent = d ? d.error : ""; $("#rq-body").replaceChildren(); return; }
   if (RQ.tab === "titles") rqTitles(d); else rqTrackers(d);
 }
-function rqPoster(r) {
+function rqPoster(r, say = false) {
   const st = RQ_STATE[r.state];
   return el("span", { class: "rq-p" }, el("span", { class: "rq-l", "aria-hidden": "true" }, (r.title || "?").charAt(0).toUpperCase()),
     r.poster ? el("img", { src: r.poster, alt: "", loading: "lazy", onerror: (e) => e.currentTarget.remove() }) : "",
-    st ? el("span", { class: "rq-st " + st[1] }, L(st[0])) : "");
+    st ? el("span", { class: "rq-st " + st[1], title: L(st[0]), ...(say ? { role: "img", "aria-label": L(st[0]) } : { "aria-hidden": "true" }) }, svgIcon(st[2])) : "");
 }
 function rqTitles(d) {
   $("#rq-msg").textContent = d.items.length ? `${nt(d.items.length, "{n} titre trouvé", "{n} titres trouvés")} · ${d.source}` : L("Aucun résultat.");
@@ -7963,7 +7969,7 @@ function rqTitles(d) {
         : el("button", { type: "button", class: "small primary", onclick: open, "aria-label": L`Demander ${r.title}` }, L("Demander"));
     return el("div", { class: "rq-c" },
       el("button", { type: "button", class: "rq-open", onclick: open }, rqPoster(r), el("b", {}, r.title)),
-      el("small", {}, rqWhat(r)), act);
+      el("small", {}, rqWhat(r), RQ_STATE[r.state] ? [" · ", el("span", { class: "rq-s " + RQ_STATE[r.state][1] }, L(RQ_STATE[r.state][0]))] : ""), act);
   })));
 }
 async function rqDetail(r) {
@@ -7992,10 +7998,10 @@ async function rqDetail(r) {
   const srv = f.server && f.server.name ? [f.server.name, f.server.profile ? L`profil « ${f.server.profile} »` : "", f.server.folder ? L`dossier ${f.server.folder}` : ""].filter(Boolean).join(" · ") : "";
   const st = RQ_STATE[f.state];
   acOpen(f.title, [rqWhat(f), f.network, tv ? nt(f.seasons.length, "{n} saison", "{n} saisons") : ""].filter(Boolean).join(" · "),
-    el("div", { class: "rq-dlg" }, rqPoster(f), el("div", {},
+    el("div", { class: "rq-dlg" }, rqPoster(f, tv), el("div", {},
       f.overview ? el("p", { class: "rq-ov" }, f.overview) : "", meta ? el("p", { class: "muted" }, meta) : "",
       boxes.length ? el("div", { class: "rq-se", role: "group", "aria-label": L("Saisons à demander") }, ...boxes) : "",
-      st && !tv ? el("p", {}, el("span", { class: "rq-st " + st[1] }, L(st[0]))) : "",
+      st && !tv ? el("p", {}, el("span", { class: "rq-s " + st[1] }, L(st[0]))) : "",
       can && srv ? el("p", { class: "muted" }, srv) : "")),
     [el("button", { type: "button", onclick: acClose }, can ? L("Annuler") : L("Fermer")),
       f.item ? el("button", { type: "button", class: can ? "" : "primary", onclick: () => { acClose(); openMedia(f.item); } }, L("Voir la fiche")) : "",
@@ -8056,11 +8062,10 @@ $("#rq-kind").addEventListener("click", (e) => {
   rqRun();
 });
 $("#rq-form").addEventListener("submit", (e) => { e.preventDefault(); rqRun(); });
+// Pas de recherche pendant la saisie : Entrée ou Chercher seulement (retour du 26 décembre 2026) ; un champ vidé efface les résultats.
 $("#rq-in").addEventListener("input", (e) => {
-  clearTimeout(RQ.timer);
-  const v = /** @type {HTMLInputElement} */ (e.target).value.trim();
-  if (!v) { RQ.q[RQ.tab] = ""; RQ.res[RQ.tab] = null; rqDraw(); return; }
-  if (RQ.tab === "titles") RQ.timer = setTimeout(rqRun, 450);  // titres : au fil de la frappe ; trackers : Entrée seulement
+  if ((/** @type {HTMLInputElement} */ (e.target)).value.trim()) return;
+  RQ.q[RQ.tab] = ""; RQ.res[RQ.tab] = null; rqDraw();
 });
 $("#rq-sort").addEventListener("change", (e) => {
   RQ.sort = /** @type {HTMLSelectElement} */ (e.target).value; RQ.desc = (RQ_COLS.find((c) => c[0] === RQ.sort) || RQ_COLS[3])[3]; rqDraw();

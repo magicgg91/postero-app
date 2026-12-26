@@ -2285,7 +2285,8 @@
   "**{0}** récupéré": "**{0}** grabbed",
   "**{0}** supprimé": "**{0}** deleted",
   "Ordre de la file": "Queue order",
-  "Échec : **{0}**": "Failed: **{0}**"
+  "Échec : **{0}**": "Failed: **{0}**",
+  "File": "Queue"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
