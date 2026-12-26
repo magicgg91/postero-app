@@ -4160,6 +4160,7 @@ function onSubOpen(id) {
   if (id === "set-tags") guard(loadTags)();
   if (id === "set-genres") guard(loadGenres)();
   if (id === "set-mcp") guard(loadMcp)();
+  if (id === "set-blocklist") guard(loadBlocklist)();
   if (id === "set-files") guard(loadImportInfo)();  // affiches importées (l'ancienne page Import)
   if (id === "set-news" && NEWS) {
     renderNews();
@@ -7953,7 +7954,7 @@ async function rcShow() {
 // Sous-menu de Médiathèque : la liste des collections, puis une collection avec ses titres par année (comme Emby ou
 // Seerr), « × » pour en retirer un, « Ajouter un titre ». Chaque changement passe par l'API du serveur, la liste d'avant
 // est gardée au Journal, d'où « Annuler ». Avec TMDB, les films de la saga qui manquent, à demander par Seerr.
-const CL = { cur: null };
+const CL = { cur: null, ui: /** @type {any} */ (null) };
 async function clShow(id) {
   CL.cur = id;
   const body = $("#cl-body");
@@ -7989,8 +7990,21 @@ function clKindIcons(g) {
   for (const b of g.querySelectorAll("button")) { kindFace(b, b.dataset.v, b.textContent); b.classList.add("kb"); }
   return g;
 }
+/** L'affichage : en haut à droite sur ordinateur, avant Filtres sur téléphone. */
+function clPlace() {
+  const u = CL.ui;
+  if (!u?.view) return;
+  if (phone.matches) u.fb.before(u.view); else u.top.append(u.view);
+}
+phone.addEventListener("change", () => { if (CL.ui?.bar.isConnected) { clPlace(); clDraw(); } });
 function clDraw() {
   const rows = clRows(), all = CL.data.items.length, box = $("#cl-list");
+  const fb = CL.ui?.fb;
+  if (fb) {
+    const n = CL.bare ? 1 : 0;
+    fb.setAttribute("aria-label", L("Filtres") + (n ? " · " + nt(n, "{n} filtre", "{n} filtres") : ""));
+    fb.replaceChildren(svgPath(IC.filt), el("span", { class: "lbl" }, L("Filtres")), n ? el("span", { class: "fl-n" }, String(n)) : "");
+  }
   $("#cl-count").textContent = rows.length === all ? "" : L`${fmt(rows.length)} sur ${fmt(all)}`;
   const open = (c) => () => guard(clShow)(c.id);
   if (!rows.length) {
@@ -8004,7 +8018,9 @@ function clDraw() {
   CL.page = Math.min(CL.page, pages);
   const go = (p) => { CL.page = p; clDraw(); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const info = (a, b, c, p, n) => L`${a}–${b} sur ${c} collection(s) · page ${p} sur ${n}`;
-  for (const [id, pos] of [["#cl-pg-top", "top"], ["#cl-pg-bot", "bottom"]]) renderPager($(id), rows.length, pages, { page: CL.page, n: F.n, go, pos, info });
+  // Téléphone : ‹ page › en haut aussi, comme en bas (choix du 26 décembre 2026)
+  $("#cl-pg-top").classList.toggle("mini", phone.matches);
+  for (const [id, pos] of [["#cl-pg-top", phone.matches ? "bottom" : "top"], ["#cl-pg-bot", "bottom"]]) renderPager($(id), rows.length, pages, { page: CL.page, n: F.n, go, pos, info });
   const shown = rows.slice((CL.page - 1) * F.n, CL.page * F.n);
   if (CL.view === "grid") {
     box.replaceChildren(el("div", { class: "grid cl-grid" }, ...shown.map((c) => el("div", { class: "cl-t" },
@@ -8040,18 +8056,26 @@ async function clList() {
     oninput: (e) => { CL.q = e.target.value; clDraw(); } });
   const sort = el("select", { id: "cl-sort", "aria-label": L("Trier"), onchange: (e) => { CL.sort = e.target.value; clDraw(); } },
     ...CL_SORTS.map(([v, t]) => el("option", { value: v, selected: v === CL.sort }, L(t))));
-  const bare = el("button", { type: "button", class: "ac-fb", "aria-pressed": String(CL.bare),
+  const bare = el("button", { type: "button", class: "ac-fb cl-bare", "aria-pressed": String(CL.bare),
     onclick: (e) => { CL.bare = !CL.bare; e.currentTarget.setAttribute("aria-pressed", String(CL.bare)); clDraw(); } }, L("Sans affiche"));
+  // Téléphone (maquette A du 26 décembre 2026) : Sans affiche et le tri passent dans la feuille Filtres, rendus à leur place
+  // à la fermeture ; l'affichage passe sur la ligne de Tout / Films / Séries.
+  const fb = el("button", { type: "button", class: "ac-fb cl-fb", "aria-haspopup": "dialog", onclick: () => {
+    flOpen([bare, sort]);
+    flDlg.addEventListener("close", () => $("#cl-count")?.before(bare, sort), { once: true });
+  } });
   const top = el("div", { class: "cl-top" },
     el("h2", { "data-sub": nt(CL.data.total, "{n} collection", "{n} collections") }, L("Collections"), " ", el("span", { class: "n" }, fmt(CL.data.total))),
     el("label", { class: "search" }, ico('<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>')(), inp));
   top.append(seg("cl-view", L("Vue"), CL.view, [["grid", L("Grille"), ico('<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"></rect></svg>')],
     ["table", L("Tableau"), ico('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>')]],
   (v) => { CL.view = v; localStorage.setItem("postero.cl-view", v); }));
-  $("#cl-body").replaceChildren(top,
-    el("div", { class: "cl-bar hscroll" },
-      clKindIcons(seg("cl-kind", L("Type"), CL.kind, [["all", L("Tout")], ["Movie", L("Films")], ["Series", L("Séries")], ["mixed", L("Films et séries")]], (v) => { CL.kind = v; })),
-      bare, sort, el("span", { id: "cl-count", class: "muted" }), el("nav", { class: "pager", id: "cl-pg-top", "aria-label": L("Pages (haut)") })),
+  const bar = el("div", { class: "cl-bar hscroll" },
+    clKindIcons(seg("cl-kind", L("Type"), CL.kind, [["all", L("Tout")], ["Movie", L("Films")], ["Series", L("Séries")], ["mixed", L("Films et séries")]], (v) => { CL.kind = v; })),
+    bare, sort, el("span", { id: "cl-count", class: "muted" }), el("span", { class: "cl-sp" }), fb, el("nav", { class: "pager", id: "cl-pg-top", "aria-label": L("Pages (haut)") }));
+  CL.ui = { top, bar, fb, view: top.querySelector("#cl-view") };
+  clPlace();
+  $("#cl-body").replaceChildren(top, bar,
     el("div", { id: "cl-list" }),
     el("nav", { class: "pager", id: "cl-pg-bot", "aria-label": L("Pages (bas)") }));
   clDraw();
@@ -8605,7 +8629,7 @@ async function acDiagnose(iid, aid, title) {
 // --- Santé ------------------------------------------------------------------------------------------------------
 async function loadHealth() {
   $("#hl-body").replaceChildren(el("p", { class: "muted" }, L("Chargement…")));
-  const [h, b, ix] = await Promise.all([api("/api/activity/health"), api("/api/activity/blocklist"), api("/api/activity/indexers")]);
+  const [h, ix] = await Promise.all([api("/api/activity/health"), api("/api/activity/indexers")]);
   const ko = h.services.filter((x) => !x.ok).length, warn = h.alerts.filter((a) => a.level === "error" || a.level === "warning").length;
   $("#hl-sub").textContent = ko ? nt(ko, "{n} service ne répond pas", "{n} services ne répondent pas") : warn ? nt(warn, "{n} alerte", "{n} alertes") : L("Tout répond");
   $('#nav [data-tab="health"] .n').textContent = ko + warn ? String(ko + warn) : "";
@@ -8633,24 +8657,29 @@ async function loadHealth() {
           const btn = /** @type {HTMLButtonElement} */ (e.target); btn.disabled = true;
           try { const r = await api(`/api/activity/indexers/${i.id}/test`, { method: "POST" }); toast(r.ok ? L`${i.name} répond` : `${i.name} : ${r.detail}`, r.ok); } finally { btn.disabled = false; }
         }) }, L("Tester")));
-    })) : el("p", { class: "muted" }, L("Aucun indexeur dans Prowlarr."))) : "",
-    acSvcs().arr.length ? card("hl-bl", L("Liste noire"), b.items.length ? scroll(L("Sorties en liste noire"), el("ul", { class: "ac-rows" }, ...b.items.map((x) => el("li", { class: "ac-row" },
-      el("span", { class: "ac-rt" }, el("b", {}, x.title), el("small", { class: "muted" }, [x.release, x.reason, x.by, acAgo(x.date)].filter(Boolean).join(" · "))),
-      el("button", { type: "button", class: "small", onclick: guard(async () => {
-        if (!await acConfirm(L`Retirer ${x.release || x.title} de la liste noire ?`, L("Cette sortie pourra être récupérée à nouveau."), L("Retirer"))) return;
-        await api(`/api/activity/blocklist/${encodeURIComponent(x.id)}`, { method: "DELETE" });
-        toast(L("Retirée de la liste noire"), true); await loadHealth();
-      }) }, L("Retirer"))))))
-      : el("p", { class: "muted" }, L("Liste noire vide."))) : ""];
+    })) : el("p", { class: "muted" }, L("Aucun indexeur dans Prowlarr."))) : ""];
   for (const c of cards) {
     if (!c) continue;
     const id = c.getAttribute("aria-labelledby");
     c.classList.add("hl-c-" + id.slice(3));
-    (id === "hl-al" || id === "hl-bl" ? main : side).push(c);
+    (id === "hl-al" ? main : side).push(c);
   }
   $("#hl-body").replaceChildren(el("div", { class: "hl-side" }, ...side), el("div", { class: "hl-main" }, ...main));
 }
 $("#hl-reload").addEventListener("click", guard(loadHealth));
+// Réglages › Liste noire (venue de la Santé, retour du 26 décembre 2026)
+async function loadBlocklist() {
+  const b = await api("/api/activity/blocklist");
+  $("#sum-blocklist").textContent = b.items.length ? nt(b.items.length, "{n} sortie", "{n} sorties") : "";
+  $("#bl-body").replaceChildren(b.items.length ? el("ul", { class: "ac-rows" }, ...b.items.map((x) => el("li", { class: "ac-row" },
+    el("span", { class: "ac-rt" }, el("b", {}, x.title), el("small", { class: "muted" }, [x.release, x.reason, x.by, acAgo(x.date)].filter(Boolean).join(" · "))),
+    el("button", { type: "button", class: "small", onclick: guard(async () => {
+      if (!await acConfirm(L`Retirer ${x.release || x.title} de la liste noire ?`, L("Cette sortie pourra être récupérée à nouveau."), L("Retirer"))) return;
+      await api(`/api/activity/blocklist/${encodeURIComponent(x.id)}`, { method: "DELETE" });
+      toast(L("Retirée de la liste noire"), true); await loadBlocklist();
+    }) }, L("Retirer")))))
+    : el("p", { class: "muted" }, L("Liste noire vide.")));
+}
 guard(loadAcServices)();
 
 // --- Accès Claude (MCP) ------------------------------------------------------------------------------------------

@@ -507,7 +507,8 @@
   "Config › General › API Key": "Config › General › API Key",
   "Identifiant": "Username",
   "Par : Radarr": "By: Radarr",
-  "Par : Sonarr": "By: Sonarr"
+  "Par : Sonarr": "By: Sonarr",
+  "Liste noire": "Blocklist"
  },
  "same": [
   "1500 px",
@@ -1705,7 +1706,6 @@
   "Les fichiers téléchargés sont effacés ; la médiathèque n'est pas touchée.": "Downloaded files are erased; the library is not touched.",
   "Limites de partage": "Seeding limits",
   "Liste": "List",
-  "Liste noire": "Blocklist",
   "Liste noire : chercher une autre sortie": "Blocklist: search for another release",
   "Liste noire vide.": "Blocklist is empty.",
   "Manquants": "Missing",
@@ -1849,7 +1849,6 @@
   "lecture seule": "read only",
   "utilisé {0}": "used {0}",
   "Liste des alertes": "List of alerts",
-  "Sorties en liste noire": "Blocklisted releases",
   " / 100": " / 100",
   "0 à 20": "0 to 20",
   "21 à 40": "21 to 40",

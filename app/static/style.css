@@ -889,14 +889,15 @@ label.inline { display:flex; gap:6px; align-items:center; }
   /* Pages : une seule navigation, sous les affiches (rien ne flotte sur la liste) ; le champ en touchant la page en cours. */
   body[data-tab="items"] main { padding-bottom:calc(var(--tabbar) + 16px); }
   :is(#pager-bottom, #cl-pg-bot) { justify-content:center; flex-wrap:nowrap; gap:6px; margin:20px 0 8px; }
-  :is(#pager-bottom, #cl-pg-bot) .pages { flex-wrap:nowrap; gap:6px; }
-  :is(#pager-bottom, #cl-pg-bot) button { height:44px; min-width:44px; padding:0 4px; font-size:20px; }
-  :is(#pager-bottom, #cl-pg-bot) .cur { min-width:96px; padding:0 14px; font-size:16px; font-weight:600; font-variant-numeric:tabular-nums; }
-  :is(#pager-bottom, #cl-pg-bot) .info, :is(#pager-bottom, #cl-pg-bot) .jump, :is(#pager-bottom, #cl-pg-bot) .x { display:none; }
-  :is(#pager-bottom, #cl-pg-bot).jumping .pages { display:none; }
-  :is(#pager-bottom, #cl-pg-bot).jumping .jump { display:flex; height:44px; }
-  :is(#pager-bottom, #cl-pg-bot).jumping .x { display:block; order:3; font-size:18px; }
-  :is(#pager-bottom, #cl-pg-bot) .jump button { height:32px; min-width:0; padding:0 12px; font-size:15px; background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
+  #cl-pg-top.mini { justify-content:center; flex-wrap:nowrap; gap:6px; }
+  :is(#pager-bottom, #cl-pg-bot, #cl-pg-top.mini) .pages { flex-wrap:nowrap; gap:6px; }
+  :is(#pager-bottom, #cl-pg-bot, #cl-pg-top.mini) button { height:44px; min-width:44px; padding:0 4px; font-size:20px; }
+  :is(#pager-bottom, #cl-pg-bot, #cl-pg-top.mini) .cur { min-width:96px; padding:0 14px; font-size:16px; font-weight:600; font-variant-numeric:tabular-nums; }
+  :is(#pager-bottom, #cl-pg-bot, #cl-pg-top.mini) .info, :is(#pager-bottom, #cl-pg-bot, #cl-pg-top.mini) .jump, :is(#pager-bottom, #cl-pg-bot, #cl-pg-top.mini) .x { display:none; }
+  :is(#pager-bottom, #cl-pg-bot, #cl-pg-top.mini).jumping .pages { display:none; }
+  :is(#pager-bottom, #cl-pg-bot, #cl-pg-top.mini).jumping .jump { display:flex; height:44px; }
+  :is(#pager-bottom, #cl-pg-bot, #cl-pg-top.mini).jumping .x { display:block; order:3; font-size:18px; }
+  :is(#pager-bottom, #cl-pg-bot, #cl-pg-top.mini) .jump button { height:32px; min-width:0; padding:0 12px; font-size:15px; background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
 }
 
 /* Ordinateur : à gauche, un rail d'icônes (sections, thème, réglages, compte) et, sur la liste des titres,
@@ -1969,7 +1970,7 @@ button.ac-name:hover { text-decoration:underline; }
   .ac-add-q select { grid-column:1 / -1; }
   .hl-body { grid-template-columns:1fr; }
   .hl-side, .hl-main { display:contents; }
-  .hl-c-svc { order:1; } .hl-c-al { order:2; } .hl-c-dk { order:3; } .hl-c-ix { order:4; } .hl-c-bl { order:5; }
+  .hl-c-svc { order:1; } .hl-c-al { order:2; } .hl-c-dk { order:3; } .hl-c-ix { order:4; }
 }
 
 /* Accès Claude (MCP) */
@@ -3007,3 +3008,20 @@ span.ac-mtt:hover { transform:none; box-shadow:none; }
 .ac-mtb .ac-srch > span { display:none; }
 .ac-mtb .ac-srch svg { width:17px; height:17px; }
 @media (max-width:600px) { .ac-mgrid { --tile:104px; gap:10px 8px; } .ac-mtt .over { padding:8px; } .ac-mtt .over .t { font-size:12.5px; } .ac-mtt .over .m { font-size:11px; } }
+
+/* Collections sur téléphone (maquette A du 26 décembre 2026) : une ligne — Tout / Films / Séries, l'affichage et Filtres
+   (Sans affiche et le tri, dans la feuille) — puis ‹ page › en haut comme en bas. Ordinateur : inchangé. */
+#cl-body .cl-fb { display:none; }
+@media (max-width:600px) {
+  #cl-body .cl-top { margin:0; }
+  #cl-body .cl-bar.hscroll { flex-wrap:wrap; overflow:visible; -webkit-mask-image:none; mask-image:none; gap:6px 8px; margin:0 0 12px; }
+  #cl-body .cl-bar > .cl-bare, #cl-body .cl-bar > #cl-sort, #cl-body .cl-bar > #cl-count { display:none; }
+  #cl-body .cl-bar > .cl-sp { flex:1 1 0; min-width:0; }
+  #cl-body .cl-fb { display:inline-flex; align-items:center; justify-content:center; width:40px; height:40px; padding:0; }
+  #cl-body .cl-fb svg { width:18px; height:18px; }
+  #cl-body .cl-fb .lbl { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  #cl-body .cl-bar > #cl-pg-top { flex:1 1 100%; margin:4px 0 0; }
+  #cl-body .cl-bar > #cl-pg-top:empty { display:none; }
+  #fl-body > .cl-bare { width:100%; height:44px; justify-content:flex-start; }
+  #fl-body > #cl-sort { width:100%; }
+}
