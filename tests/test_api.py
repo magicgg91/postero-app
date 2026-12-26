@@ -2899,7 +2899,7 @@ def test_filtres_titre_et_gestion(env):
     db.stream_put("movie:438631:FR", ["Netflix", "Canal+"])
     fc = client.get("/api/items?status=all").json()["file_counts"]
     assert fc["year"] == {"2020": 2} and fc["note"] == {"8": 1, "7": 1}
-    assert fc["genre"] == {"Aventure": 1, "Drame": 1, "Science Fiction": 1}
+    assert fc["genre"] == {"Aventure": 1, "Drame": 1, "Science-Fiction": 1}  # rapprochés sous le nom français (26 décembre 2026)
     assert fc["gb"] == {"20-50": 1, "?": 1} and fc["plat"] == {"netflix": 1, "canal": 1}  # Severance : ni taille, ni offre lue
     assert fc["res"] == {"4K": 1, "?": 1} and "?" not in fc["plat"] and "?" not in fc["year"]  # « Inconnu » des Statistiques
     ids = lambda q: sorted(i["id"] for i in client.get("/api/items?status=all&" + q).json()["items"])  # noqa: E731
