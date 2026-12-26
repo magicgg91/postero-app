@@ -2286,7 +2286,9 @@
   "**{0}** supprimé": "**{0}** deleted",
   "Ordre de la file": "Queue order",
   "Échec : **{0}**": "Failed: **{0}**",
-  "File": "Queue"
+  "File": "Queue",
+  "30 derniers jours": "Last 30 days",
+  "Du {0} au {1}": "{0} to {1}"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

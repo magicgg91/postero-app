@@ -7283,6 +7283,14 @@ function acDayEntries(items) {
   }
   return out;
 }
+/** Agenda : la période montrée (retour du 26 décembre 2026 : après « Précédent », ce ne sont plus les 30 prochains jours). */
+function acAgendaSpan(a, b, today) {
+  if (acIso(a) === today) return L("30 prochains jours");
+  if (acIso(b) === today) return L("30 derniers jours");
+  const y = a.getFullYear() !== b.getFullYear() || a.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {};
+  const f = (x) => x.toLocaleDateString(LOCALE, { day: "numeric", month: "long", .../** @type {any} */ (y) });
+  return L`Du ${f(a)} au ${f(b)}`;
+}
 async function loadCal() {
   const [a, b] = acCalRange();
   const d = await api(`/api/activity/calendar?start=${acIso(a)}&end=${acIso(b)}`);
@@ -7305,7 +7313,7 @@ function acDrawCal() {
   const done = inRange.filter((it) => it.has_file).length;
   $("#ac-title").textContent = L("Calendrier");
   const span = v === "month" ? AC.cal.at.toLocaleDateString(LOCALE, { month: "long", year: "numeric" })
-    : v === "week" ? L`Semaine du ${a.toLocaleDateString(LOCALE, { day: "numeric", month: "long" })}` : L("30 prochains jours");
+    : v === "week" ? L`Semaine du ${a.toLocaleDateString(LOCALE, { day: "numeric", month: "long" })}` : acAgendaSpan(a, b, today);
   $("#ac-sub").textContent = [span, nt(inRange.length, "{n} sortie", "{n} sorties") + (done ? " · " + nt(done, "{n} téléchargée", "{n} téléchargées") : "")].join(" · ");
   const step = (n) => { const x = new Date(AC.cal.at); if (v === "month") { x.setDate(1); x.setMonth(x.getMonth() + n); } else x.setDate(x.getDate() + n * (v === "week" ? 7 : 30));
     AC.cal.at = x; AC.cal.day = ""; guard(loadCal)(); };
