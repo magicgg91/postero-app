@@ -7862,7 +7862,7 @@ function rqPress(box, v) {
 // --- Recommandations (retour du 23/12 : « il manque une page dédiée ») --------------------------------------------
 // Page Recommandations (premier niveau du menu depuis le 23/12) : chaque titre à améliorer, son score et ses recommandations, la plus urgente d'abord ;
 // recherche, type de recommandation, films ou séries, tri. Une ligne ouvre la fiche du titre.
-const RC = { q: "", type: "", kind: "all", sort: "prio", data: null, ign: false, open: /** @type {Set<string>} */ (new Set()) };
+const RC = { q: "", type: "", kind: "all", sort: "prio", data: null, ign: false };
 const RC_SORTS = [["prio", "Priorité"], ["score", "Score (bas d'abord)"], ["size", "Taille"], ["alpha", "Titre (A → Z)"]];
 function rcOpen(type = "") { RC.type = type; setTab("reco"); }
 function rcRows() {
@@ -7887,35 +7887,28 @@ function rcDraw() {
     toast(on ? L`Ignorée pour ${i.name}` : L`Reprise pour ${i.name}`, true);
     await rcShow();
   });
-  // Téléphone (maquette du 24 décembre 2026) : une ligne par titre, ses types de recommandation en pastilles ; toucher les
-  // pastilles déplie le détail, les boutons Ignorer et « Tout ignorer ». Sur ordinateur, le détail est toujours visible.
-  const chips = (recs) => {
-    const c = new Map();
-    for (const r of recs) { const k = RECO_NAMES[r.type] || r.type, x = c.get(k) || { n: 0, hi: false }; x.n++; x.hi ||= r.sev > 1 && !RC.ign; c.set(k, x); }
-    return [...c].map(([k, x]) => el("span", { class: "rc-chip" + (x.hi ? " hi" : "") }, x.n > 1 ? `${k} ${x.n}` : k));
-  };
+  // Maquette 3 du 26 décembre 2026 : une tuile par titre (deux colonnes sur ordinateur) ; sous le titre, le détail du score
+  // deux par ligne ; les recommandations sur toute la largeur, « Ignorer » en icône au bout de chaque ligne.
+  const parts = (p) => p ? el("ul", { class: "rc-sp", "aria-label": L("Détail du score") }, ...SCORE_PARTS.filter(([k]) => p[k]).map(([k, name]) => {
+    const [v, max] = p[k], pc = max ? Math.round(v / max * 100) : 0;
+    return el("li", {}, L(name), el("i", { "aria-hidden": "true" }, el("b", { class: pc < 40 ? "low" : pc < 70 ? "mid" : "", style: `width:${pc}%` })), el("em", {}, `${pc} %`));
+  })) : "";
   box.replaceChildren(el("ul", { class: "rc-list" }, ...shown.map((i) => {
-    const recs = RC.ign ? i.ignored : i.recs, det = "rc-d-" + i.id, open = RC.open.has(i.id);
-    const tog = el("button", { type: "button", class: "rc-tog", "aria-expanded": String(open), "aria-controls": det, onclick: (e) => {
-      const li = e.currentTarget.closest(".rc-row"), on = !RC.open.has(i.id);
-      if (on) RC.open.add(i.id); else RC.open.delete(i.id);
-      li.classList.toggle("open", on); e.currentTarget.setAttribute("aria-expanded", String(on));
-    } }, ...chips(recs), el("span", { class: "rc-chev", "aria-hidden": "true" }, "▸"));
-    return el("li", { class: "rc-row" + (open ? " open" : "") },
-    el("button", { type: "button", class: "rc-img", "aria-label": L`Ouvrir ${i.name}`, onclick: () => openMedia(i.id) },
-      el("img", { loading: "lazy", alt: "", src: `/api/emby-image/${i.id}?w=120`, onerror: (e) => { e.target.replaceWith(el("span", { class: "r-noimg", "aria-hidden": "true" })); } })),
-    el("div", { class: "rc-main" },
+    const recs = RC.ign ? i.ignored : i.recs;
+    return el("li", { class: "rc-row" },
+      el("button", { type: "button", class: "rc-img", "aria-label": L`Ouvrir ${i.name}`, onclick: () => openMedia(i.id) },
+        el("img", { loading: "lazy", alt: "", src: `/api/emby-image/${i.id}?w=120`, onerror: (e) => { e.target.replaceWith(el("span", { class: "r-noimg", "aria-hidden": "true" })); } })),
       el("div", { class: "rc-h" }, el("button", { type: "button", class: "rc-open", onclick: () => openMedia(i.id) }, i.name), el("span", { class: "muted" },
-        [i.year, KIND[i.type] ? KIND[i.type][0].toUpperCase() + KIND[i.type].slice(1) : "", i.size ? size(i.size) : ""].filter(Boolean).join(" · "))),
-      tog,
-      el("div", { class: "rc-det", id: det },
+        [i.year, KIND[i.type] ? KIND[i.type][0].toUpperCase() + KIND[i.type].slice(1) : "", i.size ? size(i.size) : ""].filter(Boolean).join(" · ")),
+      parts(i.parts)),
+      el("div", { class: "rc-side" },
+        !RC.ign && recs.length > 1 ? icAct(L("Tout ignorer"), IC.eyeOff, set(i, null, true), { cls: "rc-all", attrs: { "aria-label": L`Tout ignorer pour ${i.name}`, title: L("Tout ignorer") } }) : "",
+        i.score != null ? scorePill(i.score, "qs-t") : ""),
+      el("div", { class: "rc-det" },
         el("ul", { class: "rc-recs" }, ...recs.map((r) => el("li", { class: r.sev > 1 && !RC.ign ? "hi" : "" },
           el("span", { class: "rc-k" }, RECO_NAMES[r.type] || r.type), el("span", { class: "rc-tx" }, r.text),
-          RC.ign ? el("button", { type: "button", class: "rc-x", "aria-label": L("Reprendre") + " : " + r.text, onclick: set(i, r.rule, false) }, L("Reprendre"))
-            : icAct(L("Ignorer"), IC.eyeOff, set(i, r.rule, true), { cls: "rc-x", attrs: { "aria-label": L("Ignorer") + " : " + r.text } })))),
-        // « Tout ignorer » (retour du 24 décembre 2026) : un bouton comme les Ignorer de chaque ligne, plus un lien souligné
-        !RC.ign && recs.length > 1 ? el("button", { type: "button", class: "small rc-all", onclick: set(i, null, true) }, svgPath(IC.eyeOff), L("Tout ignorer")) : "")),
-    el("div", { class: "rc-side" }, i.score != null ? scorePill(i.score, "qs-t") : ""));
+          RC.ign ? el("button", { type: "button", class: "rc-x rc-back", "aria-label": L("Reprendre") + " : " + r.text, onclick: set(i, r.rule, false) }, L("Reprendre"))
+            : icAct(L("Ignorer"), IC.eyeOff, set(i, r.rule, true), { cls: "rc-x", attrs: { "aria-label": L("Ignorer") + " : " + r.text, title: L("Ignorer") } }))))));
   })),
     rows.length > shown.length ? el("p", { class: "muted rc-more" }, L`${fmt(shown.length)} premiers titres sur ${fmt(rows.length)} : affinez avec la recherche ou les filtres.`) : "");
 }

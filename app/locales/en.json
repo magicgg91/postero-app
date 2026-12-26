@@ -2328,7 +2328,9 @@
   "{n} désactivés": "{n} disabled",
   "{n} en pause": "{n} paused",
   "{n} ne répond pas": "{n} not responding",
-  "{n} ne répondent pas": "{n} not responding"
+  "{n} ne répondent pas": "{n} not responding",
+  "Détail du score": "Score breakdown",
+  "Tout ignorer pour {0}": "Ignore all for {0}"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

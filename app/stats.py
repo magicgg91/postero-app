@@ -715,7 +715,7 @@ def recommendations(cfg: dict | None = None) -> dict:
         one = lambda x: {"rule": x["id"], "type": x["type"], "sev": x["sev"], "text": score.text(x),  # noqa: E731
                          "seasons": x.get("seasons")}
         items.append({"id": r["id"], "name": r["name"], "year": r["year"], "type": r["type"], "score": sc["score"],
-                      "level": sc["level"], "size": r["size"], "prio": max((x["prio"] for x in recs), default=0),
+                      "level": sc["level"], "parts": sc.get("parts"), "size": r["size"], "prio": max((x["prio"] for x in recs), default=0),
                       "sev": max((x["sev"] for x in recs), default=0), "recs": [one(x) for x in recs],
                       "ignored": [one(x) for x in sorted(sc.get("ignored") or [], key=rank, reverse=True)]})
     items.sort(key=lambda i: (-i["prio"], -i["sev"], i["score"] if i["score"] is not None else 101, i["name"].casefold()))

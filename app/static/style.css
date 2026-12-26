@@ -2535,31 +2535,16 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
 /* Recommandations (retour du 23/12) : une ligne par titre, affiche, titre, recommandations et score */
 .rc-types { display:flex; gap:8px; flex-wrap:wrap; }
 .rc-types .n { color:var(--muted); font-weight:500; margin-left:2px; }
-.rc-list { list-style:none; margin:0; padding:0; border:1px solid var(--line); border-radius:12px; background:var(--card); overflow:hidden; }
-.rc-list > li + li { border-top:1px solid var(--line); }
-.rc-row { display:flex; gap:14px; align-items:flex-start; padding:12px 14px; }
 .rc-img { flex:none; padding:0; border:0; background:none; cursor:pointer; border-radius:6px; }
-.rc-img img, .rc-img .r-noimg { display:block; width:40px; height:60px; object-fit:cover; border-radius:6px; background:var(--card2); }
 .rc-open { padding:0; border:0; background:none; color:inherit; font:inherit; font-weight:700; text-align:left; cursor:pointer; overflow-wrap:anywhere; }
 .rc-open:hover { text-decoration:underline; }
-.rc-tx { flex:1; min-width:0; }
-.rc-x { flex:none; background:none; border:0; padding:0 2px; color:var(--accent); font:inherit; font-size:12.5px; text-decoration:underline; text-underline-offset:2px; white-space:nowrap; cursor:pointer; }
-.rc-side { flex:none; display:flex; flex-direction:column; align-items:flex-end; gap:8px; }
-.rc-main { flex:1; min-width:0; display:flex; flex-direction:column; gap:6px; }
-.rc-h { display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; }
 .rc-h b { overflow-wrap:anywhere; } .rc-h .muted { font-size:13px; }
-.rc-recs { list-style:none; margin:0; padding:0; display:grid; gap:4px; font-size:13.5px; }
-.rc-recs li { display:flex; gap:8px; align-items:baseline; }
 .rc-k { flex:none; min-width:76px; padding:1px 8px; border-radius:999px; border:1px solid var(--line); color:var(--muted); font-size:11.5px; font-weight:600; text-align:center; }
 .rc-recs li.hi .rc-k { color:var(--warn); border-color:color-mix(in srgb, var(--warn) 45%, var(--line)); }
-.rc-side .qs-t { margin-top:2px; }
 .rc-more { margin-top:10px; }
 @media (max-width:640px) {
   .rc-types { order:2; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; flex:1 1 100%; }
   #rc-sort { order:1; flex:1 1 0; min-width:0; } #rc-count { order:3; }
-
-  .rc-row { padding:12px; gap:12px; }
-  .rc-recs li { flex-wrap:wrap; row-gap:2px; } .rc-tx { flex:1 1 calc(100% - 92px); } .rc-recs .rc-x { margin-left:84px; }
 }
 
 /* Fusion de genres : avancement (retour du 23/12) */
@@ -2623,15 +2608,6 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
   .cl-bar.hscroll #cl-kind, .cl-bar.hscroll #cl-sort, .cl-bar.hscroll #rc-sort { flex:none; min-width:0; }
   .cl-bar.hscroll .rc-types { order:0; flex:none; overflow:visible; display:flex; gap:6px; }
   .hscroll #rc-count, .hscroll #cl-count { display:none; }
-  /* Recommandations : une recommandation par ligne, « Ignorer » en icône à droite ; score et « Tout ignorer » dessous */
-  .rc-row { display:grid; grid-template-columns:56px minmax(0, 1fr); gap:6px 12px; }
-  .rc-img { grid-row:1 / span 2; }
-  .rc-side { grid-column:2; flex-direction:row; justify-content:space-between; align-items:center; }
-  .rc-recs li { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:2px 8px; align-items:center; padding:3px 0; }
-  .rc-recs .rc-k { grid-column:1; justify-self:start; min-width:0; }
-  .rc-recs .rc-tx { grid-column:1; }
-  .rc-recs .rc-x { grid-column:2; grid-row:1 / span 2; margin:0; }
-  .rc-x.ic-m { width:34px; height:34px; border:1px solid var(--line); border-radius:9px; background:var(--card); color:var(--muted); text-decoration:none; }
   /* Fiche : liens Radarr, Seerr, TMDB sur toute la largeur mais moins hauts ; actions de téléchargement en icônes légendées */
   .mf-actions > a, .mf-actions > button:not(#mf-edit) { height:34px; font-size:14px; }
   .mf-dl-acts { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:6px; }
@@ -2709,9 +2685,6 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
   .cov-t { font-size:12.5px; } .cov-t th, .cov-t td { padding:7px 6px; } .cov-t thead th { font-size:10px; letter-spacing:0; white-space:normal; }
   /* Collections : deux lignes au plus pour un nom */
   .cl-t b { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-  /* Recommandations : plus serrées */
-  .rc-row { padding:10px 12px; gap:4px 10px; }
-  .rc-recs { gap:2px; }
   /* Réglages : cartes sans titre répété, moins de marges, boutons sur la ligne du résumé */
   .set-card { padding:12px 14px 14px; gap:10px; border-radius:12px; }
   #tab-settings[data-sub] .set-card.cur > h3 { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
@@ -2848,32 +2821,42 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
 }
 .mf-files-head:has(#mf-unfold:not([hidden])) { align-items:center; }
 
-/* --- Recommandations (maquette du 24 décembre 2026) : une ligne par titre, détail au toucher sur téléphone ------------- */
-.rc-tog { display:none; }
-.rc-det { display:flex; flex-direction:column; gap:6px; }
-.rc-all { align-self:flex-end; display:inline-flex; align-items:center; gap:6px; height:34px; padding:0 12px; border-radius:9px; font-size:13.5px; }
-.rc-all svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
-.rc-chip { flex:none; font-size:12px; line-height:1.5; border:1px solid var(--line); border-radius:999px; padding:0 8px; color:var(--muted); white-space:nowrap; }
-.rc-chip.hi { color:var(--warn); border-color:color-mix(in srgb, var(--warn) 60%, var(--line)); }
-@media (max-width:759px) {
-  .rc-row { display:grid; grid-template-columns:40px minmax(0, 1fr) auto; gap:0 12px; padding:10px 12px; align-items:start; }
-  /* le détail déplié prend toute la largeur, Ignorer au bord droit (maquette validée le 24 décembre 2026) */
-  .rc-img { grid-row:1 / span 2; }
-  .rc-main { display:contents; }
-  .rc-h { display:grid; gap:2px; grid-column:2; grid-row:1; }
-  .rc-tog { grid-column:2 / -1; grid-row:2; }
-  .rc-det { grid-column:1 / -1; grid-row:3; }
-  .rc-recs li { gap:2px 10px; }
-  .rc-h .rc-open { font-weight:700; font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; }
-  .rc-side { grid-column:3; grid-row:1; flex-direction:row; padding-top:1px; }
-  .rc-tog { display:flex; align-items:center; gap:6px; width:100%; min-height:30px; padding:2px 0; margin:0; border:0; background:none; color:inherit; font:inherit; cursor:pointer; overflow:hidden; }
-  .rc-chev { margin-left:auto; color:var(--muted); font-size:11px; transition:transform .15s; }
-  .rc-row.open .rc-chev { transform:rotate(90deg); }
-  .rc-row:not(.open) .rc-det { display:none; }
-  .rc-det { margin-top:6px; padding-top:6px; border-top:1px solid var(--line); }
+/* --- Recommandations (maquette 3 du 26 décembre 2026) : des tuiles, deux colonnes sur ordinateur ; sous le titre, le
+   détail du score deux par ligne ; les recommandations sur toute la largeur, Ignorer et Tout ignorer en icônes. ------- */
+.rc-list { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; align-items:start; }
+.rc-row { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 12px 8px; display:grid; grid-template-columns:48px minmax(0, 1fr) auto; gap:4px 12px; align-items:start; min-width:0; }
+.rc-img { grid-column:1; grid-row:1; }
+.rc-img img, .rc-img .r-noimg { display:block; width:48px; height:72px; object-fit:cover; border-radius:6px; background:var(--card2); }
+.rc-h { grid-column:2; grid-row:1; min-width:0; display:flex; flex-wrap:wrap; gap:2px 8px; align-items:baseline; }
+.rc-h .rc-open { max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.rc-side { grid-column:3; grid-row:1; display:flex; align-items:center; gap:6px; }
+.rc-all { position:relative; width:34px; height:34px; min-height:0; padding:0; display:grid; place-items:center; border-radius:9px; }
+.rc-all svg, .rc-x svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.rc-sp { flex-basis:100%; display:grid; grid-template-columns:repeat(2, max-content); gap:3px 16px; margin:4px 0 0; padding:0; list-style:none; font-size:12.5px; color:var(--muted); }
+.rc-sp li { display:grid; grid-template-columns:4.4em 34px 3.4em; gap:6px; align-items:center; white-space:nowrap; }
+.rc-sp i { display:block; height:5px; border-radius:3px; background:var(--line); overflow:hidden; }
+.rc-sp i b { display:block; height:100%; border-radius:3px; background:var(--ok); } .rc-sp i b.mid { background:var(--warn); } .rc-sp i b.low { background:var(--err); }
+.rc-sp em { font-style:normal; text-align:right; color:var(--text); font-variant-numeric:tabular-nums; }
+.rc-det { grid-column:1 / -1; grid-row:2; min-width:0; margin-top:6px; padding-top:4px; border-top:1px solid var(--line); }
+.rc-recs { list-style:none; margin:0; padding:0; display:grid; font-size:13.5px; }
+.rc-recs li { display:grid; grid-template-columns:76px minmax(0, 1fr) 34px; gap:8px; align-items:center; padding:3px 0; }
+.rc-recs .rc-k { justify-self:start; }
+.rc-tx { min-width:0; line-height:1.3; }
+.rc-x { position:relative; width:34px; height:34px; min-height:0; padding:0; display:grid; place-items:center; border:0; background:none; color:var(--muted); }
+.rc-x:hover { color:var(--text); }
+.rc-x .ic-l, .rc-all .ic-l { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.rc-x > svg, .rc-all > svg { display:block !important; }
+.rc-x.rc-back { width:auto; padding:0 6px; color:var(--accent); font-size:12.5px; text-decoration:underline; text-underline-offset:2px; }
+.rc-recs li:has(.rc-back) { grid-template-columns:76px minmax(0, 1fr) auto; }
+@media (max-width:1199px) { .rc-list { grid-template-columns:minmax(0, 1fr); } }
+@media (max-width:600px) {
+  .rc-row { grid-template-columns:44px minmax(0, 1fr) auto; gap:4px 10px; padding:10px 12px 6px; }
+  .rc-img img, .rc-img .r-noimg { width:44px; height:66px; }
+  .rc-h { display:grid; gap:2px; }
+  .rc-h .rc-open { font-size:15px; }
+  .rc-sp { gap:3px 12px; } .rc-sp li { grid-template-columns:auto 28px 3.4em; }
   .rc-det .rc-k { display:none; }
-  .rc-recs li { grid-template-columns:minmax(0, 1fr) auto; }
-  .rc-recs .rc-x { grid-row:auto; }
+  .rc-recs li, .rc-recs li:has(.rc-back) { grid-template-columns:minmax(0, 1fr) auto; }
 }
 
 /* Tirer pour rafraîchir (retour du 24 décembre 2026) : un rond sous la barre du haut, qui tourne en suivant le doigt,
