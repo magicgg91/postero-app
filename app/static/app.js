@@ -7120,15 +7120,18 @@ function acQueueRow(it) {
     svgIcon(it.state === "paused" ? "M7 4l13 8-13 8z" : "M8 5v14M16 5v14")) : "";
   const name = it.item ? el("button", { type: "button", class: "link ac-name", onclick: () => guard(openMedia)(it.item) }, it.title) : el("b", { class: "ac-name" }, it.title);
   const short = (it.quality || "").replace(/^(WEBDL|WEBRip|Bluray|HDTV|Remux)-/i, "");
+  const parts = [dl && it.eta != null ? acEta(it.eta) : "", short, it.size ? size(it.size) : ""].filter(Boolean);
   // Maquette du 26 décembre 2026 : le type en premier, ni Par ni Qualité (la qualité se lit dans le nom de la sortie) ;
   // le nom de la sortie en entier sous le titre (une ligne dans le tableau, à la ligne dans les cartes et sur téléphone)
   return el("div", { class: "ac-qr", role: "row", "data-state": it.state },
     el("span", { role: "cell", class: "ac-c-b" }, acBadge(it.media)),
-    el("span", { role: "cell", class: "ac-c-po" }, acPoster(it)),
+    el("span", { role: "cell", class: "ac-c-po" }, acPoster(it), el("span", { class: "ac-c-b3" }, acBadge(it.media))),
     el("span", { role: "cell", class: "ac-c-t" }, el("span", { class: "ac-tl" }, el("span", { class: "ac-c-b2" }, acBadge(it.media)), name,
       el("span", { class: "ac-pct2 muted" }, it.progress ? pct + " %" : "")),
-    el("small", { class: "ac-m muted" }, el("span", { class: "ac-st " + tone }, acStateText(it)),
-      [dl && it.eta != null ? acEta(it.eta) : "", short, it.size ? size(it.size) : ""].filter(Boolean).map((x) => " · " + x).join("")),
+    el("small", { class: "ac-m muted" }, el("span", { class: "ac-mi " + tone, title: acStateText(it), "aria-hidden": "true" }, svgIcon(AC_STATE_IC[it.state] || AC_STATE_IC.queued)),
+      el("span", { class: "ac-st " + tone }, acStateText(it)), el("span", { class: "ac-mt" }, parts.map((x) => " · " + x).join("")),
+      // cartes (maquette B du 26 décembre 2026) : l'icône d'état au lieu du texte, le ratio gardé
+      el("span", { class: "ac-mc" }, [it.state === "seeding" && it.ratio != null ? `${L("ratio")} ${it.ratio.toLocaleString(LOCALE, { maximumFractionDigits: 1 })}` : "", ...parts].filter(Boolean).join(" · "))),
     el("small", { class: "ac-m2 muted" }, [it.by, it.quality, it.size ? size(it.size) : ""].filter(Boolean).join(" · "))),
     el("span", { role: "cell", class: "ac-c-sz" }, it.size ? size(it.size) : "—"),
     el("span", { role: "cell", class: "ac-c-p" }, el("span", { class: "ac-bar " + tone, role: "progressbar", "aria-label": L`Avancement de ${it.title}`,

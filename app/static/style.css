@@ -2065,7 +2065,7 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:currentColor; flex:none; }
 .ac-tl { display:flex; gap:8px; align-items:center; min-width:0; }
 .ac-tl .ac-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
-.ac-c-b2, .ac-pct2, .ac-m, .ac-m2 { display:none; }
+.ac-c-b2, .ac-c-b3, .ac-pct2, .ac-m, .ac-m2, .ac-mi, .ac-mc { display:none; }
 .ac-po-none { font-size:12px; }
 
 /* File : tableau */
@@ -2101,20 +2101,30 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-imp-b { color:var(--warn); }
 .ac-m .ac-st.ok, .ac-pct2 { font-weight:600; }
 
-/* File : cartes (ordinateur) */
-.ac-q.cards { grid-template-columns:repeat(auto-fill, minmax(330px, 1fr)); gap:10px; background:none; border:0; border-radius:0; overflow:visible; }
-.ac-q.cards .ac-qh { display:none; }
-.ac-q.cards .ac-qr { grid-column:auto; grid-template-columns:46px minmax(0, 1fr) auto; grid-template-areas:"po t x" "po p x" "po s x";
-  gap:4px 12px; padding:12px; background:var(--card); border:1px solid var(--line); border-radius:14px; }
-.ac-q.cards .ac-c-po { grid-area:po; } .ac-q.cards .ac-c-po .ac-po { width:46px; height:69px; border-radius:6px; }
-.ac-q.cards .ac-c-t { grid-area:t; } .ac-q.cards .ac-c-b2 { display:inline; } .ac-q.cards .ac-m2 { display:block; font-size:12.5px; }
-.ac-q.cards .ac-c-p { grid-area:p; } .ac-q.cards .ac-pct { display:none; }
-.ac-q.cards .ac-c-st { grid-area:s; font-size:12.5px; }
-.ac-q.cards .ac-c-x { grid-area:x; flex-direction:column; align-self:start; }
-.ac-q.cards .ac-c-rel { grid-column:1 / -1; margin:4px 0 0; font-size:12px; white-space:normal; overflow-wrap:anywhere; }
-.ac-q.cards .ac-c-b, .ac-q.cards .ac-c-sz, .ac-q.cards .ac-c-rate, .ac-q.cards .ac-c-eta { display:none; }
-.ac-q.cards .ac-pct2 { display:inline; margin-left:auto; font-size:13px; white-space:nowrap; }
-.ac-q.cards .ac-c-x .ac-imp-b { display:none; } .ac-q.cards .ac-c-x .ac-more { display:inline-grid; }
+/* File : cartes (ordinateur ; maquette B du 26 décembre 2026 : icône d'état, % en bas à droite, type sous l'affiche, barre au bord) */
+@media (min-width: 1000px) {
+  .ac-q.cards { grid-template-columns:repeat(auto-fill, minmax(290px, 1fr)); gap:8px; background:none; border:0; border-radius:0; overflow:visible; }
+  .ac-q.cards .ac-qh { display:none; }
+  .ac-q.cards .ac-qr { position:relative; overflow:hidden; grid-column:auto; grid-template-columns:40px minmax(0, 1fr) auto; grid-template-areas:"po t x" "po r r";
+    gap:2px 10px; padding:10px 10px 12px 12px; background:var(--card); border:1px solid var(--line); border-radius:14px; }
+  .ac-q.cards .ac-c-po { grid-area:po; align-self:start; display:flex; flex-direction:column; align-items:center; gap:5px; }
+  .ac-q.cards .ac-c-po .ac-po { width:40px; height:60px; border-radius:6px; }
+  .ac-q.cards .ac-c-b3 { display:block; line-height:1; } .ac-q.cards .ac-c-b3 .ac-badge { font-size:10.5px; padding:0 4px; }
+  .ac-q.cards .ac-c-t { grid-area:t; min-width:0; }
+  .ac-q.cards .ac-tl { flex-wrap:nowrap; min-width:0; } .ac-q.cards .ac-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+  .ac-q.cards .ac-m { display:flex; align-items:center; gap:6px; font-size:12.5px; white-space:nowrap; overflow:hidden; }
+  .ac-q.cards .ac-m .ac-st { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  .ac-q.cards .ac-mt { display:none; } .ac-q.cards .ac-mc { display:block; overflow:hidden; text-overflow:ellipsis; }
+  .ac-q.cards .ac-mi { display:inline-grid; place-items:center; flex:none; width:16px; height:16px; }
+  .ac-q.cards .ac-mi svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+  .ac-q.cards .ac-pct2 { display:inline; position:absolute; right:12px; bottom:9px; font-size:12px; white-space:nowrap; }
+  .ac-q.cards .ac-c-p { position:absolute; left:0; right:0; bottom:0; } .ac-q.cards .ac-c-p .ac-bar { display:block; height:3px; border-radius:0; } .ac-q.cards .ac-pct { display:none; }
+  .ac-q.cards .ac-c-x { grid-area:x; flex-direction:row; gap:2px; align-self:start; }
+  .ac-q.cards .ac-c-x .icon-btn { width:28px; height:28px; } .ac-q.cards .ac-c-x .icon-btn svg { width:15px; height:15px; }
+  .ac-q.cards .ac-c-rel { grid-area:r; margin:2px 0 0; padding-right:44px; font-size:11.5px; white-space:normal; overflow-wrap:anywhere; }
+  .ac-q.cards .ac-c-b, .ac-q.cards .ac-c-b2, .ac-q.cards .ac-m2, .ac-q.cards .ac-c-st, .ac-q.cards .ac-c-sz, .ac-q.cards .ac-c-rate, .ac-q.cards .ac-c-eta { display:none; }
+  .ac-q.cards .ac-c-x .ac-imp-b { display:none; } .ac-q.cards .ac-c-x .ac-more { display:inline-grid; }
+}
 
 /* Calendrier */
 .ac-agenda, .ac-wk, .ac-month, .ac-mdet { background:var(--card); border:1px solid var(--line); border-radius:16px; }
