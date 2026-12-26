@@ -375,7 +375,9 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     const fbar = dev !== "ordinateur" ? "#fl-body" : "#ac-filt";
     if (dev !== "ordinateur") { await page.click("#ac-fslot .fl-btn"); await page.waitForSelector("#fl-dlg[open]"); }
     // Par et État : listes à cocher (maquette du 26 décembre 2026)
-    await page.locator(`${fbar} .ac-fx[data-k="rby"] .fx-btn`).click();
+    // (téléphone : Par et État dépliés dans la feuille, retour du 26 décembre 2026)
+    if (dev === "ordinateur") await page.locator(`${fbar} .ac-fx[data-k="rby"] .fx-btn`).click();
+    else if (await page.locator(`${fbar} .ac-fx.fx-flat`).count() !== 2) throw new Error("Par et État pas dépliés dans Filtres");
     await page.locator(`${fbar} .ac-fx[data-k="rby"] .fx-opt`, { hasText: "Léo" }).click();
     if (await page.locator(`${fbar} .ac-fx[data-k="rby"] .fx-pop:not([hidden])`).count() !== 1) throw new Error("liste « Par » refermée après un choix");
     if (await page.locator("#ac-body [data-req]").count() !== 1) throw new Error("filtre « demandé par » sans effet");

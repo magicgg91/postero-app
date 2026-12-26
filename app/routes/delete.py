@@ -25,6 +25,19 @@ def delete_run(body: DeleteIn):
     return delete.run(body.items, body.seasons, _by_id())
 
 
+class FilesIn(BaseModel):
+    item: str = Field(max_length=200)
+    seasons: list[int] = Field(default_factory=list, max_length=500)
+    episodes: list[list[int]] = Field(default_factory=list, max_length=5000)
+    search: bool = False
+
+
+@router.post("/api/delete/files")
+def delete_files(body: FilesIn):
+    """Efface des fichiers sans retirer le titre de Radarr ni de Sonarr (la corbeille du service les garde)."""
+    return delete.run_files(body.item, body.seasons, body.episodes, body.search, _by_id())
+
+
 @router.get("/api/delete/seasons/{item_id}")
 def delete_seasons(item_id: str):
     """Saisons d'une série et leur taille dans Sonarr, pour choisir quoi supprimer dans la fiche."""

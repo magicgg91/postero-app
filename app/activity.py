@@ -781,11 +781,27 @@ def grab(instance: str, guid: str, indexer_id: int, title: str = "", cfg: dict |
     return {"ok": True}
 
 
-def monitor(instance: str, arr_id: int, on: bool, cfg: dict | None = None) -> dict:
+def monitor(instance: str, arr_id: int, on: bool, cfg: dict | None = None, season: int | None = None,
+            episode_ids: list[int] | None = None, label: str = "") -> dict:
+    """Suivi d'un titre ; d'une saison ou d'épisodes d'une série (retour du 26 décembre 2026). label : « S01E03 »,
+    « saison 2 », pour le journal."""
     a = _arr(instance, cfg)
-    a.set_monitored(int(arr_id), bool(on))
-    journal.log("activity", "monitor", {"instance": instance, "arr_id": int(arr_id), "on": bool(on)})
+    if episode_ids and a.kind == "sonarr":
+        a.set_episodes_monitored([int(i) for i in episode_ids], bool(on))
+    elif season is not None and a.kind == "sonarr":
+        a.set_season_monitored(int(arr_id), int(season), bool(on))
+    else:
+        a.set_monitored(int(arr_id), bool(on))
+    journal.log("activity", "monitor", {"instance": instance, "arr_id": int(arr_id), "on": bool(on),
+                                        **({"part": str(label)[:40]} if label and (episode_ids or season is not None) else {})})
     return {"ok": True}
+
+
+def parts(instance: str, arr_id: int, cfg: dict | None = None) -> dict:
+    """Fichiers d'un film, saisons et épisodes d'une série, avec leur suivi (fiche : suppression des fichiers, Suivi
+    par saison et par épisode)."""
+    a = _arr(instance, cfg)
+    return {**a.parts(int(arr_id)), "kind": a.kind}
 
 
 # --- diagnostic ---------------------------------------------------------------------------------------------------
