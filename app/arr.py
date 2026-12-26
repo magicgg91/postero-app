@@ -490,7 +490,7 @@ class Seerr(Arr):
         for r in d.get("results") or []:
             m = r.get("media") or {}
             out.append({"id": int(r["id"]), "kind": "movie" if r.get("type") == "movie" else "tv", "tmdb": m.get("tmdbId"),
-                        "status": self.REQ_STATUS.get(int(r.get("status") or 0), ""), "date": r.get("createdAt") or "",
+                        "tvdb": m.get("tvdbId") or None, "status": self.REQ_STATUS.get(int(r.get("status") or 0), ""), "date": r.get("createdAt") or "",
                         "by": (r.get("requestedBy") or {}).get("displayName") or "",
                         "seasons": [int(s.get("seasonNumber") or 0) for s in r.get("seasons") or []], "is4k": bool(r.get("is4k"))})
         return out

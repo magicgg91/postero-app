@@ -14,7 +14,7 @@ import unicodedata
 
 import httpx
 
-from . import config, conns, db, deps, journal
+from . import config, conns, db, deps, discover, journal
 from .catalog import _by_id, _why
 from .errors import UserError
 from .i18n import tr
@@ -588,8 +588,14 @@ def requests(cfg: dict | None = None) -> dict:
                 except httpx.HTTPError:
                     info = None
             info = info or {"title": f"TMDB {r['tmdb']}", "year": None}
-            item = idx.get(("tmdb", int(r["tmdb"]))) if r["kind"] == "movie" and r["tmdb"] else None
-            out.append({**r, "title": info["title"], "year": info.get("year"), "item": item})
+            item = (idx.get(("tmdb", int(r["tmdb"]))) if r["kind"] == "movie" and r["tmdb"]
+                    else idx.get(("tvdb", int(r["tvdb"]))) if r["kind"] == "tv" and r.get("tvdb") else None)
+            if not item and info.get("year"):  # numéro absent ou différent dans la médiathèque : par le nom et l'année
+                t, y = _norm(info["title"]), int(info["year"])
+                item = idx.get(("movie", t, y)) if r["kind"] == "movie" else idx.get(("series", t + str(y))) or idx.get(("series", t))
+            # Affiche TMDB donnée par Seerr, celle de la fiche minimale (retour du 26 décembre 2026)
+            out.append({**r, "title": info["title"], "year": info.get("year"), "item": item,
+                        "poster": "" if item else discover._poster(info.get("poster") or "")})
     except (ValueError, httpx.HTTPError) as e:
         _fail(degraded, "Seerr", e)
     return {"items": out, "degraded": degraded, "set": True}
@@ -830,7 +836,6 @@ def title(instance: str | None = None, arr_id: int | None = None, kind: str | No
                 break
         else:
             if tmdb and _has(cfg, "seerr"):
-                from . import discover  # fiche de découverte : pas encore dans Radarr ni Sonarr
                 d = discover.detail("movie" if kind == "movie" else "tv", int(tmdb), cfg)
                 return {**d, "media": kind, "source": "seerr", "instance": None, "arr_id": None,
                         "tmdb_url": f"https://www.themoviedb.org/{'movie' if kind == 'movie' else 'tv'}/{int(tmdb)}"}

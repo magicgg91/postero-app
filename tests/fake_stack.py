@@ -118,7 +118,7 @@ def initial() -> dict:
              "requestedBy": {"displayName": "Léo"}, "seasons": [{"seasonNumber": 2}], "is4k": False},
             {"id": 6, "type": "movie", "status": 5, "createdAt": _day(-9, 10), "media": {"tmdbId": 949},
              "requestedBy": {"displayName": "Camille"}, "seasons": [], "is4k": False}],
-            "titles": {"movie/974576": {"title": "Conclave", "releaseDate": "2024-10-25"},
+            "titles": {"movie/974576": {"title": "Conclave", "releaseDate": "2024-10-25", "posterPath": "/conclave.jpg"},
                        "tv/125988": {"name": "Silo", "firstAirDate": "2023-05-04"},
                        "movie/949": {"title": "Heat", "releaseDate": "1995-12-15"},
                        "tv/93405": {"name": "Squid Game", "firstAirDate": "2021-09-17", "overview": "Des joueurs endettés…",
