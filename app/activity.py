@@ -81,35 +81,62 @@ def _index() -> dict:
     les téléchargements que seul le client connaît (en partage) : affiche et fiche dans Postero."""
     out: dict = {}
     for i in _by_id().values():
+        # Nom affiché et titre original : le serveur affiche souvent le titre français (« Piège de cristal »), le nom
+        # du téléchargement porte le titre original (« Die.Hard.1988 ») ; retour du 26 décembre 2026.
+        names = [n for n in dict.fromkeys([i.get("name"), i.get("original")]) if n]
         if i["type"] == "Movie":
             if i.get("tmdb"):
                 out[("tmdb", int(i["tmdb"]))] = i["id"]
-            if i.get("name") and i.get("year"):
-                out.setdefault(("movie", _norm(i["name"]), int(i["year"])), i["id"])
+            for n in names if i.get("year") else []:
+                out.setdefault(("movie", _norm(n), int(i["year"])), i["id"])
         elif i["type"] == "Series":
             if i.get("tvdb"):
                 out[("tvdb", int(i["tvdb"]))] = i["id"]
-            if i.get("name"):
-                out.setdefault(("series", _norm(i["name"])), i["id"])
+            for n in names:
+                out.setdefault(("series", _norm(n)), i["id"])
                 if i.get("year"):  # « Doctor Who (2005) » dans le nom du téléchargement
-                    out.setdefault(("series", _norm(i["name"]) + str(i["year"])), i["id"])
+                    out.setdefault(("series", _norm(n) + str(i["year"])), i["id"])
+    return out
+
+
+def _arr_names(cfg: dict) -> dict:
+    """Titres de Radarr et de Sonarr (relevés à la synchronisation des tags), mêmes clés que _index : un
+    téléchargement en partage dont le titre n'est pas trouvé dans la médiathèque l'est par son service, d'où sa
+    fiche (par le numéro TMDB ou TVDB) ou sa fiche minimale et son affiche."""
+    kinds = {i["id"]: i["kind"] for i in _instances(cfg)}
+    out: dict = {}
+    for m in db.arr_media():
+        kind, t = kinds.get(m["service"]), _norm(m.get("title") or "")
+        if not t or not kind:
+            continue
+        ref = {"instance": m["service"], "arr_id": int(m["arr_id"]), "tmdb": m.get("tmdb") or None,
+               "tvdb": m.get("tvdb") or None if kind == "sonarr" else None}
+        if kind == "radarr" and m.get("year"):
+            out.setdefault(("movie", t, int(m["year"])), ref)
+        elif kind == "sonarr":
+            out.setdefault(("series", t), ref)
+            if m.get("year"):
+                out.setdefault(("series", t + str(m["year"])), ref)
     return out
 
 
 def _by_name(name: str, idx: dict) -> str | None:
     """Fiche d'un téléchargement d'après son nom : « Alien.Romulus.2024.2160p » (film et année),
     « The.Bear.S03E02.1080p » ou « Doctor.Who.2005.S01 » (série)."""
+    return next((idx[k] for k in _name_keys(name) if k in idx), None)
+
+
+def _name_keys(name: str) -> list[tuple]:
+    """Clés possibles d'un nom de téléchargement, de la plus sûre à la moins sûre."""
     m = re.match(r"(.+?)[ ._]+S\d\d(?:E\d\d)?\b", name, re.I)
     if m:
         t = re.sub(r"[ ._(\[]+((?:19|20)\d\d)[ ._)\]]*$", r" \1", m.group(1))
-        return idx.get(("series", _norm(t))) or idx.get(("series", _norm(re.sub(r" (?:19|20)\d\d$", "", t))))
+        return [("series", _norm(t)), ("series", _norm(re.sub(r" (?:19|20)\d\d$", "", t)))]
     m = re.match(r"(.+?)[ ._(\[]+((?:19|20)\d\d)(?:[ ._)\]]|$)", name)
     if m:
-        y = int(m.group(2))
-        for d in (0, -1, 1):  # l'année du nom diffère parfois d'un an de celle du serveur
-            if (hit := idx.get(("movie", _norm(m.group(1)), y + d))):
-                return hit
-    return None
+        y = int(m.group(2))  # l'année du nom diffère parfois d'un an de celle du serveur
+        return [("movie", _norm(m.group(1)), y + d) for d in (0, -1, 1)]
+    return []
 
 
 def _link(row: dict, idx: dict) -> dict:
@@ -211,7 +238,7 @@ def queue(cfg: dict | None = None) -> dict:
                             "free": c.free_space(lim["dir"]) if lim["dir"] else None})
         except (ValueError, httpx.HTTPError) as e:
             _fail(degraded, CLIENTS[cid], e)
-    idx = _index()
+    idx, names = _index(), None
     out, seen = [], set()
     for r in rows:
         q, inst = r["q"], r["inst"]
@@ -233,12 +260,18 @@ def queue(cfg: dict | None = None) -> dict:
     for h, t in torrents.items():
         if h in seen:
             continue
+        item = _by_name(t["name"], idx)
+        if not item:  # pas dans la médiathèque sous ce nom : Radarr ou Sonarr le connaît peut-être
+            names = _arr_names(cfg) if names is None else names
+            ref = _by_name(t["name"], names)
         out.append({"id": f"t:{h}", "instance": "", "by": CLIENTS[t["client"]], "client": t["client"], "title": _pretty(t["name"]),
                     "release": t["name"], "media": _media(None, t["name"]), "poster": "",
                     "quality": "", "size": t["size"], "progress": t["progress"], "rate": t["rate"],
                     "eta": t["eta"] if t["eta"] >= 0 else None, "timeleft": "", "ratio": t["ratio"], "hash": h,
                     "state": _state(None, t), "messages": [t["error"]] if t["error"] else [], "arr_id": None,
-                    "tmdb": None, "tvdb": None, "item": _by_name(t["name"], idx), "download_id": "", "episode_ids": [], "tracked": False})
+                    "tmdb": None, "tvdb": None, "item": item, "download_id": "", "episode_ids": [], "tracked": False})
+        if not item and ref:
+            out[-1] = _link({**out[-1], **ref}, idx)
     order = {"blocked": 0, "failed": 1, "importing": 2, "downloading": 3, "queued": 4, "paused": 5, "seeding": 6, "done": 7}
     out.sort(key=lambda x: (order.get(x["state"], 9), -(x["rate"] or 0), x["title"].lower()))
     return {"items": out, "client": clients[0] if clients else None, "clients": clients, "degraded": degraded,

@@ -1133,10 +1133,12 @@ window.addEventListener("popstate", () => {
   else if (!media && !mtitle && $("#media").open) $("#media").close();
 });
 // Accueil : l'adresse sans filtre de liste (« / ») ; la liste des titres a toujours au moins son statut dans l'adresse.
+// Page connue : une section de la page, ou Manquants (la section de l'Activité, sans ses onglets).
+const hasPage = (/** @type {string} */ tab) => tab === "missing" || !!document.getElementById("tab-" + tab);
 function showRoute() {
   readUrl();
   const pg = new URLSearchParams(location.search).get("tab");
-  if (pg && pg !== "items" && $("#tab-" + pg)) { if (document.body.dataset.tab !== pg) setTab(pg); return; }
+  if (pg && pg !== "items" && hasPage(pg)) { if (document.body.dataset.tab !== pg) setTab(pg); return; }
   if (!listPart(location.search)) { if (document.body.dataset.tab !== "home") setTab("home"); return; }
   if (document.body.dataset.tab !== "items") setTab("items");
   guard(loadItems)();
@@ -3622,7 +3624,7 @@ $("#notify-test").addEventListener("click", guard(async () => {
   readUrl();
   // Accueil tout de suite (sans attendre les polices) : un clic dans le menu pendant le chargement n'est pas annulé.
   const list = !!listPart(location.search), page = list ? null : new URLSearchParams(location.search).get("tab");
-  if (!list && !(page && $("#tab-" + page))) setTab("home");  // une autre page : rouverte en fin de script (pageFromUrl)
+  if (!list && !(page && hasPage(page))) setTab("home");  // une autre page : rouverte en fin de script (pageFromUrl)
   api("/api/settings").then((s) => { setServer(s.server_kind); DEL_ON = s.delete_allowed || []; }).catch(() => {});
   try {
     S.fonts = await api("/api/fonts"); await loadPresets();
@@ -4649,7 +4651,7 @@ setInterval(checkReload, 60 * 60_000);
 {
   let tab = null;
   try { tab = sessionStorage.getItem(AFTER_UPDATE); sessionStorage.removeItem(AFTER_UPDATE); } catch (_) { /* rien */ }
-  if (tab && tab !== "items" && $("#tab-" + tab)) setTab(tab);
+  if (tab && tab !== "items" && hasPage(tab)) setTab(tab);
 }
 
 // Secours (Réglages › À propos) : efface les caches de Postero et son service worker, puis recharge. Les réglages
@@ -5222,7 +5224,7 @@ function mfFiles(d) {
       ...tech.map((t) => el("span", { class: "mf-ep-t" }, t || "")),
       el("span", { class: "mf-ep-s" }, f.size ? size(f.size) : ""), el("span", { class: "mf-ep-fit" }, fitCell(f)),
       el("span", { class: "mf-ep-m" }, ...meta, f.fit === "over" ? [" · ", fitCell(f)] : ""),
-      dl ? (f.season != null && f.episode != null ? find(L`Chercher une sortie pour l'épisode ${f.episode}`, L("Chercher"), { season: f.season, episode: f.episode }) : el("span", {})) : "");
+      dl ? (f.season != null && f.episode != null ? find(L`Chercher les sorties de l'épisode ${f.episode}`, L("Chercher"), { season: f.season, episode: f.episode }) : el("span", {})) : "");
   };
   if (!series) {
     $("#mf-unfold").hidden = true;
@@ -5236,7 +5238,7 @@ function mfFiles(d) {
     const x = m.seasons[0];
     $("#mf-unfold").hidden = true;
     if (x.season != null) $("#mf-files-h").textContent = L`Épisodes · ${mfSeason(x.season)}`;
-    if (dl && x.season != null) $("#mf-files-h").after(find(L`Chercher une sortie pour la ${mfSeason(x.season).toLowerCase()}`, "", { season: x.season }));
+    if (dl && x.season != null) $("#mf-files-h").after(find(L`Chercher les sorties de la ${mfSeason(x.season).toLowerCase()}`, "", { season: x.season }));
     const fit = x.over ? el("span", { class: "warn" }, nt(x.over, "{n} trop gros", "{n} trop gros")) : x.judged ? el("span", { class: "ok" }, L("Dans la cible")) : "";
     return $("#mf-files-body").replaceChildren(
       el("p", { class: "mf-s1 muted" }, [nt(x.files, "{n} ép.", "{n} ép."), size(x.size)].join(" · "), fit ? [" · ", fit] : ""),
@@ -5270,7 +5272,7 @@ function mfFiles(d) {
         ...scored, el("span", { class: "mf-ep-s" }, size(x.size)), el("span", { class: "mf-sfit" }, fit),
         el("span", { class: "mf-ep-m" }, [...cells, size(x.size).replace(" ", "\u00a0")].filter(Boolean).join(" · "), fit ? [" · ", fit.cloneNode(true)] : ""));
     return el("div", { class: "mf-season" + (open ? " open" : "") },
-      dl && x.season != null ? el("div", { class: "mf-shead" }, head, find(L`Chercher une sortie pour la ${mfSeason(x.season).toLowerCase()}`, mfSeason(x.season), { season: x.season })) : head,
+      dl && x.season != null ? el("div", { class: "mf-shead" }, head, find(L`Chercher les sorties de la ${mfSeason(x.season).toLowerCase()}`, mfSeason(x.season), { season: x.season })) : head,
       open ? el("ul", { class: "mf-eps" + (dl ? " dl" : ""), id }, ...m.files.filter((f) => f.season === x.season).map((f) => fileRow(f, x))) : "");
   }));
 }
@@ -8267,7 +8269,7 @@ async function openTitle(ref, push = true) {
       f.tmdb_url && { label: "TMDB", icon: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6", fn: () => { open(f.tmdb_url, "_blank", "noopener"); } }]));
     $("#mf-dl").hidden = false;
     $("#mf-dl").replaceChildren(
-      el("button", { type: "button", class: "primary", onclick: guard(() => acReleases(iid, aid, d)) }, svgIcon(IC.list), L("Chercher une sortie")),
+      el("button", { type: "button", class: "primary", onclick: guard(() => acReleases(iid, aid, d)) }, svgIcon(IC.list), L("Recherche manuelle")),
       el("button", { type: "button", onclick: guard(async () => {
         await api("/api/activity/search", { json: { instance: iid, arr_id: aid } });
         toast(series ? L("Recherche lancée pour les épisodes manquants") : L("Recherche lancée"), true);
@@ -8553,7 +8555,7 @@ async function loadMcp() {
 // quand tout ce qu'elle utilise est défini. Après une mise à jour, l'écran demandé (AFTER_UPDATE) passe avant.
 (function pageFromUrl() {
   const u = new URLSearchParams(location.search), tab = u.get("tab"), sub = u.get("sub") || "";
-  if (!tab || tab === "items" || !$("#tab-" + tab) || document.body.dataset.tab !== "items") return;  // sinon AFTER_UPDATE a déjà choisi
+  if (!tab || tab === "items" || !hasPage(tab) || document.body.dataset.tab !== "items") return;  // sinon AFTER_UPDATE a déjà choisi
   if (tab === "activity" && sub === "missing") { setTab("missing"); return; }  // ancienne adresse des Manquants
   if (tab === "activity" && $(`#ac-tabs button[data-v="${CSS.escape(sub)}"]`)) AC.sub = sub;
   setTab(tab);

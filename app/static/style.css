@@ -1885,7 +1885,7 @@ body:not([data-tab="items"]) #f-view { display:none; }
 .ac-tl h2 { margin:0; }
 .ac-kslot:empty, .ac-fslot:empty { display:none; }
 .hd-page, .hd-nav { display:none; }
-body[data-tab="missing"] #tab-activity .ac-tabrow { display:none; }
+body[data-tab="missing"] #tab-activity #ac-tabs { display:none; }
 .ac-kslot .seg button { white-space:nowrap; padding:7px 10px; }
 .ac-act { display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end; }
 .ac-tabs { width:max-content; max-width:100%; overflow-x:auto; margin:0 0 16px; }

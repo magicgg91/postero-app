@@ -308,6 +308,7 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await menu("[data-tab=missing]");  // Médiathèque › Manquants (26 décembre 2026)
     await page.waitForSelector("#ac-body .ac-mtab, #ac-body .ac-empty");
     if (await page.locator("#ac-tabs").isVisible()) problems.push(`${tag} : onglets de l'Activité visibles dans Manquants`);
+    if (dev === "ordinateur" && !(await page.locator("#ac-filt .seg, #ac-kind .seg").first().isVisible())) problems.push(`${tag} : Tout / Films / Séries absent des Manquants`);
     await audit(page, `${tag}, Médiathèque, Manquants`);
     if (dev === "ordinateur" && await page.locator("#ac-body .ac-mh button").count()) {  // tri sur les titres de colonne
       await page.locator("#ac-body .ac-mh button").first().click();
