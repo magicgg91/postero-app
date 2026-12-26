@@ -6970,6 +6970,7 @@ function acConfirm(title, sub, label, extra = null) {
 
 function setAcSub(sub) {
   AC.sub = sub;
+  AC.fxOpen = "";
   document.querySelectorAll("#ac-tabs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === sub)));
   $("#hd-nav").replaceChildren(); $("#hd-sub").textContent = "";
   $("#hd-title").textContent = sub === "missing" ? L("Manquants") : $(`#ac-tabs button[data-v="${CSS.escape(sub)}"]`)?.textContent || "";
@@ -7014,6 +7015,7 @@ const acBadge = (media) => el("span", { class: "ac-badge " + (media === "series"
 // sur téléphone, Filtres monte aussi sur cette ligne).
 function acBar(filters, view = null, kind = null) {
   AC.bar = [filters, view, kind];
+  $("#ac-body").inert = false;
   $("#ac-view").replaceChildren(...(view ? [view] : []));
   $("#ac-kind").replaceChildren(...(kind ? [kind] : []));
   $("#ac-fslot").replaceChildren();
@@ -7118,16 +7120,18 @@ function acFx(key, label, opts, set, toggle) {
       onclick: () => { AC.fxOpen = key; toggle(v); requestAnimationFrame(() => /** @type {HTMLElement | null} */ (document.querySelector(`#${id} .fx-opt[data-v="${CSS.escape(v)}"]`))?.focus()); } },
       el("span", { class: "box", "aria-hidden": "true" }), el("span", { class: "lbl" }, t), el("span", { class: "n" }, fmtN(n))))));
   const btn = el("button", { type: "button", class: "fx-btn" + (summary ? " on" : ""), "aria-expanded": String(open), "aria-controls": id,
-    "aria-label": summary ? `${label} : ${summary}` : label,
     onclick: () => { const o = AC.fxOpen !== key; document.querySelectorAll(".ac-fx").forEach((x) => acFxShow(x, false)); acFxShow(box, o); } },
-  el("span", { class: "fx-l" }, label), summary ? el("span", { class: "fx-v" }, summary) : "", chev());
+  el("span", { class: "fx-l" }, label), summary ? " " : "", summary ? el("span", { class: "fx-v" }, summary) : "", chev());
   const box = el("div", { class: "fx ac-fx", "data-k": key }, btn, pop);
+  if (open) queueMicrotask(() => acFxShow(box, true));
   return box;
 }
 function acFxShow(box, on) {
   const pop = box.querySelector(".fx-pop"), btn = box.querySelector(".fx-btn");
   pop.hidden = !on; btn.setAttribute("aria-expanded", String(on));
   if (on) AC.fxOpen = box.dataset.k; else if (AC.fxOpen === box.dataset.k) AC.fxOpen = "";
+  // Ordinateur : la liste couvre le tableau, qui ne réagit plus tant qu'elle est ouverte ; un clic dessus la referme.
+  if (box.closest("#ac-filt")) $("#ac-body").inert = on;
 }
 // Un clic ailleurs ou Échap referme la liste (pas dans la feuille du téléphone, où elle reste dépliée)
 document.addEventListener("pointerdown", (e) => {
@@ -7293,6 +7297,7 @@ function acActions(btn, it) {
 }
 function closePopMenu(focus = false) {
   if (!popM) return;
+  $("#contenu").inert = false;
   popM.btn.setAttribute("aria-expanded", "false");
   popM.el.remove();
   if (focus) popM.btn.focus();
@@ -7318,6 +7323,8 @@ function popMenu(btn, items) {
   const host = btn.closest("dialog"), sy = host ? 0 : scrollY;
   (host || document.body).append(m);
   if (host) m.style.position = "fixed";
+  // La page sous le menu ne réagit plus, la barre du bas et le bandeau restent : un toucher à côté referme le menu.
+  else $("#contenu").inert = true;
   const r = btn.getBoundingClientRect(), h = m.offsetHeight;
   const bar = $("#tabbar").getBoundingClientRect(), bottom = bar.height ? bar.top : innerHeight;
   const up = r.bottom + 6 + h > bottom && r.top - 6 - h > 0;  // pas la place dessous (barre du bas comprise) : au-dessus
