@@ -3441,9 +3441,12 @@ def test_collections_page(env, monkeypatch):
             return httpx.Response(200, json={"mediaInfo": {"status": 2, "requests": [{"status": 1}]}})
         return httpx.Response(200, json={})
     monkeypatch.setattr(deps, "make_seerr", lambda cfg=None: arr.Seerr("http://seerr:5055", "k", transport=httpx.MockTransport(seerr_h)))
-    client.put("/api/settings", json={"seerr_url": "http://seerr:5055", "seerr_key": "k"})
-    d = client.get("/api/collections/90").json()
-    assert d["seerr"] and [x["state"] for x in d["missing"]] == ["requested", ""]
+    config.save({"seerr_url": "http://seerr:5055", "seerr_key": "k"})
+    try:
+        d = client.get("/api/collections/90").json()
+        assert d["seerr"] and [x["state"] for x in d["missing"]] == ["requested", ""]
+    finally:  # les tests suivants partent sans Seerr
+        config.forget(["seerr_url", "seerr_key"])
 
 
 def test_genres_fusion(env):
