@@ -455,7 +455,7 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await audit(page, `${tag}, Genres, fusion`);
     await page.click("#ac-dlg-close");
     await page.locator("#gn-body .gn-list button").first().click();
-    await page.waitForSelector("#ac-dlg[open] .gn-pick select");
+    await page.waitForSelector("#ac-dlg[open] .gn-pick input");
     await page.waitForTimeout(400);  // fin de l'ouverture de la fenêtre (fond assombri)
     await audit(page, `${tag}, Genres, fusionner dans`);
     await page.click("#ac-dlg-close");
