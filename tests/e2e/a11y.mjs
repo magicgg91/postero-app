@@ -344,6 +344,15 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
         await page.waitForSelector("#media[open]", { state: "detached" });
       }
     }
+    // Manquants en tuiles : affiche, case, Chercher et Recherche manuelle sous l'affiche ; retour au tableau
+    const mv = page.locator("#tab-activity .ac-kvsw button");
+    if (await mv.count()) {
+      await mv.nth(1).click();
+      await page.waitForSelector("#ac-body .ac-mgrid .ac-mtile");
+      await audit(page, `${tag}, Manquants, tuiles`);
+      await mv.nth(0).click();
+      await page.waitForSelector("#ac-body .ac-mtab");
+    } else problems.push(`${tag} : affichage Tableau / Tuiles absent des Manquants`);
     await menu("[data-tab=activity]");
     await page.click('#ac-tabs [data-v="requests"]');
     await page.waitForSelector("#ac-body [data-req]");

@@ -390,6 +390,7 @@ const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", 
 const AC = { sub: "file", svc: /** @type {any} */ (null), cal: { view: "week", at: new Date(), day: "", hide: false }, timer: 0, q: /** @type {any} */ (null),
   kind: "all", qst: /** @type {Set<string>} */ (new Set()), rby: "", rst: "", req: /** @type {any[]} */ ([]),
   rview: (() => { try { return localStorage.getItem("postero.acrview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
+  mview: (() => { try { return localStorage.getItem("postero.acmview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
   rsort: (() => { try { const v = JSON.parse(localStorage.getItem("postero.acrsort") || "null"); if (v && v.k) return { k: String(v.k), desc: !!v.desc }; } catch (_) { /* rien */ } return { k: "date", desc: true }; })(), qview: (() => { try { return localStorage.getItem("postero.acview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
   qsort: /** @type {{k: string, desc: boolean}} */ ((() => { try { const v = JSON.parse(localStorage.getItem("postero.acsort") || "null"); return v && typeof v.k === "string" ? { k: v.k, desc: !!v.desc } : { k: "", desc: false }; } catch (_) { return { k: "", desc: false }; } })()),
   bar: /** @type {any} */ (null), calData: /** @type {any} */ (null), missData: /** @type {any} */ (null),
@@ -7006,6 +7007,7 @@ function acBar(filters, view = null, kind = null) {
   // Maquette B2 du 26 décembre 2026 : une ligne d'outils pareille partout, les segments à gauche, les actions puis Filtres à
   // droite ; l'affichage des Demandes (Tableau ou Tuiles) passe dans la feuille.
   if (view?.classList.contains("ac-rvsw")) { $("#ac-view").replaceChildren(); rest.push(view); }
+  if (view?.classList.contains("ac-kvsw")) { $("#ac-view").replaceChildren(); keep.push(view); }  // Manquants : à côté du type
   const n = rest.filter((x) => x.getAttribute?.("aria-pressed") === "true" && !x.classList.contains("fl-mode")).length;
   const fb = rest.length ? el("button", { type: "button", class: "ac-fb fl-btn", "aria-haspopup": "dialog",
     "aria-label": L("Filtres") + (n ? " · " + nt(n, "{n} filtre", "{n} filtres") : ""), onclick: () => flOpen(rest) },
@@ -7485,7 +7487,10 @@ function acDrawMissing() {
     acToggle(el("span", {}, L("Pas encore sortis"), c.upcoming ? el("span", { class: "ac-n" }, " " + fmtN(c.upcoming)) : ""), up, () => { if (!up) { m.when = "upcoming"; reload(); } }, "fl-mode"),
     el("label", { class: "ac-sort ac-msort" }, el("span", { class: "sr-only" }, L("Trier")), el("select", { onchange: (e) => { m.sort = e.target.value; acMSortSave(); reload(); } },
       ...(AC_MSORT.some(([k]) => k === m.sort) ? [] : [el("option", { value: m.sort, selected: true }, AC_MCOL[acMSortCol()[0]] ? L(AC_MCOL[acMSortCol()[0]]) : m.sort)]),
-      ...AC_MSORT.map(([k, t]) => el("option", { value: k, selected: m.sort === k }, L(t)))))]);
+      ...AC_MSORT.map(([k, t]) => el("option", { value: k, selected: m.sort === k }, L(t)))))],
+  el("div", { class: "seg ac-vsw ac-kvsw", role: "group", "aria-label": L("Affichage") }, ...AC_VIEWS.map(([k, t, dd]) =>
+    el("button", { type: "button", "aria-pressed": String(AC.mview === k), "aria-label": L(t), title: L(t), onclick: () => {
+      AC.mview = k; try { localStorage.setItem("postero.acmview", k); } catch (_) { /* rien */ } acDrawMissing(); } }, svgIcon(dd)))));
   if (!d.items.length) {
     $("#ac-body").replaceChildren(el("p", { class: "ac-empty muted" }, up ? L("Aucun titre suivi à venir.") : L("Rien ne manque.")));
     return;
@@ -7552,18 +7557,41 @@ function acDrawMissing() {
   };
   const pages = Math.max(1, Math.ceil(d.groups / d.per)), from = (d.page - 1) * d.per + 1;
   const go = (p) => { m.page = p; guard(loadMissing)(); };
+  const foot = () => el("div", { class: "ac-mf" }, el("span", { class: "muted" }, L`${fmtN(from)}–${fmtN(from + d.items.length - 1)} sur ${fmtN(d.groups)}`),
+    pages > 1 ? el("span", { class: "ac-pg" },
+      el("button", { type: "button", class: "icon-btn", disabled: d.page <= 1, "aria-label": L("Page précédente"), onclick: () => go(d.page - 1) }, svgIcon("M15 6l-6 6 6 6")),
+      el("span", { class: "muted" }, L`Page ${d.page} sur ${pages}`),
+      el("button", { type: "button", class: "icon-btn", disabled: d.page >= pages, "aria-label": L("Page suivante"), onclick: () => go(d.page + 1) }, svgIcon("M9 6l6 6-6 6"))) : "");
+  // Tuiles (choix du 26 décembre 2026, mélange de A et B) : l'affiche comme dans la Médiathèque, titre et année
+  // incrustés, nombre d'épisodes (ou date de sortie à venir) en pastille, case en haut à droite ; Chercher et Recherche
+  // manuelle sous l'affiche.
+  if (AC.mview === "cards") {
+    const sep = () => el("span", { class: "sr-only" }, ", ");
+    $("#ac-body").replaceChildren(el("ul", { class: "grid ac-mgrid", "aria-label": L("Manquants") }, ...d.items.map((g) => {
+      const key = acMKey(g), ref = g.instance && g.arr_id ? { instance: g.instance, arr_id: g.arr_id } : null;
+      const open = g.item ? () => guard(openMedia)(g.item) : ref ? () => guard(openTitle)(ref) : null;
+      const year = g.year || (g.date ? new Date(g.date).getFullYear() : "");
+      const chip = g.media === "series" ? nt(g.count, "{n} ép.", "{n} ép.") : up && g.date ? fmtD(g.date) : "";
+      const t = el(open ? "button" : "span", { class: "tile ac-mtt" + (g.item || g.poster ? "" : " noimg"), ...(open ? { type: "button", onclick: open } : {}) },
+        g.item || g.poster ? el("img", { loading: "lazy", alt: "", src: g.item ? `/api/emby-image/${g.item}?w=300` : g.poster,
+          onerror: (e) => { e.target.remove(); t.classList.add("noimg"); } }) : "",
+        el("span", { class: "fallback", "data-t": (g.title || "?").trim().charAt(0).toUpperCase(), "aria-hidden": "true" }),
+        el("span", { class: "over" }, el("span", { class: "t" }, g.title), sep(),
+          el("span", { class: "m" }, [g.media === "series" ? L("Série") : L("Film"), year].filter(Boolean).join(" · "))),
+        chip ? el("span", { class: "tl" }, sep(), el("span", { class: "tb" + (g.media === "series" ? " warn" : "") }, chip)) : "");
+      return el("li", { class: "ac-mtile" },
+        el("span", { class: "ac-mtp" }, t, box(key, acMWhat(g), L`Choisir ${g.title}`)),
+        el("span", { class: "ac-mtb" }, srch(acMWhat(g), g.title), g.arr_id ? pick(g, g.title, scopeOf(g)) : ""));
+    })), foot());
+    return;
+  }
   const allKeys = d.items.map((g) => [acMKey(g), acMWhat(g)]), allOn = allKeys.every(([k]) => m.sel.has(k));
   $("#ac-body").replaceChildren(el("div", { class: "ac-mtab" + (up ? " up" : ""), role: "table", "aria-label": L("Manquants") },
     el("div", { class: "ac-mh", role: "row" },
       el("span", { role: "columnheader" }, el("input", { type: "checkbox", class: "ac-ck", checked: allOn, "aria-label": L("Choisir toute la page"),
         onchange: (e) => { for (const [k, w] of allKeys) { if (e.target.checked) m.sel.set(k, w); else m.sel.delete(k); } acDrawMissing(); } })),
       ...[["", ""], ["", ""], ["title", L("Titre")], ["kind", L("Type")], ["count", L("Manquant")], ["date", L("Sortie")], ["", ""], ["by", L("Par")], ["", ""]].map(acMTh)),
-    ...rows,
-    el("div", { class: "ac-mf" }, el("span", { class: "muted" }, L`${fmtN(from)}–${fmtN(from + d.items.length - 1)} sur ${fmtN(d.groups)}`),
-      pages > 1 ? el("span", { class: "ac-pg" },
-        el("button", { type: "button", class: "icon-btn", disabled: d.page <= 1, "aria-label": L("Page précédente"), onclick: () => go(d.page - 1) }, svgIcon("M15 6l-6 6 6 6")),
-        el("span", { class: "muted" }, L`Page ${d.page} sur ${pages}`),
-        el("button", { type: "button", class: "icon-btn", disabled: d.page >= pages, "aria-label": L("Page suivante"), onclick: () => go(d.page + 1) }, svgIcon("M9 6l6 6-6 6"))) : "")));
+    ...rows, foot()));
 }
 
 // --- Demandes Seerr ---------------------------------------------------------------------------------------------

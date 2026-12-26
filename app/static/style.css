@@ -2952,3 +2952,22 @@ button.mf-ep-n { padding:0; min-height:0; height:auto; border:0; background:none
   #media.mf-min .mf-more { display:inline-grid; place-items:center; flex:none; width:44px; height:40px; padding:0; }
   .mf-mseasons li { flex-wrap:wrap; }
 }
+/* Manquants en tuiles (choix du 26 décembre 2026) : la vignette de la Médiathèque, titre et année toujours visibles,
+   case en haut à droite, Chercher et Recherche manuelle sous l'affiche. */
+.ac-mgrid { list-style:none; margin:0; padding:0; }
+.ac-mtile { display:flex; flex-direction:column; gap:6px; min-width:0; }
+.ac-mtp { position:relative; display:block; }
+.ac-mtp .tile { width:100%; }
+.ac-mtt .over { opacity:1; background:linear-gradient(180deg, #0c0c1000 50%, #0c0c10e6 100%); padding:12px; }
+.ac-mtt .over .m { display:block; }
+.ac-mtt .over .t { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+.ac-mtt.noimg { background:#26262f; }  /* sans affiche : l'initiale, le titre en bas */
+.ac-mtt.noimg .over { display:flex; }
+.ac-mtt.noimg .fallback { display:grid; place-items:center; inset:0 0 30% 0; left:0; right:0; bottom:30%; font-size:44px; color:#ffffff40; }
+span.ac-mtt:hover { transform:none; box-shadow:none; }
+.ac-mtp > .ac-ck { position:absolute; top:8px; right:8px; z-index:2; width:22px; height:22px; margin:0; }
+.ac-mtb { display:flex; gap:6px; }
+.ac-mtb .ac-srch { flex:1; justify-content:center; padding:0; min-width:0; }
+.ac-mtb .ac-srch > span { display:none; }
+.ac-mtb .ac-srch svg { width:17px; height:17px; }
+@media (max-width:600px) { .ac-mgrid { --tile:104px; gap:10px 8px; } .ac-mtt .over { padding:8px; } .ac-mtt .over .t { font-size:12.5px; } .ac-mtt .over .m { font-size:11px; } }
