@@ -2960,8 +2960,8 @@ def test_doublon_du_serveur_ecarte_au_scan(env):
 
 
 def test_caches_pendant_une_longue_analyse(env, monkeypatch):
-    """Pendant une longue analyse, chaque fichier lu change la base : les titres ne sont refaits qu'une fois par 30 s ;
-    l'analyse finie, le prochain appel les refait. La fiche lit seulement les fichiers de son titre."""
+    """Pendant l'analyse, les fiches lues changent la base : les titres ne sont refaits qu'une fois par 2 min, dès le
+    début ; l'analyse finie, le prochain appel les refait. La fiche lit seulement les fichiers de son titre."""
     import time
     from app import analysis, db, stats
     client, *_ = env
@@ -2970,7 +2970,7 @@ def test_caches_pendant_une_longue_analyse(env, monkeypatch):
     first = stats.titles()
     monkeypatch.setitem(analysis.STATE, "running", True)
     monkeypatch.setitem(analysis.STATE, "phase", "probe")
-    monkeypatch.setitem(analysis.STATE, "started", time.time() - 60)
+    monkeypatch.setitem(analysis.STATE, "started", time.time())
     db.file_put("/s/e1.mkv", "20", 3 * 10**9, 0, {"res": "1080p"})
     assert stats.titles() is first  # gardés malgré le fichier ajouté
     m = client.get("/api/items/20").json()
@@ -2979,6 +2979,41 @@ def test_caches_pendant_une_longue_analyse(env, monkeypatch):
     assert stats.titles() is not first
     assert cfg  # réglages lus : le score compte
 
+
+
+def test_analyse_par_paquets(tmp_path, monkeypatch):
+    """Analyse globale (retour du 26 décembre 2026, « Postero à la ramasse ») : les fiches lues sont gardées par paquets,
+    les fichiers inchangés rattachés en une fois ; le tout sans parcours quadratique."""
+    import time
+    from app import analysis, db
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(analysis.config, "DATA_DIR", tmp_path / "data")
+    db.init()
+    rows = []
+    for i in range(5):
+        (tmp_path / f"F{i}").mkdir()
+        (tmp_path / f"F{i}" / "f.mkv").write_bytes(b"x" * (i + 1))
+        rows.append({"id": f"m{i}", "type": "Movie", "name": f"F{i}", "series_name": f"F{i}", "library": "Films", "year": 2000,
+                     "path": str(tmp_path / f"F{i}" / "f.mkv"), "tmdb": str(i), "genres": "", "rating": 7, "has_primary": 1,
+                     "idx": None, "original": "", "parent_id": None})
+    db.replace_items(rows)
+    same = str(tmp_path / "F0" / "f.mkv")
+    db.file_put(same, "old", 1, (tmp_path / "F0" / "f.mkv").stat().st_mtime, {"res": "1080p", "v": analysis.TECH_V})
+    puts, touched = [], []
+    real_put, real_touch = db.files_put, db.files_touch
+    monkeypatch.setattr(db, "files_put", lambda b: puts.append(len(b)) or real_put(b))
+    monkeypatch.setattr(db, "files_touch", lambda r: touched.append(r) or real_touch(r))
+    monkeypatch.setattr(db, "file_put", lambda *a: (_ for _ in ()).throw(AssertionError("une écriture par fichier")))
+    monkeypatch.setattr(analysis, "probe", lambda p: {"res": "4K"})
+    monkeypatch.setattr(analysis, "BATCH", 2)
+    t0 = time.time()
+    r = analysis.run({"path_map": []})
+    assert (r["files"], r["probed"]) == (5, 4) and sorted(puts) == [2, 2] and time.time() - t0 < 5
+    assert touched == [[(same, "m0")]]  # le fichier inchangé : rattaché à son titre actuel, pas relu
+    files = db.files_all()
+    assert files[same]["item_id"] == "m0" and sum(f["tech"]["res"] == "4K" for f in files.values()) == 4
+    puts.clear(), touched.clear()
+    assert analysis.run({"path_map": []})["probed"] == 0 and puts == [] and len(touched) == 1
 
 def test_mes_filtres(env):
     """Mes filtres : enregistrés dans la base (nom unique : réenregistrer remplace), triés par nom, supprimables."""

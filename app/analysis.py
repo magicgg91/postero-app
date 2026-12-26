@@ -29,6 +29,7 @@ log = logging.getLogger(__name__)
 VIDEO_EXT = {".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".ts", ".m2ts", ".mpg", ".mpeg", ".flv", ".webm"}
 PROBE_TIMEOUT = 60
 WORKERS = 2
+BATCH, BATCH_S = 500, 10  # fiches lues gardées par paquets de 500, au plus toutes les 10 s
 LOCK = threading.Lock()
 TECH_V = 4  # version des fiches : 2 ajoute canaux audio, Atmos et HDR10+ ; 3 corrige la résolution (1800 × 1080) ; 4 garde les valeurs brutes et toutes les pistes (« Détail de l'analyse ») ; les fiches plus anciennes sont relues une fois
 STATE: dict = {"running": False, "phase": "", "done": 0, "total": 0}  # phase : list (titres parcourus), probe (fichiers lus)
@@ -295,9 +296,16 @@ def run(cfg: dict | None = None) -> dict:
                     or (old["tech"] or {}).get("v", 1) < TECH_V:
                 todo.append((key, it["id"], st.st_size, st.st_mtime))
     ids = {i["id"] for i in items}
-    db.files_forget([k for k, v in known.items() if k not in seen and (v["item_id"] not in ids or v["item_id"] not in unreachable)])
-    # Fichiers inchangés : rattachés au titre actuel (un dossier peut changer de titre dans le serveur)
-    db.files_touch([(k, v[0]) for k, v in seen.items() if k not in {t[0] for t in todo}])
+    gone = [k for k, v in known.items() if k not in seen and (v["item_id"] not in ids or v["item_id"] not in unreachable)]
+    if gone:
+        db.files_forget(gone)
+    # Fichiers inchangés : rattachés au titre actuel (un dossier peut changer de titre dans le serveur). L'ensemble des
+    # fichiers à relire est fait une fois : refait pour chaque fichier, il bloquait Postero des dizaines de secondes sur
+    # 27 000 fichiers tous à relire (retour du 26 décembre 2026, « Postero à la ramasse » pendant l'analyse).
+    reread = {t[0] for t in todo}
+    same = [(k, v[0]) for k, v in seen.items() if k not in reread]
+    if same:
+        db.files_touch(same)
     STATE.update({"phase": "probe", "done": 0, "total": len(todo)})
     errors: list[str] = []
 
@@ -309,14 +317,24 @@ def run(cfg: dict | None = None) -> dict:
             errors.append(f"{os.path.basename(key)} : {e}"[:300])
             tech = {"error": str(e)[:200]}
         tech["v"], tech["at"] = TECH_V, round(time.time())
-        db.file_put(key, item_id, size, mtime, tech)
         STATE["done"] += 1
+        return key, item_id, size, mtime, tech
 
+    # Fiches gardées par paquets (au plus toutes les 10 s) : une écriture par fichier changeait la base sans arrêt et
+    # faisait recalculer Médiathèque et Statistiques pendant toute l'analyse.
+    batch, flushed = [], time.time()
     with ThreadPoolExecutor(WORKERS) as ex:
-        list(ex.map(one, todo))
+        for row in ex.map(one, todo):
+            batch.append(row)
+            if len(batch) >= BATCH or time.time() - flushed > BATCH_S:
+                db.files_put(batch)
+                batch, flushed = [], time.time()
+    if batch:
+        db.files_put(batch)
     state = {"at": time.time(), "duration": round(time.time() - t0, 1), "files": len(seen), "probed": len(todo),
              "errors": len(errors), "last_errors": errors[:5], "missing": missing, "titles": len(items)}
     db.meta_set("analysis", state)
+    STATE["running"] = False  # finie : les caches gardés pendant l'analyse sont refaits au prochain appel
     return state
 
 
