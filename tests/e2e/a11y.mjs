@@ -334,8 +334,15 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
       await page.waitForSelector("#media[open]");
       await page.waitForTimeout(300);
       await audit(page, `${tag}, fiche minimale`);
-      await page.click("#mf-close");
-      await page.waitForSelector("#media[open]", { state: "detached" });
+      if (dev === "ordinateur") {  // clic sur le fond : la fiche se ferme, la page reste (un seul retour en arrière)
+        await page.mouse.click(5, 400);
+        await page.waitForSelector("#media[open]", { state: "detached" });
+        await page.waitForTimeout(300);
+        if ((await page.evaluate(() => document.body.dataset.tab)) !== "missing") problems.push(`${tag} : fermer la fiche par le fond quitte les Manquants`);
+      } else {
+        await page.click("#mf-close");
+        await page.waitForSelector("#media[open]", { state: "detached" });
+      }
     }
     await menu("[data-tab=activity]");
     await page.click('#ac-tabs [data-v="requests"]');

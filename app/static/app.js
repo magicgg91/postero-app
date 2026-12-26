@@ -5521,8 +5521,15 @@ $("#media").addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft") { e.preventDefault(); mfGo("prev"); }
   if (e.key === "ArrowRight") { e.preventDefault(); mfGo("next"); }
 });
+// Une seule fermeture : un clic sur le fond passe par deux gestionnaires, et deux retours en arrière quittaient la page
+// (retour du 26 décembre 2026 : fermer une fiche ouverte depuis les Demandes ramenait à la Médiathèque).
+let mfClosing = false;
 function closeMedia() {
-  if (history.state?.media || history.state?.mtitle) history.back(); else $("#media").close();
+  if (mfClosing || !$("#media").open) return;
+  if (!(history.state?.media || history.state?.mtitle)) { $("#media").close(); return; }
+  mfClosing = true;
+  addEventListener("popstate", () => { mfClosing = false; }, { once: true });
+  history.back();
 }
 // Éditeur de l'affiche : la fiche se ferme, l'éditeur prend sa place ; le fermer revient à la fiche.
 function mediaEdit(id) {
