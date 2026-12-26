@@ -334,7 +334,7 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
       await page.waitForTimeout(300);
       await audit(page, `${tag}, fiche minimale`);
       await page.click("#mf-close");
-      await page.waitForSelector("#media:not([open])");
+      await page.waitForSelector("#media[open]", { state: "detached" });
     }
     await menu("[data-tab=activity]");
     await page.click('#ac-tabs [data-v="requests"]');

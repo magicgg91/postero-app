@@ -2931,7 +2931,8 @@ button.mf-ep-n { padding:0; min-height:0; height:auto; border:0; background:none
 /* Fiche minimale d'un titre pas encore dans la Médiathèque (choix B du 26 décembre 2026) : la fiche sans ce qui demande
    un fichier. */
 #media.mf-min :is(#mf-chips, #mf-tagbox, #mf-pathbar, #mf-tiles, .mf-blocks:not(#mf-mini), #mf-files, #mf-nav, #mf-edit, #mf-srv, .mf-srv-x, #mf-seerr, #mf-del) { display:none !important; }
-#media .chip.mf-st-w { color:var(--warn); border-color:color-mix(in srgb, var(--warn) 40%, transparent); }
+#media .chip.mf-st-w { color:color-mix(in srgb, var(--warn) 70%, var(--text)); background:color-mix(in srgb, var(--warn) 10%, var(--card));
+  border-color:color-mix(in srgb, var(--warn) 40%, transparent); }
 .mf-ov { margin:0; line-height:1.5; }
 .mf-mseasons { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
 .mf-mseasons li { display:flex; align-items:center; gap:10px; }
