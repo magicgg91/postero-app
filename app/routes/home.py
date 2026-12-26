@@ -170,7 +170,7 @@ def home_layout_reset():
 
 # Barre du bas sur téléphone (maquette du 23 décembre 2026, choix de Guillaume) : 5 pages au plus, puis « Plus ».
 # Gardée dans la base ; sans choix enregistré, l'interface prend les premières pages montrées.
-TAB_PAGES = ("home", "lib", "collections", "search", "activity", "stats", "reco", "history", "health", "settings")
+TAB_PAGES = ("home", "lib", "collections", "missing", "search", "activity", "stats", "reco", "history", "health", "settings")
 TAB_MAX = 5
 
 

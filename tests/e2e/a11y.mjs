@@ -299,15 +299,23 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
       await page.locator("#ac-view button").nth(0).click();
     }
     await page.click('#ac-tabs [data-v="cal"]');
-    await page.locator("#ac-filt .ac-cview button").nth(2).click();
+    await page.locator("#ac-filt .ac-cview button, #ac-kind .ac-cview button").nth(2).click();
     await page.waitForSelector("#ac-body .ac-month");
     await audit(page, `${tag}, Activité, Calendrier`);
-    await page.locator("#ac-filt .ac-cview button").nth(0).click();
+    await page.locator("#ac-filt .ac-cview button, #ac-kind .ac-cview button").nth(0).click();
     await page.waitForSelector("#ac-body .ac-agenda, #ac-body .ac-empty");
     await audit(page, `${tag}, Activité, Agenda`);
-    await page.click('#ac-tabs [data-v="missing"]');
+    await menu("[data-tab=missing]");  // Médiathèque › Manquants (26 décembre 2026)
     await page.waitForSelector("#ac-body .ac-mtab, #ac-body .ac-empty");
-    await audit(page, `${tag}, Activité, Manquants`);
+    if (await page.locator("#ac-tabs").isVisible()) problems.push(`${tag} : onglets de l'Activité visibles dans Manquants`);
+    await audit(page, `${tag}, Médiathèque, Manquants`);
+    if (dev === "ordinateur" && await page.locator("#ac-body .ac-mh button").count()) {  // tri sur les titres de colonne
+      await page.locator("#ac-body .ac-mh button").first().click();
+      await page.waitForSelector('#ac-body .ac-mh [aria-sort="ascending"]');
+      await page.locator("#ac-body .ac-mh button").nth(2).click();  // Manquant : le plus d'abord
+      await page.waitForSelector('#ac-body .ac-mh [aria-sort="descending"]');
+      await page.evaluate(() => localStorage.removeItem("postero.acmsort"));
+    }
     // Recherche manuelle d'une ligne des Manquants : la fenêtre « Sorties » (sans rien télécharger)
     const pick = page.locator('#ac-body .ac-m-x button[aria-label^="Recherche manuelle"], #ac-body .ac-m-x button[aria-label^="Manual search"]');
     if (!(await pick.count())) problems.push(`${tag} : pas de bouton de recherche manuelle dans les Manquants`);
@@ -318,19 +326,40 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
       await audit(page, `${tag}, Manquants, recherche manuelle`);
       await page.click("#ac-dlg-close");
     }
+    // Fiche minimale d'un titre pas encore dans la Médiathèque, depuis son nom dans les Manquants
+    const mini = page.locator("#ac-body button.ac-name");
+    if (await mini.count()) {
+      await mini.first().click();
+      await page.waitForSelector("#media[open]");
+      await page.waitForTimeout(300);
+      await audit(page, `${tag}, fiche minimale`);
+      await page.click("#mf-close");
+      await page.waitForSelector("#media[open]", { state: "detached" });
+    }
+    await menu("[data-tab=activity]");
     await page.click('#ac-tabs [data-v="requests"]');
-    await page.waitForSelector("#ac-body .ac-row");
+    await page.waitForSelector("#ac-body [data-req]");
     await audit(page, `${tag}, Activité, Demandes`);
+    // Tri sur les titres de colonne (ordinateur), puis la vue Tuiles
+    if (dev === "ordinateur") {
+      await page.locator("#ac-body .ac-rqh button").first().click();
+      await page.waitForSelector('#ac-body [aria-sort="ascending"]');
+      await page.locator("#ac-view button").nth(1).click();
+      await page.waitForSelector("#ac-body .ac-rtile");
+      await audit(page, `${tag}, Activité, Demandes en tuiles`);
+      await page.locator("#ac-view button").nth(0).click();
+      await page.waitForSelector("#ac-body .ac-rqr");
+    }
     // Filtres des demandes : demandé par, puis Tout effacer
-    const nReq = await page.locator("#ac-body .ac-row").count();
+    const nReq = await page.locator("#ac-body [data-req]").count();
     // (téléphone : dans la feuille « Filtres »)
     const fbar = dev !== "ordinateur" ? "#fl-body" : "#ac-filt";
-    if (dev !== "ordinateur") { await page.click("#ac-filt .fl-btn"); await page.waitForSelector("#fl-dlg[open]"); }
+    if (dev !== "ordinateur") { await page.click("#ac-fslot .fl-btn"); await page.waitForSelector("#fl-dlg[open]"); }
     await page.locator(`${fbar} .ac-fb`, { hasText: "Léo" }).click();
-    if (await page.locator("#ac-body .ac-row").count() !== 1) throw new Error("filtre « demandé par » sans effet");
+    if (await page.locator("#ac-body [data-req]").count() !== 1) throw new Error("filtre « demandé par » sans effet");
     await audit(page, `${tag}, Activité, Demandes filtrées`);
     await page.locator(`${fbar} .fx-reset`).click();
-    if (await page.locator("#ac-body .ac-row").count() !== nReq) throw new Error("« Tout effacer » ne remet pas toutes les demandes");
+    if (await page.locator("#ac-body [data-req]").count() !== nReq) throw new Error("« Tout effacer » ne remet pas toutes les demandes");
     if (dev !== "ordinateur") await page.click("#fl-x");
     // Rechercher : Titres (par Seerr), fiche de découverte, Trackers (Prowlarr)
     await page.goto(BASE + "/");

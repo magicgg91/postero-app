@@ -286,9 +286,11 @@ class Arr:
             raise UserError(tr("Pas d'image"))
         return r.content, r.headers["content-type"]
 
-    def search(self, arr_id: int | None = None, episode_ids: list[int] | None = None) -> None:
-        """Lance une recherche : un film, une série entière, des épisodes ; sans rien, tous les manquants."""
-        if episode_ids:
+    def search(self, arr_id: int | None = None, episode_ids: list[int] | None = None, season: int | None = None) -> None:
+        """Lance une recherche : un film, une série entière, une saison, des épisodes ; sans rien, tous les manquants."""
+        if season is not None and arr_id and self.kind == "sonarr":
+            body = {"name": "SeasonSearch", "seriesId": int(arr_id), "seasonNumber": int(season)}
+        elif episode_ids:
             body = {"name": "EpisodeSearch", "episodeIds": [int(i) for i in episode_ids]}
         elif arr_id:
             body = {"name": "MoviesSearch", "movieIds": [int(arr_id)]} if self.kind == "radarr" else {"name": "SeriesSearch", "seriesId": int(arr_id)}
@@ -323,6 +325,15 @@ class Arr:
     def diskspace(self) -> list[dict]:
         return [{"path": d.get("path") or "", "label": d.get("label") or "", "free": int(d.get("freeSpace") or 0),
                  "total": int(d.get("totalSpace") or 0)} for d in self._req("GET", "/diskspace") or []]
+
+    def find(self, tmdb: int | None = None, tvdb: int | None = None) -> dict | None:
+        """Titre déjà dans le service d'après son numéro TMDB ou TVDB (fiche minimale, demande du 26 décembre 2026) :
+        le service filtre la liste quand il connaît le paramètre, sinon elle est filtrée ici."""
+        key, val = ("tvdbId", tvdb) if tvdb else ("tmdbId", tmdb)
+        if not val:
+            return None
+        rows = self._req("GET", "/" + _MEDIA[self.kind][0], params={key: int(val)}) or []
+        return next((m for m in rows if m.get(key) == int(val)), None)
 
     def item(self, arr_id: int) -> dict:
         path = _MEDIA[self.kind][0]

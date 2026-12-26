@@ -26,6 +26,10 @@
 <div class="side">
 <header>
   <h1 class="brand"><a href="/" id="home" title="Accueil" aria-label="Postero, accueil"><span class="b-p"></span><span class="b-rest"></span><span class="b-dot"></span></a></h1>
+  <!-- Téléphone, Activité (maquette B2 du 26 décembre 2026) : le titre de la page et un résumé court à la place du logo,
+       les flèches du Calendrier à côté du thème. Le titre et le résumé complets restent dans la page pour les lecteurs d'écran. -->
+  <div id="hd-page" class="hd-page" aria-hidden="true"><b id="hd-title"></b><span id="hd-sub"></span></div>
+  <div id="hd-nav" class="hd-nav"></div>
   <!-- Menu (refonte du 22 décembre 2026, maquette lib2) : Accueil, Médiathèque (Films, Séries, Collections, état des
        affiches et tags y sont des filtres), Affiches, Tags, Statistiques, Streaming, Journal ; Réglages. Ordinateur : barre latérale ;
        téléphone et tablette : la barre du bas (#tabbar) reprend ces entrées. Les entrées sans contenu restent cachées. -->
@@ -35,6 +39,8 @@
     <div id="nav-saved" class="nav-saved" hidden></div>
     <!-- Collections (maquette 8 du 23 décembre 2026) : sous-menu de Médiathèque, montré dès qu'il y a une collection. -->
     <button type="button" data-tab="collections" class="nav-sub" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="13" rx="2"></rect><path d="M6 5h12M8 2h8"></path></svg><span class="lbl">Collections</span></button>
+    <!-- Manquants (demande du 26 décembre 2026) : sous Médiathèque, au niveau de Collections ; retiré d'Activité. -->
+    <button type="button" data-tab="missing" class="nav-sub" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2" stroke-dasharray="3 3"></rect><path d="M12 9v4M12 16.5v.5"></path></svg><span class="lbl">Manquants</span></button>
     <!-- Rechercher (maquette 2 du 23 décembre 2026) : montrée dès que Seerr ou Prowlarr est branché. -->
     <button type="button" data-tab="search" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><span class="lbl">Rechercher</span></button>
     <!-- Activité et Santé (reprise d'arr-mcp, décisions du 22 décembre 2026) : montrées dès qu'un service les sert. -->
@@ -136,13 +142,14 @@
       <div id="rq-tabs" class="seg rq-tabs" role="group" aria-label="Rechercher">
         <button type="button" data-v="titles" aria-pressed="true">Médias</button><button type="button" data-v="trackers" aria-pressed="false">Indexeurs</button>
       </div>
-      <label class="search">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-        <input id="rq-in" type="search" enterkeyhint="search" autocomplete="off" placeholder="Titre d'un film ou d'une série" aria-label="Titre d'un film ou d'une série">
-      </label>
       <div id="rq-kind" class="seg" role="group" aria-label="Type">
         <button type="button" data-v="all" aria-pressed="true">Tout</button><button type="button" data-v="movie" aria-pressed="false">Films</button><button type="button" data-v="tv" aria-pressed="false">Séries</button>
       </div>
+      <label class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <input id="rq-in" type="search" enterkeyhint="search" autocomplete="off" placeholder="Titre d'un film ou d'une série" aria-label="Titre d'un film ou d'une série">
+        <button id="rq-clear" type="button" class="clear" aria-label="Vider la recherche" title="Vider la recherche" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+      </label>
       <select id="rq-idx" aria-label="Indexeurs" hidden><option value="">Tous les indexeurs</option></select>
       <select id="rq-sort" aria-label="Trier" hidden><option value="seeders">Sources</option><option value="size">Taille</option><option value="age">Plus récentes</option><option value="title">Sortie</option><option value="category">Catégorie</option><option value="indexer">Indexeur</option></select>
       <button type="submit" class="primary rq-go">Chercher</button>
@@ -159,7 +166,7 @@
     </div>
     <div class="ac-tabrow">
       <div id="ac-tabs" class="seg ac-tabs" role="group" aria-label="Activité">
-        <button type="button" data-v="file" aria-pressed="true">File</button><button type="button" data-v="cal" aria-pressed="false">Calendrier</button><button type="button" data-v="missing" aria-pressed="false">Manquants</button><button type="button" data-v="requests" aria-pressed="false">Demandes</button>
+        <button type="button" data-v="file" aria-pressed="true">File</button><button type="button" data-v="cal" aria-pressed="false">Calendrier</button><button type="button" data-v="requests" aria-pressed="false">Demandes</button>
       </div>
       <div id="ac-view" class="ac-view"></div>
       <div id="ac-filt" class="ac-filt hscroll"></div>
@@ -917,6 +924,8 @@
     <section class="mf-card" aria-labelledby="mf-poster-h"><h3 id="mf-poster-h">Affiche</h3><div id="mf-state"></div><div id="mf-seasons" hidden></div></section>
     <section class="mf-card" aria-labelledby="mf-hist-h"><h3 id="mf-hist-h">Historique</h3><ul id="mf-hist" class="mf-hist"></ul></section>
   </div>
+  <!-- Fiche minimale d'un titre pas encore dans la Médiathèque (choix B du 26 décembre 2026) : résumé, saisons, historique. -->
+  <div id="mf-mini" class="mf-blocks" hidden></div>
   <section id="mf-files" class="mf-card mf-files" aria-labelledby="mf-files-h" hidden>
     <div class="mf-files-head"><h3 id="mf-files-h"></h3><button type="button" id="mf-unfold" class="small mf-cp" aria-label="Tout déplier"></button></div>
     <div id="mf-files-body"></div>
