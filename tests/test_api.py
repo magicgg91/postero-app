@@ -2811,6 +2811,14 @@ def test_seerr_streaming_et_place_recuperable(env, monkeypatch):
         assert b == [{"id": "rec", "name": "Place récupérable", "query": "status=all&plat=netflix&plat=apple&notag=keep"}]
         d = client.get("/api/items?" + b[0]["query"]).json()
         assert [i["id"] for i in d["items"]] == ["20"] and d["size"] == sev and d["subs"] == ["netflix", "apple"]
+        # Il se remplace (enregistré sous son nom) et se supprime comme les autres (retour du 26 décembre 2026)
+        fid = client.post("/api/filters", json={"name": "place récupérable", "query": "status=all&plat=netflix"}).json()["id"]
+        assert client.get("/api/filters").json()["builtin"] == []
+        client.delete(f"/api/filters/{fid}")
+        assert client.get("/api/filters").json()["builtin"] == b
+        assert client.delete("/api/filters/rec").json() == {"filters": []}
+        assert client.get("/api/filters").json()["builtin"] == [] and client.get("/api/home").json()["rec"] == {"n": 1, "size": sev}
+        db.meta_set("rec_filter_off", False)  # remis pour la suite (et dans finally)
         # Sans tag protégé, Dune compte ; l'ancien « Inclure » a disparu (les filtres se cumulent)
         config.save({"protected_tags": []})
         assert client.get("/api/streaming").json()["recoverable"]["n"] == 2
@@ -2822,6 +2830,7 @@ def test_seerr_streaming_et_place_recuperable(env, monkeypatch):
     finally:
         config.save({"radarr_url": "", "sonarr_url": "", "seerr_url": "", "streaming_tags": {}, "protected_tags": ["keep"]})
         config.forget(["seerr_key"])
+        db.meta_set("rec_filter_off", False)
         tags.sync()
 
 
@@ -3432,6 +3441,21 @@ def test_collections_page(env, monkeypatch):
     m = client.get("/api/collections/90").json()["missing"]
     assert [(x["tmdb"], x["year"], x["released"]) for x in m] == [(693134, 2024, True), (1170608, 2099, False)]
     assert m[0]["poster"] == "https://image.tmdb.org/t/p/w342/p.jpg"
+    assert "state" not in m[0]  # sans Seerr : rien à dire
+    # Avec Seerr : un film déjà demandé n'a plus de bouton (retour du 26 décembre 2026, erreur 409 sinon)
+    from app import arr
+
+    def seerr_h(req):
+        if req.url.path == "/api/v1/movie/693134":
+            return httpx.Response(200, json={"mediaInfo": {"status": 2, "requests": [{"status": 1}]}})
+        return httpx.Response(200, json={})
+    monkeypatch.setattr(deps, "make_seerr", lambda cfg=None: arr.Seerr("http://seerr:5055", "k", transport=httpx.MockTransport(seerr_h)))
+    config.save({"seerr_url": "http://seerr:5055", "seerr_key": "k"})
+    try:
+        d = client.get("/api/collections/90").json()
+        assert d["seerr"] and [x["state"] for x in d["missing"]] == ["requested", ""]
+    finally:  # les tests suivants partent sans Seerr
+        config.forget(["seerr_url", "seerr_key"])
 
 
 def test_genres_fusion(env):

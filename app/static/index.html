@@ -178,7 +178,7 @@
   <!-- Santé : services, alertes, disques, indexeurs (Prowlarr), liste noire. -->
   <section id="tab-health" hidden>
     <div class="home-head"><div><h2>Santé</h2><p id="hl-sub" class="muted" role="status"></p></div>
-      <div class="ac-act"><button type="button" id="hl-reload" class="small">Actualiser</button></div></div>
+      <div class="ac-act" id="hl-act"><button type="button" id="hl-reload" class="icon-btn hl-reload" aria-label="Actualiser" title="Actualiser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"></path></svg></button></div></div>
     <div id="hl-body" class="hl-body"></div>
   </section>
 
@@ -349,6 +349,7 @@
         <button type="button" data-go="set-stream"><span class="sm-ic" style="background:#6366f1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"></circle><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"></path></svg></span><span class="sm-tx"><b>Streaming</b><i id="sum-stream"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-tags"><span class="sm-ic" style="background:#d97706"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path><circle cx="7.5" cy="7.5" r="1.5"></circle></svg></span><span class="sm-tx"><b>Tags</b></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-genres"><span class="sm-ic" style="background:#7c3aed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h6"></path><path d="m16 15 3 3-3 3"></path></svg></span><span class="sm-tx"><b>Genres</b></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <button type="button" data-go="set-blocklist"><span class="sm-ic" style="background:#e11d48"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M5.6 5.6l12.8 12.8"></path></svg></span><span class="sm-tx"><b>Liste noire</b><i id="sum-blocklist"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-delete"><span class="sm-ic" style="background:#dc2626"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg></span><span class="sm-tx"><b>Suppression</b><i id="sum-delete"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-files"><span class="sm-ic" style="background:#f59e0b"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg></span><span class="sm-tx"><b>Fichiers et chemins</b><i id="sum-files"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-write"><span class="sm-ic" style="background:#ef4444"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path><path d="M13 7l4 4"></path></svg></span><span class="sm-tx"><b>Écriture</b><i id="sum-write"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
@@ -372,6 +373,7 @@
         <button type="button" data-go="set-stream">Streaming</button>
         <button type="button" data-go="set-tags">Tags</button>
         <button type="button" data-go="set-genres">Genres</button>
+        <button type="button" data-go="set-blocklist">Liste noire</button>
         <button type="button" data-go="set-delete">Suppression</button>
         <button type="button" data-go="set-files">Fichiers et chemins</button>
         <button type="button" data-go="set-write">Écriture</button>
@@ -604,6 +606,11 @@
         <h3>Tags</h3>
         <div class="tags-head"><p id="tags-sub" class="muted"></p><button type="button" id="tags-sync">Relire</button></div>
         <div id="tags-body" class="tags-body"></div>
+      </section>
+      <!-- Liste noire de Radarr et Sonarr (venue de la Santé, retour du 26 décembre 2026) : « Retirer » rend la sortie récupérable. -->
+      <section class="set-card" id="set-blocklist">
+        <h3>Liste noire</h3>
+        <div id="bl-body" class="bl-body"></div>
       </section>
       <!-- Accès Claude (MCP) : jeton du serveur MCP intégré (/mcp), montré une seule fois, gardé haché, révocable. -->
       <section class="set-card" id="set-mcp">
