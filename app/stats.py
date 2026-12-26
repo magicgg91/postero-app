@@ -82,20 +82,19 @@ def titles(cfg: dict | None = None) -> list[dict]:
 
 
 _SHARED_CACHE: dict = {}
-ANALYSIS_STALE = 30  # analyse en cours : chaque fichier lu change la base ; les caches ne sont refaits qu'une fois par 30 s
+ANALYSIS_STALE = 120  # analyse en cours : les fiches lues changent la base ; les caches ne sont refaits qu'une fois par 2 min
 
 
 def _fresh(cache: dict, key) -> bool:
-    """Cache utilisable : même clé ; ou, pendant une longue analyse des fichiers (lecture commencée il y a plus de 30 s),
-    calculé il y a moins de 30 s : sinon chaque fichier analysé ferait tout recalculer à chaque clic, et la navigation
-    ralentirait le temps de l'analyse."""
+    """Cache utilisable : même clé ; ou, pendant l'analyse des fichiers, calculé il y a moins de 2 min : sinon chaque
+    paquet de fiches lues ferait tout recalculer, et la navigation ralentirait le temps de l'analyse (retours du
+    23 et du 26 décembre 2026). À la fin de l'analyse, la clé a changé : un seul calcul."""
     if "key" not in cache:
         return False
     if cache["key"] == key:
         return True
     st, now = analysis.STATE, time.time()
-    long_run = st["running"] and st.get("phase") == "probe" and now - (st.get("started") or now) > ANALYSIS_STALE
-    return long_run and now - cache.get("at", 0) < ANALYSIS_STALE
+    return bool(st["running"]) and now - cache.get("at", 0) < ANALYSIS_STALE
 # Un seul calcul à la fois pour chaque cache : des requêtes simultanées (Médiathèque, couverture, fiche) attendent le
 # premier au lieu de refaire chacune le même travail, ce qui ralentissait tout le serveur.
 _SHARED_LOCK, _FILE_LOCK, _TITLES_LOCK = threading.Lock(), threading.Lock(), threading.Lock()

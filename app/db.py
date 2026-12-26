@@ -644,6 +644,14 @@ def file_put(path: str, item_id: str, size: int, mtime: float, tech: dict | None
                   (path, item_id, size, mtime, json.dumps(tech) if tech is not None else None))
 
 
+def files_put(rows: list[tuple]) -> None:
+    """Plusieurs fiches d'un coup (chemin, titre, taille, date, fiche) : une seule écriture."""
+    _FILES_VERSION[0] += 1
+    with conn() as c:
+        c.executemany("INSERT OR REPLACE INTO media_files VALUES(?,?,?,?,?)",
+                      [(p, i, sz, mt, json.dumps(t) if t is not None else None) for p, i, sz, mt, t in rows])
+
+
 def files_touch(rows: list[tuple[str, str]]) -> None:
     _FILES_VERSION[0] += 1
     with conn() as c:
