@@ -2309,11 +2309,11 @@ button.ac-name:hover { text-decoration:underline; }
 /* Rechercher (maquette 2 du 23 décembre 2026) : Titres et Trackers */
 /* Rechercher : onglets, champ, type, indexeurs et tri sur une seule ligne (retour du 23/12), sans texte d'explication */
 .rq-tabs { display:inline-flex; width:max-content; flex:none; }
-.rq-q { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:4px 0 10px; }
-.rq-q .search { flex:1 1 260px; min-width:220px; max-width:none; }
+.rq-q { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:4px 0 10px; max-width:none; }
+.rq-q .search { flex:1 1 360px; min-width:220px; max-width:560px; }
 .rq-q > .seg, .rq-q > select, .rq-go { flex:none; }
 .rq-go { height:44px; border-radius:12px; padding:0 18px; }
-@media (min-width:1000px) { .rq-q { flex-wrap:nowrap; } .rq-q select { max-width:220px; } }
+@media (min-width:1000px) { .rq-q select { max-width:220px; } }
 @media (min-width:760px) { #rq-sort { display:none; } }  /* PC : tri par les en-têtes de colonnes */
 .rq-q select { height:44px; border-radius:12px; width:auto; }
 .rq-q .seg button { white-space:nowrap; }

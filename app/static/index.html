@@ -136,13 +136,14 @@
       <div id="rq-tabs" class="seg rq-tabs" role="group" aria-label="Rechercher">
         <button type="button" data-v="titles" aria-pressed="true">Médias</button><button type="button" data-v="trackers" aria-pressed="false">Indexeurs</button>
       </div>
-      <label class="search">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-        <input id="rq-in" type="search" enterkeyhint="search" autocomplete="off" placeholder="Titre d'un film ou d'une série" aria-label="Titre d'un film ou d'une série">
-      </label>
       <div id="rq-kind" class="seg" role="group" aria-label="Type">
         <button type="button" data-v="all" aria-pressed="true">Tout</button><button type="button" data-v="movie" aria-pressed="false">Films</button><button type="button" data-v="tv" aria-pressed="false">Séries</button>
       </div>
+      <label class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <input id="rq-in" type="search" enterkeyhint="search" autocomplete="off" placeholder="Titre d'un film ou d'une série" aria-label="Titre d'un film ou d'une série">
+        <button id="rq-clear" type="button" class="clear" aria-label="Vider la recherche" title="Vider la recherche" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+      </label>
       <select id="rq-idx" aria-label="Indexeurs" hidden><option value="">Tous les indexeurs</option></select>
       <select id="rq-sort" aria-label="Trier" hidden><option value="seeders">Sources</option><option value="size">Taille</option><option value="age">Plus récentes</option><option value="title">Sortie</option><option value="category">Catégorie</option><option value="indexer">Indexeur</option></select>
       <button type="submit" class="primary rq-go">Chercher</button>

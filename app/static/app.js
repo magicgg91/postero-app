@@ -7937,6 +7937,7 @@ function rqShow() {
   rqPress($("#rq-tabs"), RQ.tab);
   rqPress($("#rq-kind"), RQ.kind);
   inp.value = RQ.q[RQ.tab];
+  $("#rq-clear").hidden = !inp.value;
   inp.placeholder = trk ? L("Nom d'une sortie") : L("Titre d'un film ou d'une série");
   inp.setAttribute("aria-label", inp.placeholder);
   $("#rq-idx").hidden = $("#rq-sort").hidden = !trk;
@@ -8077,8 +8078,14 @@ $("#rq-kind").addEventListener("click", (e) => {
 $("#rq-form").addEventListener("submit", (e) => { e.preventDefault(); rqRun(); });
 // Pas de recherche pendant la saisie : Entrée ou Chercher seulement (retour du 26 décembre 2026) ; un champ vidé efface les résultats.
 $("#rq-in").addEventListener("input", (e) => {
-  if ((/** @type {HTMLInputElement} */ (e.target)).value.trim()) return;
+  const v = (/** @type {HTMLInputElement} */ (e.target)).value;
+  $("#rq-clear").hidden = !v;
+  if (v.trim()) return;
   RQ.q[RQ.tab] = ""; RQ.res[RQ.tab] = null; rqDraw();
+});
+$("#rq-clear").addEventListener("click", () => {
+  const inp = /** @type {HTMLInputElement} */ ($("#rq-in"));
+  inp.value = ""; inp.dispatchEvent(new Event("input")); inp.focus();
 });
 $("#rq-sort").addEventListener("change", (e) => {
   RQ.sort = /** @type {HTMLSelectElement} */ (e.target).value; RQ.desc = (RQ_COLS.find((c) => c[0] === RQ.sort) || RQ_COLS[3])[3]; rqDraw();
