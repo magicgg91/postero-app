@@ -6894,6 +6894,16 @@ const AC_STATE_IC = { downloading: "M12 4v12M6 10l6 6 6-6M5 20h14", queued: "M12
 const AC_EVENT = { grabbed: ["Récupéré", "muted"], imported: ["Importé", "ok"], failed: ["Échec", "err"], deleted: ["Supprimé", "muted"],
   renamed: ["Renommé", "muted"], ignored: ["Ignoré", "muted"] };
 const acDlg = /** @type {HTMLDialogElement} */ ($("#ac-dlg"));
+// iPhone : le clavier d'une fenêtre fait défiler la page derrière, qui restait décalée à la fermeture (retour du
+// 26 décembre 2026 : « le bouton + fait sauter la page »). Chaque fenêtre remet la page où elle était.
+{
+  const open = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () {
+    const y = scrollY;
+    open.call(this);
+    this.addEventListener("close", () => { if (Math.abs(scrollY - y) > 1) scrollTo(0, y); }, { once: true });
+  };
+}
 const acSvcs = () => AC.svc || { arr: [], seerr: false, prowlarr: false, clients: [] };
 
 async function loadAcServices() {
@@ -7023,7 +7033,39 @@ function acBar(filters, view = null, kind = null) {
   $("#ac-fslot").replaceChildren(...(fb ? [fb] : []));
   if (flDlg.open && !flBack) $("#fl-body").replaceChildren(...rest);
 }
-phone.addEventListener("change", () => { if (AC.bar) acBar(...AC.bar); acActFit(); acNavPlace(); });
+phone.addEventListener("change", () => { if (AC.bar) acBar(...AC.bar); acActFit(); acNavPlace(); hdSync(); });
+// Téléphone (retour du 26 décembre 2026 : « titre et commentaire dans la barre du haut comme pour l'Activité ; pareil
+// pour la Médiathèque et toutes les pages sauf l'Accueil ») : le titre de la page et son résumé passent dans le bandeau,
+// à la place du logo ; l'en-tête de la page est caché. L'Activité et les Manquants le font déjà (acHead).
+function hdSync() {
+  const tab = document.body.dataset.tab || "", on = phone.matches && tab !== "home";
+  document.body.classList.toggle("hd-on", on);
+  document.querySelectorAll(".hd-moved").forEach((x) => x.classList.remove("hd-moved"));
+  if (!on || tab === "activity" || tab === "missing") return;
+  const sec = $("#tab-" + tab);
+  const h = sec && [...sec.querySelectorAll("h2")].find((x) => !x.closest("dialog, .cl-hero, .set-card, .sm-h, .fgroup") && !x.classList.contains("sm-h"));
+  const n = h?.querySelector(".n");
+  const title = h ? [...h.childNodes].filter((x) => x !== n).map((x) => x.textContent).join("").trim()
+    : document.querySelector(`#nav [data-tab="${tab}"] .lbl`)?.textContent || "";
+  const next = h?.nextElementSibling;
+  const sub = h?.dataset.sub || n?.textContent || (next && !next.matches("button, label, input, select, div, nav") ? next.textContent : "") || "";
+  $("#hd-title").textContent = title;
+  $("#hd-sub").textContent = sub.trim();
+  if (!h) return;
+  const wrap = h.parentElement;
+  const only = wrap && [...wrap.children].every((x) => x === h || x === next && !x.matches("button, label, input, select, div, nav"));
+  (only && wrap !== sec ? wrap : h).classList.add("hd-moved");
+  if (tab === "items") { $("#hd-sub").textContent = $("#scan-ago").textContent; $("#scan-ago").classList.add("hd-moved"); }  // le titre change de place selon la largeur
+  if (!only && next && sub && !n && next.textContent === sub) next.classList.add("hd-moved");
+}
+// Le titre suit l'écran : changement de page, résumé rempli plus tard (chargement), retour à la liste des collections…
+{
+  let hdT = 0;
+  const later = () => { if (!hdT) hdT = requestAnimationFrame(() => { hdT = 0; hdSync(); }); };
+  new MutationObserver(later).observe(document.body, { attributes: true, attributeFilter: ["data-tab"] });
+  new MutationObserver((recs) => { if (phone.matches && recs.some((r) => !r.target.closest?.("#hd-page"))) later(); })
+    .observe($("#contenu"), { childList: true, subtree: true, characterData: true });
+}
 /** Bandeau du téléphone (maquette B2) : titre de la page, résumé court, flèches du Calendrier. */
 function acHead(short) {
   $("#hd-title").textContent = $("#ac-title").textContent;
@@ -7044,17 +7086,11 @@ function acActFit() {
   if (!phone.matches || bs.length < 3) return;
   const more = bs.slice(1);
   more.forEach((b) => b.classList.add("ac-ov"));
+  // Le menu sous le bouton, comme le « ⋯ » d'un téléchargement : pas de fenêtre, la barre du bas reste (retour du
+  // 26 décembre 2026 : elle disparaissait).
   box.append(icAct(L("Plus d'actions"), "M5 12h.01M12 12h.01M19 12h.01", (e) => {
-    // Une fenêtre sous le bouton : le reste de la page passe derrière ; Échap ou un toucher à côté la ferme.
-    const btn = /** @type {HTMLElement} */ (e.currentTarget), r = btn.getBoundingClientRect();
-    const d = /** @type {HTMLDialogElement} */ (el("dialog", { class: "md-menu ac-menu", "aria-label": L("Plus d'actions"),
-      style: `top:${Math.round(r.bottom + 6)}px;right:${Math.round(innerWidth - r.right)}px` }, ...more.map((b) => el("button", { type: "button",
-      onclick: () => { d.close(); /** @type {HTMLElement} */ (b).click(); } }, b.querySelector("svg")?.cloneNode(true) || "", b.querySelector(".ic-l")?.textContent || b.textContent))));
-    d.addEventListener("click", (ev) => { if (ev.target === d) d.close(); });
-    d.addEventListener("close", () => { d.remove(); btn.setAttribute("aria-expanded", "false"); if (btn.isConnected) btn.focus(); });
-    document.body.append(d);
-    btn.setAttribute("aria-expanded", "true");
-    d.showModal();
+    popMenu(/** @type {HTMLElement} */ (e.currentTarget), more.map((b) => ({ label: b.querySelector(".ic-l")?.textContent || b.textContent || "",
+      icon: b.querySelector("svg path")?.getAttribute("d") || "", fn: () => /** @type {HTMLElement} */ (b).click() })));
   }, { cls: "small ac-ovb", attrs: { "aria-haspopup": "menu", "aria-expanded": "false" } }));
 }
 new MutationObserver((recs) => {
@@ -7726,7 +7762,7 @@ function acAdd() {
   });
   q.addEventListener("keydown", (e) => { if (/** @type {KeyboardEvent} */ (e).key === "Enter") { e.preventDefault(); run(); } });
   acOpen(L("Ajouter un titre"), "", [el("div", { class: "ac-add-q" }, inst, q, el("button", { type: "button", class: "primary small", onclick: run }, L("Chercher"))), out], []);
-  /** @type {HTMLElement} */ (q).focus();
+  /** @type {HTMLElement} */ (q).focus({ preventScroll: true });
 }
 function acAddPick(iid, m, opts) {
   const root = el("select", { id: "ac-root" }, ...opts.roots.map((r) => el("option", { value: r.path }, `${r.path} · ${L`${size(r.free)} libres`}`)));
@@ -7841,7 +7877,7 @@ async function rcShow() {
   const q = /** @type {HTMLInputElement} */ (el("input", { id: "rc-q", type: "search", placeholder: L("Rechercher un titre"), "aria-label": L("Rechercher un titre"), value: RC.q,
     oninput: (e) => { RC.q = e.target.value; rcDraw(); } }));
   const top = el("div", { class: "cl-top" },
-    el("h2", {}, L("Recommandations"), " ", el("span", { class: "n" }, fmt(d.total))),
+    el("h2", { "data-sub": nt(d.total, "{n} recommandation", "{n} recommandations") }, L("Recommandations"), " ", el("span", { class: "n" }, fmt(d.total))),
     el("label", { class: "search" }, el("span", { class: "rc-ico", "aria-hidden": "true" }), q));
   body.replaceChildren(top,
     el("div", { class: "cl-bar hscroll" }, kinds, types,
@@ -7948,7 +7984,7 @@ async function clList() {
   const bare = el("button", { type: "button", class: "ac-fb", "aria-pressed": String(CL.bare),
     onclick: (e) => { CL.bare = !CL.bare; e.currentTarget.setAttribute("aria-pressed", String(CL.bare)); clDraw(); } }, L("Sans affiche"));
   const top = el("div", { class: "cl-top" },
-    el("h2", {}, L("Collections"), " ", el("span", { class: "n" }, fmt(CL.data.total))),
+    el("h2", { "data-sub": nt(CL.data.total, "{n} collection", "{n} collections") }, L("Collections"), " ", el("span", { class: "n" }, fmt(CL.data.total))),
     el("label", { class: "search" }, ico('<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>')(), inp));
   top.append(seg("cl-view", L("Vue"), CL.view, [["grid", L("Grille"), ico('<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"></rect></svg>')],
     ["table", L("Tableau"), ico('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>')]],

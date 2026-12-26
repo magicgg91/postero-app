@@ -289,9 +289,11 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
       await page.keyboard.press("Escape");
       await page.waitForSelector(".pop-menu", { state: "detached" });
       await page.click("#ac-act .ac-ovb");  // « ⋯ » : Nettoyer, Tout mettre en pause
-      await page.waitForSelector("dialog.ac-menu[open]");
+      await page.waitForSelector(".pop-menu [role=menuitem]");  // menu sous le bouton : la barre du bas reste (26 décembre 2026)
+      if (!await page.locator("#tabbar").isVisible()) throw new Error("barre du bas cachée par le menu ⋯");
       await audit(page, `${tag}, Activité, menu ⋯`);
       await page.keyboard.press("Escape");
+      await page.waitForSelector(".pop-menu", { state: "detached" });
     } else {
       await page.locator("#ac-view button").nth(1).click();  // vue Cartes, ordinateur seulement
       await page.waitForSelector("#ac-body .ac-q.cards");
