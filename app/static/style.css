@@ -2049,6 +2049,13 @@ button.ac-name:hover { text-decoration:underline; }
 .qs-seasons { border-top:1px solid var(--line); padding-top:12px; margin:0 0 12px; }
 .qs-sh { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; }
 .qs-sh > span { display:flex; align-items:center; gap:10px; } .qs-sh small { color:var(--muted); }
+/* « Par saison » repliable sur téléphone (27 décembre 2026) */
+.qs-fold { display:inline-flex; align-items:center; gap:6px; min-height:32px; padding:0; border:0; background:none; color:var(--text); font:inherit; height:auto; }
+.qs-fold svg { width:16px; height:16px; color:var(--muted); transition:transform .15s; }
+.qs-fold[aria-expanded=true] svg { transform:rotate(90deg); }
+.qs-seasons.shut .qs-sh { margin-bottom:0; }
+/* Ordinateur : barres des saisons sur deux colonnes, de haut en bas */
+@media (min-width:760px) { .qs-sbars { grid-template-columns:repeat(2, minmax(0, 1fr)); grid-auto-flow:column; grid-template-rows:repeat(var(--r, 1), auto); column-gap:36px; } }
 .qs-vsw { display:inline-flex; gap:2px; padding:2px; border-radius:9px; background:var(--card); border:1px solid var(--line); }
 .qs-vsw button { width:30px; height:26px; padding:0; display:grid; place-items:center; border:0; border-radius:7px; background:none; color:var(--muted); }
 .qs-vsw button[aria-pressed=true] { background:var(--text); color:var(--bg); }
@@ -2815,8 +2822,16 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
   .mf-srow, .mf-srow.sc { grid-template-columns:14px minmax(0, 1fr) auto; grid-template-areas:"c n q" ". m m"; padding:8px 2px; }
   .mf-srow .mf-ep-s { display:none; }
   .mf-srow .mf-ep-m { font-size:13px; }
+  /* Boutons d'une saison et d'un épisode en 2 × 2 à droite, serrés, tous avec un contour : le nom tient sur une ligne
+     (27 décembre 2026) */
+  .mf-shead { display:grid; grid-template-columns:minmax(0, 1fr) 34px 34px; grid-auto-rows:auto; column-gap:4px; row-gap:4px; align-items:center; padding:6px 0; }
+  .mf-shead .mf-srow { grid-row:1 / span 2; margin-right:4px; }
+  .mf-eps.dl .mf-acts { display:grid; grid-template-columns:34px 34px; gap:4px; align-self:center; }
+  .mf-shead > :not(.mf-srow), .mf-eps.dl .mf-acts > button, .mf-eps.dl .mf-acts > span:empty {
+    width:34px; height:34px; min-height:34px; padding:0; display:grid; place-items:center; border-radius:9px; }
+  .mf-shead > .mf-ic, .mf-eps.dl .mf-acts > .mf-ic { border:1px solid var(--line); background:var(--card); }
   .mf-shead .mf-find .mf-find-l, .mf-files-head .mf-find .mf-find-l { display:none; }
-  .mf-shead .mf-find, .mf-files-head .mf-find { width:36px; height:36px; min-height:36px; padding:0; justify-content:center; border-radius:9px; }
+  .mf-shead .mf-find, .mf-files-head .mf-find { width:34px; height:34px; min-height:34px; padding:0; justify-content:center; border-radius:9px; }
   .mf-files-head:has(.mf-find) { align-items:center; }
   .mf-files-head .mf-find { margin-left:auto; }
   /* Nom du fichier sous la ligne, sur toute la largeur (choix C du 27 décembre 2026) */

@@ -5230,9 +5230,17 @@ function mfSeasonScores(d) {
           "aria-label": L`Saison ${s.season} : ${s.score} sur 100` },
           el("b", {}, String(s.score)), el("i", { style: `height:${s.score}%` })))),
       el("div", { class: "qs-cl", "aria-hidden": "true" }, ...ss.map((s) => el("span", {}, L`S${s.season}`))));
-  return el("div", { class: "qs-seasons" },
-    el("div", { class: "qs-sh" }, el("b", {}, L("Par saison")), el("span", {}, view === "bars" ? el("small", {}, L`moyenne ${sc.score}`) : "", sw)),
-    body);
+  // Téléphone : « Par saison » se replie, replié par défaut ; le score global reste affiché (27 décembre 2026)
+  const fold = matchMedia("(max-width:759px)").matches, open = !fold || localStorage.getItem("postero.scseasons") === "1";
+  const title = fold ? el("button", { type: "button", class: "qs-fold", "aria-expanded": String(open), "aria-controls": "qs-sbody",
+    onclick: () => { localStorage.setItem("postero.scseasons", open ? "0" : "1"); mfScore(d); } },
+  el("b", {}, L("Par saison")), svgIcon("m9 6 6 6-6 6")) : el("b", {}, L("Par saison"));
+  if (fold) body.id = "qs-sbody";
+  // Ordinateur : les barres sur deux colonnes, de haut en bas (S1 à S6, puis S7 à S11)
+  if (view === "bars") body.style.setProperty("--r", String(Math.ceil(ss.length / 2)));
+  return el("div", { class: "qs-seasons" + (open ? "" : " shut") },
+    el("div", { class: "qs-sh" }, title, el("span", {}, view === "bars" || !open ? el("small", {}, L`moyenne ${sc.score}`) : "", open ? sw : "")),
+    open ? body : "");
 }
 // Saisons et épisodes (série) ou fichiers (film en plusieurs fichiers) : une ligne par saison, dépliable en épisodes.
 // Épisodes suivis, sortis et sans fichier d'après Sonarr (fiche, 27 décembre 2026) ; une saison (toutes sans les
