@@ -1,5 +1,6 @@
 """Optimisations de performance (audit du 27 décembre 2026) : chacune garde le comportement, ces tests le vérifient."""
 from app import arr, emby, tls, transmission
+from test_api import env  # noqa: F401  (fixture : faux serveur Emby)
 
 
 def test_outgoing_clients_share_one_tls_context():
@@ -32,3 +33,24 @@ def test_data_version_ignores_journal_and_background_notes(tmp_path, monkeypatch
         other.execute("INSERT OR REPLACE INTO decisions VALUES('42', 'ignored')")
     other.close()
     assert db.data_gen() != after
+
+
+def test_poster_url_version_changes_when_a_poster_is_applied(env):
+    """Lot 3 : l'adresse de l'affiche porte sa version (gardée une semaine) ; poser une affiche la change."""
+    import io
+
+    from PIL import Image
+    client, tmp, imp, calls = env
+    client.post("/api/scan")
+    pv = {i["id"]: i["pv"] for i in client.get("/api/items?status=all").json()["items"]}
+    assert pv["10"].startswith("t.")  # étiquette d'image du serveur, puis dernière affiche posée par Postero
+    assert client.get("/api/emby-image/10?w=300&v=t.").headers["cache-control"] == "private, max-age=604800"
+    assert client.get("/api/emby-image/10?w=300").headers["cache-control"] == "private, max-age=60"
+    b = io.BytesIO()
+    Image.new("RGB", (200, 300), (10, 120, 200)).save(b, "JPEG")
+    (imp / "Dune (2021).jpg").write_bytes(b.getvalue())
+    client.post("/api/import/rescan")
+    client.post("/api/apply", json={"item_id": "10", "source": {"kind": "import", "ref": "Dune (2021).jpg"}, "style": None,
+                                    "dry_run": False})
+    after = {i["id"]: i["pv"] for i in client.get("/api/items?status=all").json()["items"]}
+    assert after["10"] != pv["10"] and after["10"].startswith("t.")

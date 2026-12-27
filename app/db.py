@@ -438,6 +438,18 @@ def badge_entries() -> list[dict]:
     return rows
 
 
+def poster_marks(ids: list[str]) -> dict[str, str]:
+    """Dernière affiche posée par Postero sur chaque titre (numéro de l'opération, « r » si elle a été annulée) :
+    avec l'étiquette d'image du serveur, elle versionne l'adresse de l'affiche (cache du navigateur)."""
+    if not ids:
+        return {}
+    marks = ",".join("?" * len(ids))
+    with conn() as c:
+        rows = c.execute(f"SELECT item_id, id, restored FROM history WHERE id IN (SELECT MAX(id) FROM history "
+                         f"WHERE item_id IN ({marks}) GROUP BY item_id)", ids).fetchall()
+    return {r[0]: f"{r[1]}{'r' if r[2] else ''}" for r in rows}
+
+
 def mark_restored(hid: int) -> None:
     with conn() as c:
         c.execute("UPDATE history SET restored=1 WHERE id=?", (hid,))

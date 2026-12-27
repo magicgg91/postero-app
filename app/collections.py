@@ -10,7 +10,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from . import config, db, deps, journal, servers
-from .catalog import _by_id, _display
+from .catalog import _by_id, _display, poster_version
 from .errors import UserError
 from .i18n import tr
 
@@ -135,7 +135,10 @@ def listing() -> dict:
                     "kinds": sorted({by_id[i]["type"] for i in ids}),
                     "years": [min(years), max(years)] if years else None, "added": it.get("added") or "",
                     "poster": bool(it.get("has_primary")), "names": [_display(by_id[i]) for i in ids],
-                    **({"parts": parts[it["id"]]} if it["id"] in parts else {})})
+                    "ptag": it.get("ptag") or "", **({"parts": parts[it["id"]]} if it["id"] in parts else {})})
+    poster_version(out)
+    for r in out:
+        del r["ptag"]
     out.sort(key=lambda r: r["title"].casefold())
     return {"items": out, "total": len(out)}
 

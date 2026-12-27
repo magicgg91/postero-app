@@ -1046,6 +1046,9 @@ function badgePick() {
 /** Barre de complétude au bas d'une affiche : verte et pleine si tout est là, orange sinon (maquette m69 A). */
 const epBar = (have, all) => el("span", { class: "ep-bar", "aria-hidden": "true" },
   el("i", { class: have >= all ? "full" : "", style: `width:${Math.min(100, Math.round(have / all * 100))}%` }));
+// Adresse de l'affiche, avec sa version quand le serveur la donne (pv) : gardée alors une semaine par le navigateur
+// (audit de performance du 27 décembre 2026).
+const posterUrl = (it, w) => `/api/emby-image/${it.id}?w=${w}` + (it.pv ? `&v=${encodeURIComponent(it.pv)}` : "");
 function tile(it) {
   const kind = KIND[it.type] || "";
   const label = STATUS[it.status] + (it.status === "redhead" && it.redhead > 1 ? ` (${it.redhead})` : "");
@@ -1056,7 +1059,7 @@ function tile(it) {
   const lacks = it.eps && it.eps[0] < it.eps[1];
   const t = el("button", { type: "button", class: "tile skel", "data-id": it.id, ...(SEL.on ? { "aria-pressed": String(SEL.ids.has(it.id)) } : {}),
     onclick: () => (SEL.on ? toggleSel(it.id, t) : posterMode() ? openDrawer(it.id) : openMedia(it.id, true, true)) },
-    el("img", { loading: "lazy", alt: "", src: `/api/emby-image/${it.id}?w=300`,
+    el("img", { loading: "lazy", alt: "", src: posterUrl(it, 300),
       onload: () => t.classList.remove("skel"),
       onerror: (e) => { e.target.remove(); t.classList.remove("skel"); t.classList.add("noimg"); } }),
     el("span", { class: "fallback", "data-t": it.display, "aria-hidden": "true" }),
@@ -8413,7 +8416,7 @@ function clDraw() {
     box.replaceChildren(el("div", { class: "grid cl-grid" }, ...shown.map((c) => el("div", { class: "cl-t" },
       el("button", { type: "button", class: "cl-open", onclick: open(c) },
         // Saga connue (maquette m69 A) : la barre de complétude remplace la pastille du nombre de titres
-        clPoster(`/api/emby-image/${c.id}?w=300`, c.title, c.parts ? epBar(c.parts[0], c.parts[1]) : c.count != null ? el("span", { class: "cl-n" }, fmt(c.count)) : ""),
+        clPoster(posterUrl(c, 300), c.title, c.parts ? epBar(c.parts[0], c.parts[1]) : c.count != null ? el("span", { class: "cl-n" }, fmt(c.count)) : ""),
         el("b", {}, c.title)),
       el("small", {}, clMeta(c)),
       c.parts ? el("small", { class: "cl-parts" + (c.parts[0] < c.parts[1] ? " lacks" : "") }, nt(c.parts[1], "{have} / {n} film", "{have} / {n} films", { have: fmtN(c.parts[0]) })) : ""))));

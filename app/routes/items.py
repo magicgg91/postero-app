@@ -16,6 +16,7 @@ from ..badges import state as badges_state  # « badges » est aussi un paramèt
 from ..repose import state as repose_state  # « repose » aussi
 from ..catalog import (
     NEW_DAYS,
+    poster_version,
     SCAN_LOCK,
     TYPES,
     FILE_KEYS,
@@ -178,6 +179,7 @@ def list_items(type: str = "", library: list[str] = Query([]), q: str = "", stat
         return {"total": len(out), "ids": [[it["id"], stats.size_of(it, fidx, idx)] for it in out]}
     page = out[offset: offset + limit]
     _season_badges(page, by_id)
+    poster_version(page)
     stats.page_extra(page, fidx, idx, config.load())
     return {"total": len(out), "size": total_size, "items": page, **_libraries(by_id if type == "BoxSet" else {k: v for k, v in by_id.items() if v["type"] != "BoxSet"}), "counts": counts, "lib_counts": lib_counts,
             "lib_seasons": lib_seasons, "tag_counts": tag_counts, "new_days": NEW_DAYS,
@@ -618,7 +620,9 @@ def tmdb_set(item_id: str, body: TmdbMatchIn):
 
 
 @router.get("/api/emby-image/{item_id}")
-def emby_image(item_id: str = PathParam(pattern=r"^[A-Za-z0-9_-]{1,80}$"), w: int = 200):
+def emby_image(item_id: str = PathParam(pattern=r"^[A-Za-z0-9_-]{1,80}$"), w: int = 200, v: str = ""):
+    """Affiche du serveur. v : version de l'affiche (catalog.poster_version) : l'adresse change avec l'affiche, elle
+    est gardée une semaine ; sans version, une minute."""
     try:
         srv, rid = deps.server_for(item_id)
         data, _ = srv.get_image(rid, "Primary", max(50, min(w, 1000)))
@@ -627,7 +631,7 @@ def emby_image(item_id: str = PathParam(pattern=r"^[A-Za-z0-9_-]{1,80}$"), w: in
     ctype = images.sniff(data)
     if not ctype:  # pas une image JPEG, PNG ou WebP (audit SEC-24)
         raise HTTPException(404, tr("Pas d'image"))
-    return Response(data, media_type=ctype, headers={"Cache-Control": "private, max-age=60"})
+    return Response(data, media_type=ctype, headers={"Cache-Control": f"private, max-age={604800 if v else 60}"})
 
 
 @router.get("/api/items/{item_id}/tpdb")
