@@ -3533,6 +3533,8 @@ def test_collections_page(env, monkeypatch):
     assert [(x["tmdb"], x["year"], x["released"]) for x in m] == [(693134, 2024, True), (1170608, 2099, False)]
     assert m[0]["poster"] == "https://image.tmdb.org/t/p/w342/p.jpg"
     assert "state" not in m[0]  # sans Seerr : rien à dire
+    # Complétude de la saga dans la liste (maquette m69 A) : films sortis présents sur films sortis, gardés par la fiche
+    assert client.get("/api/collections").json()["items"][0]["parts"] == [1, 2]
     # Avec Seerr : un film déjà demandé n'a plus de bouton (retour du 26 décembre 2026, erreur 409 sinon)
     from app import arr
 

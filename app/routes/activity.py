@@ -41,6 +41,11 @@ def queue_remove(body: QueueAct):
     return activity.remove(body.id or "", body.blocklist)
 
 
+@router.post("/api/activity/queue/force")
+def queue_force(body: QueueAct):
+    return activity.force(body.id or "")
+
+
 @router.get("/api/activity/queue/clean")
 def clean_preview():
     return {"items": activity.clean_plan()}

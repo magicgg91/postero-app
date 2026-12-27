@@ -74,8 +74,14 @@ header { display:flex; align-items:center; gap:16px; padding:calc(10px + env(saf
 .tile .tl > .new-badge { position:static; max-width:100%; }
 /* Série incomplète : épisodes présents sur sortis, barre au bas de la vignette (choix B du 27 décembre 2026) */
 .tile .ep-bar { position:absolute; left:0; right:0; bottom:0; height:4px; background:#000a; z-index:1; pointer-events:none; }
-.tile .ep-bar i { display:block; height:100%; background:var(--warn); }
-.tile .over .ep-n { color:var(--warn); font-weight:600; }
+.tile .ep-bar i, .cl-p .ep-bar i { display:block; height:100%; background:var(--warn); }
+.tile .ep-bar i.full, .cl-p .ep-bar i.full { background:var(--ok); }
+/* Épisodes présents sur sortis, sur leur ligne (maquette m69 A) ; aussi sur téléphone, sous le titre */
+.tile .over .ep-n { display:block; color:#c4c4cf; font-size:12px; font-variant-numeric:tabular-nums; text-shadow:0 1px 3px #000c; }
+.tile .over .ep-n.lacks { color:var(--warn); font-weight:600; }
+.cl-p .ep-bar { position:absolute; left:0; right:0; bottom:0; height:4px; background:#000a; z-index:1; pointer-events:none; }
+.cl-t .cl-parts { display:block; color:var(--muted); font-variant-numeric:tabular-nums; }
+.cl-t .cl-parts.lacks { color:var(--warn); font-weight:600; }
 .tile .tb { font-size:11px; font-weight:800; letter-spacing:.3px; padding:2px 7px; border-radius:6px; background:#000c; color:#fff; box-shadow:0 2px 6px #0006; line-height:1.35; white-space:nowrap; }
 .tile .tb.uhd { background:#f5f5f5; color:#111; }
 .tile .tb.dv { background:linear-gradient(90deg, #6d28d9, #db2777); }
