@@ -3,6 +3,7 @@ import re
 
 import httpx
 
+from . import tls
 from .errors import UserError
 from .i18n import tr
 
@@ -20,7 +21,7 @@ class Tmdb:
             headers["Authorization"] = f"Bearer {key}"
         else:
             self.params["api_key"] = key
-        self.c = httpx.Client(headers=headers, timeout=20, transport=transport)
+        self.c = httpx.Client(verify=tls.CONTEXT, headers=headers, timeout=20, transport=transport)
 
     def _get(self, path: str, **params):
         r = self.c.get(API + path, params={**self.params, **params})

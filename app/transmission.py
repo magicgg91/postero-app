@@ -5,6 +5,7 @@ donné par une première réponse 409 ; l'identifiant et le mot de passe (facult
 Radarr et Sonarr, aucune redirection vers une autre machine n'est suivie."""
 import httpx
 
+from . import tls
 from .errors import UserError
 from .i18n import tr
 
@@ -24,7 +25,7 @@ class Transmission:
         url = url.rstrip("/")
         self.url = url if url.endswith("/rpc") else url + "/transmission/rpc"
         auth = httpx.BasicAuth(user, password) if user or password else None
-        self.c = httpx.Client(auth=auth, timeout=30, transport=transport, follow_redirects=False)
+        self.c = httpx.Client(verify=tls.CONTEXT, auth=auth, timeout=30, transport=transport, follow_redirects=False)
         self.sid = ""
 
     def _rpc(self, method: str, **args) -> dict:

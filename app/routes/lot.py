@@ -7,7 +7,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
 
-from .. import config, db, deps, fanart, paths, render, similar
+from .. import config, db, deps, fanart, paths, render, similar, tls
 from ..catalog import TYPES, _by_id, _collection_query, _display, _full_quality, _libraries, _status
 from ..deps import BgJob
 from ..errors import UserError, public
@@ -274,13 +274,13 @@ def _lot_image(kind: str, ref: str) -> bytes:
     if kind == "tmdb":
         if not PATH_RE.match(ref):
             raise UserError(tr("Référence TMDB invalide"))
-        r = httpx.get(f"{IMG}w500{ref}", timeout=30)
+        r = httpx.get(f"{IMG}w500{ref}", verify=tls.CONTEXT, timeout=30)
         r.raise_for_status()
         data = r.content
     else:
         if not fanart.URL_RE.match(ref):
             raise UserError(tr("Référence Fanart.tv invalide"))
-        r = httpx.get(ref.replace("/fanart/", "/preview/", 1), timeout=30)
+        r = httpx.get(ref.replace("/fanart/", "/preview/", 1), verify=tls.CONTEXT, timeout=30)
         r.raise_for_status()
         data = r.content
     _lot_small[key] = data

@@ -6,7 +6,7 @@ import re
 
 import httpx
 
-from . import db
+from . import db, tls
 from .errors import UserError
 from .i18n import tr
 
@@ -21,7 +21,7 @@ class Fanart:
         if not key:
             raise UserError(tr("Clé API Fanart.tv non renseignée (Réglages > Sources d'affiches)"))
         self.key = key
-        self.c = httpx.Client(timeout=20, transport=transport, headers={"Accept": "application/json"})
+        self.c = httpx.Client(verify=tls.CONTEXT, timeout=20, transport=transport, headers={"Accept": "application/json"})
 
     def ping(self) -> None:
         """Vérifie la clé (bouton « Tester les clés ») : une requête sur un film connu, sans cache."""
@@ -83,6 +83,6 @@ def posters(data: dict, field: str, languages: str, season: int | None = None) -
 def fetch_image(url: str, transport=None) -> bytes:
     if not URL_RE.match(url):
         raise UserError(tr("Référence Fanart.tv invalide"))
-    r = httpx.get(url, timeout=60, transport=transport)
+    r = httpx.get(url, verify=tls.CONTEXT, timeout=60, transport=transport)
     r.raise_for_status()
     return r.content

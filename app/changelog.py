@@ -18,7 +18,7 @@ from pathlib import Path
 
 import httpx
 
-from . import db
+from . import db, tls
 from .gitversion import SHA as _SHA, git_commit
 from .errors import UserError
 
@@ -195,7 +195,7 @@ def _upcoming(client: httpx.Client, sha: str) -> list[dict]:
 def _check(commit: str) -> dict:
     now = time.time()
     try:
-        with httpx.Client(timeout=TIMEOUT, follow_redirects=False, transport=TRANSPORT) as client:
+        with httpx.Client(verify=tls.CONTEXT, timeout=TIMEOUT, follow_redirects=False, transport=TRANSPORT) as client:
             data = json.loads(_get(client, f"/repos/{REPO}/branches/main", "application/vnd.github+json"))
             sha = str((data.get("commit") or {}).get("sha") or "").lower()
             if not _SHA.fullmatch(sha):

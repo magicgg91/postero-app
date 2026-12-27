@@ -7,6 +7,7 @@ les empreintes des torrents. Pas de partage : limits() n'a rien à régler. Comm
 redirection vers une autre machine n'est suivie."""
 import httpx
 
+from . import tls
 from .errors import UserError
 from .i18n import tr
 
@@ -49,7 +50,7 @@ class SABnzbd:
         url = url.rstrip("/")
         self.url = url if url.endswith("/api") else url + "/api"
         self.key = key
-        self.c = httpx.Client(timeout=30, transport=transport, follow_redirects=False)
+        self.c = httpx.Client(verify=tls.CONTEXT, timeout=30, transport=transport, follow_redirects=False)
 
     def _api(self, mode: str, **params) -> dict:
         r = self.c.get(self.url, params={"mode": mode, "output": "json", "apikey": self.key, **params})

@@ -9,6 +9,7 @@ forme de NZBGet 18 et suivants (commande, paramètre, numéros). Pas de partage 
 pour Radarr et Sonarr, aucune redirection vers une autre machine n'est suivie."""
 import httpx
 
+from . import tls
 from .errors import UserError
 from .i18n import tr
 
@@ -34,7 +35,7 @@ class NZBGet:
         url = url.rstrip("/")
         self.url = url if url.endswith("/jsonrpc") else url + "/jsonrpc"
         auth = httpx.BasicAuth(user, password) if user or password else None
-        self.c = httpx.Client(auth=auth, timeout=30, transport=transport, follow_redirects=False)
+        self.c = httpx.Client(verify=tls.CONTEXT, auth=auth, timeout=30, transport=transport, follow_redirects=False)
 
     def _rpc(self, method: str, *params):
         r = self.c.post(self.url, json={"version": "1.1", "method": method, "params": list(params), "id": 1})

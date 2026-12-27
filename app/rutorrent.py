@@ -11,6 +11,7 @@ import xmlrpc.client
 import defusedxml.xmlrpc
 import httpx
 
+from . import tls
 from .errors import UserError
 from .i18n import tr
 
@@ -34,7 +35,7 @@ class RuTorrent:
         self.base = url.rsplit("/plugins/", 1)[0] if "/plugins/" in url else (url.rsplit("/", 1)[0] if given else url)
         self.tries = [url] if given else [url + "/plugins/rpc/rpc.php", url + "/RPC2"]
         auth = httpx.BasicAuth(user, password) if user or password else None
-        self.c = httpx.Client(auth=auth, timeout=30, transport=transport, follow_redirects=False)
+        self.c = httpx.Client(verify=tls.CONTEXT, auth=auth, timeout=30, transport=transport, follow_redirects=False)
 
     def _rpc(self, method: str, *params):
         body = xmlrpc.client.dumps(tuple(params), method, allow_none=False).encode()

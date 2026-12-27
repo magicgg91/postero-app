@@ -7,7 +7,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
 
-from .. import fanart
+from .. import fanart, tls
 from ..images import sniff
 
 router = APIRouter()
@@ -25,7 +25,7 @@ def ext_image(u: str = Query(max_length=300)):
     if not allowed(u):
         raise HTTPException(400, "adresse refusée")
     try:
-        with httpx.stream("GET", u, timeout=30, follow_redirects=False) as r:
+        with httpx.stream("GET", u, verify=tls.CONTEXT, timeout=30, follow_redirects=False) as r:
             if r.status_code != 200:
                 raise HTTPException(404 if r.status_code == 404 else 502)
             data = b""
