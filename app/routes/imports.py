@@ -26,7 +26,7 @@ def import_image(rel: str, w: int = 300):
     im.thumbnail((max(50, min(w, 1000)), 3000))
     buf = io.BytesIO()
     im.save(buf, "JPEG", quality=82)
-    return Response(buf.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "max-age=300"})
+    return Response(buf.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=300"})
 
 
 @router.post("/api/import/rescan")
@@ -116,4 +116,4 @@ def manual_image(ref: str, w: int = 300):
     im.thumbnail((max(50, min(w, 1000)), 3000))
     buf = io.BytesIO()
     im.save(buf, "JPEG", quality=82)
-    return Response(buf.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "max-age=300"})
+    return Response(buf.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=300"})

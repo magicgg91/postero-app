@@ -22,7 +22,7 @@ from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddle
 from . import activity, auth, changelog, config, db, deps, failures, i18n, journal, mcp, stats
 from .catalog import AUTO
 from .deps import STATIC, BgJob, _has_data, client_ip, log, page_html
-from .errors import UserError
+from .errors import UserError, redact
 from .i18n import tr
 from .importer import INDEX
 from .routes import activity as r_activity
@@ -81,6 +81,26 @@ class _HideMcpToken(logging.Filter):
 
 
 logging.getLogger("uvicorn.access").addFilter(_HideMcpToken())
+
+_make_record = logging.getLogRecordFactory()
+
+
+def _redacted_record(*a, **kw):
+    """Toute ligne de journal (Postero, httpx, uvicorn) : les clés passées dans une adresse sont masquées (audit
+    SEC-20). Le journal d'accès garde ses arguments, que _HideMcpToken lit."""
+    rec = _make_record(*a, **kw)
+    if rec.name != "uvicorn.access":
+        try:
+            msg = rec.getMessage()
+        except Exception:  # noqa: BLE001 - message mal formé : laissé à logging
+            return rec
+        clean = redact(msg)
+        if clean != msg:
+            rec.msg, rec.args = clean, ()
+    return rec
+
+
+logging.setLogRecordFactory(_redacted_record)
 
 # L'image Python « slim » n'a pas /etc/mime.types : sans cela, les polices partent en application/octet-stream
 # (et compressées pour rien, le woff2 l'étant déjà).
@@ -205,6 +225,10 @@ async def revalidate_ui(request: Request, call_next):
     elif p in ("/", "/manifest.webmanifest", "/sw.js") or (
             p.startswith("/static/") and p.endswith((".css", ".js", ".html"))):
         resp.headers.setdefault("Cache-Control", "no-cache")
+    elif p.startswith("/api/") or p.startswith("/auth/"):
+        # Données privées : jamais gardées par le navigateur ni un proxy, sauf ce que la route permet elle-même
+        # (images : « private, max-age ») (audit SEC-31 du 27 décembre 2026)
+        resp.headers.setdefault("Cache-Control", "no-store")
     if not p.startswith("/static/"):
         resp.headers.setdefault("X-Robots-Tag", "noindex, nofollow")  # outil privé : jamais dans les moteurs
     return resp

@@ -192,7 +192,7 @@ def test_calendrier_manquants_recherche(stack):
     assert client.get("/api/activity/missing?sort=x").status_code == 422
     assert client.get("/api/activity/missing?kind=x").status_code == 422
     img = client.get("/api/activity/poster/radarr/3")
-    assert img.status_code == 200 and img.content == b"\xff\xd8poster3" and img.headers["content-type"] == "image/jpeg"
+    assert img.status_code == 200 and img.content == b"\xff\xd8\xffposter3" and img.headers["content-type"] == "image/jpeg"
     assert client.get("/api/activity/poster/radarr/99").status_code == 404
     assert client.get("/api/activity/poster/radarr-9/3").status_code == 404
     client.post("/api/activity/search", json={"instance": sev["instance"], "episode_ids": [103]})

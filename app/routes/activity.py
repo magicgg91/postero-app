@@ -6,7 +6,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Path, Query, Response
 from pydantic import BaseModel, Field
 
-from .. import activity
+from .. import activity, images
 from ..errors import UserError
 from ..i18n import tr
 
@@ -93,10 +93,13 @@ def missing(kind: Literal["all", "movie", "series"] = "all", when: Literal["aire
 def poster(instance: str = Path(pattern=r"^[a-z0-9-]{1,40}$"), arr_id: int = Path(ge=1)):
     """Affiche d'un titre pas encore dans la médiathèque, gardée par Radarr ou Sonarr."""
     try:
-        data, ctype = activity.poster(instance, arr_id)
+        data, _ = activity.poster(instance, arr_id)
     except (ValueError, httpx.HTTPError, UserError):
         raise HTTPException(404, tr("Pas d'image")) from None
-    return Response(data, media_type=ctype, headers={"Cache-Control": "max-age=86400"})
+    ctype = images.sniff(data)
+    if not ctype:  # pas une image JPEG, PNG ou WebP, quel que soit le type annoncé (audit SEC-24)
+        raise HTTPException(404, tr("Pas d'image"))
+    return Response(data, media_type=ctype, headers={"Cache-Control": "private, max-age=86400"})
 
 
 class SearchIn(BaseModel):

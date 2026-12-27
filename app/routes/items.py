@@ -6,11 +6,12 @@ from typing import Literal
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import Path as PathParam
 from pydantic import BaseModel, Field
 
 from collections import Counter
 
-from .. import analysis, config, conns, db, delete, deps, genre_names, journal, fanart, notify, paths, servers, similar, stats, streaming, tags, tpdb
+from .. import analysis, config, images, conns, db, delete, deps, genre_names, journal, fanart, notify, paths, servers, similar, stats, streaming, tags, tpdb
 from ..badges import state as badges_state  # « badges » est aussi un paramètre de la liste
 from ..repose import state as repose_state  # « repose » aussi
 from ..catalog import (
@@ -39,7 +40,7 @@ from ..catalog import (
     file_fails,
     status_list,
 )
-from ..errors import UserError
+from ..errors import UserError, public
 from ..i18n import tr
 from ..images import open_image
 from ..importer import INDEX
@@ -534,7 +535,7 @@ def candidates(item_id: str, languages: str = ""):
             except httpx.HTTPError:
                 res["logos"] = []
     except (ValueError, httpx.HTTPError) as e:
-        res["tmdb_error"] = str(e) or type(e).__name__
+        res["tmdb_error"] = public(e)
         if not known:  # clé absente ou TMDB injoignable avant de savoir : pas d'encart
             res["match"] = None
     return res
@@ -578,7 +579,7 @@ def tmdb_search(item_id: str, q: str = "", year: int | None = None):
     try:
         found = deps.make_tmdb(cfg).search(kind, q, year if kind != "collection" and year and 1800 < year < 2200 else None)
     except httpx.HTTPError as e:
-        raise UserError(tr("TMDB ne répond pas : {error}", error=str(e) or type(e).__name__)) from None
+        raise UserError(tr("TMDB ne répond pas : {error}", error=public(e))) from None
     return {"results": [brief(r) for r in found[:12] if isinstance(r.get("id"), int)]}
 
 
@@ -608,7 +609,7 @@ def tmdb_set(item_id: str, body: TmdbMatchIn):
             raise UserError(tr("Numéro TMDB inconnu")) from None
         raise UserError(tr("TMDB ne répond pas : {error}", error=e.response.status_code)) from None
     except httpx.HTTPError as e:
-        raise UserError(tr("TMDB ne répond pas : {error}", error=str(e) or type(e).__name__)) from None
+        raise UserError(tr("TMDB ne répond pas : {error}", error=public(e))) from None
     db.set_tmdb_match(base["id"], body.tmdb, d["title"], d["year"])
     journal.log("title", "tmdb", {"id": base["id"], "title": journal.title_of(base["id"]), "tmdb": body.tmdb,
                                   "match": f"{d['title']} ({d['year']})" if d.get("year") else d["title"]})
@@ -617,13 +618,16 @@ def tmdb_set(item_id: str, body: TmdbMatchIn):
 
 
 @router.get("/api/emby-image/{item_id}")
-def emby_image(item_id: str, w: int = 200):
+def emby_image(item_id: str = PathParam(pattern=r"^[A-Za-z0-9_-]{1,80}$"), w: int = 200):
     try:
         srv, rid = deps.server_for(item_id)
-        data, ctype = srv.get_image(rid, "Primary", max(50, min(w, 1000)))
+        data, _ = srv.get_image(rid, "Primary", max(50, min(w, 1000)))
     except (ValueError, httpx.HTTPError, UserError):
         raise HTTPException(404, tr("Pas d'image")) from None
-    return Response(data, media_type=ctype, headers={"Cache-Control": "max-age=60"})
+    ctype = images.sniff(data)
+    if not ctype:  # pas une image JPEG, PNG ou WebP (audit SEC-24)
+        raise HTTPException(404, tr("Pas d'image"))
+    return Response(data, media_type=ctype, headers={"Cache-Control": "private, max-age=60"})
 
 
 @router.get("/api/items/{item_id}/tpdb")
@@ -645,7 +649,7 @@ def item_tpdb(item_id: str, refresh: bool = False, page: int = 1):
         return {"enabled": True, "user": cfg["tpdb_user"],
                 **tpdb.find_for_item(it, series, cfg, refresh, page=max(1, min(page, 50)))}
     except (ValueError, httpx.HTTPError) as e:
-        return {"enabled": True, "user": cfg["tpdb_user"], "results": [], "error": str(e) or type(e).__name__}
+        return {"enabled": True, "user": cfg["tpdb_user"], "results": [], "error": public(e)}
 
 
 tpdb.ON_PAUSE.append(lambda code: notify.error(
@@ -691,7 +695,7 @@ def item_fanart(item_id: str, languages: str = "", refresh: bool = False):
     try:
         data, cached = deps.make_fanart(cfg).get(kind, int(ident), refresh)
     except (ValueError, httpx.HTTPError) as e:
-        return {**out, "error": str(e) or type(e).__name__}
+        return {**out, "error": public(e)}
     if it["type"] == "Season":
         rows = fanart.posters(data, "seasonposter", langs, it.get("idx"))
     else:
@@ -706,4 +710,4 @@ def tpdb_image(pid: int, w: int = 300):
     im.thumbnail((max(50, min(w, 1000)), 3000))
     buf = io.BytesIO()
     im.save(buf, "JPEG", quality=82)
-    return Response(buf.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "max-age=3600"})
+    return Response(buf.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})

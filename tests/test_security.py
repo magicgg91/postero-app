@@ -220,3 +220,90 @@ def test_open_page_learns_about_updates(env):
     assert f'const VERSION = "{v}";' in sw.text and 'const VERSION = "dev"' not in sw.text
     assert '"postero-offline-" + VERSION' in sw.text and 'cache: "reload"' in sw.text
     assert 'id="ab-clear"' in client.get("/").text
+
+
+# --- audit du 27 décembre 2026, lot 3 ------------------------------------------------------------------------------
+def test_keys_never_in_error_messages():
+    """SEC-20 : une erreur HTTP de TMDB ou de Fanart.tv ne montre jamais l'adresse appelée, qui porte la clé."""
+    import httpx
+
+    from app.errors import UserError, public, redact
+    req = httpx.Request("GET", "https://api.themoviedb.org/3/movie/603/images?api_key=SECRETV3KEY1234&x=1")
+    e = httpx.HTTPStatusError("Client error '401' for url '" + str(req.url) + "'", request=req,
+                              response=httpx.Response(401, request=req))
+    assert "SECRET" not in public(e) and "401" in public(e)
+    assert "SECRET" not in public(ValueError("boom " + str(req.url))) and "x=1" in public(ValueError(str(req.url)))
+    assert public(UserError("Clé TMDB à renseigner")) == "Clé TMDB à renseigner"
+    assert redact("…?apikey=abc&token=def") == "…?apikey=…&token=…"
+
+
+def test_log_lines_hide_keys(caplog):
+    """SEC-20 : toute ligne de journal masque les clés passées dans une adresse."""
+    import logging
+
+    from app import main  # noqa: F401  (pose la fabrique de lignes de journal)
+    with caplog.at_level(logging.WARNING, logger="postero"):
+        logging.getLogger("postero").warning("échec : %s", "https://webservice.fanart.tv/v3/movies/603?api_key=SECRETFANART")
+    assert "SECRETFANART" not in caplog.text and "api_key=…" in caplog.text
+
+
+def test_relayed_images_must_be_real_images(env, monkeypatch):
+    """SEC-24 : une « image » du serveur multimédia qui n'est pas un JPEG, PNG ou WebP n'est pas relayée ; le type
+    vient des premiers octets, pas de l'en-tête du service. SEC-31 : gardée en privé seulement."""
+    from app import deps, images
+    client = env[0]
+    client.post("/api/scan")
+    srv, _ = deps.server_for("10")
+    monkeypatch.setattr(type(srv), "get_image", lambda self, *a, **k: (b"<script>alert(1)</script>", "image/jpeg"))
+    assert client.get("/api/emby-image/10").status_code == 404
+    png = io.BytesIO()
+    Image.new("RGB", (4, 4)).save(png, "PNG")
+    monkeypatch.setattr(type(srv), "get_image", lambda self, *a, **k: (png.getvalue(), "text/html"))
+    r = client.get("/api/emby-image/10")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+    assert r.headers["cache-control"].startswith("private")
+    assert client.get("/api/emby-image/..%2Fetc").status_code in (404, 422)
+    assert images.sniff(b"RIFF\0\0\0\0WEBPVP8 ") == "image/webp" and images.sniff(b"GIF89a") is None
+
+
+def test_api_data_never_cached(env):
+    """SEC-31 : les réponses de l'API ne sont gardées ni par le navigateur ni par un proxy."""
+    client = env[0]
+    for path in ("/api/items", "/api/health", "/api/settings"):
+        assert client.get(path).headers["cache-control"] == "no-store", path
+
+
+def test_pixel_bombs_refused():
+    """SEC-27 : au-delà de 60 Mpx, l'image est refusée avant d'être décodée."""
+    from app import images
+    big = io.BytesIO()
+    Image.new("1", (8000, 8000)).save(big, "PNG")  # 64 Mpx, petit fichier
+    with pytest.raises(Image.DecompressionBombError):
+        images.open_image(io.BytesIO(big.getvalue())).load()
+
+
+def test_hidden_ipv4_in_ipv6_refused():
+    """SEC-33 : une adresse IPv6 qui porte une adresse IPv4 (::127.0.0.1, NAT64, ::ffff:…) est refusée."""
+    from app.errors import UserError
+    for ip in ("::127.0.0.1", "64:ff9b::7f00:1", "::ffff:127.0.0.1", "2002:7f00:1::1"):
+        with pytest.raises(UserError):
+            manual._check_host("x", resolve=lambda h, p, ip=ip: [(None, None, None, None, (ip, 0))])
+    assert manual._check_host("x", resolve=lambda h, p: [(None, None, None, None, ("2606:4700::1111", 0))]) == "2606:4700::1111"
+
+
+def test_huge_history_number_is_a_clean_error(env):
+    """SEC-33 : un numéro d'opération trop grand est refusé proprement (plus d'erreur 500)."""
+    client = env[0]
+    assert client.get("/api/history/99999999999999999999999/thumb/before").status_code == 422
+    assert client.post("/api/history/0/restore").status_code == 422
+
+
+def test_rutorrent_answers_without_xml_entities():
+    """SEC-32 : les réponses XML-RPC sont lues sans entités ni DTD."""
+    import xmlrpc.client
+
+    from app import rutorrent  # noqa: F401
+    bomb = (b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><methodResponse><params><param><value>'
+            b'<string>&a;</string></value></param></params></methodResponse>')
+    with pytest.raises(Exception, match="(?i)entit"):
+        xmlrpc.client.loads(bomb)

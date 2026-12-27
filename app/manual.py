@@ -36,6 +36,19 @@ def root() -> Path:
     return config.DATA_DIR / "manual"
 
 
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+_NAT64_LOCAL = ipaddress.ip_network("64:ff9b:1::/48")
+
+
+def _hidden_v4(ip) -> bool:
+    """Adresse IPv6 qui cache une adresse IPv4 (::127.0.0.1, ::ffff:…, NAT64 64:ff9b::…, 6to4, Teredo) : refusée,
+    l'adresse IPv4 qu'elle porte pourrait être locale (audit SEC-33 du 27 décembre 2026)."""
+    if ip.version != 6:
+        return False
+    return (int(ip) < 2 ** 32 or ip.ipv4_mapped is not None or ip in _NAT64 or ip in _NAT64_LOCAL
+            or ip.sixtofour is not None or ip.teredo is not None)
+
+
 def _check_host(host: str, resolve=socket.getaddrinfo) -> str:
     """Adresse IP vérifiée du site (toutes ses adresses doivent être publiques) : c'est elle qu'on contacte."""
     if not host:
@@ -47,7 +60,7 @@ def _check_host(host: str, resolve=socket.getaddrinfo) -> str:
     ips = []
     for info in infos:
         ip = ipaddress.ip_address(info[4][0].split("%")[0])
-        if not ip.is_global or ip.is_multicast:
+        if not ip.is_global or ip.is_multicast or _hidden_v4(ip):
             raise UserError(tr("Adresse refusée : seules les adresses publiques sont acceptées"))
         ips.append(ip)
     if not ips:

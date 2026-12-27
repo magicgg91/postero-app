@@ -14,6 +14,14 @@ OLD_TMDB_LANGUAGES = "fr,en,null"  # ancienne valeur par défaut (l'ordre ne com
 SECRET_KEYS = ("emby_key", "tmdb_key", "tpdb_cookie", "fanart_key", "notify_url", "radarr_key", "sonarr_key", "seerr_key",
                "prowlarr_key", "transmission_password", "qbittorrent_password", "rutorrent_password", "nzbget_password",
                "sabnzbd_key")
+# Clé de chaque adresse de service : quand l'hôte ou le port de l'adresse change, la clé enregistrée n'y part pas
+# sans être retapée (audit SEC-25 du 27 décembre 2026).
+URL_SECRETS = {"emby_url": ("emby_key",), "radarr_url": ("radarr_key",), "sonarr_url": ("sonarr_key",),
+               "seerr_url": ("seerr_key",), "prowlarr_url": ("prowlarr_key",), "sabnzbd_url": ("sabnzbd_key",),
+               **{f"{k}_url": (f"{k}_password",) for k in ("transmission", "qbittorrent", "rutorrent", "nzbget")}}
+SERVICE_NAMES = {"radarr": "Radarr", "sonarr": "Sonarr", "seerr": "Seerr", "prowlarr": "Prowlarr",
+                 "transmission": "Transmission", "qbittorrent": "qBittorrent", "rutorrent": "ruTorrent",
+                 "sabnzbd": "SABnzbd", "nzbget": "NZBGet"}
 _lock = threading.RLock()
 OLD_FILE = "settings.json"  # ancien emplacement des réglages, avant la base
 
@@ -387,10 +395,34 @@ def _clean(key, value):
     return str(value).strip()
 
 
+def same_place(a: str, b: str) -> bool:
+    """Deux adresses du même service : même hôte et même port (le chemin peut changer)."""
+    from urllib.parse import urlparse
+    pa, pb = urlparse(str(a or "").strip().lower()), urlparse(str(b or "").strip().lower())
+    try:
+        return (pa.hostname, pa.port or {"https": 443}.get(pa.scheme, 80)) == (
+            pb.hostname, pb.port or {"https": 443}.get(pb.scheme, 80))
+    except ValueError:
+        return False
+
+
+def key_moved(old_url: str, new_url, key) -> bool:
+    """Une clé enregistrée resterait sans être retapée alors que l'adresse change d'hôte ou de port."""
+    return bool(old_url) and new_url not in (None, "") and not (key and str(key).strip()) and not same_place(old_url, new_url)
+
+
 def save(patch: dict) -> dict:
     with _lock:
         cur = load()
         known = defaults()
+        for uk, sks in URL_SECRETS.items():
+            if uk in patch and any(cur.get(k) for k in sks) and key_moved(cur.get(uk), patch[uk], "".join(
+                    str(patch.get(k) or "") for k in sks)):
+                from .errors import UserError
+                from .i18n import tr
+                name = server_name(cur) if uk == "emby_url" else SERVICE_NAMES.get(uk[:-4], uk[:-4])
+                raise UserError(tr("L'adresse de {name} a changé d'hôte ou de port : retapez sa clé ou son mot de passe",
+                                   name=name))
         for k, v in patch.items():
             if k not in known:
                 continue

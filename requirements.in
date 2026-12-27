@@ -8,3 +8,4 @@ pillow==13.0.0
 python-multipart==0.0.37
 pyjwt[crypto]==2.15.1
 apprise==2.4.0
+defusedxml==0.7.1

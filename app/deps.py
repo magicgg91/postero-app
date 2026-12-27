@@ -12,7 +12,7 @@ from pathlib import Path
 import httpx
 from fastapi import HTTPException, Request
 
-from . import config, db, fanart, i18n
+from . import config, db, errors, fanart, i18n
 from .arr import Arr, Prowlarr, Seerr
 from .errors import UserError
 from .emby import Emby
@@ -234,7 +234,7 @@ class BgJob:
             except Exception as e:
                 log.warning("%s : %s impossible : %s", self.name, t["name"], e)
                 with self.lock:
-                    self.state["errors"].append({"name": t["name"], "message": str(e) or type(e).__name__})
+                    self.state["errors"].append({"name": t["name"], "message": errors.public(e)})
             with self.lock:
                 self.state["done"] += 1
         with self.lock:

@@ -8,10 +8,14 @@ Retrait avec les fichiers : convention du plugin erasedata (d.custom5 = 1), comm
 Sonarr, aucune redirection vers une autre machine n'est suivie."""
 import xmlrpc.client
 
+import defusedxml.xmlrpc
 import httpx
 
 from .errors import UserError
 from .i18n import tr
+
+# Réponses de ruTorrent lues sans entités XML ni DTD (audit SEC-32 du 27 décembre 2026)
+defusedxml.xmlrpc.monkey_patch()
 
 NAME = "ruTorrent"
 FIELDS = ["d.hash=", "d.name=", "d.state=", "d.is_active=", "d.complete=", "d.size_bytes=", "d.left_bytes=",

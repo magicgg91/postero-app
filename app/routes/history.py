@@ -1,8 +1,8 @@
 """Routes : journal global et journal des affiches, restauration, import en lot, sauvegardes et titres disparus."""
 import time
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Path
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -29,6 +29,8 @@ from ..posters import (
 )
 
 router = APIRouter()
+# Numéro d'opération du journal : un entier SQLite (un nombre trop grand donnait une erreur 500, audit SEC-33)
+HID = Annotated[int, Path(ge=1, le=2 ** 62)]
 
 
 
@@ -77,7 +79,7 @@ def journal_undo(eid: int):
 
 
 @router.get("/api/history/{hid}/thumb/{which}")
-def history_thumb(hid: int, which: Literal["before", "after"]):
+def history_thumb(hid: HID, which: Literal["before", "after"]):
     h = db.get_history(hid)
     if not h:
         raise HTTPException(404, tr("Entrée inconnue"))
@@ -87,11 +89,11 @@ def history_thumb(hid: int, which: Literal["before", "after"]):
         data = src.read_bytes() if src else (_thumb_from_emby(h) if which == "after" else None)
         if not data or not _save_thumb(h, which, data):
             raise HTTPException(404, tr("Pas de miniature"))
-    return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
+    return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
 
 @router.post("/api/history/{hid}/restore")
-def restore(hid: int):
+def restore(hid: HID):
     h = db.get_history(hid)
     if not h:
         raise HTTPException(404, tr("Entrée inconnue"))

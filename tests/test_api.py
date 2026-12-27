@@ -2349,14 +2349,19 @@ def test_radarr_sonarr_tags_and_platform_tags(env, monkeypatch):
         s = client.get("/api/settings").json()
         assert s["radarr_key_set"] and "radarr_key" not in s and s["streaming_tags"] == {"netflix": "netflix", "apple": "apple"}
         # Lien de la fiche : http ou https seulement
-        assert config.save({"sonarr_url": "javascript://x/%0Aalert(1)"})["sonarr_url"] == ""
-        assert config.save({"sonarr_url": "javascript:alert(1)"})["sonarr_url"].startswith("http://")
-        assert config.save({"sonarr_url": "192.168.1.5:8989/"})["sonarr_url"] == "http://192.168.1.5:8989"  # http:// ajouté
+        # (la clé est retapée : l'adresse change d'hôte, audit SEC-25)
+        assert config.save({"sonarr_url": "javascript://x/%0Aalert(1)", "sonarr_key": "k-sonarr"})["sonarr_url"] == ""
+        assert config.save({"sonarr_url": "javascript:alert(1)", "sonarr_key": "k-sonarr"})["sonarr_url"].startswith("http://")
+        assert config.save({"sonarr_url": "192.168.1.5:8989/", "sonarr_key": "k-sonarr"})["sonarr_url"] == "http://192.168.1.5:8989"  # http:// ajouté
+        from app.errors import UserError
+        with pytest.raises(UserError, match="retapez"):  # autre hôte sans la clé : refusé, la clé ne part pas
+            config.save({"sonarr_url": "http://attaquant:8989"})
+        assert config.save({"sonarr_url": "http://192.168.1.5:8989/sonarr"})["sonarr_key"] == "k-sonarr"  # même hôte
         # Test avec les valeurs tapées, pas encore enregistrées ; rien de renseigné : dit tel quel
         config.save({"radarr_url": ""})
         r = client.post("/api/settings/test?part=arr", json={"radarr_url": "radarr:7878", "radarr_key": "", "sonarr_url": "", "sonarr_key": ""}).json()
         assert r["radarr"]["ok"] and r["sonarr"] == {"ok": False, "detail": "Sonarr n'est pas configuré"}
-        config.save({"radarr_url": "http://radarr:7878", "sonarr_url": "http://sonarr:8989"})
+        config.save({"radarr_url": "http://radarr:7878", "sonarr_url": "http://sonarr:8989", "sonarr_key": "k-sonarr"})
         config.save({"sonarr_url": "http://sonarr:8989/"})
         assert config.load()["sonarr_url"] == "http://sonarr:8989"
         r = client.post("/api/settings/test?part=arr").json()
@@ -3150,8 +3155,13 @@ def test_plusieurs_sonarr(env, monkeypatch):
         assert client.get("/api/items/20").json()["arr"]["tags"] == ["keep"]
         ev = next(e for e in db.events(0) if e["action"] == "apply")
         assert ev["detail"]["items"] == [["Severance", "Sonarr, Sonarr 4K", "done"]]
-        # Renommer et changer l'adresse ; une clé vide garde l'enregistrée
-        c = client.put("/api/connections/sonarr-2", json={"name": "Sonarr UHD", "url": "http://sonarr-4k:8990", "key": ""}).json()
+        # Renommer et changer l'adresse : sur un autre port, la clé est à retaper (audit SEC-25) ; une clé vide garde
+        # l'enregistrée sur le même hôte et le même port
+        r = client.put("/api/connections/sonarr-2", json={"name": "Sonarr UHD", "url": "http://sonarr-4k:8990", "key": ""})
+        assert r.status_code == 400 and "retapez" in r.json()["detail"]
+        assert client.post("/api/connections/test?iid=sonarr-2", json={"kind": "sonarr", "url": "http://ailleurs:8989"}).json()["ok"] is False
+        client.put("/api/connections/sonarr-2", json={"url": "http://sonarr-4k:8990", "key": "k-sonarr"})
+        c = client.put("/api/connections/sonarr-2", json={"name": "Sonarr UHD", "url": "http://sonarr-4k:8990/", "key": ""}).json()
         assert next(i for i in c["arr"] if i["id"] == "sonarr-2")["name"] == "Sonarr UHD"
         assert conns.get("sonarr-2")["key"] == "k-sonarr"
         # Supprimer : ses titres et ses tags partent, la première instance reste
@@ -3159,7 +3169,8 @@ def test_plusieurs_sonarr(env, monkeypatch):
         assert conns.get("sonarr-2") is None and {m["service"] for m in db.arr_media()} == {"sonarr"}
         assert [i["id"] for i in client.get("/api/connections").json()["arr"] if i["kind"] == "sonarr"] == ["sonarr"]
         acts = sorted(((e["ts"], e["id"]), e["detail"].get("name"), e["detail"]["state"]) for e in db.events(0) if e["action"] == "connection")
-        assert [a[1:] for a in acts[-3:]] == [("Sonarr 4K", "added"), ("Sonarr UHD", "changed"), ("Sonarr UHD", "removed")]
+        assert [a[1:] for a in acts[-4:]] == [("Sonarr 4K", "added"), ("Sonarr 4K", "changed"), ("Sonarr UHD", "changed"),
+                                              ("Sonarr UHD", "removed")]
     finally:
         for i in conns.listed():
             if not i["primary"]:

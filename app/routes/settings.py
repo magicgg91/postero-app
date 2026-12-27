@@ -83,7 +83,7 @@ URLS = ("radarr_url", "sonarr_url", "seerr_url", "prowlarr_url", *(k + "_url" fo
 def _typed(cfg: dict, typed: dict | None) -> dict:
     """Valeurs tapées dans les Réglages, même pas encore enregistrées : une adresse remplace l'enregistrée, une
     clé vide garde l'enregistrée (elle n'est jamais réaffichée)."""
-    cfg = dict(cfg)
+    saved, cfg = cfg, dict(cfg)
     for k, v in (typed or {}).items():
         if k not in TYPED or v is None:
             continue
@@ -93,6 +93,12 @@ def _typed(cfg: dict, typed: dict | None) -> dict:
                 cfg[k] = v
         else:
             cfg[k] = config.arr_url(v) if k in URLS else v.rstrip("/") if k.endswith("_url") else v
+    # Adresse tapée sur un autre hôte ou port : la clé enregistrée n'y part pas (audit SEC-25)
+    for uk, sks in config.URL_SECRETS.items():
+        typed_key = "".join(str((typed or {}).get(k) or "") for k in sks)
+        if uk in (typed or {}) and config.key_moved(saved.get(uk), cfg.get(uk), typed_key):
+            for k in sks:
+                cfg[k] = ""
     return cfg
 
 
@@ -356,7 +362,8 @@ def conn_test(body: ConnIn, iid: str = ""):
         cur = servers.get(iid) if servers.is_extra(iid) else None
         kind = cur["kind"] if cur else body.kind
         url = config.arr_url(body.url) if body.url else (cur or {}).get("url") or ""
-        r = _test_server(kind, url, (body.key or "").strip() or (cur or {}).get("key") or "")
+        keep = "" if cur and config.key_moved(cur["url"], url, body.key) else (cur or {}).get("key") or ""  # SEC-25
+        r = _test_server(kind, url, (body.key or "").strip() or keep)
         if cur:
             last = db.meta_get("conn_tests") or {}
             last[iid] = {**r, "at": time.time()}
@@ -366,9 +373,10 @@ def conn_test(body: ConnIn, iid: str = ""):
     kind = cur["kind"] if cur else body.kind
     if kind not in SERVICES:
         raise UserError(tr("Service inconnu"))
-    i = {"kind": kind, "name": body.name or (cur or {}).get("name") or "",
-         "url": config.arr_url(body.url) if body.url else (cur or {}).get("url") or "",
-         "key": (body.key or "").strip() or (cur or {}).get("key") or ""}
+    url = config.arr_url(body.url) if body.url else (cur or {}).get("url") or ""
+    keep = "" if cur and config.key_moved(cur["url"], url, body.key) else (cur or {}).get("key") or ""  # SEC-25
+    i = {"kind": kind, "name": body.name or (cur or {}).get("name") or "", "url": url,
+         "key": (body.key or "").strip() or keep}
     r = _test_arr(kind, {}, lambda: deps.new_arr(kind, i["url"], i["key"], i["name"]), i["url"]) if i["url"] and i["key"] \
         else {"ok": False, "detail": tr("adresse et clé à renseigner")}
     if cur and (cur["url"] or cur["key"]):

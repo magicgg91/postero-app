@@ -96,6 +96,12 @@ function toast(msg, ok = false) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (t.hidden = true), 5000);
 }
+// Icône SVG d'un tracé, construite élément par élément (jamais par innerHTML avec un gabarit, audit SEC-33)
+function svgPath(d) {
+  const NS = "http://www.w3.org/2000/svg", v = document.createElementNS(NS, "svg"), p = document.createElementNS(NS, "path");
+  v.setAttribute("viewBox", "0 0 24 24"); v.setAttribute("aria-hidden", "true"); p.setAttribute("d", d); v.append(p);
+  return v;
+}
 const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message); } };
 
 // --- onglets ------------------------------------------------------------------
@@ -526,8 +532,7 @@ function renderPager(box, total, pages, o = /** @type {{page?: number, n?: numbe
   if (!total || pages <= 1) { box.replaceChildren(); return; }
   const btn = (label, page, attrs = {}) =>
     el("button", { type: "button", disabled: page < 1 || page > pages || page === cur, onclick: () => go(page), ...attrs }, label);
-  const arrow = (d) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true");
-    s.innerHTML = `<path d="${d}"></path>`; return s; };
+  const arrow = svgPath;
   // « Aller à la page » : champ texte numérique (pas de flèches, clavier numérique sur iPhone), Entrée ou « OK ».
   const input = el("input", { type: "text", inputmode: "numeric", pattern: "[0-9]*", autocomplete: "off", enterkeyhint: "go",
     placeholder: String(cur), "aria-label": L`Numéro de page, de 1 à ${pages}` });
@@ -3932,7 +3937,7 @@ const LANG_NAMES = { null: L("Sans texte"), fr: L("Français"), en: L("Anglais")
   pt: L("Portugais"), nl: L("Néerlandais"), ja: L("Japonais"), ko: L("Coréen"), zh: L("Chinois"), ru: L("Russe"), pl: L("Polonais"),
   sv: L("Suédois"), da: L("Danois"), no: L("Norvégien"), fi: L("Finnois"), tr: L("Turc"), cs: L("Tchèque"), hu: L("Hongrois") };
 const langInput = form.elements.tmdb_languages;
-const svgIcon = (d) => { const v = document.createElementNS("http://www.w3.org/2000/svg", "svg"); v.setAttribute("viewBox", "0 0 24 24"); v.setAttribute("aria-hidden", "true"); v.innerHTML = `<path d="${d}"></path>`; return v; };
+const svgIcon = svgPath;
 const langCodes = () => langInput.value.split(",").filter(Boolean);
 function setLangs(codes, focus) {
   langInput.value = codes.join(",");
@@ -4017,8 +4022,6 @@ function aboutChip({ update, news, version }) {
 }
 
 const longDate = (iso) => new Date(iso + "T12:00:00").toLocaleDateString(LOCALE, { day: "numeric", month: "long", year: "numeric" });
-const svgPath = (d) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true");
-  const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", d); s.append(p); return s; };
 // Téléphone, écrans compacts (maquette du 23 décembre 2026, choix de Guillaume) : une action en icône seule, ou en icône
 // avec un libellé court dessous (short) ; le libellé entier reste le nom du bouton, et le texte affiché sur ordinateur.
 const IC = {
