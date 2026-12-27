@@ -1416,6 +1416,7 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
    recommandations, les plus larges ; Affiche et Historique dessous, côte à côte. */
 .mf-blocks { grid-template-columns:repeat(2, minmax(0, 1fr)); }
 .mf-blocks > #mf-score { grid-column:1 / -1; }
+#mf-mini[hidden] { display:none; }  /* la fiche minimale ne reste pas sous la fiche d'un titre de la Médiathèque (27 décembre 2026) */
 #mf-score-b { display:grid; grid-template-columns:auto minmax(0, 1fr) minmax(0, 1.25fr); gap:12px 28px; align-items:start; }
 #mf-score .qs-main { align-self:stretch; display:flex; align-items:center; justify-content:center; padding:0 18px 0 4px; border-right:1px solid var(--line); }
 #mf-score .qs-main .qs-big { flex-direction:column; align-items:center; gap:6px; margin:0; }

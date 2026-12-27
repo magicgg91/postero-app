@@ -5083,7 +5083,7 @@ if (document.body.dataset.tab !== "home") refreshMenuCounts().catch(() => {});  
 // Tout sur une page : bandeau, affiche, titre, qualité, statut, puis Fichier, Affiche (et saisons) et Historique.
 // « Changer l'affiche » ouvre l'éditeur ; le fermer ramène à la fiche (entrée d'historique « media »).
 const MF = { id: null, d: /** @type {any} */ (null), opener: null, nav: false, path: "", open: /** @type {Set<string>} */ (new Set()),
-  parts: /** @type {any} */ (null) };
+  parts: /** @type {any} */ (null), seq: 0 };  // seq : la dernière fiche demandée (une réponse plus ancienne est ignorée)
 const mfDur = (sec) => { const mn = Math.round(sec / 60); return mn >= 60 ? L`${Math.floor(mn / 60)} h ${String(mn % 60).padStart(2, "0")}` : L`${mn} min`; };
 const mfRate = (b) => (b / 1e6).toLocaleString(LOCALE, { maximumFractionDigits: 1 }) + L(" Mb/s");
 const mfLangs = (codes) => (codes || []).map(audioLang).join(", ");
@@ -5463,11 +5463,13 @@ function mfCopyBtn(text, label, done, code) {
 // nav : ouverte depuis la Médiathèque (grille ou tableau) : titres précédent et suivant de la liste filtrée.
 // Ouverte d'ailleurs (Journal, Accueil, retour arrière), sans navigation ; un passage au voisin la garde.
 async function openMedia(id, push = true, nav = false) {
+  const seq = ++MF.seq;
   const d = await api("/api/items/" + id);
+  if (seq !== MF.seq) return;  // une autre fiche a été demandée entre-temps
   if (MF.id !== id) MF.open.clear();
   MF.id = id; MF.parts = null;
   const dlg = /** @type {HTMLDialogElement} */ ($("#media"));
-  dlg.classList.remove("mf-min"); $("#mf-mini").hidden = true;
+  dlg.classList.remove("mf-min"); $("#mf-mini").hidden = true; $("#mf-mini").replaceChildren();
   if (!dlg.open) { MF.opener = document.activeElement; MF.nav = nav; }
   MFN.ready = guard(mfNeighbors)(id);
   const img = `/api/emby-image/${d.id}?w=400`;
@@ -8591,7 +8593,9 @@ function acName(it, ref = null) {
 async function openTitle(ref, push = true) {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(ref)) if (v != null && v !== "") q.set(k, String(v));
+  const seq = ++MF.seq;
   const f = await api("/api/activity/title?" + q);
+  if (seq !== MF.seq) return;  // une autre fiche a été demandée entre-temps (retour du 27 décembre 2026)
   if (f.item) { await openMedia(f.item, push); return; }
   if (!AC.svc) await loadAcServices();
   const dlg = /** @type {HTMLDialogElement} */ ($("#media")), series = f.media === "series";

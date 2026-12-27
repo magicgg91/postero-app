@@ -349,6 +349,12 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
         await page.click("#mf-close");
         await page.waitForSelector("#media[open]", { state: "detached" });
       }
+      // Puis la fiche d'un titre de la Médiathèque : sans le résumé ni l'historique du titre précédent (27 décembre 2026)
+      await page.evaluate(() => openMedia("502"));
+      await page.waitForSelector("#media[open] #mf-files:not([hidden]) .mf-srow");
+      if (await page.locator("#mf-mini").isVisible()) problems.push(`${tag} : la fiche minimale reste sous la fiche suivante`);
+      await page.keyboard.press("Escape");
+      await page.waitForSelector("#media[open]", { state: "detached" });
     }
     // Manquants en tuiles : affiche, case, Chercher et Recherche manuelle sous l'affiche ; retour au tableau
     const mv = page.locator("#tab-activity .ac-kvsw button");
