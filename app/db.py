@@ -19,12 +19,7 @@ def conn():
         with c:
             yield c
     finally:
-        if c.total_changes:
-            WRITES[0] += 1
         c.close()
-
-
-WRITES = [0]  # écritures de ce processus (cache des titres des Statistiques, avec l'heure de modification de la base)
 
 
 def init() -> None:
@@ -71,10 +66,45 @@ def init() -> None:
             """
         )
         _migrate(c)
+        _gen_triggers(c)
     with conn() as c:
         # Journal WAL : les lectures (l'interface) n'attendent pas les écritures (scan, lots). Réglage gardé
         # dans le fichier de la base ; posé hors transaction.
         c.execute("PRAGMA journal_mode=WAL")
+
+
+# --- version des données (audit de performance du 27 décembre 2026) ---------------------------------------------
+# Les caches des titres (Médiathèque, Accueil, Statistiques, score) se règlent sur ce compteur, tenu par la base
+# elle-même : il change à chaque écriture d'un autre processus aussi. Ces caches suivaient avant toute écriture, et le
+# relevé du Journal, qui écrit toutes les 5 minutes, les vidait : 1,1 à 1,6 s pour la page suivante. Seules les tables
+# et les notes de « meta » sans effet sur les titres sont écartées : Journal, scans, relevés quotidiens, réponses de
+# ThePosterDB, et l'état des tâches de fond. Une table ajoutée plus tard compte d'office.
+GEN_SKIP_TABLES = ("events", "scans", "stats_history", "tpdb_cache", "gen")
+GEN_SKIP_META = ("arr_journal", "arr_health", "auto_scan_error", "auto_scan_try", "conn_tests", "lang_seen",
+                 "news_seen", "news_dismissed", "col_parts", "tags_sync", "analysis")
+
+
+def _gen_triggers(c) -> None:
+    """Déclencheurs du compteur, refaits à chaque démarrage (la liste des exclusions peut avoir changé)."""
+    c.execute("CREATE TABLE IF NOT EXISTS gen(id INTEGER PRIMARY KEY CHECK (id = 1), uid TEXT NOT NULL, n INTEGER NOT NULL)")
+    c.execute("INSERT OR IGNORE INTO gen VALUES(1, lower(hex(randomblob(8))), 0)")
+    for (name,) in c.execute("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'gen\\_%' ESCAPE '\\'").fetchall():
+        c.execute(f'DROP TRIGGER "{name}"')
+    skip = ", ".join(f"'{k}'" for k in GEN_SKIP_META)
+    tables = [r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'")]
+    for t in tables:
+        if t in GEN_SKIP_TABLES:
+            continue
+        for op, row in (("INSERT", "NEW"), ("UPDATE", "NEW"), ("DELETE", "OLD")):
+            when = f" WHEN {row}.key NOT IN ({skip})" if t == "meta" else ""
+            c.execute(f'CREATE TRIGGER "gen_{t}_{op.lower()}" AFTER {op} ON "{t}"{when} BEGIN UPDATE gen SET n = n + 1; END')
+
+
+def data_gen() -> tuple:
+    """Version des données : (identifiant de la base, compteur). Une base recréée a un autre identifiant."""
+    with conn() as c:
+        r = c.execute("SELECT uid, n FROM gen").fetchone()
+    return (str(config.DATA_DIR), r[0], r[1]) if r else (str(config.DATA_DIR), None, 0)
 
 
 # --- version du schéma (audit FIAB-04 du 27 décembre 2026) -----------------------------------------------------
@@ -277,22 +307,10 @@ def _with_matches(c, rows: list[dict]) -> list[dict]:
 _ITEMS_CACHE: dict = {}
 
 
-def _db_stamp() -> tuple:
-    """Heure de modification et taille de app.db et de son journal : changées par toute écriture, d'un autre processus aussi."""
-    out = []
-    for name in ("app.db", "app.db-wal"):
-        try:
-            st = (config.DATA_DIR / name).stat()
-            out.append((st.st_mtime_ns, st.st_size) if st.st_size else None)  # journal vide : rien n'a changé
-        except OSError:
-            out.append(None)
-    return str(config.DATA_DIR), WRITES[0], tuple(out)
-
-
 def all_items() -> list[dict]:
-    """Tous les titres. Gardés tant que la base n'a pas changé (chaque page et chaque filtre les relisaient) ; chaque
-    appel rend des copies, que l'appelant peut modifier."""
-    key = _db_stamp()
+    """Tous les titres. Gardés tant que les données n'ont pas changé (data_gen ; chaque page et chaque filtre les
+    relisaient) ; chaque appel rend des copies, que l'appelant peut modifier."""
+    key = data_gen()
     if _ITEMS_CACHE.get("key") != key:
         with conn() as c:
             # Ordre de la grille : alphabétique ; une série juste avant ses saisons, rangées par numéro.

@@ -50,20 +50,12 @@ TITLES_TTL = 600  # au plus 10 min : les offres de streaming gardées finissent 
 
 
 def _titles_key(cfg: dict) -> tuple:
-    """Clé du cache des titres : la base (heure de modification de app.db et de son journal WAL, changée par toute
-    écriture, de ce processus ou d'un autre ; une lecture ne la change pas) et les réglages qui comptent. Un journal
-    vide ne compte pas : il apparaît dès que deux lectures se chevauchent, sans que rien n'ait changé."""
-    stamp = []
-    for name in ("app.db", "app.db-wal"):
-        try:
-            st = (config.DATA_DIR / name).stat()
-            stamp.append((st.st_mtime_ns, st.st_size) if st.st_size else None)
-        except OSError:
-            stamp.append(None)
+    """Clé du cache des titres : la version des données (db.data_gen : toute écriture qui compte, de ce processus ou
+    d'un autre ; ni le Journal ni les relevés de fond) et les réglages qui comptent."""
     conf = json.dumps({k: cfg.get(k) for k in ("skip_libraries", "size_targets", "streaming_country",
                                                      "score_enabled", "score_points", "score_rules")},
                       sort_keys=True, default=str)
-    return str(config.DATA_DIR), db.WRITES[0], tuple(stamp), conf
+    return db.data_gen(), conf
 
 
 def titles(cfg: dict | None = None) -> list[dict]:
