@@ -20,8 +20,12 @@ RUN ./node_modules/.bin/esbuild src/app.js src/login.js src/boot.js src/sw.js sr
 
 FROM python:3.13-slim
 
+# MALLOC_ARENA_MAX=1 : une seule réserve de mémoire pour tous les fils (le GIL les fait déjà passer un par un) ;
+# mémoire après charge 363 -> 243 Mo, temps de réponse inchangés pour une personne (audit de performance du
+# 27 décembre 2026). Modifiable dans le compose.
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
+    MALLOC_ARENA_MAX=1 \
     DATA_DIR=/data \
     IMPORT_DIR=/import
 
