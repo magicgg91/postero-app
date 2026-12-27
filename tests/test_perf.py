@@ -54,3 +54,20 @@ def test_poster_url_version_changes_when_a_poster_is_applied(env):
                                     "dry_run": False})
     after = {i["id"]: i["pv"] for i in client.get("/api/items?status=all").json()["items"]}
     assert after["10"] != pv["10"] and after["10"].startswith("t.")
+
+
+def test_library_list_kept_per_filter_and_data_version(env, monkeypatch):
+    """Lot 6 : changer de page ne refait pas le parcours des titres ; une écriture (décision) le refait."""
+    from app.routes import items as route
+    client, *_ = env
+    client.post("/api/scan")
+    walks = []
+    orig = route._walk
+    monkeypatch.setattr(route, "_walk", lambda *a, **k: (walks.append(1), orig(*a, **k))[1])
+    first = client.get("/api/items?status=all&limit=1&offset=0").json()
+    second = client.get("/api/items?status=all&limit=1&offset=1").json()
+    assert len(walks) == 1 and first["total"] == second["total"] == 2
+    assert first["items"][0]["id"] != second["items"][0]["id"]
+    client.post("/api/items/10/decision", json={"status": "ignored"})
+    after = client.get("/api/items?status=all&limit=1&offset=0").json()
+    assert len(walks) == 2 and after["counts"]["ignored"] == first["counts"]["ignored"] + 1

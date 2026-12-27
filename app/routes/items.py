@@ -1,15 +1,17 @@
 """Routes : scan, liste et fiche des titres, propositions des sources (TMDB, ThePosterDB, Fanart.tv)."""
 import io
+import json
+import threading
 import time
 import urllib.parse
 from typing import Literal
 
 import httpx
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi import Path as PathParam
 from pydantic import BaseModel, Field
 
-from collections import Counter
+from collections import Counter, OrderedDict
 
 from .. import analysis, config, images, conns, db, delete, deps, genre_names, journal, fanart, notify, paths, servers, similar, stats, streaming, tags, tpdb
 from ..badges import state as badges_state  # « badges » est aussi un paramètre de la liste
@@ -106,10 +108,56 @@ def list_items(type: str = "", library: list[str] = Query([]), q: str = "", stat
                lang: list[str] = Query([]), sub: list[str] = Query([]), gb: list[str] = Query([]),
                year: list[str] = Query([]), genre: list[str] = Query([]), note: list[str] = Query([]),
                plat: list[str] = Query([]), fit: list[str] = Query([]), score: list[str] = Query([]),
-               reco: list[str] = Query([]), ids: bool = False):
+               reco: list[str] = Query([]), ids: bool = False, request: Request = None):
     """Liste de la Médiathèque. Plusieurs valeurs d'un filtre : paramètre répété (library, status, tag, et les filtres
     Fichier res, hdr, vcodec, acodec, version, lang, sub) ; xstatus exclut les états cochés ; tag et notag : avec, sans ces tags.
     ids : tous les titres du filtre, sans page ni compteurs (« Tout le filtre » de la sélection) : [numéro, taille]."""
+    cfg = config.load()
+    key = (tuple((k, v) for k, v in sorted((request.query_params.multi_items() if request else []))
+                 if k not in ("limit", "offset", "ids")),
+           db.data_gen(), db.files_version(), INDEX.gen, json.dumps(cfg, sort_keys=True, default=str),
+           repr(config.exclude_rules(cfg)))  # la variable EXCLUDE_DIRS compte aussi
+    with _LIST_LOCK:
+        hit = _LIST_CACHE.get(key) if request else None
+        if hit and time.time() - hit["ts"] < LIST_TTL:
+            _LIST_CACHE.move_to_end(key)
+    if not (hit and time.time() - hit["ts"] < LIST_TTL):
+        hit = _list_compute(type, library, q, status, xstatus, missing, new, badges, notmdb, repose, sort, tag, xtag,
+                            notag, res, hdr, vcodec, acodec, version, lang, sub, gb, year, genre, note, plat, fit, score,
+                            reco)
+        if request:
+            with _LIST_LOCK:
+                _LIST_CACHE[key] = hit
+                while len(_LIST_CACHE) > LIST_KEPT:
+                    _LIST_CACHE.popitem(last=False)
+    by_id, fidx, idx, out = hit["by_id"], hit["fidx"], hit["idx"], hit["out"]
+    if ids:
+        return {"total": len(out), "ids": [[it["id"], stats.size_of(it, fidx, idx)] for it in out]}
+    page = [dict(it) for it in out[offset: offset + limit]]  # copies : la page reçoit ses colonnes, pas le cache
+    _season_badges(page, by_id)
+    poster_version(page)
+    stats.page_extra(page, fidx, idx, config.load())
+    return {"total": len(out), "size": hit["size"], "items": page, **hit["libs"], "counts": hit["counts"],
+            "lib_counts": hit["lib_counts"], "lib_seasons": hit["lib_seasons"], "tag_counts": hit["tag_counts"],
+            "new_days": NEW_DAYS, "file_counts": hit["file_counts"],
+            "last_scan": db.meta_get("last_scan"),
+            "tags": sorted({n for tn in tags.labels().values() for n in tn.values()}) if tags.configured() else [],
+            "score_on": bool(config.load().get("score_enabled", True)),
+            "arr": bool(tags.configured()), "platforms": {k: v[0] for k, v in streaming.PLATFORMS.items()},
+            "subs": [k for k in streaming.PLATFORMS if k in (config.load().get("streaming_tags") or {})]}
+
+
+# Liste filtrée de la Médiathèque gardée par filtres et par version des données (titres, fichiers, réglages, index des
+# affiches à importer) : changer de page ou y revenir ne refait pas le parcours des 4 200 titres (audit de performance
+# du 27 décembre 2026). Au plus 60 s : « Nouveau » dépend de l'heure.
+LIST_TTL = 60
+LIST_KEPT = 8
+_LIST_CACHE: OrderedDict = OrderedDict()
+_LIST_LOCK = threading.Lock()
+
+
+def _list_compute(type, library, q, status, xstatus, missing, new, badges, notmdb, repose, sort, tag, xtag, notag, res,
+                  hdr, vcodec, acodec, version, lang, sub, gb, year, genre, note, plat, fit, score, reco) -> dict:
     by_id = _by_id()
     fp = _file_params(res, hdr, vcodec, acodec, version, lang, sub, gb, year, genre, note, plat, fit, score, reco)
     # Les saisons ne sont pas une catégorie (choix du 9 décembre 2026) : la grille d'une médiathèque de séries
@@ -175,20 +223,10 @@ def list_items(type: str = "", library: list[str] = Query([]), q: str = "", stat
             out.append({**it, "display": _display(it), "status": s, "redhead": len(matches), "new": _is_new(it),
                         "badges_redo": it["id"] in redo})
     total_size = sum(stats.size_of(it, fidx, idx) or 0 for it in out if it["type"] != "Season")
-    if ids:
-        return {"total": len(out), "ids": [[it["id"], stats.size_of(it, fidx, idx)] for it in out]}
-    page = out[offset: offset + limit]
-    _season_badges(page, by_id)
-    poster_version(page)
-    stats.page_extra(page, fidx, idx, config.load())
-    return {"total": len(out), "size": total_size, "items": page, **_libraries(by_id if type == "BoxSet" else {k: v for k, v in by_id.items() if v["type"] != "BoxSet"}), "counts": counts, "lib_counts": lib_counts,
-            "lib_seasons": lib_seasons, "tag_counts": tag_counts, "new_days": NEW_DAYS,
+    return {"ts": time.time(), "by_id": by_id, "fidx": fidx, "idx": idx, "out": out, "size": total_size,
+            "counts": counts, "lib_counts": lib_counts, "lib_seasons": lib_seasons, "tag_counts": tag_counts,
             "file_counts": stats.file_counts(file_c) if fidx else {},
-            "last_scan": db.meta_get("last_scan"),
-            "tags": sorted({n for tn in tags.labels().values() for n in tn.values()}) if tags.configured() else [],
-            "score_on": bool(config.load().get("score_enabled", True)),
-            "arr": bool(tags.configured()), "platforms": {k: v[0] for k, v in streaming.PLATFORMS.items()},
-            "subs": [k for k in streaming.PLATFORMS if k in (config.load().get("streaming_tags") or {})]}
+            "libs": _libraries(by_id if type == "BoxSet" else {k: v for k, v in by_id.items() if v["type"] != "BoxSet"})}
 
 
 class SavedFilterIn(BaseModel):
