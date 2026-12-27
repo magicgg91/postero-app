@@ -2882,8 +2882,6 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
 .rc-x:hover { color:var(--text); }
 .rc-x .ic-l, .rc-all .ic-l { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 .rc-x > svg, .rc-all > svg { display:block !important; }
-.rc-x.rc-back { width:auto; padding:0 6px; color:var(--accent); font-size:12.5px; text-decoration:underline; text-underline-offset:2px; }
-.rc-recs li:has(.rc-back) { grid-template-columns:76px minmax(0, 1fr) auto; }
 @media (max-width:1199px) { .rc-list { grid-template-columns:minmax(0, 1fr); } }
 @media (max-width:600px) {
   .rc-row { grid-template-columns:44px minmax(0, 1fr) auto; gap:4px 10px; padding:10px 12px 6px; }
@@ -2892,7 +2890,7 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
   .rc-h .rc-open { font-size:15px; }
   .rc-sp { gap:3px 12px; } .rc-sp li { grid-template-columns:auto 28px 3.4em; }
   .rc-det .rc-k { display:none; }
-  .rc-recs li, .rc-recs li:has(.rc-back) { grid-template-columns:minmax(0, 1fr) auto; }
+  .rc-recs li { grid-template-columns:minmax(0, 1fr) auto; }
 }
 
 /* Tirer pour rafraîchir (retour du 24 décembre 2026) : un rond sous la barre du haut, qui tourne en suivant le doigt,

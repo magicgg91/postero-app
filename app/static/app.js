@@ -5182,10 +5182,10 @@ function mfReco(d, r, on) {
     d.score = fresh.score; mfScore(d);
     if (!$("#tab-reco").hidden) guard(rcShow)();  // la page Recommandations derrière la fiche suit
   });
-  // « Ignorer » en œil barré, comme dans Recommandations (retour du 27 décembre 2026) ; « Reprendre » reste en texte
+  // « Ignorer » en œil barré, « Reprendre » en œil ouvert, sans texte (retours du 27 décembre 2026)
   return el("li", {}, el("span", { class: "chip" }, RECO_NAMES[r.type] || r.type), el("span", { class: "rc-tx" }, r.text),
     on ? icAct(L("Ignorer"), IC.eyeOff, go, { cls: "rc-x", attrs: { "aria-label": L("Ignorer") + " : " + r.text, title: L("Ignorer") } })
-      : el("button", { type: "button", class: "rc-x rc-back", "aria-label": L("Reprendre") + " : " + r.text, onclick: go }, L("Reprendre")));
+      : icAct(L("Reprendre"), IC.eye, go, { cls: "rc-x rc-back", attrs: { "aria-label": L("Reprendre") + " : " + r.text, title: L("Reprendre") } }));
 }
 // Score par saison (maquette D du 23 décembre 2026) : barres ou colonnes au choix (gardé sur l'appareil), la saison la
 // plus faible signalée ; le détail de chaque saison (parties du score) est dans « Saisons et épisodes ».
@@ -8114,7 +8114,7 @@ function rcDraw() {
       el("div", { class: "rc-det" },
         el("ul", { class: "rc-recs" }, ...recs.map((r) => el("li", { class: r.sev > 1 && !RC.ign ? "hi" : "" },
           el("span", { class: "rc-k" }, RECO_NAMES[r.type] || r.type), el("span", { class: "rc-tx" }, r.text),
-          RC.ign ? el("button", { type: "button", class: "rc-x rc-back", "aria-label": L("Reprendre") + " : " + r.text, onclick: set(i, r.rule, false) }, L("Reprendre"))
+          RC.ign ? icAct(L("Reprendre"), IC.eye, set(i, r.rule, false), { cls: "rc-x rc-back", attrs: { "aria-label": L("Reprendre") + " : " + r.text, title: L("Reprendre") } })
             : icAct(L("Ignorer"), IC.eyeOff, set(i, r.rule, true), { cls: "rc-x", attrs: { "aria-label": L("Ignorer") + " : " + r.text, title: L("Ignorer") } }))))));
   })),
     rows.length > shown.length ? el("p", { class: "muted rc-more" }, L`${fmt(shown.length)} premiers titres sur ${fmt(rows.length)} : affinez avec la recherche ou les filtres.`) : "");
