@@ -2329,6 +2329,18 @@ button.ac-name:hover { text-decoration:underline; }
   .mf-eps.sd.dl .mf-ep { grid-template-columns:40px minmax(0, 1fr) 150px 58px 64px 72px auto; }
   .mf-eps.sd .mf-ep-f { white-space:normal; overflow:visible; overflow-wrap:anywhere; color:var(--text); }
   .mf-eps.sd .mf-ep-t .warn { font-weight:600; }
+  /* Rien ne diffère de la saison : la colonne se replie, le nom tient sur une ligne ; « Chercher » en icône seule (maquette m71 du 27 décembre 2026) */
+  .mf-eps.sd.nd .mf-ep { grid-template-columns:40px minmax(0, 1fr) 0 58px 64px 72px; }
+  .mf-eps.sd.nd.dl .mf-ep { grid-template-columns:40px minmax(0, 1fr) 0 58px 64px 72px auto; }
+  .mf-eps.sd.nd .mf-ep-t { overflow:hidden; }
+  .mf-ep .mf-find .mf-find-l { display:none; }
+  .mf-ep .mf-find { width:34px; height:34px; min-height:34px; padding:0; justify-content:center; border-radius:9px; }
+}
+/* Détail de l'analyse sur ordinateur : blocs en deux colonnes (maquette m72 A du 27 décembre 2026) */
+@media (min-width:760px) {
+  .ad-dlg { width:min(1040px, 94vw); max-width:none; }
+  #ad-body { display:grid; grid-template-columns:1fr 1fr; gap:10px; align-content:start; }
+  #ad-body > .ad-src { grid-column:1 / -1; }
 }
 /* Suivi (œil) et corbeille par saison et par épisode (choix B du 26 décembre 2026) */
 .mf-acts { display:flex; align-items:center; justify-content:flex-end; gap:2px; }

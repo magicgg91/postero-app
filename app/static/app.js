@@ -5309,6 +5309,8 @@ function mfFiles(d) {
     return eps.length && d.can_delete ? icB(L`Supprimer les fichiers de la ${mfSeason(x.season).toLowerCase()}`, IC.trash, (ev) => mfBin(d, ev.currentTarget, { season: x.season, eps }), "bin") : el("span", {}); };
   // Codec audio et canaux ensemble (« E-AC3 5.1 ») : les canaux comptent dans la note Audio (23 décembre 2026).
   const aud = (x) => [x.acodec, x.ch].filter(Boolean).join(" ");
+  // Un épisode a quelque chose à montrer dans la colonne de ce qui diffère de la saison (ou n'est pas encore analysé)
+  const mfOdd = (f, season) => !f.analysed || f.res !== season.res || f.vcodec !== season.vcodec || aud(f) !== aud(season);
   // Saison dépliée (maquette du 24 décembre 2026) : sur téléphone, l'épisode tient sur une ligne ; la ligne de la saison
   // donne déjà sa résolution et son audio, l'épisode ne les répète que s'ils diffèrent (en orange).
   const fileRow = (f, season = null) => {
@@ -5389,7 +5391,7 @@ function mfFiles(d) {
     return el("div", { class: "mf-season" + (open ? " open" : "") },
       dl && x.season != null ? el("div", { class: "mf-shead" }, head, ...sFind(x.season, ""),
         P ? sEye(x) : "", P ? sBin(x) : "") : head,
-      open ? el("ul", { class: "mf-eps sd" + (dl ? " dl" : ""), id }, ...m.files.filter((f) => f.season === x.season).map((f) => fileRow(f, x)),
+      open ? el("ul", { class: "mf-eps sd" + (dl ? " dl" : "") + (m.files.some((f) => f.season === x.season && mfOdd(f, x)) ? "" : " nd"), id }, ...m.files.filter((f) => f.season === x.season).map((f) => fileRow(f, x)),
         ...missOf(x.season).map((e) => missRow(e, 2))) : "");
   }));
 }
