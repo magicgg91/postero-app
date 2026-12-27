@@ -941,6 +941,8 @@ const BADGES = [
   { k: "over", name: () => L("Trop gros"), f: (it) => it.over ? [L("Trop gros"), "warn"] : null },
   { k: "codec", name: () => L("Codec"), f: (it) => it.vcodec ? [it.vcodec, ""] : null },
   { k: "audio", name: () => L("Audio (Atmos, DTS)"), f: (it) => it.atmos ? ["Atmos", ""] : /^(DTS|TrueHD)/.test(it.acodec || "") ? [it.acodec, ""] : null },
+  // Série : ses saisons dont l'affiche reste à traiter, en option seulement (retour du 27 décembre 2026)
+  { k: "todo", name: () => L("Saisons à traiter"), f: (it) => it.seasons_todo ? [`${it.seasons_todo}` + L(" à traiter"), ""] : null },
 ];
 let BADGE_ON = ["res", "hdr"];
 try { const b = JSON.parse(localStorage.getItem("postero.badges") || "null"); if (Array.isArray(b)) BADGE_ON = b.filter((k) => BADGES.some((x) => x.k === k)).slice(0, 2); } catch { /* stockage indisponible */ }
@@ -981,15 +983,10 @@ function tile(it) {
     el("span", { class: "over" },
       el("span", { class: "t" }, it.display), sep(),
       el("span", { class: "m" }, [kind && kind[0].toUpperCase() + kind.slice(1), it.year].filter(Boolean).join(" · "))),
-    // Coin haut gauche, en colonne : badges choisis, « Nouveau », puis les saisons d'une série.
+    // Coin haut gauche, en colonne : badges choisis (les saisons à traiter d'une série en sont une), puis « Nouveau ».
     el("span", { class: "tl" },
       ...tileBadges(it).flatMap((b) => [sep(), b]),
-      it.new ? [sep(), el("span", { class: "new-badge" }, L("Nouveau"))] : "",
-      // Série : ses saisons qui restent à traiter (elles ne sont plus dans la grille, choix du 9 décembre 2026).
-      // « 2 à traiter », « ✓ à jour » ; le mot « saisons » s'ajoute en grandes vignettes sur ordinateur.
-      it.seasons ? [sep(), el("span", { class: "sbadge" + (it.seasons_todo ? "" : " ok") },
-        ...(it.seasons_todo ? [`${it.seasons_todo}`, el("span", { class: "w" }, nt(it.seasons_todo, " saison", " saisons")), L(" à traiter")]
-          : [el("span", { "aria-hidden": "true" }, "✓"), el("span", { class: "w" }, nt(it.seasons, " saison", " saisons")), L(" à jour")]))] : ""),
+      it.new ? [sep(), el("span", { class: "new-badge" }, L("Nouveau"))] : ""),
     el("span", { class: "sr-only" }, `, ${label}`));
   return t;
 }

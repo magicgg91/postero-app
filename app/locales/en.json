@@ -573,8 +573,6 @@
   " Modèles": " Presets",
   " Terminé : {0}{1}.": " Done: {0}{1}.",
   " et ": " and ",
-  " saison": " season",
-  " saisons": " seasons",
   " sur {0}": " of {0}",
   " {0} / {1} affiches…": " {0} / {1} posters…",
   " {0} / {1} titres…": " {0} / {1} titles…",
@@ -586,7 +584,6 @@
   " · {0} saisons": " · {0} seasons",
   " · {n} affiche aux badges à refaire": " · {n} poster with badges to redo",
   " · {n} affiches aux badges à refaire": " · {n} posters with badges to redo",
-  " à jour": " up to date",
   " à traiter": " to do",
   " — dossier introuvable pour l'outil": " — folder not found by Postero",
   ", aucune de {0}": ", none by {0}",
@@ -2355,7 +2352,8 @@
   "Copier le chemin de l'affiche": "Copy the poster path",
   "Chemin de l'affiche copié": "Poster path copied",
   "Affiche à reposer": "Poster to re-apply",
-  " / {0}": " / {0}"
+  " / {0}": " / {0}",
+  "Saisons à traiter": "Seasons to do"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
