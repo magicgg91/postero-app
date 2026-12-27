@@ -2802,7 +2802,7 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
 #st-sub:empty::before { content:"\a0"; }  /* la ligne garde sa hauteur avant les nombres */
 /* Fiche, téléphone (maquettes A et B du 24 décembre 2026) : une ligne compacte par saison (nom, épisodes, score,
    loupe ; puis technique et taille), les parties du score seulement pour la saison ouverte ; une seule saison : ses
-   épisodes directement. Le nom du fichier n'est plus répété sous chaque épisode. */
+   épisodes directement. */
 @media (max-width:759px) {
   .mf-srow, .mf-srow.sc { grid-template-columns:14px minmax(0, 1fr) auto; grid-template-areas:"c n q" ". m m" ". p p"; padding:8px 2px; }
   .mf-srow .mf-ep-s { display:none; }
@@ -2814,9 +2814,10 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
   .mf-shead .mf-find, .mf-files-head .mf-find { width:36px; height:36px; min-height:36px; padding:0; justify-content:center; border-radius:9px; }
   .mf-files-head:has(.mf-find) { align-items:center; }
   .mf-files-head .mf-find { margin-left:auto; }
-  .mf-ep .mf-ep-f { display:none; }
-  .mf-ep, .mf-eps.dl .mf-ep { grid-template-areas:"n m s b"; }
-  .mf-ep { grid-template-columns:36px minmax(0, 1fr) auto; grid-template-areas:"n m s"; }
+  /* Nom du fichier sous la ligne, sur toute la largeur (choix C du 27 décembre 2026) */
+  .mf-ep .mf-ep-f { white-space:normal; overflow:visible; overflow-wrap:anywhere; font-size:11.5px; line-height:1.35; margin-top:2px; }
+  .mf-ep, .mf-eps.dl .mf-ep { grid-template-areas:"n m s b" "f f f f"; row-gap:0; }
+  .mf-ep { grid-template-columns:36px minmax(0, 1fr) auto; grid-template-areas:"n m s" "f f f"; }
   .mf-eps1 { margin:0; padding:0; border-left:0; }
   .mf-s1 { margin:2px 0 6px; font-size:13px; }
 }
