@@ -1,13 +1,14 @@
 # Commit installé (page Réglages › À propos) : lu dans .git au build, sans copier .git dans l'image.
 # Sans dossier .git (archive téléchargée), le fichier reste vide : version « non précisée ».
-# Image de base figée par son empreinte (mise à jour par Dependabot).
-FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS commit
+# Image de base : toujours la dernière Python 3.13 slim, sans empreinte, pour recevoir ses correctifs à chaque
+# construction (choix de Guillaume du 27 décembre 2026, audit SEC-30 ; l'image est reconstruite chaque semaine).
+FROM python:3.13-slim AS commit
 WORKDIR /src
 COPY app/gitversion.py ./
 COPY . ./ctx
 RUN python gitversion.py ctx/.git > /COMMIT
 
-FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+FROM python:3.13-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -16,9 +17,11 @@ ENV PYTHONUNBUFFERED=1 \
 
 # Polices libres : Liberation (métriques d'Arial) et DejaVu. Les polices perso se déposent dans /data/fonts.
 # ffmpeg : seulement pour ffprobe (analyse des fichiers, option des Réglages ; lecture seule de la médiathèque).
-# Versions non figées : prises dans la Debian de l'image de base (elle-même figée).
+# Versions non figées : les dernières de la Debian de l'image de base, avec les correctifs de sécurité sortis
+# depuis sa publication (upgrade).
 # hadolint ignore=DL3008
 RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends fonts-liberation fonts-dejavu-core ffmpeg \
  && rm -rf /var/lib/apt/lists/*
 

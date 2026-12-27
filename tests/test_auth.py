@@ -52,6 +52,13 @@ def admin(client):
     return client
 
 
+def _cookie(client, value, name=None, **kw):
+    """Remplace le cookie (sans doublon : le client de test garde sinon celui posé par le serveur, à son domaine)."""
+    name = name or auth.COOKIE
+    client.cookies.delete(name)
+    client.cookies.set(name, value, **kw)
+
+
 def _login_pw(c, pw, next_url="/", user="guillaume", **kw):
     return c.post("/auth/password", data={"user": user, "password": pw, "next": next_url}, **kw)
 
@@ -110,9 +117,9 @@ def test_password_login_session_and_logout(admin):
     assert client.get("/api/items").status_code == 200
 
     # Cookie retouché : refusé ; mot de passe changé : les sessions ouvertes avec l'ancien sont fermées.
-    client.cookies.set(auth.COOKIE, cookie[:-2] + ("AA" if not cookie.endswith("AA") else "BB"))
+    _cookie(client, cookie[:-2] + ("AA" if not cookie.endswith("AA") else "BB"))
     assert client.get("/api/items").status_code == 401
-    client.cookies.set(auth.COOKIE, cookie)
+    _cookie(client, cookie)
     assert client.get("/api/items").status_code == 200
     auth.set_password("un autre mot de passe", "un autre mot de passe")
     assert client.get("/api/items").status_code == 401
@@ -308,7 +315,7 @@ def test_logout_revokes_the_cookie_and_all_devices(admin):
     client = admin
     stolen = _login_pw(client, PW).cookies[auth.COOKIE]
     client.post("/auth/logout")
-    client.cookies.set(auth.COOKIE, stolen)
+    _cookie(client, stolen)
     assert client.get("/api/items").status_code == 401
     phone = _login_pw(client, PW).cookies[auth.COOKIE]
     client.cookies.clear()
@@ -316,7 +323,7 @@ def test_logout_revokes_the_cookie_and_all_devices(admin):
     assert client.get("/api/items").status_code == 200
     assert client.post("/api/sessions/logout-all").json() == {"ok": True}
     for c in (phone, pc):
-        client.cookies.set(auth.COOKIE, c)
+        _cookie(client, c)
         assert client.get("/api/items").status_code == 401
     client.cookies.clear()
     _login_pw(client, PW)  # une nouvelle connexion marche
@@ -355,7 +362,7 @@ def test_login_message_cannot_be_forged_by_a_link(admin):
     _login_pw(client, "faux")
     assert client.get("/auth/methods").json()["error"] == "Nom d'utilisateur ou mot de passe incorrect"
     assert client.get("/auth/methods").json()["error"] == ""  # lu une fois
-    client.cookies.set("postero_msg", "eyJtIjoiZmF1eCJ9.AAAA", path="/auth/")
+    _cookie(client, "eyJtIjoiZmF1eCJ9.AAAA", "postero_msg", path="/auth/")
     assert client.get("/auth/methods").json()["error"] == ""
 
 
@@ -374,7 +381,7 @@ def test_change_password_and_rename(admin):
     assert r.status_code == 200 and auth.COOKIE in r.cookies  # cet appareil reste connecté
     assert client.get("/api/items").status_code == 200
     client.cookies.clear()
-    client.cookies.set(auth.COOKIE, phone)
+    _cookie(client, phone)
     assert client.get("/api/items").status_code == 401  # les autres non
     client.cookies.clear()
     assert auth.COOKIE not in _login_pw(client, PW).cookies
@@ -446,10 +453,10 @@ def test_link_local_account_to_oidc(admin, idp, monkeypatch):
     assert "error=" in r.headers["location"] and "pas autorisé" in client.get("/auth/methods").json()["error"]
 
     # Délier : les sessions ouvertes par la liaison se ferment ; lier depuis OIDC est refusé.
-    client.cookies.set(auth.COOKIE, linked)
+    _cookie(client, linked)
     r = client.post("/api/account/unlink")
     assert r.status_code == 200 and auth.account().get("oidc") is None
-    client.cookies.set(auth.COOKIE, linked)
+    _cookie(client, linked)
     assert client.get("/api/items").status_code == 401
     monkeypatch.delenv("OIDC_ALLOWED_USERS")
     idp.claims = {"preferred_username": "guillaume"}
