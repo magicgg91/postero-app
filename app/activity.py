@@ -537,6 +537,12 @@ def missing(kind: str = "all", when: str = "aired", sort: str = "recent", page: 
                                   "name": r.get("name") or "", "date": r["date"]})
     nq = _norm(q or "")
     items = [g for g in groups.values() if (kind == "all" or g["media"] == kind) and (not nq or nq in _norm(g["title"] or ""))]
+    # Épisodes sortis de la série d'après Sonarr (« 13 / 28 ép. », choix B du 27 décembre 2026)
+    health = db.meta_get("arr_health") or {}
+    for g in items:
+        if g["media"] == "series":
+            x = ((health.get(g["instance"]) or {}).get("items") or {}).get(str(g["arr_id"])) or {}
+            g["aired"] = max(int(x.get("aired") or 0), g["count"])
     for g in items:
         g["episodes"].sort(key=lambda e: (e["season"] or 0, e["episode"] or 0), reverse=True)
         g["seasons"] = sorted({e["season"] for e in g["episodes"] if e["season"] is not None})
