@@ -5484,7 +5484,9 @@ async function openMedia(id, push = true, nav = false) {
   $("#mf-tags").replaceChildren(
     el("span", { class: "chip st st-" + d.status }, el("span", { class: "dot", "aria-hidden": "true" }), STATUS[d.status][0].toUpperCase() + STATUS[d.status].slice(1)),
     d.new ? el("span", { class: "chip" }, L("Nouveau")) : "",
-    !d.has_primary ? el("span", { class: "chip" }, L("Sans affiche")) : "");
+    !d.has_primary ? el("span", { class: "chip" }, L("Sans affiche")) : "",
+    d.repose ? el("span", { class: "chip warn" }, L("Affiche à reposer")) : "",  // bloc Affiche retiré (maquette A, 27 décembre 2026)
+    d.badges_redo ? el("span", { class: "chip warn" }, L("Badges à refaire")) : "");
   $("#mf-chips").replaceChildren(...mfChips(d));
   const tm = { Movie: "movie", Series: "tv", BoxSet: "collection" }[d.type];
   $("#mf-tmdb").hidden = !(d.tmdb && tm);
@@ -5499,7 +5501,8 @@ async function openMedia(id, push = true, nav = false) {
   if (ln.seerr) $("#mf-seerr").href = ln.seerr;
   // Fichier (film : le fichier ; série : son dossier) en pleine largeur
   const one = !series && m?.files.length === 1 ? m.files[0].path : "", path = one || d.path || "";
-  $("#mf-pathbar").hidden = !path;
+  const t = d.target || {};
+  $("#mf-pathbar").hidden = !path && !t.dir && !t.api_only;
   // Dossier et nom du fichier sur deux lignes (retour du 23 décembre 2026) ; une série : son dossier seul.
   const isFile = !!one || (!series && d.type === "Movie" && /\.\w{2,4}$/.test(path));
   const cut = isFile ? path.lastIndexOf("/") + 1 : path.length;
@@ -5507,7 +5510,9 @@ async function openMedia(id, push = true, nav = false) {
   $("#mf-path").replaceChildren(
     el("dt", { class: "mf-path-k" }, L("Dossier")), el("dd", {}, dir, mfCopyBtn(path.slice(0, cut), L("Copier le dossier"), L("Dossier copié"), dir)),
     ...(isFile ? [el("dt", { class: "mf-path-k" }, L("Fichier")),
-      el("dd", {}, file, mfCopyBtn(path, L("Copier le chemin du fichier"), L("Chemin du fichier copié"), file))] : []));
+      el("dd", {}, file, mfCopyBtn(path, L("Copier le chemin du fichier"), L("Chemin du fichier copié"), file))] : []),
+    ...mfPosterRow(d, path.slice(0, cut).replace(/\/$/, "")));
+  if (!path) [...$("#mf-path").children].slice(0, 2).forEach((x) => x.remove());  // sans fichier : l'affiche seule
   MF.path = path;
   $("#mf-reread").hidden = !path || !(d.type === "Movie" || d.type === "Series");
   $("#mf-reread").setAttribute("aria-label", L`Relire les fichiers de ${d.display}`);
@@ -5519,14 +5524,6 @@ async function openMedia(id, push = true, nav = false) {
     el("span", { class: "mf-path-k" }, L`ID ${x.name}`), " ", el("code", {}, x.id))));
   mfTiles(d);
   mfScore(d);
-  $("#mf-state").replaceChildren(el("ul", { class: "mf-notes" }, ...[
-    d.applied_count ? nt(d.applied_count, "{n} affiche posée par Postero", "{n} affiches posées par Postero") : L("Aucune affiche posée par Postero"),
-    d.status === "redhead" ? nt(d.redhead.length, "{n} affiche importée correspond", "{n} affiches importées correspondent") : "",
-    d.repose ? L("À reposer : le serveur a remplacé l'affiche") : "",
-    d.badges_redo ? L("Badges à refaire : la qualité a changé") : "",
-  ].filter(Boolean).map((t) => el("li", {}, t))),
-    el("p", { class: "mf-where" }, el("span", { class: "muted" }, L("Écrite dans")), " ",
-      d.target?.api_only ? L`Envoyée à ${SRV}` : d.target?.dir ? el("code", {}, `${d.target.dir}/${d.target.file}`) : d.target?.error || "—"));
   mfFiles(d);
   $("#mf-seasons").hidden = true;
   renderMediaTags(d);
@@ -5562,6 +5559,16 @@ async function openMedia(id, push = true, nav = false) {
       SRC_LABEL[h.source.split(":")[0]] || h.source.split(":")[0], h.restored ? el("span", { class: "chip" }, L("Restaurée")) : ""))
       : [el("li", { class: "muted" }, L("Aucune affiche posée pour l'instant."))]));
   }).catch(() => {});
+}
+// Ligne « Affiche » de l'encart des fichiers (maquette A du 27 décembre 2026, à la place du bloc Affiche) : son nom
+// quand elle est dans le dossier du titre, sinon son chemin entier. Son état (à reposer, badges à refaire) : sous le titre.
+function mfPosterRow(d, dir) {
+  const t = d.target || {}, full = t.dir ? `${t.dir}/${t.file}` : "";
+  if (!full && !t.api_only && !t.error) return [];
+  const code = el("code", {}, el("b", {}, t.dir === dir ? t.file : full));
+  return [el("dt", { class: "mf-path-k" }, L("Affiche")), el("dd", {},
+    t.api_only ? el("span", { class: "muted" }, L`Envoyée à ${SRV}`) : full ? code : el("span", { class: "muted" }, t.error),
+    full ? mfCopyBtn(full, L("Copier le chemin de l'affiche"), L("Chemin de l'affiche copié"), code) : "")];
 }
 // Voisins dans la liste filtrée de la Médiathèque (même requête que l'éditeur d'affiche) ; une réponse lente d'un
 // titre quitté entre-temps est ignorée.
