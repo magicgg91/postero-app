@@ -3254,3 +3254,14 @@ main .rq-q select { height:34px; min-height:0; border-radius:10px; font-size:13.
   .tb-b { font-size:9px; letter-spacing:-.4px; }
   .tools, #quick { min-width:0; max-width:100%; }
 }
+
+/* Page qui n'arrive pas à charger : bandeau sous l'en-tête (audit UX-02, maquette m74 B) ; blocs de chargement */
+.ux-ban { display:flex; align-items:center; gap:10px; padding:10px 14px; border-radius:12px; margin:0 0 14px;
+  background:color-mix(in srgb, var(--err) 10%, var(--card)); border:1px solid color-mix(in srgb, var(--err) 45%, var(--line)); }
+.ux-ban svg { width:20px; height:20px; flex:none; fill:none; stroke:var(--err); stroke-width:2; stroke-linecap:round; }
+.ux-ban span { flex:1; min-width:0; font-size:13.5px; overflow-wrap:anywhere; }
+.ux-ban button { flex:none; min-height:32px; padding:0 14px; font-weight:600; border-radius:8px; }
+.ux-sk { display:grid; gap:12px; }
+.ux-sk-tiles { grid-template-columns:repeat(auto-fill, minmax(min(190px,100%), 1fr)); }
+.ux-sk-tiles .skel { height:86px; border-radius:16px; }
+.ux-sk-rows .skel { height:52px; border-radius:10px; }

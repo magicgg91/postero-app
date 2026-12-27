@@ -2371,7 +2371,17 @@
   "Trop de connexions refusées : appareils inconnus freinés": "Too many refused sign-ins: unknown devices slowed down",
   "jeton Claude": "Claude token",
   "{0} échecs en {1} min": "{0} failures in {1} min",
-  "Serveur injoignable : vérifiez la connexion": "Server unreachable: check the connection"
+  "Serveur injoignable : vérifiez la connexion": "Server unreachable: check the connection",
+  "Chargement": "Loading",
+  "Réessayer": "Retry",
+  "Impossible de charger l'accueil.": "Couldn't load the home page.",
+  "Impossible de charger le Journal.": "Couldn't load the Log.",
+  "Impossible de charger la Médiathèque.": "Couldn't load the Library.",
+  "Impossible de charger les collections.": "Couldn't load the collections.",
+  "Impossible de charger les recommandations.": "Couldn't load the recommendations.",
+  "Impossible de charger la Santé.": "Couldn't load Health.",
+  "Impossible de charger les Statistiques.": "Couldn't load the Statistics.",
+  "Impossible de charger les Réglages.": "Couldn't load the Settings."
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

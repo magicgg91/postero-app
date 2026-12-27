@@ -126,6 +126,43 @@ function svgPath(d) {
   return v;
 }
 const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message); } };
+// Page qui n'arrive pas à charger (audit UX-02, maquette m74 B du 27 décembre 2026) : un bandeau « Impossible de
+// charger… [Réessayer] » sous l'en-tête de la page ; ce qui était déjà affiché reste. Il s'en va au chargement suivant réussi.
+const PAGE_FAIL = {
+  "tab-home": "Impossible de charger l'accueil.", "tab-history": "Impossible de charger le Journal.",
+  "tab-items": "Impossible de charger la Médiathèque.", "tab-collections": "Impossible de charger les collections.",
+  "tab-reco": "Impossible de charger les recommandations.", "tab-health": "Impossible de charger la Santé.",
+  "tab-stats": "Impossible de charger les Statistiques.", "tab-settings": "Impossible de charger les Réglages.",
+};
+/** @param {string} id @param {Function} fn */
+function pageGuard(id, fn) {
+  const run = async (...a) => {
+    const sec = $("#" + id);
+    try {
+      await fn(...a);
+      sec.querySelector(":scope > .ux-ban")?.remove();
+    } catch (e) {
+      sec.querySelectorAll(".ux-sk, .tile.skel, .lt-skel").forEach((x) => x.remove());  // plus de chargement en cours
+      let ban = sec.querySelector(":scope > .ux-ban");
+      if (!ban) {
+        ban = el("div", { class: "ux-ban", role: "alert" });
+        const head = sec.querySelector(":scope > .home-head, :scope > h2");
+        if (id === "tab-items") $("#grid").before(ban);  // sous les filtres, au-dessus des titres
+        else if (head) head.after(ban); else sec.prepend(ban);
+      }
+      ban.replaceChildren(svgPath("M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7.5v5.5M12 16.5v.5"),
+        el("span", {}, el("b", {}, L(PAGE_FAIL[id])), " ", e.message || ""),
+        el("button", { type: "button", onclick: () => run(...a) }, L("Réessayer")));
+    }
+  };
+  return run;
+}
+/** Blocs gris animés pendant le premier chargement d'une liste vide (Accueil, Journal). @param {Element} box @param {number} n @param {string} cls */
+function pageSkel(box, n, cls) {
+  if (box.children.length) return;
+  box.replaceChildren(el("div", { class: "ux-sk " + cls, "aria-busy": "true", "aria-label": L("Chargement") },
+    ...Array.from({ length: n }, () => el("div", { class: "skel" }))));
+}
 
 // --- onglets ------------------------------------------------------------------
 document.body.dataset.tab = "items";
@@ -154,22 +191,22 @@ function setTab(tab) {
   // Médiathèque › Manquants : la page de l'Activité, sans ses onglets (demande du 26 décembre 2026).
   document.querySelectorAll("main > section").forEach((s) => (s.hidden = s.id !== "tab-" + (tab === "missing" ? "activity" : tab)));
   if (HOME.edit && tab !== "home") homeEdit(false);  // changer d'écran abandonne la modification de l'accueil
-  if (tab === "home") guard(loadHome)();
-  if (tab === "history") guard(loadJournal)();
+  if (tab === "home") pageGuard("tab-home", loadHome)();
+  if (tab === "history") pageGuard("tab-history", loadJournal)();
   if (tab === "activity") setAcSub(AC.sub === "missing" ? "file" : AC.sub);
   if (tab === "missing") setAcSub("missing");
   if (tab === "search") rqShow();
-  if (tab === "collections") guard(clShow)(null);
-  if (tab === "reco") guard(rcShow)();
-  if (tab === "health") guard(loadHealth)();
-  if (tab === "settings") { openSub(wide.matches ? pcPart : null, false); guard(loadSettings)(); guard(loadAbout)(); }
+  if (tab === "collections") pageGuard("tab-collections", clShow)(null);
+  if (tab === "reco") pageGuard("tab-reco", rcShow)();
+  if (tab === "health") pageGuard("tab-health", loadHealth)();
+  if (tab === "settings") { openSub(wide.matches ? pcPart : null, false); pageGuard("tab-settings", loadSettings)(); guard(loadAbout)(); }
   if (tab === "import" || tab === "posters") {  // anciennes pages (24 décembre 2026) : l'Import est dans Réglages › Fichiers
     if (tab === "import") { setTab("settings"); openSub("set-files", false); } else goList();  // la page Affiches n'existe plus
     return;
   }
   if (tab === "lot") guard(loadLot)();
   if (tab === "tags") { setTab("settings"); openSub("set-tags"); return; }  // ancienne page Tags (liens gardés)
-  if (tab === "stats") { guard(loadStats)(); guard(loadCoverage)(); }
+  if (tab === "stats") { pageGuard("tab-stats", loadStats)(); guard(loadCoverage)(); }
   if (tab !== "items" && SEL.on) setSel(false);
   if (tab === "items") guard(lotCheck)();
   pageUrl();
@@ -533,7 +570,7 @@ function syncCols() {
   limitLabels();
   F.page = Math.floor(firstIndex / F.n) + 1;
   writeUrl(false);
-  guard(loadItems)();
+  pageGuard("tab-items", loadItems)();
 }
 
 function writeUrl(push) {
@@ -884,7 +921,7 @@ function resetFilters() {
   document.querySelectorAll("#f-type button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === "")));
   hqSync();
   writeUrl(true);
-  guard(loadItems)();
+  pageGuard("tab-items", loadItems)();
 }
 
 // Cases animées le temps du chargement (seulement si la grille est vide : sinon on garde l'ancienne page en place).
@@ -915,7 +952,7 @@ $("#f-view").addEventListener("click", (e) => {
   VIEW = b.dataset.v;
   localStorage.setItem("postero.view", VIEW);
   syncView();
-  guard(loadItems)();
+  pageGuard("tab-items", loadItems)();
 });
 // État de l'affiche, en mots : manquante (aucune dans le serveur), à remplacer, importée, remplacée, ignorée.
 // Sur téléphone et tablette, une pastille de couleur et son icône (maquette du 24 décembre 2026).
@@ -1002,7 +1039,7 @@ function badgePick() {
         const box = e.currentTarget.parentElement, i = [...box.children].indexOf(e.currentTarget), nb = badgePick();
         box.replaceWith(nb);
         /** @type {HTMLElement} */ (nb.children[i]).focus();  // le choix redessiné garde le focus
-        if (!$("#tab-items").hidden) guard(loadItems)();
+        if (!$("#tab-items").hidden) pageGuard("tab-items", loadItems)();
       } }, name())));
 }
 
@@ -1091,7 +1128,7 @@ function goPage(page) {
   if (page === F.page) return;
   F.page = page;
   writeUrl(true);
-  guard(loadItems)();
+  pageGuard("tab-items", loadItems)();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -1100,7 +1137,7 @@ function setFilter(key, value, push = true) {
   F[key] = value;
   F.page = 1;
   writeUrl(push);
-  guard(loadItems)();
+  pageGuard("tab-items", loadItems)();
 }
 $("#f-type").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-v]");
@@ -1120,7 +1157,7 @@ $("#f-limit").addEventListener("change", (e) => {
   localStorage.setItem("postero.rows", String(F.rows));
   F.page = Math.floor(firstIndex / F.n) + 1;
   writeUrl(true);
-  guard(loadItems)();
+  pageGuard("tab-items", loadItems)();
 });
 let qTimer;
 $("#f-q").addEventListener("input", (e) => {
@@ -1166,9 +1203,9 @@ function showRoute() {
   if (pg && pg !== "items" && hasPage(pg)) { if (document.body.dataset.tab !== pg) setTab(pg); return; }
   if (!listPart(location.search)) { if (document.body.dataset.tab !== "home") setTab("home"); return; }
   if (document.body.dataset.tab !== "items") setTab("items");
-  guard(loadItems)();
+  pageGuard("tab-items", loadItems)();
 }
-window.matchMedia("(max-width: 600px)").addEventListener("change", () => guard(loadItems)());
+window.matchMedia("(max-width: 600px)").addEventListener("change", () => pageGuard("tab-items", loadItems)());
 // Échap (retour du 24 décembre 2026) : ferme la fenêtre du dessus, et elle seule, même là où le navigateur ne le fait pas.
 // Les fenêtres s'empilent dans l'ordre d'ouverture ; « cancel » garde la fermeture propre à chacune (fiche, sauvegarde…).
 // iPhone : ni zoom au pincement ni au double toucher (demandes du 24 décembre 2026 ; le double toucher : touch-action
@@ -1691,7 +1728,7 @@ async function tmPick(tmdb, cur) {
 }
 async function refreshMatch() {
   await Promise.all([loadCandidates(), $("#t-fanart").hidden ? null : loadFanart()]);
-  if (F.notmdb) guard(loadItems)();
+  if (F.notmdb) pageGuard("tab-items", loadItems)();
 }
 $("#tm-change").addEventListener("click", () => ($("#tm-search").hidden ? openTmSearch() : closeTmSearch()));
 $("#tm-close").addEventListener("click", () => closeTmSearch());
@@ -2717,7 +2754,7 @@ function goList(lib = "", status = "", missing = false, more = {}) {
   document.querySelectorAll("#f-type button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === F.type)));
   markMenu();
   window.scrollTo(0, 0);
-  guard(loadItems)();
+  pageGuard("tab-items", loadItems)();
 }
 // Couverture : un tableau, une ligne par bibliothèque, le total en pied ; chaque chiffre ouvre la liste.
 function covRow(r, lib) {
@@ -3059,6 +3096,7 @@ function renderJournal() {
   $("#jg-more").textContent = nt(left, "{n} autre · Afficher plus", "{n} autres · Afficher plus");
 }
 async function loadJournal() {
+  pageSkel($("#jg-list"), 8, "ux-sk-rows");
   JG.rows = await api("/api/journal?days=" + $("#jg-days").value);
   renderJournal();
 }
@@ -3075,7 +3113,7 @@ $("#jg-kind").addEventListener("click", (ev) => {
 });
 $("#jg-more").addEventListener("click", () => { JG.shown += 100; renderJournal(); });
 $("#jg-by").addEventListener("change", () => { JG.shown = 100; renderJournal(); jgFbSync(); });
-$("#jg-days").addEventListener("change", () => { guard(loadJournal)(); jgFbSync(); });
+$("#jg-days").addEventListener("change", () => { pageGuard("tab-history", loadJournal)(); jgFbSync(); });
 // Téléphone : « 30 jours » ouvre la feuille des filtres (type, par, période) ; le chiffre compte les filtres posés.
 function jgFbSync() {
   const d = /** @type {HTMLSelectElement} */ ($("#jg-days"));
@@ -3297,7 +3335,7 @@ function showBadgesNotice(d) {
       if (r.dry_run) return toast(L`Simulation : l'affiche serait refaite avec ${BQ(b.wanted)}. Rien n'a été écrit.`, true);
       toast(L("Affiche refaite avec ses nouveaux badges"), true);
       await openDrawer(d.id, false);
-      guard(loadItems)();
+      pageGuard("tab-items", loadItems)();
     } finally { go.disabled = false; }
   }) }, L("Refaire cette affiche"));
   box.replaceChildren(text, go);
@@ -3385,13 +3423,13 @@ function showReposeNotice(d) {
     if (res.dry_run) return toast(L("Simulation : l'affiche de Postero serait reposée. Rien n'a été écrit."), true);
     toast(L("Affiche de Postero reposée"), true);
     await openDrawer(d.id, false);
-    guard(loadItems)();
+    pageGuard("tab-items", loadItems)();
   }) }, L("Reposer cette affiche"));
   const keep = el("button", { type: "button", onclick: busy(async () => {
     await api(`/api/items/${d.id}/repose/keep`, { method: "POST" });
     toast(L`Affiche ${SRV_DE} gardée`, true);
     await openDrawer(d.id, false);
-    guard(loadItems)();
+    pageGuard("tab-items", loadItems)();
   }) }, L`Garder celle ${SRV_DE}`);
   box.replaceChildren(text, ...(r.redo ? [go] : []), keep);
 }
@@ -3655,7 +3693,7 @@ form.addEventListener("submit", guard(async (e) => {
   for (const sec of /** @type {any[]} */ ([...document.querySelectorAll(".cx-seed[data-dirty]")])) { CX_SEED.data = await sec.save(); sec.remove(); }
   toast(L("Réglages enregistrés"), true);
   // Médiathèques coupées ou rétablies : la grille et les filtres suivent tout de suite.
-  if (F.lib.some((l) => patch.skip_libraries?.includes(l))) setFilter("lib", F.lib.filter((l) => !patch.skip_libraries.includes(l))); else guard(loadItems)();
+  if (F.lib.some((l) => patch.skip_libraries?.includes(l))) setFilter("lib", F.lib.filter((l) => !patch.skip_libraries.includes(l))); else pageGuard("tab-items", loadItems)();
   await loadSettings();
 }));
 // Résultat d'un test (choix A du 8 décembre 2026) : une pastille verte « ✓ … » ou rouge « ✕ … · cause »
@@ -3682,8 +3720,8 @@ $("#notify-test").addEventListener("click", guard(async () => {
   api("/api/settings").then((s) => { setServer(s.server_kind); DEL_ON = s.delete_allowed || []; }).catch(() => {});
   try {
     S.fonts = await api("/api/fonts"); await loadPresets();
-    if (list) { await loadItems(); guard(lotCheck)(); }
   } catch (e) { toast(e.message); }
+  if (list) { await pageGuard("tab-items", loadItems)(); guard(lotCheck)(); }
   const item = new URLSearchParams(location.search).get("item");
   if (item) {
     // Arrivée directe sur une fiche : la liste est placée juste avant dans l'historique,
@@ -3882,7 +3920,7 @@ function placeListControls() {
   }
 }
 $("#slot-badges").append(badgePick());
-small.addEventListener("change", () => { placeListControls(); showScanAgo(); if (!$("#tab-items").hidden) guard(loadItems)(); });  // pages : en ligne ou en bas
+small.addEventListener("change", () => { placeListControls(); showScanAgo(); if (!$("#tab-items").hidden) pageGuard("tab-items", loadItems)(); });  // pages : en ligne ou en bas
 placeListControls();
 
 function renderQuick(total) {
@@ -3927,7 +3965,7 @@ function closeSheet() {
   $("#filters").style.removeProperty("--drag");
   document.body.style.minHeight = "";
   if (location.search !== sheetFrom) window.scrollTo(0, 0);  // nouveaux filtres : la liste depuis le début
-  if (itemsStale) guard(loadItems)();
+  if (itemsStale) pageGuard("tab-items", loadItems)();
   if (sheetReturn && small.matches) sheetReturn.focus({ preventScroll: true });
 }
 $("#filters-open").addEventListener("click", () => openSheet());
@@ -4898,6 +4936,7 @@ function homeRing(key, title, vocab) {
       el("i", { style: `background:${s.color}`, "aria-hidden": "true" }), el("span", {}, stLabel(s.key, key)), el("b", {}, pctTxt(s.pct)))))));
 }
 async function loadHome() {
+  pageSkel($("#home-groups"), 6, "ux-sk-tiles");
   const h = await api("/api/home");
   renderMenuCounts(h);
   HOME.h = h;
@@ -4973,7 +5012,7 @@ function renderHome() {
 function renderStatsTiles(o) {
   const t = o.tiles, box = $("#st-home");
   if (!t) { box.replaceChildren(); return; }
-  const kind = (k) => () => { ST.kind = k; guard(loadStats)(); };
+  const kind = (k) => () => { ST.kind = k; pageGuard("tab-stats", loadStats)(); };
   const tiles = [
     ST.kind !== "Series" && t.types.Movie ? homeTile({ label: L("Films"), n: t.types.Movie, go: kind("Movie") }) : "",
     ST.kind !== "Movie" && t.types.Series ? homeTile({ label: L("Séries"), n: t.types.Series, go: kind("Series") }) : "",
@@ -5247,7 +5286,7 @@ function mfReco(d, r, on) {
     await api("/api/recommendations/ignore", { json: { id: d.id, rule: r.rule, on } });
     const fresh = await api("/api/items/" + d.id);
     d.score = fresh.score; mfScore(d);
-    if (!$("#tab-reco").hidden) guard(rcShow)();  // la page Recommandations derrière la fiche suit
+    if (!$("#tab-reco").hidden) pageGuard("tab-reco", rcShow)();  // la page Recommandations derrière la fiche suit
   });
   // « Ignorer » en œil barré, « Reprendre » en œil ouvert, sans texte (retours du 27 décembre 2026)
   return el("li", {}, el("span", { class: "chip" }, RECO_NAMES[r.type] || r.type), el("span", { class: "rc-tx" }, r.text),
@@ -5483,7 +5522,7 @@ async function delFiles(d, /** @type {{seasons?: number[], episodes?: number[][]
   toast([r.bytes ? L`${size(r.bytes)} libérés` : L("Fichiers supprimés"), r.search ? L("recherche lancée") : "",
     r.failed.length ? nt(r.failed.length, "{n} erreur (voir le Journal)", "{n} erreurs (voir le Journal)") : ""].filter(Boolean).join(" · "), !r.failed.length);
   if (MF.id === d.id) guard(openMedia)(d.id, false);
-  guard(loadItems)();
+  pageGuard("tab-items", loadItems)();
 }
 // « Relire » (retour du 23 décembre 2026) : relit les fichiers de ce seul titre, après un remplacement ou pour vérifier
 // une valeur, sans attendre l'analyse de toute la médiathèque.
@@ -5894,7 +5933,7 @@ $("#sel-apply").addEventListener("click", guard(async () => {
   toast((add ? L`Tag ${label} ajouté à ${r.done} titre(s)` : L`Tag ${label} retiré de ${r.done} titre(s)`)
     + (r.missing ? L` · ${r.missing} hors de Radarr et Sonarr` : ""), true);
   setSel(false);
-  guard(loadItems)();
+  pageGuard("tab-items", loadItems)();
 }));
 // Supprimer la sélection : récapitulatif d'abord (titres protégés et instances coupées écartés).
 $("#sel-del").addEventListener("click", () => guard(openDelete)([...SEL.ids], null, "sel"));
@@ -6089,7 +6128,7 @@ $("#del-go").addEventListener("click", guard(async () => {
     const whole = !delBody().seasons[DEL.series];
     if (whole) closeMedia(); else guard(openMedia)(MF.id, false);
   }
-  guard(loadItems)();
+  pageGuard("tab-items", loadItems)();
   refreshMenuCounts().catch(() => {});
 }));
 $("#mf-del").addEventListener("click", () => {
@@ -6786,7 +6825,7 @@ const stOn = (key, v) => (ST.f[key] || []).includes(v);
 function stToggle(key, v) {
   const next = toggleIn(ST.f[key] || [], v);
   if (next.length) ST.f[key] = next; else delete ST.f[key];
-  guard(loadStats)();
+  pageGuard("tab-stats", loadStats)();
 }
 const stHint = () => L("Clic : ajouter au filtre");
 
@@ -6918,7 +6957,7 @@ function stFilterBar(o) {
     "aria-label": L`Retirer le filtre ${L(ST_FNAMES[k])} : ${stLabel(v, k)}`, onclick: () => stToggle(k, v) },
     el("span", { class: "st-chip-k" }, L(ST_FNAMES[k]) + " : "), stLabel(v, k), el("span", { "aria-hidden": "true" }, " ×"))));
   bar.replaceChildren(el("div", { class: "st-chips" }, el("span", { class: "muted st-fl" }, L("Filtré sur")), ...chips,
-    el("button", { type: "button", class: "link", onclick: () => { ST.f = {}; guard(loadStats)(); } }, L("Tout effacer"))),
+    el("button", { type: "button", class: "link", onclick: () => { ST.f = {}; pageGuard("tab-stats", loadStats)(); } }, L("Tout effacer"))),
     stMappable() && o.titles ? el("button", { type: "button", class: "st-go", onclick: () => stGoList() },
       el("span", { class: "st-go-l" }, nt(o.titles, "Voir ce titre dans la Médiathèque", "Voir ces {n} titres dans la Médiathèque")),
       el("span", { class: "st-go-s" }, L("Voir les titres")), " ›") : "");
@@ -7113,7 +7152,7 @@ function renderStats() {
   stMore(o);
   stHistory(o);
   clearTimeout(ST.timer);
-  if (a.running) ST.timer = setTimeout(() => { if (document.body.dataset.tab === "stats") guard(loadStats)(); }, 4000);
+  if (a.running) ST.timer = setTimeout(() => { if (document.body.dataset.tab === "stats") pageGuard("tab-stats", loadStats)(); }, 4000);
 }
 // Premier affichage (vidéo du 24 décembre 2026) : les cartes Historique et Couverture, fixes, s'affichaient seules,
 // puis les tuiles arrivaient au-dessus et poussaient tout. Des tuiles grises tiennent la place jusqu'aux nombres.
@@ -7178,7 +7217,7 @@ for (const [id, key] of [["#st-kind", "kind"], ["#st-range", "range"]]) {
     if (!b || b.disabled) return;
     if (key === "range") { ST.range = Number(b.dataset.v); renderStats(); return; }
     ST[key] = b.dataset.v;
-    guard(loadStats)();
+    pageGuard("tab-stats", loadStats)();
   });
 }
 
@@ -8355,7 +8394,7 @@ function clDraw() {
     fb.replaceChildren(svgPath(IC.filt), el("span", { class: "lbl" }, L("Filtres")), n ? el("span", { class: "fl-n" }, String(n)) : "");
   }
   $("#cl-count").textContent = rows.length === all ? "" : L`${fmt(rows.length)} sur ${fmt(all)}`;
-  const open = (c) => () => guard(clShow)(c.id);
+  const open = (c) => () => pageGuard("tab-collections", clShow)(c.id);
   if (!rows.length) {
     $("#cl-pg-top").replaceChildren(); $("#cl-pg-bot").replaceChildren();
     box.replaceChildren(el("p", { class: "muted" }, all ? L("Aucune collection ne correspond.") : L("Aucune collection."))); return;
@@ -8450,7 +8489,7 @@ async function clOne(id) {
     el("div", { class: "cl-hero" }, el("span", { class: "cl-bg", style: `background-image:url(/api/emby-image/${encodeURIComponent(id)}?w=400)` }),
       el("div", { class: "cl-in" }, clPoster(`/api/emby-image/${encodeURIComponent(id)}?w=300`, d.title),
         el("div", {},
-          el("button", { type: "button", class: "cl-back", onclick: () => guard(clShow)(null) }, "‹ " + L("Collections")),
+          el("button", { type: "button", class: "cl-back", onclick: () => pageGuard("tab-collections", clShow)(null) }, "‹ " + L("Collections")),
           el("h2", {}, d.title), el("p", {}, sub),
           el("div", { class: "cl-acts" },
             d.editable ? el("button", { type: "button", class: "primary", onclick: () => guard(clAdd)(d) }, L("Ajouter un titre")) : "",
@@ -9067,7 +9106,7 @@ function hlDraw() {
     el("div", { class: "hl-head" }, ...head(x)), x.body || ""))));
 }
 phone.addEventListener("change", () => { if (document.body.dataset.tab === "health") hlDraw(); });
-$("#hl-reload").addEventListener("click", guard(loadHealth));
+$("#hl-reload").addEventListener("click", pageGuard("tab-health", loadHealth));
 // Réglages › Liste noire (venue de la Santé, retour du 26 décembre 2026)
 async function loadBlocklist() {
   const b = await api("/api/activity/blocklist");
