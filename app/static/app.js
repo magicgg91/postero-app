@@ -2774,14 +2774,16 @@ function jgText(e) {
       d.errors ? nt(d.errors, "{n} erreur", "{n} erreurs") : "", d.duration != null ? dur(d.duration) : ""].filter(Boolean).join(" · ") };
   }
   if (e.kind === "account") {
-    const via = d.via === "oidc" ? "OIDC" : d.via === "local" ? L("compte local") : "";
+    const via = { oidc: "OIDC", local: L("compte local"), basic: L("en-tête Basic"), mcp: L("jeton Claude") }[d.via] || "";
     const T = {
       login: [L`Connexion de **${d.user || "?"}**`, [via, d.ip].filter(Boolean).join(" · ")],
-      login_failed: [L`Connexion refusée pour **${d.user || "?"}**`, [via, d.ip].filter(Boolean).join(" · ")],
+      login_failed: [d.user ? L`Connexion refusée pour **${d.user}**` : L("Connexion refusée"), [via, d.ip].filter(Boolean).join(" · ")],
+      login_locked: [L("Trop de connexions refusées : appareils inconnus freinés"), L`${d.fails} échecs en ${d.minutes} min`],
       logout: [L("Déconnexion"), d.user || ""],
       logout_all: [L("Déconnexion de tous les appareils"), ""],
       password: [L("Mot de passe changé"), d.ip || ""],
-      password_failed: [L("Changement de mot de passe refusé"), [L("mot de passe actuel incorrect"), d.ip].filter(Boolean).join(" · ")],
+      password_failed: [d.for === "mcp" ? L("Jeton Claude refusé") : L("Changement de mot de passe refusé"),
+        [L("mot de passe actuel incorrect"), d.ip].filter(Boolean).join(" · ")],
       rename: [L`Compte renommé en **${d.new}**`, d.old || ""],
       unlink: [L("Liaison OIDC retirée"), ""],
     }[e.action];
@@ -9056,16 +9058,27 @@ function mcpAccess(cur, onPick) {
       el("button", { type: "button", "aria-pressed": String(cur === v), onclick: () => onPick(v) }, t)));
   return el("div", { class: "mcp-line" }, el("span", { class: "muted" }, L("Droits")), seg);
 }
+// Mot de passe du compte local, redemandé pour créer un jeton (audit SEC-29 du 27 décembre 2026)
+function mcpPassword(s) {
+  if (!s.need_password) return { row: null, value: () => "" };
+  const inp = el("input", { type: "password", id: "mcp-pw", autocomplete: "current-password", required: "" });
+  return { row: el("div", { class: "mcp-line" }, el("label", { for: "mcp-pw", class: "muted" }, L("Mot de passe")), inp),
+    value: () => inp.value };
+}
+async function mcpNewToken(write, pw) {
+  if (pw.row && !pw.value()) { $("#mcp-pw").focus(); throw new Error(L("Mot de passe à renseigner")); }
+  MCP.fresh = (await api("/api/mcp/token", { json: { write, password: pw.value() } })).token;
+  await loadMcp();
+}
 async function loadMcp() {
-  const s = await api("/api/mcp"), b = $("#mcp-body");
+  const s = await api("/api/mcp"), b = $("#mcp-body"), pw = mcpPassword(s);
   $("#sum-mcp").textContent = s.set ? (s.write ? L("lecture et actions") : L("lecture seule")) : "";
   if (!s.set) {
     let write = true;
-    const draw = () => b.replaceChildren(
-      mcpAccess(write, (v) => { write = v; draw(); }),
-      el("div", { class: "bar" }, el("button", { type: "button", class: "primary", onclick: guard(async () => {
-        MCP.fresh = (await api("/api/mcp/token", { json: { write } })).token; await loadMcp();
-      }) }, L("Créer le jeton"))));
+    const draw = () => b.replaceChildren(...[
+      mcpAccess(write, (v) => { write = v; draw(); }), pw.row,
+      el("div", { class: "bar" }, el("button", { type: "button", class: "primary", onclick: guard(() => mcpNewToken(write, pw)) },
+        L("Créer le jeton")))].filter(Boolean));
     draw();
     return;
   }
@@ -9081,10 +9094,12 @@ async function loadMcp() {
       mcpLine(L("Claude Code"), `claude mcp add --transport http postero ${mcpUrl()} --header "Authorization: Bearer ${t}"`),
       mcpLine(L("claude.ai, connecteur personnalisé"), `${mcpUrl()}/${t}`)));
   } else parts.push(mcpLine(L("Adresse"), mcpUrl()));
+  if (pw.row) parts.push(pw.row);
   parts.push(el("div", { class: "bar" },
     el("button", { type: "button", onclick: guard(async () => {
+      if (pw.row && !pw.value()) { $("#mcp-pw").focus(); throw new Error(L("Mot de passe à renseigner")); }
       if (!confirm(L("Créer un nouveau jeton ? L'actuel cesse de marcher tout de suite."))) return;
-      MCP.fresh = (await api("/api/mcp/token", { json: { write: s.write } })).token; await loadMcp();
+      await mcpNewToken(s.write, pw);
     }) }, L("Nouveau jeton")),
     el("button", { type: "button", class: "danger", onclick: guard(async () => {
       if (!confirm(L("Révoquer le jeton ? Claude n'aura plus accès à Postero."))) return;

@@ -4,8 +4,10 @@ deps (clients, tâches de fond), catalog (titres, scan) et posters (rendu, écri
 import logging
 import mimetypes
 import os
+import ipaddress
 import posixpath
 import threading
+import time
 from contextlib import asynccontextmanager
 from urllib.parse import urlencode, urlparse
 
@@ -113,11 +115,47 @@ def _same_origin(request: Request) -> bool:
     return host in {request.headers.get("host", ""), public} - {""}
 
 
+LOCAL_SUFFIXES = (".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain", ".localhost")
+
+
+def _trusted_host(request: Request) -> bool:
+    """Création du compte au premier démarrage : seulement par une adresse IP, un nom du réseau local, PUBLIC_URL ou
+    ALLOWED_HOSTS (audit SEC-22 du 27 décembre 2026). Une page d'un autre site qui ferait pointer son nom vers
+    Postero (rattachement DNS) ne peut pas créer le compte à la place de la personne."""
+    host = (request.headers.get("host") or "").strip().lower()
+    name = host[1:host.index("]")] if host.startswith("[") and "]" in host else host.rsplit(":", 1)[0]
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        pass
+    allowed = {urlparse(os.environ.get("PUBLIC_URL") or "").hostname or ""}
+    allowed |= {h.strip().lower() for h in (os.environ.get("ALLOWED_HOSTS") or "").split(",")}
+    return bool(name) and (name in allowed - {""} or "." not in name or name.endswith(LOCAL_SUFFIXES))
+
+
+# Échecs par en-tête Basic ou jeton Claude : notés au Journal, une ligne par adresse et par minute au plus (audit SEC-28)
+_noted: dict[tuple[str, str], float] = {}
+
+
+def _note_failure(via: str, ip: str) -> None:
+    now = time.time()
+    if now - _noted.get((via, ip), 0) < 60:
+        return
+    if len(_noted) > 1000:
+        _noted.clear()
+    _noted[(via, ip)] = now
+    journal.safe("account", "login_failed", {"via": via, "ip": ip}, actor="anon")
+
+
 @app.middleware("http")
 async def require_login(request: Request, call_next):
     path = request.url.path
     if not _same_origin(request):
         return JSONResponse({"detail": tr("Requête venue d'un autre site refusée")}, status_code=403)
+    if path == "/auth/setup" and not _trusted_host(request):
+        return PlainTextResponse(tr("Adresse non reconnue pour créer le compte : ouvrez Postero par son adresse IP, "
+                                    "ou indiquez son nom dans PUBLIC_URL ou ALLOWED_HOSTS"), status_code=400)
     if _is_public_path(path):
         return await call_next(request)
     if path == "/mcp" or path.startswith("/mcp/"):  # Accès Claude : jeton seulement (en-tête Bearer ou adresse)
@@ -125,12 +163,13 @@ async def require_login(request: Request, call_next):
         raw = given[7:].strip() if given.lower().startswith("bearer ") else path[5:]
         entry = await run_in_threadpool(mcp.check, raw)
         if not entry:
+            await run_in_threadpool(_note_failure, "mcp", client_ip(request))
             return JSONResponse({"error": tr("Jeton d'accès Claude invalide ou révoqué")}, status_code=401,
                                 headers={"WWW-Authenticate": 'Bearer realm="postero"'})
         request.state.mcp = entry
         db.ACTOR.set("mcp")  # journal : « Claude (MCP) »
         return await call_next(request)
-    sess = auth.read_session(request.cookies.get(auth.COOKIE))
+    sess = auth.read_session(auth.session_token(request.cookies))
     if sess:
         request.state.user = sess
         db.ACTOR.set("user")
@@ -146,6 +185,7 @@ async def require_login(request: Request, call_next):
             request.state.user = {"u": auth.account()["user"], "via": "basic"}
             db.ACTOR.set("api")  # journal : « API »
             return await call_next(request)
+        await run_in_threadpool(_note_failure, "basic", ip)
     if path.startswith("/api/"):
         return JSONResponse({"detail": tr("Connexion nécessaire")}, status_code=401)
     target = path + (f"?{request.url.query}" if request.url.query else "")
@@ -168,6 +208,54 @@ async def revalidate_ui(request: Request, call_next):
     if not p.startswith("/static/"):
         resp.headers.setdefault("X-Robots-Tag", "noindex, nofollow")  # outil privé : jamais dans les moteurs
     return resp
+
+
+class BodyLimit:
+    """Taille des envois plafonnée (audit SEC-18 du 27 décembre 2026) : 64 Kio sur la page de connexion, 1 Gio pour
+    les affiches déposées dans l'import (25 Mo chacune), 32 Mo ailleurs. Refusé d'emblée si Content-Length dépasse ;
+    coupé en cours de route sinon (envoi par morceaux)."""
+    AUTH, IMPORT, OTHER = 64 << 10, 1 << 30, 32 << 20
+
+    def __init__(self, app):
+        self.app = app
+
+    def limit(self, path: str) -> int:
+        if path.startswith("/auth/"):
+            return self.AUTH
+        return self.IMPORT if path == "/api/import/upload" else self.OTHER
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] in ("GET", "HEAD", "OPTIONS"):
+            return await self.app(scope, receive, send)
+        cap = self.limit(scope["path"])
+        size = dict(scope["headers"]).get(b"content-length")
+        too_big = JSONResponse({"detail": tr("Envoi trop volumineux")}, status_code=413)
+        try:
+            if size is not None and int(size) > cap:
+                return await too_big(scope, receive, send)
+        except ValueError:
+            return await JSONResponse({"detail": "Content-Length"}, status_code=400)(scope, receive, send)
+        seen = 0
+
+        async def limited():
+            nonlocal seen
+            msg = await receive()
+            if msg["type"] == "http.request":
+                seen += len(msg.get("body", b""))
+                if seen > cap:
+                    raise _TooBig
+            return msg
+        try:
+            await self.app(scope, limited, send)
+        except _TooBig:
+            await too_big(scope, receive, send)
+
+
+class _TooBig(Exception):
+    pass
+
+
+app.add_middleware(BodyLimit)
 
 
 # Compression des réponses texte (JSON, pages, scripts) ; les images et polices sont déjà compressées.

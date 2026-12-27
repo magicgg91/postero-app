@@ -2363,7 +2363,14 @@
   "temporisé": "delayed",
   "{0} envoyé sans attendre": "{0} sent without waiting",
   "{have} / {n} film": "{have} / {n} film",
-  "{have} / {n} films": "{have} / {n} films"
+  "{have} / {n} films": "{have} / {n} films",
+  "Mot de passe": "Password",
+  "Mot de passe à renseigner": "Enter the password",
+  "Connexion refusée": "Sign-in refused",
+  "Jeton Claude refusé": "Claude token refused",
+  "Trop de connexions refusées : appareils inconnus freinés": "Too many refused sign-ins: unknown devices slowed down",
+  "jeton Claude": "Claude token",
+  "{0} échecs en {1} min": "{0} failures in {1} min"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
@@ -2686,6 +2693,11 @@
   "Suppression coupée pour {svc}": "Deletion turned off for {svc}",
   "Titre hors de Radarr et Sonarr": "Title not in Radarr or Sonarr",
   "Aucun fichier à supprimer": "No file to delete",
-  "Ce téléchargement n'est pas temporisé": "This download is not delayed"
+  "Ce téléchargement n'est pas temporisé": "This download is not delayed",
+  "Réservé à l'administrateur": "Administrator only",
+  "Envoi trop volumineux": "Upload too large",
+  "Connexion refusée par le fournisseur ({code})": "Sign-in refused by the provider ({code})",
+  "Adresse non reconnue pour créer le compte : ouvrez Postero par son adresse IP, ou indiquez son nom dans PUBLIC_URL ou ALLOWED_HOSTS": "Unrecognized address for creating the account: open Postero by its IP address, or set its name in PUBLIC_URL or ALLOWED_HOSTS",
+  "Mot de passe incorrect": "Incorrect password"
  }
 }

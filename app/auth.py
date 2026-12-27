@@ -31,6 +31,9 @@ from . import config, db
 from .i18n import tr
 
 COOKIE = "postero_session"
+# En HTTPS, le cookie de session porte le préfixe __Host- : le navigateur le garde à ce seul hôte, Secure, chemin /
+# (audit du 27 décembre 2026). L'ancien nom reste lu, pour les sessions déjà ouvertes et en HTTP.
+HOST_COOKIE = "__Host-postero_session"
 FLOW_COOKIE = "postero_oidc"  # état de la connexion OIDC en cours (10 minutes)
 FLOW_TTL = 600
 
@@ -58,6 +61,10 @@ def check_config() -> list[str]:
         raise RuntimeError("LOCAL_AUTH=off sans OIDC : Postero a besoin d'au moins un mode de connexion. "
                            "Retirez LOCAL_AUTH=off, ou configurez OIDC_ISSUER et OIDC_CLIENT_ID.")
     warn = []
+    if oidc_enabled() and not _list("OIDC_ALLOWED_USERS") and not _list("OIDC_ALLOWED_GROUPS"):
+        warn.append("OIDC sans OIDC_ALLOWED_USERS ni OIDC_ALLOWED_GROUPS : tout compte du fournisseur OIDC peut se "
+                    "connecter à Postero. Donnez la liste des comptes ou des groupes autorisés si le fournisseur "
+                    "accepte les inscriptions.")
     if os.environ.get("APP_PASSWORD"):
         warn.append("APP_PASSWORD n'est plus utilisé : le compte administrateur se crée sur la page de connexion. "
                     "Retirez la variable du compose.")
@@ -162,11 +169,29 @@ def _revoked() -> dict:
     return {k: v for k, v in (db.meta_get("revoked_sessions", {}) or {}).items() if v > now}
 
 
+def session_token(cookies) -> str | None:
+    return cookies.get(HOST_COOKIE) or cookies.get(COOKIE)
+
+
+def cookie_name(secure: bool) -> str:
+    return HOST_COOKIE if secure else COOKIE
+
+
+def _acl_tag() -> str:
+    """Empreinte des listes de comptes et de groupes OIDC autorisés : les changer ferme les sessions OIDC ouvertes
+    (audit SEC-19 du 27 décembre 2026), sauf celles du compte lié, qui ne dépendent pas des listes."""
+    acl = "|".join(sorted(x.lower() for x in _list("OIDC_ALLOWED_USERS"))) + "#" + "|".join(
+        sorted(x.lower() for x in _list("OIDC_ALLOWED_GROUPS")))
+    return hmac.new(_secret(), b"acl:" + acl.encode(), hashlib.sha256).hexdigest()[:16]
+
+
 def new_session(user: str, via: str) -> str:
     data = {"u": user, "via": via, "exp": int(time.time()) + session_days() * 86400,
             "sid": secrets.token_urlsafe(12), "g": _generation()}
     if via == "local":
         data["pw"] = _pw_tag()
+    if via == "oidc":
+        data["acl"] = _acl_tag()
     return sign(data, "session")
 
 
@@ -193,6 +218,8 @@ def read_session(token: str | None) -> dict | None:
             if not acc or not acc.get("oidc") or not hmac.compare_digest(str(s["linked"]), _link_tag()):
                 return None
             return {**s, "u": acc["user"]}
+        if not hmac.compare_digest(str(s.get("acl", "")), _acl_tag()):
+            return None
         return s
     return None  # ancienne session « password » (APP_PASSWORD), ou OIDC retiré
 
@@ -242,15 +269,34 @@ def safe_next(target: str | None) -> str:
 
 # --- mot de passe : freinage des essais ----------------------------------------------
 # Formulaire et en-tête Basic comptent ensemble. Par adresse : 5 échecs en 5 minutes bloquent cette adresse.
-# Pour tous : 50 échecs en 5 minutes bloquent tout le monde (essais venus de nombreuses adresses).
+# Pour tous (essais venus de nombreuses adresses) : au-delà de 50 échecs en 5 minutes, une attente d'une minute au
+# plus, et seulement pour les appareils inconnus (audit SEC-17 du 27 décembre 2026) : un navigateur qui s'est déjà
+# connecté (cookie « appareil connu ») ou une adresse qui a réussi depuis moins de 30 jours n'attend pas. Le passage
+# en freinage général est noté au Journal (une fois par fenêtre de 5 minutes).
+# Chaque essai autorisé est compté comme un échec dès password_wait, et retiré s'il réussit : des essais
+# simultanés ne passent pas tous en même temps (audit SEC-21).
 _fails: dict[str, list[float]] = {}
-_all_fails: list[float] = []
+_all_fails: list[tuple[float, str]] = []
+_good: dict[str, float] = {}  # adresse -> dernière connexion réussie
 MAX_FAILS, WINDOW, MAX_ALL_FAILS, MAX_IPS = 5, 300, 50, 10000
+GLOBAL_WAIT_MAX, GOOD_TTL, MAX_GOOD = 60, 30 * 86400, 1000
 _fails_lock = threading.Lock()
+_global_logged = 0.0
+DEVICE_COOKIE = "postero_device"
+DEVICE_DAYS = 400
+
+
+def device_token() -> str:
+    """Cookie « appareil connu », posé à chaque connexion réussie : il dispense du freinage général."""
+    return sign({"d": 1, "exp": int(time.time()) + DEVICE_DAYS * 86400}, "device")
+
+
+def known_device(token: str | None) -> bool:
+    return bool(unsign(token, "device"))
 
 
 def _prune(now: float) -> None:
-    _all_fails[:] = [t for t in _all_fails if now - t < WINDOW]
+    _all_fails[:] = [x for x in _all_fails if now - x[0] < WINDOW]
     if len(_fails) > 1000:
         for ip in [ip for ip, ts in _fails.items() if not ts or now - ts[-1] >= WINDOW]:
             del _fails[ip]
@@ -258,9 +304,12 @@ def _prune(now: float) -> None:
         del _fails[next(iter(_fails))]
 
 
-def password_wait(ip: str) -> int:
-    """Secondes à attendre avant un nouvel essai (0 : autorisé)."""
+def password_wait(ip: str, known: bool = False) -> int:
+    """Secondes à attendre avant un nouvel essai ; 0 : essai autorisé, et réservé (compté comme un échec jusqu'à
+    ce que password_ok le dise réussi)."""
+    global _global_logged
     now = time.time()
+    hit = False
     with _fails_lock:
         _prune(now)
         recent = [t for t in _fails.get(ip, []) if now - t < WINDOW]
@@ -271,23 +320,39 @@ def password_wait(ip: str) -> int:
         waits = [0]
         if len(recent) >= MAX_FAILS:
             waits.append(int(WINDOW - (now - recent[-MAX_FAILS])) + 1)
-        if len(_all_fails) >= MAX_ALL_FAILS:
-            waits.append(int(WINDOW - (now - _all_fails[-MAX_ALL_FAILS])) + 1)
-        return max(waits)
+        trusted = known or now - _good.get(ip, 0) < GOOD_TTL
+        if not trusted and len(_all_fails) >= MAX_ALL_FAILS:
+            hit = True
+            waits.append(min(GLOBAL_WAIT_MAX, int(WINDOW - (now - _all_fails[-MAX_ALL_FAILS][0])) + 1))
+        wait = max(waits)
+        if not wait:
+            _fails.setdefault(ip, []).append(now)
+            _all_fails.append((now, ip))
+            _prune(now)
+        log_it = hit and now - _global_logged > WINDOW
+        if log_it:
+            _global_logged = now
+    if log_it:
+        from . import journal  # import tardif : journal dépend de modules qui importent auth
+        journal.safe("account", "login_locked", {"fails": MAX_ALL_FAILS, "minutes": WINDOW // 60}, actor="anon")
+    return wait
 
 
 def password_ok(ip: str, user: str, given: str) -> bool:
-    """Nom et mot de passe du compte local ; un échec compte pour le freinage."""
+    """Nom et mot de passe du compte local. L'essai, réservé par password_wait, reste compté s'il échoue."""
     acc = account() if local_enabled() else None
     ok = bool(acc) and check_password(given, acc["hash"])  # haché même pour un mauvais nom : même durée
     ok = ok and acc is not None and secrets.compare_digest(user.strip().casefold().encode(), acc["user"].casefold().encode())
-    with _fails_lock:
-        if ok:
+    if ok:
+        with _fails_lock:
             _fails.pop(ip, None)
-        else:
-            now = time.time()
-            _fails.setdefault(ip, []).append(now)
-            _all_fails.append(now)
+            for i in range(len(_all_fails) - 1, -1, -1):
+                if _all_fails[i][1] == ip:
+                    del _all_fails[i]
+                    break
+            _good[ip] = time.time()
+            while len(_good) > MAX_GOOD:
+                del _good[next(iter(_good))]
     return ok
 
 
@@ -512,7 +577,10 @@ def finish(request_base: str, code: str, state: str, flow_cookie: str | None) ->
         except (httpx.HTTPError, ValueError):
             pass
 
-    names = {str(claims.get(k, "")).lower() for k in ("preferred_username", "email", "sub")} - {""}
+    # L'e-mail ne compte que si le fournisseur l'a vérifié (audit SEC-19) : sinon n'importe qui pourrait s'inscrire
+    # avec l'adresse d'une personne autorisée.
+    keys = ("preferred_username", "email", "sub") if claims.get("email_verified") is True else ("preferred_username", "sub")
+    names = {str(claims.get(k, "")).lower() for k in keys} - {""}
     allowed_users = {u.lower() for u in _list("OIDC_ALLOWED_USERS")}
     if allowed_users and not names & allowed_users and not (want_groups and _groups(claims) & want_groups):
         raise OidcError(tr("Ce compte n'est pas autorisé à utiliser Postero"))
