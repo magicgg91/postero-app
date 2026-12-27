@@ -26,12 +26,18 @@ def _offers(it: dict, cfg: dict, tmdb_id=None, kept: dict | None = None) -> list
     """Noms des offres d'un titre gardées par la synchronisation des tags ; None quand elles n'ont pas été lues
     (titre absent de Radarr et Sonarr, ni TMDB ni Seerr). tmdb_id : numéro de Radarr ou Sonarr, si le serveur
     multimédia n'en a pas. kept : toutes les offres gardées (db.stream_all), lues une fois pour toute une liste."""
+    key = _offer_key(it, cfg, tmdb_id)
+    if not key:
+        return None
+    return kept.get(key) if kept is not None else db.stream_get(key, OFFERS_MAX_AGE)
+
+
+def _offer_key(it: dict, cfg: dict, tmdb_id=None) -> str | None:
+    """Clé des offres gardées d'un titre (streaming_cache), None sans numéro TMDB."""
     tmdb_id = it.get("tmdb") or tmdb_id
     if not tmdb_id:
         return None
-    kind = "movie" if it["type"] == "Movie" else "tv"
-    key = f"{kind}:{int(tmdb_id)}:{cfg.get('streaming_country') or 'FR'}"
-    return kept.get(key) if kept is not None else db.stream_get(key, OFFERS_MAX_AGE)
+    return f"{'movie' if it['type'] == 'Movie' else 'tv'}:{int(tmdb_id)}:{cfg.get('streaming_country') or 'FR'}"
 
 
 def _platform(names: list[str] | None) -> str | None:
@@ -310,6 +316,9 @@ def _filter_index(by_id: dict, tag_idx: dict | None, cfg: dict) -> dict[str, dic
 def page_extra(page: list[dict], fidx: dict, tag_idx: dict | None, cfg: dict) -> None:
     """Colonnes de la vue Tableau pour les titres d'une page : résolution, taille (fichiers analysés, sinon Radarr ou
     Sonarr), tags et plateformes de streaming (offres gardées par la synchronisation des tags)."""
+    keys = {it["id"]: _offer_key(it, cfg, ((tag_idx or {}).get(it["id"]) or {}).get("tmdb")) for it in page
+            if it["type"] in ("Movie", "Series")}
+    kept = db.stream_many([k for k in keys.values() if k], OFFERS_MAX_AGE)
     for it in page:
         t, a = fidx.get(it["parent_id"] if it["type"] == "Season" else it["id"]) or {}, (tag_idx or {}).get(it["id"])
         it["res"] = t.get("res")
@@ -321,7 +330,7 @@ def page_extra(page: list[dict], fidx: dict, tag_idx: dict | None, cfg: dict) ->
         it["tags"] = a["tags"] if a else None
         it["platforms"] = None
         if it["type"] in ("Movie", "Series"):
-            names = _offers(it, cfg, a and a.get("tmdb"))
+            names = kept.get(keys[it["id"]]) if keys.get(it["id"]) else None
             if names is not None:
                 found = streaming.platforms_of(names)
                 it["platforms"] = [streaming.PLATFORMS[k][0] for k in streaming.PLATFORMS if k in found]

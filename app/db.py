@@ -681,6 +681,17 @@ def stream_all(max_age: float) -> dict[str, list[str]]:
     return {r["key"]: json.loads(r["offers"]) for r in rows}
 
 
+def stream_many(keys: list[str], max_age: float) -> dict[str, list[str]]:
+    """Offres gardées et encore valables de plusieurs titres, en une requête (une page de la Médiathèque lisait
+    chaque titre à part : 60 connexions ; audit de performance du 27 décembre 2026)."""
+    if not keys:
+        return {}
+    with conn() as c:
+        rows = c.execute(f"SELECT key, offers FROM streaming_cache WHERE ts > ? AND key IN ({','.join('?' * len(keys))})",
+                         (time.time() - max_age, *keys)).fetchall()
+    return {r["key"]: json.loads(r["offers"]) for r in rows}
+
+
 def stream_put(key: str, offers: list[str]) -> None:
     with conn() as c:
         c.execute("INSERT OR REPLACE INTO streaming_cache VALUES(?,?,?)", (key, time.time(), json.dumps(offers)))
