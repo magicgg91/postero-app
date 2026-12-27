@@ -324,7 +324,8 @@ button.linkish { background:none; border:0; padding:0; color:var(--accent); text
 .preset-pop[hidden] { display:none; }
 .preset-pop::before { content:""; position:absolute; top:-7px; right:var(--pp-arrow, 70px); width:12px; height:12px; background:var(--card);
   border-left:1px solid var(--line); border-top:1px solid var(--line); transform:rotate(45deg); }
-.preset-pop > b { font-size:15px; margin-bottom:10px; }
+.preset-pop > form { display:contents; }  /* fenêtre en div, formulaire dedans (audit A11Y-20) */
+.preset-pop b#pp-h { font-size:15px; margin-bottom:10px; }
 .preset-pop label { font-size:12.5px; color:var(--muted); font-weight:600; margin-bottom:5px; }
 .preset-pop input { height:40px; border-radius:10px; font-size:16px; width:100%; box-sizing:border-box; }
 .pp-chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
@@ -915,7 +916,7 @@ label.inline { display:flex; gap:6px; align-items:center; }
   .foot-row .theme-toggle { padding:9px; border-radius:10px; }
   .me { display:flex; align-items:center; gap:8px; min-width:0; }
   .me .txt { display:grid; min-width:0; } .me .txt b { font-size:13.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .me .txt small { color:var(--muted); font-size:11.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .me .txt small { color:var(--muted); font-size:11.5px; overflow-wrap:anywhere; }  /* peut passer à la ligne (audit A11Y-19) */
   .avatar { width:32px; height:32px; flex:none; border-radius:50%; display:grid; place-items:center; background:var(--accent); color:var(--accent-ink); font-weight:700; font-size:13px; text-transform:uppercase; }
   .me form { margin:0; }
   /* Médiathèque (maquette lib2-pc) : en tête, le titre et la recherche ; dessous, le type et les filtres sur une ligne. */
@@ -1240,7 +1241,7 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
 .h-tile.accent .h-n { color:var(--accent); } .h-tile.warn .h-n { color:var(--warn); }
 .spark { width:100%; height:30px; margin-top:6px; overflow:visible; }
 .spark polyline { fill:none; stroke:var(--accent); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke; }
-.home-more { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:12px; margin-top:26px; }
+.home-more { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap:12px; margin-top:26px; }
 .h-card { padding:16px 18px; border-radius:14px; background:var(--card); border:1px solid var(--line); min-width:0; }
 .h-wide { grid-column:1 / -1; }
 .h-bar { display:flex; gap:2px; height:14px; border-radius:7px; overflow:hidden; margin:4px 0 12px; }
@@ -1670,7 +1671,7 @@ body.selecting .tile[aria-pressed="true"]::after { content:"✓"; position:absol
 .st-head { flex-wrap:wrap; }
 .st-ctl { display:flex; gap:10px; flex-wrap:wrap; }
 .st-note { margin:-6px 0 14px; color:var(--muted); font-size:14px; }
-.st-rings { display:grid; grid-template-columns:repeat(auto-fill, minmax(330px, 1fr)); gap:14px; }
+.st-rings { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(330px, 100%), 1fr)); gap:14px; }
 .st-card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px 18px; min-width:0; }
 .st-card-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
 .st-card h3 { margin:0; font-size:16px; }
@@ -1880,7 +1881,7 @@ body:not([data-tab="items"]) #f-view { display:none; }
 }
 
 /* Statistiques › Tags : barres (un titre peut porter plusieurs tags). */
-.st-bars:not(:empty) { margin-top:14px; display:grid; grid-template-columns:repeat(auto-fill, minmax(330px, 1fr)); gap:14px; }
+.st-bars:not(:empty) { margin-top:14px; display:grid; grid-template-columns:repeat(auto-fill, minmax(min(330px, 100%), 1fr)); gap:14px; }
 .tb-lab { font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .tb-row.on { background:color-mix(in srgb, var(--accent) 14%, transparent); box-shadow:inset 0 0 0 1px var(--accent); }
 .tb-list { list-style:none; margin:0; padding:0; display:grid; gap:2px; }
@@ -2171,7 +2172,7 @@ button.ac-name:hover { text-decoration:underline; }
 /* File : cartes (ordinateur ; maquette B du 26 décembre 2026 : icône d'état, % en bas à droite, type sous l'affiche, barre au bord).
    Téléphone et tablette : les mêmes cartes, toujours (maquette A du 26 décembre 2026, choix de Guillaume). */
 @media all {
-  .ac-q.cards { grid-template-columns:repeat(auto-fill, minmax(290px, 1fr)); gap:8px; background:none; border:0; border-radius:0; overflow:visible; }
+  .ac-q.cards { grid-template-columns:repeat(auto-fill, minmax(min(290px, 100%), 1fr)); gap:8px; background:none; border:0; border-radius:0; overflow:visible; }
   .ac-q.cards .ac-qh { display:none; }
   .ac-q.cards .ac-qr { position:relative; overflow:hidden; grid-column:auto; grid-template-columns:40px minmax(0, 1fr) auto; grid-template-areas:"po t x" "po r r";
     gap:2px 10px; padding:10px 10px 12px 12px; background:var(--card); border:1px solid var(--line); border-radius:14px; }
@@ -2530,7 +2531,7 @@ button.ac-name:hover { text-decoration:underline; }
 .gn-ar { color:var(--muted); }
 .gn-sp { flex:1; }
 .gn-row button { white-space:nowrap; }
-.gn-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:0 28px; }
+.gn-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(300px, 100%), 1fr)); gap:0 28px; }
 .gn-dup { font-size:11.5px; padding:1px 7px; border-radius:999px; white-space:nowrap; background:color-mix(in srgb,var(--warn) 18%,transparent); color:color-mix(in srgb,var(--warn) 70%,var(--text)); }
 .gn-ul { margin:0 0 10px; padding-left:18px; line-height:1.6; }
 .gn-pick { display:grid; gap:6px; font-weight:600; }
@@ -2543,7 +2544,7 @@ button.ac-name:hover { text-decoration:underline; }
 }
 
 /* Statistiques, maquette 7 : séries, profil atteint, ajouts par mois, plus gros titres, débit, sous-titres ; décennie en barres */
-.st-more:not(:empty) { margin-top:14px; align-items:start; display:grid; grid-template-columns:repeat(auto-fill, minmax(330px, 1fr)); gap:14px; }
+.st-more:not(:empty) { margin-top:14px; align-items:start; display:grid; grid-template-columns:repeat(auto-fill, minmax(min(330px, 100%), 1fr)); gap:14px; }
 @media (min-width:1100px) { .st-more .st-w2 { grid-column:span 2; } }
 .st-m .st-card-head { margin-bottom:2px; }
 .st-msub { margin:0 0 10px; font-size:13px; }
@@ -3245,3 +3246,22 @@ main .rq-q select { height:34px; min-height:0; border-radius:10px; font-size:13.
   #f-view .lbl, #cl-view .lbl { display:none; }
   #f-view button, #cl-view button { width:38px; padding:0; display:inline-grid; place-items:center; }
 }
+
+/* Écrans de 320 à 359 px (audit A11Y-18, reflow WCAG 1.4.10) : rien ne déborde, les libellés de la barre du bas tiennent.
+   L'iPhone 16 (393 px) et l'ordinateur ne changent pas. */
+@media (max-width:359px) {
+  .tb-row { grid-template-columns:minmax(56px, 90px) minmax(0, 1fr) auto; gap:8px; }
+  .tb-b { font-size:9px; letter-spacing:-.4px; }
+  .tools, #quick { min-width:0; max-width:100%; }
+}
+
+/* Page qui n'arrive pas à charger : bandeau sous l'en-tête (audit UX-02, maquette m74 B) ; blocs de chargement */
+.ux-ban { display:flex; align-items:center; gap:10px; padding:10px 14px; border-radius:12px; margin:0 0 14px;
+  background:color-mix(in srgb, var(--err) 10%, var(--card)); border:1px solid color-mix(in srgb, var(--err) 45%, var(--line)); }
+.ux-ban svg { width:20px; height:20px; flex:none; fill:none; stroke:var(--err); stroke-width:2; stroke-linecap:round; }
+.ux-ban span { flex:1; min-width:0; font-size:13.5px; overflow-wrap:anywhere; }
+.ux-ban button { flex:none; min-height:32px; padding:0 14px; font-weight:600; border-radius:8px; }
+.ux-sk { display:grid; gap:12px; }
+.ux-sk-tiles { grid-template-columns:repeat(auto-fill, minmax(min(190px,100%), 1fr)); }
+.ux-sk-tiles .skel { height:86px; border-radius:16px; }
+.ux-sk-rows .skel { height:52px; border-radius:10px; }

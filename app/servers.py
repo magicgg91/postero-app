@@ -53,12 +53,6 @@ def get(sid: str, cfg: dict | None = None) -> dict | None:
     return next((i for i in extras() if i["id"] == sid), None)
 
 
-def usable(cfg: dict | None = None) -> list[dict]:
-    """Serveurs utilisables (adresse et clé), le principal en premier."""
-    p = primary(cfg)
-    return [i for i in [p, *extras()] if i["url"] and i["key"]]
-
-
 def name_of(sid: str, cfg: dict | None = None) -> str:
     i = get(sid, cfg)
     return i["name"] if i else sid
@@ -114,6 +108,9 @@ def update(sid: str, name: str | None = None, url: str | None = None, key: str |
     new = {"name": _name(name, cur["kind"], sid, cfg) if name is not None else cur["name"],
            "url": config.arr_url(url) if url is not None else cur["url"],
            "key": str(key).strip() if key and str(key).strip() else cur["key"]}
+    if config.key_moved(cur["url"], new["url"], key):  # audit SEC-25 : la clé ne part pas vers un autre hôte
+        raise UserError(tr("L'adresse de {name} a changé d'hôte ou de port : retapez sa clé ou son mot de passe",
+                           name=new["name"]))
     if not new["url"]:
         raise UserError(tr("Adresse de {name} invalide (http:// ou https://)", name=new["name"]))
     db.conn_put({**cur, **new})

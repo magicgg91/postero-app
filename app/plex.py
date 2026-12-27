@@ -274,6 +274,3 @@ class Plex:
 
     def refresh(self, item_id: str) -> None:
         self.c.put(f"/library/metadata/{item_id}/refresh").raise_for_status()
-
-    def api_label(self, item_id: str, content_type: str) -> str:
-        return f"POST /library/metadata/{item_id}/posters ({content_type})"

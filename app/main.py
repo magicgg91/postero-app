@@ -4,8 +4,10 @@ deps (clients, tâches de fond), catalog (titres, scan) et posters (rendu, écri
 import logging
 import mimetypes
 import os
+import ipaddress
 import posixpath
 import threading
+import time
 from contextlib import asynccontextmanager
 from urllib.parse import urlencode, urlparse
 
@@ -20,11 +22,13 @@ from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddle
 from . import activity, auth, changelog, config, db, deps, failures, i18n, journal, mcp, stats
 from .catalog import AUTO
 from .deps import STATIC, BgJob, _has_data, client_ip, log, page_html
-from .errors import UserError
+from .errors import UserError, redact
 from .i18n import tr
 from .importer import INDEX
 from .routes import activity as r_activity
 from .routes import auth as r_auth
+from .routes import boot as r_boot
+from .routes import relay as r_relay
 from .routes import badges as r_badges
 from .routes import delete as r_delete
 from .routes import discover as r_discover
@@ -80,6 +84,26 @@ class _HideMcpToken(logging.Filter):
 
 logging.getLogger("uvicorn.access").addFilter(_HideMcpToken())
 
+_make_record = logging.getLogRecordFactory()
+
+
+def _redacted_record(*a, **kw):
+    """Toute ligne de journal (Postero, httpx, uvicorn) : les clés passées dans une adresse sont masquées (audit
+    SEC-20). Le journal d'accès garde ses arguments, que _HideMcpToken lit."""
+    rec = _make_record(*a, **kw)
+    if rec.name != "uvicorn.access":
+        try:
+            msg = rec.getMessage()
+        except Exception:  # noqa: BLE001 - message mal formé : laissé à logging
+            return rec
+        clean = redact(msg)
+        if clean != msg:
+            rec.msg, rec.args = clean, ()
+    return rec
+
+
+logging.setLogRecordFactory(_redacted_record)
+
 # L'image Python « slim » n'a pas /etc/mime.types : sans cela, les polices partent en application/octet-stream
 # (et compressées pour rien, le woff2 l'étant déjà).
 mimetypes.add_type("font/woff2", ".woff2")
@@ -89,7 +113,7 @@ mimetypes.add_type("font/woff2", ".woff2")
 # Accessible sans connexion (page de connexion et ce qu'elle charge). Comparé au chemin normalisé : un chemin
 # avec « .. » ou « // » n'est jamais public.
 PUBLIC_PATHS = {"/api/health", "/static/style.css", "/static/login.js", "/static/boot.js", "/manifest.webmanifest",
-                "/sw.js", "/static/offline.html", "/robots.txt"}
+                "/sw.js", "/static/offline.html", "/robots.txt", "/favicon.ico"}
 PUBLIC_PREFIXES = ("/auth/", "/static/icons/", "/static/fonts/")
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -113,11 +137,47 @@ def _same_origin(request: Request) -> bool:
     return host in {request.headers.get("host", ""), public} - {""}
 
 
+LOCAL_SUFFIXES = (".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain", ".localhost")
+
+
+def _trusted_host(request: Request) -> bool:
+    """Création du compte au premier démarrage : seulement par une adresse IP, un nom du réseau local, PUBLIC_URL ou
+    ALLOWED_HOSTS (audit SEC-22 du 27 décembre 2026). Une page d'un autre site qui ferait pointer son nom vers
+    Postero (rattachement DNS) ne peut pas créer le compte à la place de la personne."""
+    host = (request.headers.get("host") or "").strip().lower()
+    name = host[1:host.index("]")] if host.startswith("[") and "]" in host else host.rsplit(":", 1)[0]
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        pass
+    allowed = {urlparse(os.environ.get("PUBLIC_URL") or "").hostname or ""}
+    allowed |= {h.strip().lower() for h in (os.environ.get("ALLOWED_HOSTS") or "").split(",")}
+    return bool(name) and (name in allowed - {""} or "." not in name or name.endswith(LOCAL_SUFFIXES))
+
+
+# Échecs par en-tête Basic ou jeton Claude : notés au Journal, une ligne par adresse et par minute au plus (audit SEC-28)
+_noted: dict[tuple[str, str], float] = {}
+
+
+def _note_failure(via: str, ip: str) -> None:
+    now = time.time()
+    if now - _noted.get((via, ip), 0) < 60:
+        return
+    if len(_noted) > 1000:
+        _noted.clear()
+    _noted[(via, ip)] = now
+    journal.safe("account", "login_failed", {"via": via, "ip": ip}, actor="anon")
+
+
 @app.middleware("http")
 async def require_login(request: Request, call_next):
     path = request.url.path
     if not _same_origin(request):
         return JSONResponse({"detail": tr("Requête venue d'un autre site refusée")}, status_code=403)
+    if path == "/auth/setup" and not _trusted_host(request):
+        return PlainTextResponse(tr("Adresse non reconnue pour créer le compte : ouvrez Postero par son adresse IP, "
+                                    "ou indiquez son nom dans PUBLIC_URL ou ALLOWED_HOSTS"), status_code=400)
     if _is_public_path(path):
         return await call_next(request)
     if path == "/mcp" or path.startswith("/mcp/"):  # Accès Claude : jeton seulement (en-tête Bearer ou adresse)
@@ -125,12 +185,13 @@ async def require_login(request: Request, call_next):
         raw = given[7:].strip() if given.lower().startswith("bearer ") else path[5:]
         entry = await run_in_threadpool(mcp.check, raw)
         if not entry:
+            await run_in_threadpool(_note_failure, "mcp", client_ip(request))
             return JSONResponse({"error": tr("Jeton d'accès Claude invalide ou révoqué")}, status_code=401,
                                 headers={"WWW-Authenticate": 'Bearer realm="postero"'})
         request.state.mcp = entry
         db.ACTOR.set("mcp")  # journal : « Claude (MCP) »
         return await call_next(request)
-    sess = auth.read_session(request.cookies.get(auth.COOKIE))
+    sess = auth.read_session(auth.session_token(request.cookies))
     if sess:
         request.state.user = sess
         db.ACTOR.set("user")
@@ -146,6 +207,7 @@ async def require_login(request: Request, call_next):
             request.state.user = {"u": auth.account()["user"], "via": "basic"}
             db.ACTOR.set("api")  # journal : « API »
             return await call_next(request)
+        await run_in_threadpool(_note_failure, "basic", ip)
     if path.startswith("/api/"):
         return JSONResponse({"detail": tr("Connexion nécessaire")}, status_code=401)
     target = path + (f"?{request.url.query}" if request.url.query else "")
@@ -165,9 +227,61 @@ async def revalidate_ui(request: Request, call_next):
     elif p in ("/", "/manifest.webmanifest", "/sw.js") or (
             p.startswith("/static/") and p.endswith((".css", ".js", ".html"))):
         resp.headers.setdefault("Cache-Control", "no-cache")
+    elif p.startswith("/api/") or p.startswith("/auth/"):
+        # Données privées : jamais gardées par le navigateur ni un proxy, sauf ce que la route permet elle-même
+        # (images : « private, max-age ») (audit SEC-31 du 27 décembre 2026)
+        resp.headers.setdefault("Cache-Control", "no-store")
     if not p.startswith("/static/"):
         resp.headers.setdefault("X-Robots-Tag", "noindex, nofollow")  # outil privé : jamais dans les moteurs
     return resp
+
+
+class BodyLimit:
+    """Taille des envois plafonnée (audit SEC-18 du 27 décembre 2026) : 64 Kio sur la page de connexion, 1 Gio pour
+    les affiches déposées dans l'import (25 Mo chacune), 32 Mo ailleurs. Refusé d'emblée si Content-Length dépasse ;
+    coupé en cours de route sinon (envoi par morceaux)."""
+    AUTH, IMPORT, OTHER = 64 << 10, 1 << 30, 32 << 20
+
+    def __init__(self, app):
+        self.app = app
+
+    def limit(self, path: str) -> int:
+        if path.startswith("/auth/"):
+            return self.AUTH
+        return self.IMPORT if path == "/api/import/upload" else self.OTHER
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] in ("GET", "HEAD", "OPTIONS"):
+            return await self.app(scope, receive, send)
+        cap = self.limit(scope["path"])
+        size = dict(scope["headers"]).get(b"content-length")
+        too_big = JSONResponse({"detail": tr("Envoi trop volumineux")}, status_code=413)
+        try:
+            if size is not None and int(size) > cap:
+                return await too_big(scope, receive, send)
+        except ValueError:
+            return await JSONResponse({"detail": "Content-Length"}, status_code=400)(scope, receive, send)
+        seen = 0
+
+        async def limited():
+            nonlocal seen
+            msg = await receive()
+            if msg["type"] == "http.request":
+                seen += len(msg.get("body", b""))
+                if seen > cap:
+                    raise _TooBig
+            return msg
+        try:
+            await self.app(scope, limited, send)
+        except _TooBig:
+            await too_big(scope, receive, send)
+
+
+class _TooBig(Exception):
+    pass
+
+
+app.add_middleware(BodyLimit)
 
 
 # Compression des réponses texte (JSON, pages, scripts) ; les images et polices sont déjà compressées.
@@ -180,7 +294,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6,
 # vignettes TMDB et Fanart.tv que le navigateur charge directement ; jamais dans un cadre d'un autre site.
 CSP = "; ".join([
     "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob: https://image.tmdb.org https://assets.fanart.tv", "font-src 'self'",
+    "img-src 'self' data: blob:", "font-src 'self'",
     "connect-src 'self'", "manifest-src 'self'", "worker-src 'self'", "object-src 'none'",
     "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'",
 ])
@@ -262,7 +376,7 @@ def health():
     return {"ok": True, "version": deps._asset_version()}
 
 
-for _r in (r_settings, r_home, r_items, r_imports, r_posters, r_history, r_lot, r_badges, r_repose, r_stats, r_tags, r_delete, r_activity, r_discover, r_collections, r_genres, r_mcp, r_auth):
+for _r in (r_settings, r_home, r_items, r_imports, r_posters, r_history, r_lot, r_badges, r_repose, r_stats, r_tags, r_delete, r_activity, r_discover, r_collections, r_genres, r_mcp, r_auth, r_boot, r_relay):
     app.include_router(_r.router)
 
 
@@ -285,7 +399,7 @@ def offline(request: Request):
     return _page("offline.html", request)
 
 
-@app.get("/sw.js")
+@app.api_route("/sw.js", methods=["GET", "HEAD"])  # HEAD aussi (audit COMP-02)
 def service_worker():
     # À la racine pour couvrir tout le site ; ne garde que la page « hors ligne » (voir sw.js), dans un cache
     # nommé d'après l'empreinte de l'interface.
@@ -298,10 +412,17 @@ def robots():
     return PlainTextResponse("User-agent: *\nDisallow: /\n")
 
 
-@app.get("/manifest.webmanifest")
+@app.api_route("/manifest.webmanifest", methods=["GET", "HEAD"])
 def manifest():
     # À la racine pour que l'application installée couvre tout le site.
     return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")
+
+
+@app.api_route("/favicon.ico", methods=["GET", "HEAD"])
+def favicon():
+    # Demandée d'office par les navigateurs : l'icône du site, sans session (audit COMP-02).
+    return FileResponse(STATIC / "icons" / "favicon-64.png", media_type="image/png",
+                        headers={"Cache-Control": "public, max-age=604800"})
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")  # après /static/offline.html

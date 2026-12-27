@@ -220,3 +220,223 @@ def test_open_page_learns_about_updates(env):
     assert f'const VERSION = "{v}";' in sw.text and 'const VERSION = "dev"' not in sw.text
     assert '"postero-offline-" + VERSION' in sw.text and 'cache: "reload"' in sw.text
     assert 'id="ab-clear"' in client.get("/").text
+
+
+# --- audit du 27 décembre 2026, lot 3 ------------------------------------------------------------------------------
+def test_keys_never_in_error_messages():
+    """SEC-20 : une erreur HTTP de TMDB ou de Fanart.tv ne montre jamais l'adresse appelée, qui porte la clé."""
+    import httpx
+
+    from app.errors import UserError, public, redact
+    req = httpx.Request("GET", "https://api.themoviedb.org/3/movie/603/images?api_key=SECRETV3KEY1234&x=1")
+    e = httpx.HTTPStatusError("Client error '401' for url '" + str(req.url) + "'", request=req,
+                              response=httpx.Response(401, request=req))
+    assert "SECRET" not in public(e) and "401" in public(e)
+    assert "SECRET" not in public(ValueError("boom " + str(req.url))) and "x=1" in public(ValueError(str(req.url)))
+    assert public(UserError("Clé TMDB à renseigner")) == "Clé TMDB à renseigner"
+    assert redact("…?apikey=abc&token=def") == "…?apikey=…&token=…"
+
+
+def test_log_lines_hide_keys(caplog):
+    """SEC-20 : toute ligne de journal masque les clés passées dans une adresse."""
+    import logging
+
+    from app import main  # noqa: F401  (pose la fabrique de lignes de journal)
+    with caplog.at_level(logging.WARNING, logger="postero"):
+        logging.getLogger("postero").warning("échec : %s", "https://webservice.fanart.tv/v3/movies/603?api_key=SECRETFANART")
+    assert "SECRETFANART" not in caplog.text and "api_key=…" in caplog.text
+
+
+def test_relayed_images_must_be_real_images(env, monkeypatch):
+    """SEC-24 : une « image » du serveur multimédia qui n'est pas un JPEG, PNG ou WebP n'est pas relayée ; le type
+    vient des premiers octets, pas de l'en-tête du service. SEC-31 : gardée en privé seulement."""
+    from app import deps, images
+    client = env[0]
+    client.post("/api/scan")
+    srv, _ = deps.server_for("10")
+    monkeypatch.setattr(type(srv), "get_image", lambda self, *a, **k: (b"<script>alert(1)</script>", "image/jpeg"))
+    assert client.get("/api/emby-image/10").status_code == 404
+    png = io.BytesIO()
+    Image.new("RGB", (4, 4)).save(png, "PNG")
+    monkeypatch.setattr(type(srv), "get_image", lambda self, *a, **k: (png.getvalue(), "text/html"))
+    r = client.get("/api/emby-image/10")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+    assert r.headers["cache-control"].startswith("private")
+    assert client.get("/api/emby-image/..%2Fetc").status_code in (404, 422)
+    assert images.sniff(b"RIFF\0\0\0\0WEBPVP8 ") == "image/webp" and images.sniff(b"GIF89a") is None
+
+
+def test_api_data_never_cached(env):
+    """SEC-31 : les réponses de l'API ne sont gardées ni par le navigateur ni par un proxy."""
+    client = env[0]
+    for path in ("/api/items", "/api/health", "/api/settings"):
+        assert client.get(path).headers["cache-control"] == "no-store", path
+
+
+def test_pixel_bombs_refused():
+    """SEC-27 : au-delà de 60 Mpx, l'image est refusée avant d'être décodée."""
+    from app import images
+    big = io.BytesIO()
+    Image.new("1", (8000, 8000)).save(big, "PNG")  # 64 Mpx, petit fichier
+    with pytest.raises(Image.DecompressionBombError):
+        images.open_image(io.BytesIO(big.getvalue())).load()
+
+
+def test_hidden_ipv4_in_ipv6_refused():
+    """SEC-33 : une adresse IPv6 qui porte une adresse IPv4 (::127.0.0.1, NAT64, ::ffff:…) est refusée."""
+    from app.errors import UserError
+    for ip in ("::127.0.0.1", "64:ff9b::7f00:1", "::ffff:127.0.0.1", "2002:7f00:1::1"):
+        with pytest.raises(UserError):
+            manual._check_host("x", resolve=lambda h, p, ip=ip: [(None, None, None, None, (ip, 0))])
+    assert manual._check_host("x", resolve=lambda h, p: [(None, None, None, None, ("2606:4700::1111", 0))]) == "2606:4700::1111"
+
+
+def test_huge_history_number_is_a_clean_error(env):
+    """SEC-33 : un numéro d'opération trop grand est refusé proprement (plus d'erreur 500)."""
+    client = env[0]
+    assert client.get("/api/history/99999999999999999999999/thumb/before").status_code == 422
+    assert client.post("/api/history/0/restore").status_code == 422
+
+
+def test_rutorrent_answers_without_xml_entities():
+    """SEC-32 : les réponses XML-RPC sont lues sans entités ni DTD."""
+    import xmlrpc.client
+
+    from app import rutorrent  # noqa: F401
+    bomb = (b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><methodResponse><params><param><value>'
+            b'<string>&a;</string></value></param></params></methodResponse>')
+    with pytest.raises(Exception, match="(?i)entit"):
+        xmlrpc.client.loads(bomb)
+
+
+def test_boot_groups_the_startup_calls(env, monkeypatch):
+    """PERF-07 : /api/boot rend les réponses des routes d'amorçage ; une partie en erreur est seulement absente."""
+    from app import activity
+    client = env[0]
+    b = client.get("/api/boot").json()
+    for path in ("/api/me", "/api/account", "/api/settings", "/api/news", "/api/fonts", "/api/presets", "/api/filters",
+                 "/api/activity/services", "/api/home"):
+        assert b[path] == client.get(path).json(), path
+    assert "emby_key" not in b["/api/settings"] and b["/api/settings"]["emby_key_set"]  # jamais de secret
+
+    def boom():
+        raise RuntimeError("x")
+    monkeypatch.setattr(activity, "services", boom)
+    b = client.get("/api/boot").json()
+    assert "/api/activity/services" not in b and "/api/home" in b
+
+
+def test_failed_saga_retried_after_a_day(env, monkeypatch):
+    """FIAB-05 : une saga en échec n'est pas redemandée à chaque affichage ; sa liste d'avant reste ; écritures
+    simultanées sans perte."""
+    import threading
+    import time as t
+
+    from app import collections, db
+    db.meta_set("col_parts", {"10": {"ids": [1, 2], "at": 0}})
+
+    class Tmdb:
+        calls = 0
+
+        def collection_parts(self, tid):
+            Tmdb.calls += 1
+            raise RuntimeError("404")
+    monkeypatch.setattr(collections.deps, "make_tmdb", lambda cfg: Tmdb())
+    monkeypatch.setattr(collections.time, "sleep", lambda s: None)
+    collections._parts_fill([10], {})
+    k = db.meta_get("col_parts")["10"]
+    assert Tmdb.calls == 1 and k["ids"] == [1, 2]
+    left = collections.PARTS_TTL - (t.time() - k["at"])
+    assert collections.PARTS_RETRY - 60 < left <= collections.PARTS_RETRY  # redemandée dans un jour, pas avant
+    ths = [threading.Thread(target=collections._parts_save, args=(100 + i, [{"id": i, "release_date": "2000-01-01"}]))
+           for i in range(20)]
+    [x.start() for x in ths]
+    [x.join() for x in ths]
+    assert all(str(100 + i) in db.meta_get("col_parts") for i in range(20))
+
+
+def test_schema_has_a_version_and_migrates_old_bases(tmp_path, monkeypatch):
+    """FIAB-04 : la base porte son numéro de schéma ; une base d'avant (sans numéro, colonnes manquantes) est mise à
+    jour ; une base plus récente n'est pas touchée."""
+    import sqlite3
+
+    from app import config
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    old = sqlite3.connect(tmp_path / "app.db")
+    old.executescript("CREATE TABLE items(id TEXT PRIMARY KEY, type TEXT, name TEXT, original TEXT, year INTEGER, path TEXT,"
+                      " tmdb INTEGER, parent_id TEXT, idx INTEGER, library TEXT, series_name TEXT, has_primary INTEGER);"
+                      "CREATE TABLE history(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, item_id TEXT, name TEXT, source TEXT,"
+                      " mode TEXT, detail TEXT, restored INTEGER DEFAULT 0);"
+                      "INSERT INTO items(id, name) VALUES('1', 'Alien');")
+    old.commit()
+    old.close()
+    db.init()
+    assert db.schema_version() == db.SCHEMA_VERSION >= 3
+    with db.conn() as c:
+        assert {"added", "rating", "genres"} <= db._columns(c, "items") and "actor" in db._columns(c, "history")
+        assert c.execute("SELECT name FROM items").fetchone()[0] == "Alien"  # données gardées
+        c.execute(f"PRAGMA user_version = {db.SCHEMA_VERSION + 5}")
+    db.init()  # plus récente : laissée telle quelle
+    assert db.schema_version() == db.SCHEMA_VERSION + 5
+
+
+def test_head_and_favicon(env):
+    """COMP-02 : HEAD répond sur la connexion, le manifeste et le service worker ; /favicon.ico est public."""
+    client = env[0]
+    for path in ("/auth/login", "/manifest.webmanifest", "/sw.js", "/favicon.ico"):
+        assert client.head(path).status_code == 200, path
+    client.cookies.clear()
+    r = client.get("/favicon.ico", follow_redirects=False)
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+
+
+def test_ip_addresses_erased_after_30_days(env):
+    """RGPD-03 : l'adresse IP d'une connexion est effacée du journal après 30 jours ; l'événement reste."""
+    import time as t
+    old = t.time() - 31 * 86400
+    db.add_events_at([(old, "account", "login", "user", {"via": "local", "user": "g", "ip": "203.0.113.9"})])
+    db.add_event("account", "login", {"via": "local", "user": "g", "ip": "198.51.100.1"})
+    evs = {e["detail"].get("user") + str(round(e["ts"] - old) > 86400): e["detail"] for e in db.events(0) if e["action"] == "login"}
+    assert evs["gFalse"] == {"via": "local", "user": "g"} and evs["gTrue"]["ip"] == "198.51.100.1"
+
+
+def test_tmdb_and_fanart_images_are_relayed(env, monkeypatch):
+    """RGPD-04 : les images de TMDB et Fanart.tv passent par Postero ; toute autre adresse est refusée ; la CSP ne
+    laisse plus le navigateur les demander lui-même."""
+    import contextlib
+
+    from app.routes import relay
+    asked = []
+
+    class R:
+        status_code = 200
+
+        def iter_bytes(self):
+            yield b"\xff\xd8\xff\xe0" + b"0" * 100
+
+    @contextlib.contextmanager
+    def stream(method, url, **kw):
+        asked.append(url)
+        yield R()
+    monkeypatch.setattr(relay.httpx, "stream", stream)
+    client = env[0]
+    ok = "https://image.tmdb.org/t/p/w342/abc123.jpg"
+    r = client.get("/api/ext-image", params={"u": ok})
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and asked == [ok]
+    assert r.headers["cache-control"].startswith("private")
+    assert client.get("/api/ext-image", params={"u": "https://assets.fanart.tv/preview/movies/1/movieposter/a-b.jpg"}).status_code == 200
+    for bad in ("https://evil.example/x.jpg", "https://image.tmdb.org/t/p/w342/../../x.jpg", "http://image.tmdb.org/t/p/w92/a.jpg",
+                "https://image.tmdb.org.evil.example/t/p/w92/a.jpg"):
+        assert client.get("/api/ext-image", params={"u": bad}).status_code in (400, 422), bad
+    assert len(asked) == 2
+    assert "tmdb" not in client.get("/").headers.get("content-security-policy", "")
+
+
+def test_session_key_from_a_docker_secret(env, tmp_path, monkeypatch):
+    """SEC-33 : SESSION_SECRET_FILE donne la clé de signature (secret Docker), hors de la base."""
+    from app import auth
+    f = tmp_path / "k"
+    f.write_text("cle-du-secret-docker\n")
+    monkeypatch.delenv("SESSION_SECRET", raising=False)
+    monkeypatch.setenv("SESSION_SECRET_FILE", str(f))
+    assert auth._secret() == b"cle-du-secret-docker"

@@ -12,7 +12,7 @@ from pathlib import Path
 import httpx
 from fastapi import HTTPException, Request
 
-from . import config, db, fanart, i18n
+from . import config, db, errors, fanart, i18n
 from .arr import Arr, Prowlarr, Seerr
 from .errors import UserError
 from .emby import Emby
@@ -132,6 +132,18 @@ def make_tmdb(cfg: dict | None = None) -> Tmdb:
     return Tmdb(cfg["tmdb_key"])
 
 
+def require_admin(request: Request) -> None:
+    """Réservé à l'administrateur : le compte local (session, en-tête Basic) ou le compte OIDC qui lui est lié
+    (audit SEC-19 du 27 décembre 2026). Un autre compte OIDC se sert de Postero, sans toucher au compte ni à l'accès
+    Claude."""
+    from fastapi import HTTPException
+
+    from . import auth
+    from .i18n import tr
+    if not auth.is_admin(getattr(request.state, "user", None)):
+        raise HTTPException(403, tr("Réservé à l'administrateur"))
+
+
 def client_ip(request: Request) -> str:
     """Adresse du visiteur (celle que donne le reverse proxy s'il est déclaré dans FORWARDED_ALLOW_IPS)."""
     return request.client.host if request.client else "?"
@@ -222,7 +234,7 @@ class BgJob:
             except Exception as e:
                 log.warning("%s : %s impossible : %s", self.name, t["name"], e)
                 with self.lock:
-                    self.state["errors"].append({"name": t["name"], "message": str(e) or type(e).__name__})
+                    self.state["errors"].append({"name": t["name"], "message": errors.public(e)})
             with self.lock:
                 self.state["done"] += 1
         with self.lock:

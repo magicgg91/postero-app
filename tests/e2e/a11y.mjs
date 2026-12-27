@@ -2,7 +2,7 @@
 // éditeur, fiche d'un média, Lot et
 // chaque partie des Réglages, sur ordinateur et sur iPhone 16, en thème clair et sombre, en français et en anglais
 // (langue du navigateur).
-// « node a11y.mjs setup » : seulement la page du premier démarrage, puis création du compte (E2E_USER, E2E_PW). Échoue sur toute violation WCAG 2.2 AA (et bonne pratique grave), sur une
+// « node a11y.mjs setup » : seulement la page du premier démarrage, puis création du compte (E2E_USER, E2E_PW). Échoue sur toute violation WCAG 2.2 AA ou bonne pratique, sur une
 // erreur de la console, ou si le clavier perd le focus (lien d'évitement, ouverture et fermeture de la fiche).
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -20,10 +20,9 @@ async function audit(page, name) {
   await page.addScriptTag({ content: AXE });
   const r = await page.evaluate(() => axe.run(document, {
     runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"] } }));
+  // Toute violation, WCAG ou bonne pratique, quel que soit son impact (audit CI-04 du 27 décembre 2026)
   for (const v of r.violations) {
-    const wcag = v.tags.some((t) => t.startsWith("wcag"));
-    if (wcag || ["serious", "critical"].includes(v.impact))
-      problems.push(`${name} : ${v.id} (${v.impact}) ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);
+    problems.push(`${name} : ${v.id} (${v.impact}) ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);
   }
 }
 const visible = (page, sel) => page.locator(`${sel}:visible`).first();

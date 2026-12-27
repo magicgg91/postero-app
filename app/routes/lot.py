@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from .. import config, db, deps, fanart, paths, render, similar
 from ..catalog import TYPES, _by_id, _collection_query, _display, _full_quality, _libraries, _status
 from ..deps import BgJob
-from ..errors import UserError
+from ..errors import UserError, public
 from ..i18n import tr
 from ..posters import Source, _apply_item
 from ..tmdb import IMG, PATH_RE, logos_from, posters_from
@@ -23,8 +23,6 @@ router = APIRouter()
 # en tâche de fond des affiches pour chacun, puis on coche celles à poser. Rien n'est écrit avant la pose,
 # qui passe par _apply_item (sauvegarde de l'ancienne affiche, journal), comme une affiche posée depuis la fiche.
 # ThePosterDB n'est jamais interrogé ici : sa règle (une recherche à l'ouverture d'un titre) reste celle de la fiche.
-LOT_ENGINES = ("tmdb", "fanart", "both")
-LOT_LANGS = ("settings", "null", "fr", "en")
 LOT_MAX = 12  # propositions gardées par titre
 LOT_SIMILAR = 20  # « La plus proche de l'actuelle » : propositions de la première langue classées par ressemblance
 FANART_SIZE = (1000, 1426)  # Fanart.tv ne donne pas la taille : ses affiches font 1000 × 1426
@@ -188,7 +186,7 @@ def _lot_candidates(it: dict, by_id: dict, p: LotParams, cfg: dict, tm, fa) -> d
             else:
                 errors.append(tr("TMDB : aucune correspondance"))
         except (ValueError, httpx.HTTPError) as e:
-            errors.append(tr("TMDB : {error}", error=str(e) or type(e).__name__))
+            errors.append(tr("TMDB : {error}", error=public(e)))
     if fa and FANART_SIZE[0] >= p.min_width:
         fkind, ident = ("movies", base.get("tmdb")) if it["type"] == "Movie" else ("tv", base.get("tvdb"))
         if ident:
@@ -200,7 +198,7 @@ def _lot_candidates(it: dict, by_id: dict, p: LotParams, cfg: dict, tm, fa) -> d
                         cands.append({"source": "fanart", "ref": x["url"], "thumb": x["thumb"], "lang": x["lang"],
                                       "width": FANART_SIZE[0], "height": FANART_SIZE[1]})
             except (ValueError, httpx.HTTPError) as e:
-                errors.append(tr("Fanart.tv : {error}", error=str(e) or type(e).__name__))
+                errors.append(tr("Fanart.tv : {error}", error=public(e)))
     cands.sort(key=lambda c: rank.get(c["lang"], len(rank)))  # tri stable : TMDB avant Fanart.tv à langue égale
     if p.pick == "similar":
         _lot_similar(it, by_id, cands, cfg)
@@ -302,7 +300,7 @@ def lot_preview(body: LotPreviewIn):
             raise UserError(tr("Référence de logo invalide"))
         logo = _lot_image("tmdb", lo["ref"])
     out = render.render(data, body.style or {}, logo)
-    return Response(render.thumbnail(out, 360), media_type="image/jpeg", headers={"Cache-Control": "max-age=600"})
+    return Response(render.thumbnail(out, 360), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=600"})
 
 
 class LotItemIn(BaseModel):

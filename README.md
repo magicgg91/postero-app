@@ -78,7 +78,8 @@ Pour construire l'image vous-même : clonez le dépôt, remplacez la ligne `imag
 | `LOCAL_AUTH` | `off` : pas de compte local, connexion par OIDC seulement. Sans OIDC, Postero refuse de démarrer. |
 | `PUBLIC_URL` | Adresse publique (OIDC, liens des notifications). En `https://`, le cookie de session n'est envoyé qu'en HTTPS. |
 | `FORWARDED_ALLOW_IPS` | Derrière un reverse proxy : son adresse IP. Postero voit alors l'adresse réelle des visiteurs (blocage après 5 mots de passe faux) et le HTTPS. |
-| `SESSION_DAYS`, `SESSION_SECRET` | Durée et clé des sessions (sans `SESSION_SECRET`, une clé est créée et gardée dans la base). |
+| `ALLOWED_HOSTS` | Noms par lesquels on ouvre Postero, séparés par `,`, s'ils ne sont ni dans `PUBLIC_URL`, ni une adresse IP, ni un nom du réseau local : seuls ces noms peuvent créer le compte au premier lancement. |
+| `SESSION_DAYS`, `SESSION_SECRET`, `SESSION_SECRET_FILE` | Durée et clé des sessions. Sans clé, une clé est créée et gardée dans la base, avec les clés des services : une copie de `app.db` suffit alors pour ouvrir une session. `SESSION_SECRET_FILE` lit la clé dans un fichier (secret Docker, `/run/secrets/…`) pour la garder hors de la base. |
 | `MEDIA_SERVER` | Serveur au premier lancement : `emby` (par défaut), `jellyfin` ou `plex`. |
 | `EMBY_URL`, `EMBY_API_KEY`, `TMDB_API_KEY`, `FANART_API_KEY` | Valeurs initiales des réglages. Pour Jellyfin et Plex aussi, `EMBY_URL` et `EMBY_API_KEY` donnent son URL et sa clé (pour Plex, le jeton). |
 | `RADARR_URL`, `RADARR_API_KEY`, `SONARR_URL`, `SONARR_API_KEY` | Valeurs initiales de la première instance de Radarr et de Sonarr (Réglages › Connexions). Les autres instances s'ajoutent dans l'interface. |
@@ -95,6 +96,46 @@ Pour construire l'image vous-même : clonez le dépôt, remplacez la ligne `imag
 | `TZ` | Fuseau horaire. |
 
 Sauvegarde : copiez tout le dossier `data/`, Postero arrêté (base `app.db` et ses fichiers `-wal` et `-shm`, avec les réglages, les clés et la clé des sessions ; anciennes affiches ; polices). Gardez-le sur un disque local, pas sur un partage réseau.
+
+## Derrière un reverse proxy
+
+- **HTTPS** : terminé par le proxy. Ajoutez-y HSTS (`Strict-Transport-Security`), que Postero ne pose pas.
+- **`FORWARDED_ALLOW_IPS`** : l'adresse IP du proxy, qui doit transmettre `X-Forwarded-For` et `X-Forwarded-Proto`. Sans cela, Postero ne voit ni l'adresse des visiteurs ni le HTTPS (cookie sans `Secure`).
+- **`PUBLIC_URL`** (ou `ALLOWED_HOSTS`) : le nom public, en `https://`.
+- **Taille des envois** : 1 Gio pour le dépôt d'affiches dans l'import (`/api/import/upload`), 32 Mo ailleurs. Réglez le proxy au moins à cette valeur (`client_max_body_size 1g;` avec nginx).
+- **Jeton Claude** : l'adresse `/mcp/<jeton>` apparaît dans les journaux du proxy. Préférez l'en-tête `Authorization: Bearer`, ou masquez ce chemin dans les journaux.
+- **OIDC** : renseignez `OIDC_ALLOWED_USERS` ou `OIDC_ALLOWED_GROUPS`, sinon tout compte du fournisseur peut se connecter.
+- **Port** : publié sur toutes les interfaces par défaut. Derrière un proxy sur la même machine, limitez-le (`127.0.0.1:8099:8000`).
+
+Exemple Caddy :
+
+```
+postero.example.org {
+    reverse_proxy 127.0.0.1:8099
+    header Strict-Transport-Security "max-age=31536000"
+}
+```
+
+Exemple nginx :
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name postero.example.org;
+    client_max_body_size 1g;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    location / {
+        proxy_pass http://127.0.0.1:8099;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+## Données personnelles
+
+Le Journal garde un an qui a fait quoi ; l'adresse IP des connexions en est effacée au bout de 30 jours. Les images de TMDB et de Fanart.tv passent par Postero : ces sites ne voient pas l'adresse de votre navigateur, seulement celle du serveur. Le serveur, lui, n'interroge que les services que vous avez réglés, et GitHub pour la recherche de nouvelle version (`POSTERO_UPDATE_CHECK`).
 
 ## Connexion
 

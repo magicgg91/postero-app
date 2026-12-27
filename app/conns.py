@@ -97,6 +97,9 @@ def update(iid: str, name: str | None = None, url: str | None = None, key: str |
     new = {"name": _name(name, kind, iid, cfg) if name is not None else cur["name"],
            "url": config.arr_url(url) if url is not None else cur["url"],
            "key": str(key).strip() if key and str(key).strip() else cur["key"]}
+    if config.key_moved(cur["url"], new["url"], key):  # audit SEC-25 : la clé ne part pas vers un autre hôte
+        raise UserError(tr("L'adresse de {name} a changé d'hôte ou de port : retapez sa clé ou son mot de passe",
+                           name=new["name"]))
     if not new["url"]:
         raise UserError(tr("Adresse de {name} invalide (http:// ou https://)", name=new["name"]))
     if cur["primary"]:

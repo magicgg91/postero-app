@@ -11,6 +11,9 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  # Reconstruction chaque lundi, sans cache, pour les correctifs de l'image de base et de Debian (audit SEC-30)
+  schedule:
+    - cron: "17 3 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -37,6 +40,8 @@ jobs:
           context: .
           platforms: linux/amd64
           load: true
+          pull: true
+          no-cache: ${{ github.event_name == 'schedule' }}
           tags: postero:scan
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -65,6 +70,7 @@ jobs:
           context: .
           platforms: linux/amd64
           push: true
+          pull: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           sbom: true

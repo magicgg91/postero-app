@@ -3,3 +3,7 @@
 pytest==9.2.0
 ruff==0.17.8
 pip-audit==2.10.1
+# Client des tests de l'API (starlette.testclient ; httpx y est déprécié, audit CI-06)
+httpx2==2.18.2
+# Couverture des lignes et des branches (audit CI-05)
+pytest-cov==7.1.0

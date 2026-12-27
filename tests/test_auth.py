@@ -52,6 +52,13 @@ def admin(client):
     return client
 
 
+def _cookie(client, value, name=None, **kw):
+    """Remplace le cookie (sans doublon : le client de test garde sinon celui posé par le serveur, à son domaine)."""
+    name = name or auth.COOKIE
+    client.cookies.delete(name)
+    client.cookies.set(name, value, **kw)
+
+
 def _login_pw(c, pw, next_url="/", user="guillaume", **kw):
     return c.post("/auth/password", data={"user": user, "password": pw, "next": next_url}, **kw)
 
@@ -62,7 +69,9 @@ def test_first_start_creates_the_admin_account(client):
     assert r.status_code == 303 and r.headers["location"].startswith("/auth/login")
     assert client.get("/api/items").status_code == 401
     assert client.get("/auth/methods").json() == {"setup": True, "password": False, "oidc": False,
-                                                  "oidc_name": "SSO", "error": ""}
+                                                  "oidc_name": "SSO", "error": "", "user": ""}
+    page = client.get("/auth/login").text  # PERF-06 : le formulaire de création arrive déjà visible
+    assert '<form id="login-setup" method="post" action="/auth/setup">' in page and 'id="login-pw" method="post" action="/auth/password" hidden' in page
     _login_pw(client, PW)
     assert "Créez d'abord" in client.get("/auth/methods").json()["error"]
 
@@ -87,6 +96,16 @@ def test_first_start_creates_the_admin_account(client):
     assert client.get("/auth/methods").json()["setup"] is False
 
 
+def test_login_error_keeps_the_user_name(admin):
+    """A11Y-17 : après une erreur, le nom tapé revient (le mot de passe jamais), lu une seule fois."""
+    client = admin
+    client.cookies.clear()
+    _login_pw(client, "faux mot de passe", user="guillaume")
+    m = client.get("/auth/methods").json()
+    assert m["error"] and m["user"] == "guillaume" and "faux" not in str(m)
+    assert client.get("/auth/methods").json()["user"] == ""
+
+
 def test_password_login_session_and_logout(admin):
     client = admin
     r = client.get("/?status=done")
@@ -97,7 +116,7 @@ def test_password_login_session_and_logout(admin):
     assert client.get("/static/app.js").status_code == 303  # mais pas l'application
     assert client.get("/auth/login").status_code == 200
     assert client.get("/auth/methods").json() == {"setup": False, "password": True, "oidc": False, "oidc_name": "SSO",
-                                                  "error": ""}
+                                                  "error": "", "user": ""}
 
     r = _login_pw(client, "faux")
     assert r.status_code == 303 and "error=" in r.headers["location"] and auth.COOKIE not in r.cookies
@@ -110,9 +129,9 @@ def test_password_login_session_and_logout(admin):
     assert client.get("/api/items").status_code == 200
 
     # Cookie retouché : refusé ; mot de passe changé : les sessions ouvertes avec l'ancien sont fermées.
-    client.cookies.set(auth.COOKIE, cookie[:-2] + ("AA" if not cookie.endswith("AA") else "BB"))
+    _cookie(client, cookie[:-2] + ("AA" if not cookie.endswith("AA") else "BB"))
     assert client.get("/api/items").status_code == 401
-    client.cookies.set(auth.COOKIE, cookie)
+    _cookie(client, cookie)
     assert client.get("/api/items").status_code == 200
     auth.set_password("un autre mot de passe", "un autre mot de passe")
     assert client.get("/api/items").status_code == 401
@@ -237,8 +256,13 @@ def test_oidc_allowed_users_and_groups(client, idp, monkeypatch):
     monkeypatch.setenv("OIDC_ALLOWED_USERS", "quelquun")
     err = lambda r: client.get("/auth/methods").json()["error"] if "error=" in r.headers["location"] else ""  # noqa: E731
     assert "pas autorisé" in err(_oidc_login(client, idp))
-    monkeypatch.setenv("OIDC_ALLOWED_USERS", "G@example.org")  # majuscules ignorées, email accepté
+    monkeypatch.setenv("OIDC_ALLOWED_USERS", "G@example.org")  # e-mail non vérifié : refusé (audit SEC-19)
+    assert "pas autorisé" in err(_oidc_login(client, idp))
+    idp.claims = {**idp.claims, "email_verified": True}  # majuscules ignorées, e-mail vérifié accepté
     assert _oidc_login(client, idp).headers["location"] == "/?q=x"
+    assert client.get("/api/me").json()["user"] == "guillaume"
+    monkeypatch.setenv("OIDC_ALLOWED_USERS", "g@example.org,autre")  # liste changée : la session se ferme
+    assert client.get("/api/items").status_code == 401
 
     client.cookies.clear()
     monkeypatch.delenv("OIDC_ALLOWED_USERS")
@@ -284,8 +308,7 @@ def test_failures_from_many_addresses_slow_everyone(admin, monkeypatch):
     assert auth.password_wait("10.9.9.9") == 0
     monkeypatch.setattr(auth, "MAX_IPS", 20)
     for i in range(30):
-        auth.password_ok(f"10.1.0.{i}", "guillaume", "faux")
-    auth.password_wait("x")
+        auth.password_wait(f"10.1.0.{i}")
     assert len(auth._fails) <= 20
 
 
@@ -308,7 +331,7 @@ def test_logout_revokes_the_cookie_and_all_devices(admin):
     client = admin
     stolen = _login_pw(client, PW).cookies[auth.COOKIE]
     client.post("/auth/logout")
-    client.cookies.set(auth.COOKIE, stolen)
+    _cookie(client, stolen)
     assert client.get("/api/items").status_code == 401
     phone = _login_pw(client, PW).cookies[auth.COOKIE]
     client.cookies.clear()
@@ -316,7 +339,7 @@ def test_logout_revokes_the_cookie_and_all_devices(admin):
     assert client.get("/api/items").status_code == 200
     assert client.post("/api/sessions/logout-all").json() == {"ok": True}
     for c in (phone, pc):
-        client.cookies.set(auth.COOKIE, c)
+        _cookie(client, c)
         assert client.get("/api/items").status_code == 401
     client.cookies.clear()
     _login_pw(client, PW)  # une nouvelle connexion marche
@@ -355,7 +378,7 @@ def test_login_message_cannot_be_forged_by_a_link(admin):
     _login_pw(client, "faux")
     assert client.get("/auth/methods").json()["error"] == "Nom d'utilisateur ou mot de passe incorrect"
     assert client.get("/auth/methods").json()["error"] == ""  # lu une fois
-    client.cookies.set("postero_msg", "eyJtIjoiZmF1eCJ9.AAAA", path="/auth/")
+    _cookie(client, "eyJtIjoiZmF1eCJ9.AAAA", "postero_msg", path="/auth/")
     assert client.get("/auth/methods").json()["error"] == ""
 
 
@@ -374,7 +397,7 @@ def test_change_password_and_rename(admin):
     assert r.status_code == 200 and auth.COOKIE in r.cookies  # cet appareil reste connecté
     assert client.get("/api/items").status_code == 200
     client.cookies.clear()
-    client.cookies.set(auth.COOKIE, phone)
+    _cookie(client, phone)
     assert client.get("/api/items").status_code == 401  # les autres non
     client.cookies.clear()
     assert auth.COOKIE not in _login_pw(client, PW).cookies
@@ -404,7 +427,7 @@ def test_local_auth_off_with_oidc(admin, idp, monkeypatch):
     _login_pw(client, PW)
     monkeypatch.setenv("LOCAL_AUTH", "off")
     assert client.get("/auth/methods").json() == {"setup": False, "password": False, "oidc": True,
-                                                  "oidc_name": "Authelia", "error": ""}
+                                                  "oidc_name": "Authelia", "error": "", "user": ""}
     assert client.get("/api/items").status_code == 401  # la session locale ne vaut plus
     assert client.get("/api/items", headers=_basic("guillaume", PW)).status_code == 401
     client.cookies.clear()
@@ -446,10 +469,10 @@ def test_link_local_account_to_oidc(admin, idp, monkeypatch):
     assert "error=" in r.headers["location"] and "pas autorisé" in client.get("/auth/methods").json()["error"]
 
     # Délier : les sessions ouvertes par la liaison se ferment ; lier depuis OIDC est refusé.
-    client.cookies.set(auth.COOKIE, linked)
+    _cookie(client, linked)
     r = client.post("/api/account/unlink")
     assert r.status_code == 200 and auth.account().get("oidc") is None
-    client.cookies.set(auth.COOKIE, linked)
+    _cookie(client, linked)
     assert client.get("/api/items").status_code == 401
     monkeypatch.delenv("OIDC_ALLOWED_USERS")
     idp.claims = {"preferred_username": "guillaume"}
@@ -490,3 +513,87 @@ def test_account_events_go_to_the_journal(admin):
     assert ("logout", "user") in got
     failed = next(e for e in ev if e["action"] == "login_failed")
     assert failed["detail"]["user"] == "intrus" and "faux" not in str(failed["detail"]) and PW not in str(ev)  # jamais le mot de passe
+
+
+def test_global_slowdown_spares_known_devices(admin):
+    """Audit SEC-17 du 27 décembre 2026 : 50 échecs d'adresses variées font attendre une minute au plus les seuls
+    appareils inconnus ; un navigateur déjà connecté, ou une adresse qui a réussi, passe ; noté au Journal."""
+    client = admin
+    auth._good.clear()
+    auth._global_logged = 0.0
+    assert auth.COOKIE in _login_pw(client, PW).cookies  # appareil connu (cookie) et adresse connue
+    assert auth.DEVICE_COOKIE in client.cookies
+    for i in range(auth.MAX_ALL_FAILS):
+        assert auth.password_wait(f"10.2.0.{i}") == 0
+        auth.password_ok(f"10.2.0.{i}", "guillaume", "faux")
+    assert 0 < auth.password_wait("10.9.9.9") <= auth.GLOBAL_WAIT_MAX
+    assert auth.password_wait("10.9.9.8", known=True) == 0
+    assert auth.password_wait("testclient") == 0  # a réussi tout à l'heure
+    assert any(e["action"] == "login_locked" for e in db.events(0))
+    client.cookies.clear()
+    assert auth.COOKIE in _login_pw(client, PW).cookies
+
+
+def test_simultaneous_tries_are_counted_before_checking(admin):
+    """Audit SEC-21 : chaque essai est réservé avant le calcul du mot de passe ; 5 essais en vol suffisent à bloquer."""
+    for _ in range(auth.MAX_FAILS):
+        assert auth.password_wait("10.3.0.1") == 0  # réservés, pas encore vérifiés
+    assert auth.password_wait("10.3.0.1") > 0
+    auth._fails.clear()
+    auth._all_fails.clear()
+    assert auth.password_wait("10.3.0.2") == 0 and auth.password_ok("10.3.0.2", "guillaume", PW)
+    assert "10.3.0.2" not in auth._fails and not auth._all_fails  # réussi : l'essai ne compte plus
+
+
+def test_login_forms_refuse_files_and_big_bodies(client):
+    """Audit SEC-18 : pas de fichier ni de gros envoi sur la page de connexion, même sans compte."""
+    r = client.post("/auth/setup", files={"f": ("x.bin", b"0" * 1000)}, data={"user": "a"})
+    assert r.status_code == 400
+    assert client.post("/auth/password", content=b"x" * (70 << 10),
+                       headers={"Content-Type": "application/x-www-form-urlencoded"}).status_code == 413
+    assert auth.account() is None
+
+
+def test_setup_refused_from_an_unknown_host_name(client, monkeypatch):
+    """Audit SEC-22 : le compte ne se crée que par une adresse IP, un nom local, PUBLIC_URL ou ALLOWED_HOSTS."""
+    data = {"user": "guillaume", "password": PW, "confirm": PW}
+    assert client.post("/auth/setup", data=data, headers={"Host": "evil.example"}).status_code == 400
+    assert auth.account() is None
+    for host in ("192.168.1.10:8099", "[::1]:8099", "nas", "nas.local", "postero.lan:80"):
+        assert main._trusted_host(type("R", (), {"headers": {"host": host}})()), host
+    monkeypatch.setenv("ALLOWED_HOSTS", "posters.example.org")
+    assert client.post("/auth/setup", data=data, headers={"Host": "posters.example.org"}).status_code == 303
+    assert auth.account()["user"] == "guillaume"
+
+
+def test_oidc_error_from_a_link_is_not_shown(client, idp):
+    """Audit SEC-23 : un lien vers /auth/callback?error=… ne fait afficher aucun texte choisi par un tiers."""
+    r = client.get("/auth/callback", params={"error": "x", "error_description": "Appelez le 01 23 45 67 89"})
+    msg = client.get("/auth/methods").json()["error"]
+    assert r.status_code == 303 and "01 23" not in msg and "recommencez" in msg
+    r = client.get("/auth/oidc", params={"next": "/"})
+    state = idp.authorize(r.headers["location"])
+    client.get("/auth/callback", params={"error": "access_denied", "error_description": "Appelez-nous", "state": state})
+    msg = client.get("/auth/methods").json()["error"]
+    assert "access_denied" in msg and "Appelez" not in msg
+
+
+def test_basic_failures_go_to_the_journal(admin):
+    """Audit SEC-28 : un échec par en-tête Basic est noté au Journal, une fois par minute et par adresse."""
+    main._noted.clear()
+    before = len([e for e in db.events(0) if e["action"] == "login_failed"])
+    for _ in range(3):
+        admin.get("/api/items", headers=_basic("guillaume", "faux"))
+    got = [e for e in db.events(0) if e["action"] == "login_failed"]
+    assert len(got) == before + 1 and got[0]["detail"]["via"] == "basic"
+
+
+def test_https_session_cookie_has_the_host_prefix(admin, monkeypatch):
+    """En HTTPS, le cookie de session s'appelle __Host-postero_session (Secure, chemin /, sans domaine)."""
+    monkeypatch.setenv("PUBLIC_URL", "https://postero.example.org")
+    r = _login_pw(admin, PW)
+    sc = r.headers.get_list("set-cookie")
+    host = next(c for c in sc if c.startswith(auth.HOST_COOKIE + "="))
+    assert "secure" in host.lower() and "path=/" in host.lower() and "domain" not in host.lower()
+    token = host.split(";")[0].split("=", 1)[1]
+    assert auth.read_session(auth.session_token({auth.HOST_COOKIE: token}))["u"] == "guillaume"

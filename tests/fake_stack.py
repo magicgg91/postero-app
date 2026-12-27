@@ -332,7 +332,7 @@ class Stack:
             return httpx.Response(200, json={"totalRecords": len(rows), "records": rows})
         m = re.fullmatch(r"/mediacover/(\d+)/poster-250\.jpg", path)
         if m:
-            return httpx.Response(200, content=b"\xff\xd8poster" + m[1].encode(), headers={"content-type": "image/jpeg"}) \
+            return httpx.Response(200, content=b"\xff\xd8\xffposter" + m[1].encode(), headers={"content-type": "image/jpeg"}) \
                 if item(m[1]) else httpx.Response(404)
         if path == "/command" and req.method == "POST":
             st.setdefault("commands", []).append((kind, body))

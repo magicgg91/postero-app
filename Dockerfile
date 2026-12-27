@@ -1,13 +1,24 @@
 # Commit installé (page Réglages › À propos) : lu dans .git au build, sans copier .git dans l'image.
 # Sans dossier .git (archive téléchargée), le fichier reste vide : version « non précisée ».
-# Image de base figée par son empreinte (mise à jour par Dependabot).
-FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS commit
+# Image de base : toujours la dernière Python 3.13 slim, sans empreinte, pour recevoir ses correctifs à chaque
+# construction (choix de Guillaume du 27 décembre 2026, audit SEC-30 ; l'image est reconstruite chaque semaine).
+FROM python:3.13-slim AS commit
 WORKDIR /src
 COPY app/gitversion.py ./
 COPY . ./ctx
 RUN python gitversion.py ctx/.git > /COMMIT
 
-FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+# Interface minifiée au build (audit PERF-05 du 27 décembre 2026) : mêmes fichiers, sans commentaires ni espaces ;
+# le code source du dépôt ne change pas. esbuild est figé par tools/minify/package-lock.json (empreintes vérifiées).
+FROM node:lts-slim AS assets
+WORKDIR /min
+COPY tools/minify/package.json tools/minify/package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY app/static/app.js app/static/login.js app/static/boot.js app/static/sw.js app/static/style.css ./src/
+RUN ./node_modules/.bin/esbuild src/app.js src/login.js src/boot.js src/sw.js src/style.css \
+      --minify --charset=utf8 --target=es2022,safari16 --outdir=out --log-level=warning
+
+FROM python:3.13-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -16,9 +27,11 @@ ENV PYTHONUNBUFFERED=1 \
 
 # Polices libres : Liberation (métriques d'Arial) et DejaVu. Les polices perso se déposent dans /data/fonts.
 # ffmpeg : seulement pour ffprobe (analyse des fichiers, option des Réglages ; lecture seule de la médiathèque).
-# Versions non figées : prises dans la Debian de l'image de base (elle-même figée).
+# Versions non figées : les dernières de la Debian de l'image de base, avec les correctifs de sécurité sortis
+# depuis sa publication (upgrade).
 # hadolint ignore=DL3008
 RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends fonts-liberation fonts-dejavu-core ffmpeg \
  && rm -rf /var/lib/apt/lists/*
 
@@ -27,6 +40,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
 COPY app ./app
+COPY --from=assets /min/out/ ./app/static/
 # Mot de passe oublié : docker exec -it postero postero-reset
 RUN printf '#!/bin/sh\ncd /srv && exec python -m app.reset_password "$@"\n' > /usr/local/bin/postero-reset \
  && chmod 755 /usr/local/bin/postero-reset

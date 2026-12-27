@@ -1,8 +1,16 @@
 """Accès Claude (MCP) : jeton (haché, révocable), protocole JSON-RPC, outils en lecture et écritures en deux appels."""
 import logging
 
-from app import db, journal, main
+import pytest
+
+from app import auth, db, journal, main
 from tests.test_activity import stack  # noqa: F401  (fixture : fausse pile de services)
+
+
+@pytest.fixture(autouse=True)
+def _no_account():
+    """Sans compte local (LOCAL_AUTH=off ou rien de créé), pas de mot de passe à redemander pour le jeton."""
+    db.meta_set("account", None)
 
 
 def _rpc(client, tok, method, params=None, mid=1, path="/mcp"):
@@ -20,7 +28,7 @@ def _call(client, tok, name, args=None):
 def test_jeton_haché_montré_une_fois_puis_révoqué(stack):
     client, _ = stack
     client.delete("/api/mcp/token")
-    assert client.get("/api/mcp").json() == {"set": False}
+    assert client.get("/api/mcp").json() == {"set": False, "need_password": False}
     assert _rpc(client, "", "ping").status_code == 401
     d = client.post("/api/mcp/token", json={"write": True}).json()
     tok = d["token"]
@@ -34,7 +42,27 @@ def test_jeton_haché_montré_une_fois_puis_révoqué(stack):
     tok2 = client.post("/api/mcp/token", json={"write": False}).json()["token"]
     assert _rpc(client, tok, "ping").status_code == 401 and _rpc(client, tok2, "ping").status_code == 200
     client.delete("/api/mcp/token")
-    assert _rpc(client, tok2, "ping").status_code == 401 and client.get("/api/mcp").json() == {"set": False}
+    assert _rpc(client, tok2, "ping").status_code == 401 and client.get("/api/mcp").json()["set"] is False
+
+
+def test_jeton_demande_le_mot_de_passe_et_l_administrateur(stack, monkeypatch):
+    """Audit du 27 décembre 2026 : mot de passe du compte local redemandé pour créer un jeton (SEC-29) ; Réglages ›
+    Accès Claude réservé à l'administrateur (SEC-19) ; jeton invalide noté au Journal (SEC-28)."""
+    client, _ = stack
+    pw = "mot de passe du compte local"
+    auth._fails.clear()
+    auth._all_fails.clear()
+    auth.create_account("guillaume", pw, pw)
+    assert client.get("/api/mcp").json()["need_password"] is True
+    assert client.post("/api/mcp/token", json={"write": True}).status_code == 403
+    assert client.post("/api/mcp/token", json={"write": True, "password": "faux"}).status_code == 403
+    assert client.post("/api/mcp/token", json={"write": True, "password": pw}).json()["token"].startswith("pst_")
+    monkeypatch.setattr(auth, "read_session", lambda t: {"u": "invité", "via": "oidc", "sid": "x"})
+    for r in (client.get("/api/mcp"), client.post("/api/mcp/token", json={"password": pw}),
+              client.delete("/api/mcp/token"), client.post("/api/account/name", json={"user": "pirate"})):
+        assert r.status_code == 403
+    assert _rpc(client, "pst_faux", "ping").status_code == 401
+    assert any(e["action"] == "login_failed" and e["detail"].get("via") == "mcp" for e in db.events(0))
 
 
 def test_initialisation_et_liste_des_outils(stack):

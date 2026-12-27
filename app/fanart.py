@@ -11,7 +11,6 @@ from .errors import UserError
 from .i18n import tr
 
 API = "https://webservice.fanart.tv/v3"
-HOST = "assets.fanart.tv"
 # Adresse d'une image : https://assets.fanart.tv/fanart/movies/<id>/movieposter/<fichier>
 URL_RE = re.compile(r"^https://assets\.fanart\.tv/fanart/(movies|tv)/\d+/[a-z]+/[A-Za-z0-9_.-]+\.(jpg|jpeg|png)$")
 CACHE_DAYS = 7

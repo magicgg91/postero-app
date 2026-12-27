@@ -83,7 +83,7 @@ URLS = ("radarr_url", "sonarr_url", "seerr_url", "prowlarr_url", *(k + "_url" fo
 def _typed(cfg: dict, typed: dict | None) -> dict:
     """Valeurs tapées dans les Réglages, même pas encore enregistrées : une adresse remplace l'enregistrée, une
     clé vide garde l'enregistrée (elle n'est jamais réaffichée)."""
-    cfg = dict(cfg)
+    saved, cfg = cfg, dict(cfg)
     for k, v in (typed or {}).items():
         if k not in TYPED or v is None:
             continue
@@ -93,6 +93,12 @@ def _typed(cfg: dict, typed: dict | None) -> dict:
                 cfg[k] = v
         else:
             cfg[k] = config.arr_url(v) if k in URLS else v.rstrip("/") if k.endswith("_url") else v
+    # Adresse tapée sur un autre hôte ou port : la clé enregistrée n'y part pas (audit SEC-25)
+    for uk, sks in config.URL_SECRETS.items():
+        typed_key = "".join(str((typed or {}).get(k) or "") for k in sks)
+        if uk in (typed or {}) and config.key_moved(saved.get(uk), cfg.get(uk), typed_key):
+            for k in sks:
+                cfg[k] = ""
     return cfg
 
 
@@ -202,50 +208,59 @@ def test_settings(part: str = "", kind: str = "", typed: dict | None = Body(None
     cfg = _typed(config.load(), typed)
     if kind:
         cfg = {**cfg, "server_kind": config.server_kind(kind)}
-    one = part in CONN
     out = {}
     if part in ("", "emby"):
         out["emby"] = _test_emby(cfg)
+    out.update(_test_sources(part, cfg))
+    if part == "tpdb":  # jamais par « Tout tester » : une requête sur clic seulement (accord du 23 décembre 2026)
+        out["tpdb"] = _test_tpdb(cfg)
+    out.update({k: _test_dl(k, cfg) for k in DL if part == k or (part == "" and cfg[k + "_url"])})
+    out.update(_test_arrs(part, cfg))
+    if part == "":
+        root = Path(cfg["import_dir"])
+        out["import"] = {"ok": root.is_dir(), "detail": tr("{n} affiche(s) indexée(s)", n=len(INDEX.local))
+                         if root.is_dir() else tr("dossier introuvable")}
+    _keep_results(out)
+    return out
+
+
+def _test_sources(part: str, cfg: dict) -> dict:
+    """TMDB et Fanart.tv : une source coupée n'est pas testée par « Tout tester », sauf demande."""
+    one, out = part in CONN, {}
     if part in ("", "sources", "tmdb"):
         if one and not cfg["tmdb_key"]:
             out["tmdb"] = {"ok": False, "detail": tr("clé à renseigner")}
-        elif cfg["tmdb_enabled"] or one:  # source coupée : pas testée par « Tout tester », sauf demande
+        elif cfg["tmdb_enabled"] or one:
             out["tmdb"] = _test_key(deps.make_tmdb, cfg)
     if part in ("", "sources", "fanart"):
         if one and not cfg["fanart_key"]:
             out["fanart"] = {"ok": False, "detail": tr("clé à renseigner")}
         elif cfg["fanart_key"] and (cfg["fanart_enabled"] or one):
             out["fanart"] = _test_key(deps.make_fanart, cfg)
-    if part == "tpdb":  # jamais par « Tout tester » : une requête sur clic seulement (accord du 23 décembre 2026)
-        out["tpdb"] = _test_tpdb(cfg)
-    for k in DL:
-        if part == k or (part == "" and cfg[k + "_url"]):
-            out[k] = _test_dl(k, cfg)
+    return out
+
+
+def _test_arrs(part: str, cfg: dict) -> dict:
+    """Radarr, Sonarr, Seerr, Prowlarr, puis les instances et serveurs multimédia ajoutés."""
+    out = {}
     if part in ("", "arr", "seerr", "prowlarr", *SERVICES):
         for k in [part] if part in NAMES else [*SERVICES, "seerr", "prowlarr"] if part == "" else SERVICES:
-            if not (cfg[k + "_url"] or cfg[k + "_key"]):
-                if part:
-                    out[k] = {"ok": False, "detail": tr("adresse et clé à renseigner")}
-                continue  # service non renseigné : rien à tester
-            out[k] = _test_arr(k, cfg)
+            if cfg[k + "_url"] or cfg[k + "_key"]:
+                out[k] = _test_arr(k, cfg)
+            elif part:  # service non renseigné : rien à tester, sauf demande
+                out[k] = {"ok": False, "detail": tr("adresse et clé à renseigner")}
     if part in ("", "arr"):  # instances ajoutées (« Sonarr 4K »…)
-        for i in conns.listed(cfg):
-            if not i["primary"]:
-                out[i["id"]] = _test_instance(i)
+        out.update({i["id"]: _test_instance(i) for i in conns.listed(cfg) if not i["primary"]})
     if part in ("", "servers"):  # serveurs multimédia ajoutés
-        for i in servers.extras():
-            out[i["id"]] = _test_server(i["kind"], i["url"], i["key"])
-    if part == "":
-        root = Path(cfg["import_dir"])
-        out["import"] = {"ok": root.is_dir(), "detail": tr("{n} affiche(s) indexée(s)", n=len(INDEX.local))
-                         if root.is_dir() else tr("dossier introuvable")}
-    last = db.meta_get("conn_tests") or {}
-    now = time.time()
-    for k, v in out.items():
-        if k in CONN or conns.kind_of(k) or servers.is_extra(k):
-            last[k] = {**v, "at": now}
-    db.meta_set("conn_tests", last)
+        out.update({i["id"]: _test_server(i["kind"], i["url"], i["key"]) for i in servers.extras()})
     return out
+
+
+def _keep_results(out: dict) -> None:
+    """Résultat de chaque service gardé pour Réglages › Connexions."""
+    last, now = db.meta_get("conn_tests") or {}, time.time()
+    last.update({k: {**v, "at": now} for k, v in out.items() if k in CONN or conns.kind_of(k) or servers.is_extra(k)})
+    db.meta_set("conn_tests", last)
 
 
 @router.get("/api/connections")
@@ -356,7 +371,8 @@ def conn_test(body: ConnIn, iid: str = ""):
         cur = servers.get(iid) if servers.is_extra(iid) else None
         kind = cur["kind"] if cur else body.kind
         url = config.arr_url(body.url) if body.url else (cur or {}).get("url") or ""
-        r = _test_server(kind, url, (body.key or "").strip() or (cur or {}).get("key") or "")
+        keep = "" if cur and config.key_moved(cur["url"], url, body.key) else (cur or {}).get("key") or ""  # SEC-25
+        r = _test_server(kind, url, (body.key or "").strip() or keep)
         if cur:
             last = db.meta_get("conn_tests") or {}
             last[iid] = {**r, "at": time.time()}
@@ -366,9 +382,10 @@ def conn_test(body: ConnIn, iid: str = ""):
     kind = cur["kind"] if cur else body.kind
     if kind not in SERVICES:
         raise UserError(tr("Service inconnu"))
-    i = {"kind": kind, "name": body.name or (cur or {}).get("name") or "",
-         "url": config.arr_url(body.url) if body.url else (cur or {}).get("url") or "",
-         "key": (body.key or "").strip() or (cur or {}).get("key") or ""}
+    url = config.arr_url(body.url) if body.url else (cur or {}).get("url") or ""
+    keep = "" if cur and config.key_moved(cur["url"], url, body.key) else (cur or {}).get("key") or ""  # SEC-25
+    i = {"kind": kind, "name": body.name or (cur or {}).get("name") or "", "url": url,
+         "key": (body.key or "").strip() or keep}
     r = _test_arr(kind, {}, lambda: deps.new_arr(kind, i["url"], i["key"], i["name"]), i["url"]) if i["url"] and i["key"] \
         else {"ok": False, "detail": tr("adresse et clé à renseigner")}
     if cur and (cur["url"] or cur["key"]):

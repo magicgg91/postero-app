@@ -1,0 +1,8 @@
+{
+  "name": "postero-minify",
+  "private": true,
+  "description": "Minification de l'interface au build de l'image Docker (audit PERF-05) ; le code source ne change pas.",
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

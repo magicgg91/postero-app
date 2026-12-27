@@ -61,7 +61,9 @@ def _brief(it: dict) -> dict:
 # sept jours en base ; la liste les lit sans attendre et une tâche de fond demande les sagas inconnues ou trop vieilles,
 # une requête à la fois, une demi-seconde entre deux.
 PARTS_TTL = 7 * 86400
+PARTS_RETRY = 86400  # saga en échec (disparue de TMDB, TMDB muet) : redemandée un jour plus tard (audit FIAB-05)
 _PARTS_RUN = threading.Lock()
+_PARTS_SAVE = threading.Lock()  # col_parts lu puis réécrit : jamais deux écritures à la fois (audit FIAB-05)
 
 
 def _released(parts: list[dict]) -> list[int]:
@@ -69,10 +71,17 @@ def _released(parts: list[dict]) -> list[int]:
     return sorted({int(p["id"]) for p in parts if p.get("id") and (p.get("release_date") or "") and p["release_date"] <= today})
 
 
-def _parts_save(tmdb_id: int, parts: list[dict]) -> None:
-    known = db.meta_get("col_parts") or {}
-    known[str(int(tmdb_id))] = {"ids": _released(parts), "at": time.time()}
-    db.meta_set("col_parts", known)
+def _parts_save(tmdb_id: int, parts: list[dict] | None) -> None:
+    """Films sortis d'une saga, gardés sept jours ; parts None : échec, la liste d'avant reste et la saga est
+    redemandée dans un jour, pas à chaque affichage."""
+    with _PARTS_SAVE:
+        known = db.meta_get("col_parts") or {}
+        key = str(int(tmdb_id))
+        if parts is None:
+            known[key] = {"ids": (known.get(key) or {}).get("ids") or [], "at": time.time() - PARTS_TTL + PARTS_RETRY}
+        else:
+            known[key] = {"ids": _released(parts), "at": time.time()}
+        db.meta_set("col_parts", known)
 
 
 def _parts_fill(todo: list[int], cfg: dict) -> None:
@@ -85,9 +94,10 @@ def _parts_fill(todo: list[int], cfg: dict) -> None:
             if n:
                 time.sleep(0.5)
             try:
-                _parts_save(tid, t.collection_parts(tid))
-            except Exception:  # noqa: BLE001 - TMDB muet : la saga sera redemandée à la prochaine liste
-                continue
+                parts = t.collection_parts(tid)
+            except Exception:  # noqa: BLE001 - TMDB muet ou saga disparue : redemandée dans un jour
+                parts = None
+            _parts_save(tid, parts)
     finally:
         _PARTS_RUN.release()
 

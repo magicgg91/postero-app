@@ -5,10 +5,14 @@
 const $ = (s, r = document) => r.querySelector(s);
 /** Menu ouvert sous un bouton (popMenu) : { el, btn }. */
 let popM = /** @type {{el: HTMLElement, btn: HTMLElement} | null} */ (null);
+// Images de TMDB et de Fanart.tv relayées par Postero : ces sites ne voient pas le navigateur (audit RGPD-04).
+/** @param {any} u */
+const ext = (u) => typeof u === "string" && /^https:\/\/(image\.tmdb\.org|assets\.fanart\.tv)\//.test(u) ? "/api/ext-image?u=" + encodeURIComponent(u) : u;
 const el = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
     if (k === "class") e.className = v;
+    else if (k === "src") e.setAttribute(k, ext(v));
     else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
     else if (v === true) e.setAttribute(k, "");
     else if (v !== false && v != null) e.setAttribute(k, v);
@@ -65,8 +69,16 @@ function setServer(kind, keep = true) {
 }
 try { setServer(localStorage.getItem("postero.srv")); } catch (_) { setServer("emby"); }
 
+// Amorçage (audit PERF-07) : les réponses demandées à chaque chargement arrivent en un appel (/api/boot) ; la
+// première demande de chacune dans les 15 premières secondes la prend là, les autres passent par sa route.
+const BOOT = fetch("/api/boot").then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+const BOOT_UNTIL = Date.now() + 15000;
 /** @param {string} path @param {{ json?: any, body?: any, headers?: any, method?: string, [k: string]: any }} [opts] */
 async function api(path, opts = {}) {
+  if (!Object.keys(opts).length && Date.now() < BOOT_UNTIL) {
+    const b = await BOOT;
+    if (Object.hasOwn(b, path)) { const v = b[path]; delete b[path]; return v; }
+  }
   const o = { ...opts };
   if (o.json !== undefined) {
     o.body = JSON.stringify(o.json);
@@ -74,7 +86,13 @@ async function api(path, opts = {}) {
     o.method = o.method || "POST";
     delete o.json;
   }
-  const r = await fetch(path, o);
+  let r;
+  try {
+    r = await fetch(path, o);
+  } catch (e) {  // réseau coupé, serveur arrêté : un message lisible, pas « Failed to fetch » (audit UX-03)
+    if (e instanceof TypeError) throw new Error(L("Serveur injoignable : vérifiez la connexion"));
+    throw e;
+  }
   if (r.status === 401) {  // session expirée : retour à la page de connexion, puis ici
     location.href = "/auth/login?" + new URLSearchParams({ next: location.pathname + location.search });
     throw new Error(L("Connexion nécessaire"));
@@ -87,16 +105,64 @@ async function api(path, opts = {}) {
   return (r.headers.get("content-type") || "").includes("json") ? r.json() : r;
 }
 
+// Messages : affichés 5 s (gardés tant que le pointeur ou le focus est dessus), et lus par les lecteurs d'écran par
+// deux régions toujours présentes : « status » pour une confirmation, « alert » pour une erreur (audit A11Y-09).
 let toastTimer;
 function toast(msg, ok = false) {
-  const t = $("#toast");
+  const t = $("#toast"), say = $(ok ? "#toast-say" : "#toast-alert");
   t.textContent = msg;
   t.className = ok ? "ok" : "";
   t.hidden = false;
+  say.textContent = "";
+  setTimeout(() => { say.textContent = msg; }, 50);  // vidée puis remplie : le même message est relu
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.hidden = true), 5000);
+  const hide = () => { if (t.matches(":hover, :focus-within")) toastTimer = setTimeout(hide, 1000); else t.hidden = true; };
+  toastTimer = setTimeout(hide, 5000);
+}
+// Icône SVG d'un tracé, construite élément par élément (jamais par innerHTML avec un gabarit, audit SEC-33)
+function svgPath(d) {
+  const NS = "http://www.w3.org/2000/svg", v = document.createElementNS(NS, "svg"), p = document.createElementNS(NS, "path");
+  v.setAttribute("viewBox", "0 0 24 24"); v.setAttribute("aria-hidden", "true"); p.setAttribute("d", d); v.append(p);
+  return v;
 }
 const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message); } };
+// Page qui n'arrive pas à charger (audit UX-02, maquette m74 B du 27 décembre 2026) : un bandeau « Impossible de
+// charger… [Réessayer] » sous l'en-tête de la page ; ce qui était déjà affiché reste. Il s'en va au chargement suivant réussi.
+const PAGE_FAIL = {
+  "tab-home": "Impossible de charger l'accueil.", "tab-history": "Impossible de charger le Journal.",
+  "tab-items": "Impossible de charger la Médiathèque.", "tab-collections": "Impossible de charger les collections.",
+  "tab-reco": "Impossible de charger les recommandations.", "tab-health": "Impossible de charger la Santé.",
+  "tab-stats": "Impossible de charger les Statistiques.", "tab-settings": "Impossible de charger les Réglages.",
+};
+/** @param {string} id @param {Function} fn */
+function pageGuard(id, fn) {
+  const run = async (...a) => {
+    const sec = $("#" + id);
+    try {
+      await fn(...a);
+      sec.querySelector(":scope > .ux-ban")?.remove();
+    } catch (e) {
+      sec.querySelectorAll(".ux-sk, .tile.skel, .lt-skel").forEach((x) => x.remove());  // plus de chargement en cours
+      let ban = sec.querySelector(":scope > .ux-ban");
+      if (!ban) {
+        ban = el("div", { class: "ux-ban", role: "alert" });
+        const head = sec.querySelector(":scope > .home-head, :scope > h2");
+        if (id === "tab-items") $("#grid").before(ban);  // sous les filtres, au-dessus des titres
+        else if (head) head.after(ban); else sec.prepend(ban);
+      }
+      ban.replaceChildren(svgPath("M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7.5v5.5M12 16.5v.5"),
+        el("span", {}, el("b", {}, L(PAGE_FAIL[id])), " ", e.message || ""),
+        el("button", { type: "button", onclick: () => run(...a) }, L("Réessayer")));
+    }
+  };
+  return run;
+}
+/** Blocs gris animés pendant le premier chargement d'une liste vide (Accueil, Journal). @param {Element} box @param {number} n @param {string} cls */
+function pageSkel(box, n, cls) {
+  if (box.children.length) return;
+  box.replaceChildren(el("div", { class: "ux-sk " + cls, "aria-busy": "true", "aria-label": L("Chargement") },
+    ...Array.from({ length: n }, () => el("div", { class: "skel" }))));
+}
 
 // --- onglets ------------------------------------------------------------------
 document.body.dataset.tab = "items";
@@ -125,22 +191,22 @@ function setTab(tab) {
   // Médiathèque › Manquants : la page de l'Activité, sans ses onglets (demande du 26 décembre 2026).
   document.querySelectorAll("main > section").forEach((s) => (s.hidden = s.id !== "tab-" + (tab === "missing" ? "activity" : tab)));
   if (HOME.edit && tab !== "home") homeEdit(false);  // changer d'écran abandonne la modification de l'accueil
-  if (tab === "home") guard(loadHome)();
-  if (tab === "history") guard(loadJournal)();
+  if (tab === "home") pageGuard("tab-home", loadHome)();
+  if (tab === "history") pageGuard("tab-history", loadJournal)();
   if (tab === "activity") setAcSub(AC.sub === "missing" ? "file" : AC.sub);
   if (tab === "missing") setAcSub("missing");
   if (tab === "search") rqShow();
-  if (tab === "collections") guard(clShow)(null);
-  if (tab === "reco") guard(rcShow)();
-  if (tab === "health") guard(loadHealth)();
-  if (tab === "settings") { openSub(wide.matches ? pcPart : null, false); guard(loadSettings)(); guard(loadAbout)(); }
+  if (tab === "collections") pageGuard("tab-collections", clShow)(null);
+  if (tab === "reco") pageGuard("tab-reco", rcShow)();
+  if (tab === "health") pageGuard("tab-health", loadHealth)();
+  if (tab === "settings") { openSub(wide.matches ? pcPart : null, false); pageGuard("tab-settings", loadSettings)(); guard(loadAbout)(); }
   if (tab === "import" || tab === "posters") {  // anciennes pages (24 décembre 2026) : l'Import est dans Réglages › Fichiers
     if (tab === "import") { setTab("settings"); openSub("set-files", false); } else goList();  // la page Affiches n'existe plus
     return;
   }
   if (tab === "lot") guard(loadLot)();
   if (tab === "tags") { setTab("settings"); openSub("set-tags"); return; }  // ancienne page Tags (liens gardés)
-  if (tab === "stats") { guard(loadStats)(); guard(loadCoverage)(); }
+  if (tab === "stats") { pageGuard("tab-stats", loadStats)(); guard(loadCoverage)(); }
   if (tab !== "items" && SEL.on) setSel(false);
   if (tab === "items") guard(lotCheck)();
   pageUrl();
@@ -148,7 +214,20 @@ function setTab(tab) {
 // Page affichée dans l'adresse (retour du 24 décembre 2026 : recharger ramenait à la Médiathèque) : « ?tab=activity&sub=calendar »,
 // « ?tab=settings&sub=set-emby ». La Médiathèque garde ses filtres dans l'adresse, l'accueil est « / ».
 // replaceState : changer de page n'ajoute pas d'entrée à l'historique, comme avant.
+// Titre de l'onglet du navigateur : la page (et la partie des Réglages), ou le titre ouvert (audit A11Y-10)
+function docTitle() {
+  if ($("#media").open && $("#mf-title").textContent) { document.title = `${$("#mf-title").textContent} · Postero`; return; }
+  const tab = document.body.dataset.tab || "items";
+  const page = $("#nav button.on .lbl")?.textContent || (tab === "items" ? L("Médiathèque") : "");
+  const sub = tab === "settings" && $("#tab-settings").dataset.sub ? $("#sub-title").textContent : "";
+  document.title = [sub, page, "Postero"].filter(Boolean).join(" · ");
+  // Le logo (titre de niveau 1) est caché sur téléphone hors de l'Accueil : la page prend sa place (audit A11Y-12)
+  const h1 = $("#page-h1");
+  h1.textContent = page;
+  h1.hidden = !(matchMedia("(max-width:600px)").matches && tab !== "home" && page);
+}
 function pageUrl() {
+  docTitle();
   const tab = document.body.dataset.tab || "items", here = location.pathname + location.search;
   const had = new URLSearchParams(location.search).has("tab");
   if (tab === "items") { if (had) writeUrl(false); return; }
@@ -181,6 +260,7 @@ function markMenu() {
   });
   renderNavSaved();
   hqSync();
+  docTitle();
 }
 // Téléphone et tablette (retour du 23 décembre 2026) : la recherche de la page en cours est dans la barre du haut, à
 // côté du thème ; elle écrit dans le champ de la page, caché, qui garde sa logique. Ouverte tant qu'il y a un texte ;
@@ -490,7 +570,7 @@ function syncCols() {
   limitLabels();
   F.page = Math.floor(firstIndex / F.n) + 1;
   writeUrl(false);
-  guard(loadItems)();
+  pageGuard("tab-items", loadItems)();
 }
 
 function writeUrl(push) {
@@ -526,8 +606,7 @@ function renderPager(box, total, pages, o = /** @type {{page?: number, n?: numbe
   if (!total || pages <= 1) { box.replaceChildren(); return; }
   const btn = (label, page, attrs = {}) =>
     el("button", { type: "button", disabled: page < 1 || page > pages || page === cur, onclick: () => go(page), ...attrs }, label);
-  const arrow = (d) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true");
-    s.innerHTML = `<path d="${d}"></path>`; return s; };
+  const arrow = svgPath;
   // « Aller à la page » : champ texte numérique (pas de flèches, clavier numérique sur iPhone), Entrée ou « OK ».
   const input = el("input", { type: "text", inputmode: "numeric", pattern: "[0-9]*", autocomplete: "off", enterkeyhint: "go",
     placeholder: String(cur), "aria-label": L`Numéro de page, de 1 à ${pages}` });
@@ -809,7 +888,7 @@ function renderFilters(d) {
         FX.added.add(k);
         FX.open = k;
         renderFilters(FX.last);
-        renderQuick(lastTotal, 0);
+        renderQuick(lastTotal);
         $(`#fbar .fx[data-k="${k}"] .fx-opt`)?.focus();
       } }));
   }
@@ -842,7 +921,7 @@ function resetFilters() {
   document.querySelectorAll("#f-type button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === "")));
   hqSync();
   writeUrl(true);
-  guard(loadItems)();
+  pageGuard("tab-items", loadItems)();
 }
 
 // Cases animées le temps du chargement (seulement si la grille est vide : sinon on garde l'ancienne page en place).
@@ -873,7 +952,7 @@ $("#f-view").addEventListener("click", (e) => {
   VIEW = b.dataset.v;
   localStorage.setItem("postero.view", VIEW);
   syncView();
-  guard(loadItems)();
+  pageGuard("tab-items", loadItems)();
 });
 // État de l'affiche, en mots : manquante (aucune dans le serveur), à remplacer, importée, remplacée, ignorée.
 // Sur téléphone et tablette, une pastille de couleur et son icône (maquette du 24 décembre 2026).
@@ -960,7 +1039,7 @@ function badgePick() {
         const box = e.currentTarget.parentElement, i = [...box.children].indexOf(e.currentTarget), nb = badgePick();
         box.replaceWith(nb);
         /** @type {HTMLElement} */ (nb.children[i]).focus();  // le choix redessiné garde le focus
-        if (!$("#tab-items").hidden) guard(loadItems)();
+        if (!$("#tab-items").hidden) pageGuard("tab-items", loadItems)();
       } }, name())));
 }
 
@@ -982,11 +1061,12 @@ function tile(it) {
       onerror: (e) => { e.target.remove(); t.classList.remove("skel"); t.classList.add("noimg"); } }),
     el("span", { class: "fallback", "data-t": it.display, "aria-hidden": "true" }),
     el("span", { class: "dot st-" + it.status, title: label, "aria-hidden": "true" }),
-    it.score != null ? [sep(), el("span", { class: "sr-only" }, L`score ${it.score}`), scorePill(it.score, "qs", true)] : "",
+    it.score != null ? scorePill(it.score, "qs", true) : "",  // lu après le titre et l'année (audit A11Y-15)
     // Catégorie puis année (choix B du 9 décembre 2026) ; le statut est la pastille de couleur.
     el("span", { class: "over" },
       el("span", { class: "t" }, it.display), sep(),
       el("span", { class: "m" }, [kind && kind[0].toUpperCase() + kind.slice(1), it.year].filter(Boolean).join(" · ")),
+      it.score != null ? el("span", { class: "sr-only" }, ", " + L`score ${it.score}`) : "",
       // Épisodes présents sur sortis, sur leur ligne, pour toutes les séries (maquette m69 A du 27 décembre 2026)
       it.eps ? [sep(), el("span", { class: "ep-n" + (lacks ? " lacks" : "") }, L`${it.eps[0]} / ${it.eps[1]} ép.`)] : ""),
     it.eps ? epBar(it.eps[0], it.eps[1]) : "",
@@ -1012,7 +1092,7 @@ async function loadItems() {
     itemsStale = true;
     lastTotal = d.total;
     renderFilters(d);
-    renderQuick(d.total, 0);
+    renderQuick(d.total);
     return;
   }
   itemsStale = false;
@@ -1039,7 +1119,7 @@ async function loadItems() {
   }
   renderPager($("#pager-top"), d.total, pages);
   renderPager($("#pager-bottom"), d.total, pages);
-  renderQuick(d.total, pages);
+  renderQuick(d.total);
   if (F.badges || !$("#badges-panel").hidden) guard(loadBadges)();
   if (F.repose || !$("#repose-panel").hidden) guard(loadRepose)();
 }
@@ -1048,7 +1128,7 @@ function goPage(page) {
   if (page === F.page) return;
   F.page = page;
   writeUrl(true);
-  guard(loadItems)();
+  pageGuard("tab-items", loadItems)();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -1057,7 +1137,7 @@ function setFilter(key, value, push = true) {
   F[key] = value;
   F.page = 1;
   writeUrl(push);
-  guard(loadItems)();
+  pageGuard("tab-items", loadItems)();
 }
 $("#f-type").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-v]");
@@ -1077,7 +1157,7 @@ $("#f-limit").addEventListener("change", (e) => {
   localStorage.setItem("postero.rows", String(F.rows));
   F.page = Math.floor(firstIndex / F.n) + 1;
   writeUrl(true);
-  guard(loadItems)();
+  pageGuard("tab-items", loadItems)();
 });
 let qTimer;
 $("#f-q").addEventListener("input", (e) => {
@@ -1123,9 +1203,9 @@ function showRoute() {
   if (pg && pg !== "items" && hasPage(pg)) { if (document.body.dataset.tab !== pg) setTab(pg); return; }
   if (!listPart(location.search)) { if (document.body.dataset.tab !== "home") setTab("home"); return; }
   if (document.body.dataset.tab !== "items") setTab("items");
-  guard(loadItems)();
+  pageGuard("tab-items", loadItems)();
 }
-window.matchMedia("(max-width: 600px)").addEventListener("change", () => guard(loadItems)());
+window.matchMedia("(max-width: 600px)").addEventListener("change", () => pageGuard("tab-items", loadItems)());
 // Échap (retour du 24 décembre 2026) : ferme la fenêtre du dessus, et elle seule, même là où le navigateur ne le fait pas.
 // Les fenêtres s'empilent dans l'ordre d'ouverture ; « cancel » garde la fermeture propre à chacune (fiche, sauvegarde…).
 // iPhone : ni zoom au pincement ni au double toucher (demandes du 24 décembre 2026 ; le double toucher : touch-action
@@ -1648,7 +1728,7 @@ async function tmPick(tmdb, cur) {
 }
 async function refreshMatch() {
   await Promise.all([loadCandidates(), $("#t-fanart").hidden ? null : loadFanart()]);
-  if (F.notmdb) guard(loadItems)();
+  if (F.notmdb) pageGuard("tab-items", loadItems)();
 }
 $("#tm-change").addEventListener("click", () => ($("#tm-search").hidden ? openTmSearch() : closeTmSearch()));
 $("#tm-close").addEventListener("click", () => closeTmSearch());
@@ -1871,7 +1951,7 @@ function schedulePreview(delay = 300) {
 async function preview() {
   if (!S.source) return;
   const n = ++S.req, img = $("#preview");
-  if ($("#raw").checked) { img.src = S.thumb; return; }
+  if ($("#raw").checked) { img.src = ext(S.thumb); return; }
   const r = await api("/api/preview", { json: { source: S.source, style: styleSend() } });
   const url = URL.createObjectURL(await r.blob());
   if (n === S.req) img.src = url;
@@ -2167,7 +2247,7 @@ $("#pp-name").addEventListener("input", presetPopSync);
 $("#pp-cancel").addEventListener("click", () => closePresetPop());
 pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePresetPop(); } });
 document.addEventListener("pointerdown", (e) => { if (!pop.hidden && !e.target.closest("#preset-pop, #preset-save")) closePresetPop(false); });
-pop.addEventListener("submit", guard(async (e) => {
+$("#pp-form").addEventListener("submit", guard(async (e) => {
   e.preventDefault();
   const name = $("#pp-name").value.trim().slice(0, 60);
   if (!name) return;
@@ -2466,7 +2546,7 @@ async function groupPreviews() {
     if (n !== G.req) return;
     const st = groupStyle(row);
     const img = row.fig.querySelector("img");
-    if (!st) { img.src = S.thumb; continue; }
+    if (!st) { img.src = ext(S.thumb); continue; }
     const r = await api("/api/preview", { json: { source: S.source, style: st } });
     const url = URL.createObjectURL(await r.blob());
     if (n === G.req) img.src = url;
@@ -2674,7 +2754,7 @@ function goList(lib = "", status = "", missing = false, more = {}) {
   document.querySelectorAll("#f-type button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === F.type)));
   markMenu();
   window.scrollTo(0, 0);
-  guard(loadItems)();
+  pageGuard("tab-items", loadItems)();
 }
 // Couverture : un tableau, une ligne par bibliothèque, le total en pied ; chaque chiffre ouvre la liste.
 function covRow(r, lib) {
@@ -2774,14 +2854,16 @@ function jgText(e) {
       d.errors ? nt(d.errors, "{n} erreur", "{n} erreurs") : "", d.duration != null ? dur(d.duration) : ""].filter(Boolean).join(" · ") };
   }
   if (e.kind === "account") {
-    const via = d.via === "oidc" ? "OIDC" : d.via === "local" ? L("compte local") : "";
+    const via = { oidc: "OIDC", local: L("compte local"), basic: L("en-tête Basic"), mcp: L("jeton Claude") }[d.via] || "";
     const T = {
       login: [L`Connexion de **${d.user || "?"}**`, [via, d.ip].filter(Boolean).join(" · ")],
-      login_failed: [L`Connexion refusée pour **${d.user || "?"}**`, [via, d.ip].filter(Boolean).join(" · ")],
+      login_failed: [d.user ? L`Connexion refusée pour **${d.user}**` : L("Connexion refusée"), [via, d.ip].filter(Boolean).join(" · ")],
+      login_locked: [L("Trop de connexions refusées : appareils inconnus freinés"), L`${d.fails} échecs en ${d.minutes} min`],
       logout: [L("Déconnexion"), d.user || ""],
       logout_all: [L("Déconnexion de tous les appareils"), ""],
       password: [L("Mot de passe changé"), d.ip || ""],
-      password_failed: [L("Changement de mot de passe refusé"), [L("mot de passe actuel incorrect"), d.ip].filter(Boolean).join(" · ")],
+      password_failed: [d.for === "mcp" ? L("Jeton Claude refusé") : L("Changement de mot de passe refusé"),
+        [L("mot de passe actuel incorrect"), d.ip].filter(Boolean).join(" · ")],
       rename: [L`Compte renommé en **${d.new}**`, d.old || ""],
       unlink: [L("Liaison OIDC retirée"), ""],
     }[e.action];
@@ -3014,6 +3096,7 @@ function renderJournal() {
   $("#jg-more").textContent = nt(left, "{n} autre · Afficher plus", "{n} autres · Afficher plus");
 }
 async function loadJournal() {
+  pageSkel($("#jg-list"), 8, "ux-sk-rows");
   JG.rows = await api("/api/journal?days=" + $("#jg-days").value);
   renderJournal();
 }
@@ -3030,7 +3113,7 @@ $("#jg-kind").addEventListener("click", (ev) => {
 });
 $("#jg-more").addEventListener("click", () => { JG.shown += 100; renderJournal(); });
 $("#jg-by").addEventListener("change", () => { JG.shown = 100; renderJournal(); jgFbSync(); });
-$("#jg-days").addEventListener("change", () => { guard(loadJournal)(); jgFbSync(); });
+$("#jg-days").addEventListener("change", () => { pageGuard("tab-history", loadJournal)(); jgFbSync(); });
 // Téléphone : « 30 jours » ouvre la feuille des filtres (type, par, période) ; le chiffre compte les filtres posés.
 function jgFbSync() {
   const d = /** @type {HTMLSelectElement} */ ($("#jg-days"));
@@ -3252,7 +3335,7 @@ function showBadgesNotice(d) {
       if (r.dry_run) return toast(L`Simulation : l'affiche serait refaite avec ${BQ(b.wanted)}. Rien n'a été écrit.`, true);
       toast(L("Affiche refaite avec ses nouveaux badges"), true);
       await openDrawer(d.id, false);
-      guard(loadItems)();
+      pageGuard("tab-items", loadItems)();
     } finally { go.disabled = false; }
   }) }, L("Refaire cette affiche"));
   box.replaceChildren(text, go);
@@ -3340,13 +3423,13 @@ function showReposeNotice(d) {
     if (res.dry_run) return toast(L("Simulation : l'affiche de Postero serait reposée. Rien n'a été écrit."), true);
     toast(L("Affiche de Postero reposée"), true);
     await openDrawer(d.id, false);
-    guard(loadItems)();
+    pageGuard("tab-items", loadItems)();
   }) }, L("Reposer cette affiche"));
   const keep = el("button", { type: "button", onclick: busy(async () => {
     await api(`/api/items/${d.id}/repose/keep`, { method: "POST" });
     toast(L`Affiche ${SRV_DE} gardée`, true);
     await openDrawer(d.id, false);
-    guard(loadItems)();
+    pageGuard("tab-items", loadItems)();
   }) }, L`Garder celle ${SRV_DE}`);
   box.replaceChildren(text, ...(r.redo ? [go] : []), keep);
 }
@@ -3610,7 +3693,7 @@ form.addEventListener("submit", guard(async (e) => {
   for (const sec of /** @type {any[]} */ ([...document.querySelectorAll(".cx-seed[data-dirty]")])) { CX_SEED.data = await sec.save(); sec.remove(); }
   toast(L("Réglages enregistrés"), true);
   // Médiathèques coupées ou rétablies : la grille et les filtres suivent tout de suite.
-  if (F.lib.some((l) => patch.skip_libraries?.includes(l))) setFilter("lib", F.lib.filter((l) => !patch.skip_libraries.includes(l))); else guard(loadItems)();
+  if (F.lib.some((l) => patch.skip_libraries?.includes(l))) setFilter("lib", F.lib.filter((l) => !patch.skip_libraries.includes(l))); else pageGuard("tab-items", loadItems)();
   await loadSettings();
 }));
 // Résultat d'un test (choix A du 8 décembre 2026) : une pastille verte « ✓ … » ou rouge « ✕ … · cause »
@@ -3637,8 +3720,8 @@ $("#notify-test").addEventListener("click", guard(async () => {
   api("/api/settings").then((s) => { setServer(s.server_kind); DEL_ON = s.delete_allowed || []; }).catch(() => {});
   try {
     S.fonts = await api("/api/fonts"); await loadPresets();
-    if (list) { await loadItems(); guard(lotCheck)(); }
   } catch (e) { toast(e.message); }
+  if (list) { await pageGuard("tab-items", loadItems)(); guard(lotCheck)(); }
   const item = new URLSearchParams(location.search).get("item");
   if (item) {
     // Arrivée directe sur une fiche : la liste est placée juste avant dans l'historique,
@@ -3786,7 +3869,6 @@ addEventListener("popstate", () => {
 });
 // Résumé de chaque partie, sous son nom dans la liste.
 const sum = (k, text) => { $("#sum-" + k).textContent = text; };
-const selText = (sel) => sel.selectedOptions[0]?.textContent.trim() || "";
 function settingsSummaries(s) {
   const every = { 0: L("scan à la main"), 1: L("scan toutes les heures"), 6: L("scan toutes les 6 h"), 12: L("scan toutes les 12 h"), 24: L("scan chaque jour"), 168: L("scan chaque semaine") };
   sum("emby", [(SERVERS[s.server_kind] || SERVERS.emby)[0], s.scan_cron ? L`scan planifié (${s.scan_cron})` : every[s.scan_every] || ""].filter(Boolean).join(" · "));
@@ -3838,10 +3920,10 @@ function placeListControls() {
   }
 }
 $("#slot-badges").append(badgePick());
-small.addEventListener("change", () => { placeListControls(); showScanAgo(); if (!$("#tab-items").hidden) guard(loadItems)(); });  // pages : en ligne ou en bas
+small.addEventListener("change", () => { placeListControls(); showScanAgo(); if (!$("#tab-items").hidden) pageGuard("tab-items", loadItems)(); });  // pages : en ligne ou en bas
 placeListControls();
 
-function renderQuick(total, pages) {
+function renderQuick(total) {
   // Téléphone (maquette lib2-m) : sous les onglets de type, les filtres actifs en boutons ; un appui ouvre la
   // feuille sur ce filtre. Le bouton Filtres porte le nombre de filtres actifs.
   const chips = [...document.querySelectorAll("#fbar .fx")].filter((g) => g.querySelector(".fx-v"))
@@ -3883,7 +3965,7 @@ function closeSheet() {
   $("#filters").style.removeProperty("--drag");
   document.body.style.minHeight = "";
   if (location.search !== sheetFrom) window.scrollTo(0, 0);  // nouveaux filtres : la liste depuis le début
-  if (itemsStale) guard(loadItems)();
+  if (itemsStale) pageGuard("tab-items", loadItems)();
   if (sheetReturn && small.matches) sheetReturn.focus({ preventScroll: true });
 }
 $("#filters-open").addEventListener("click", () => openSheet());
@@ -3930,7 +4012,7 @@ const LANG_NAMES = { null: L("Sans texte"), fr: L("Français"), en: L("Anglais")
   pt: L("Portugais"), nl: L("Néerlandais"), ja: L("Japonais"), ko: L("Coréen"), zh: L("Chinois"), ru: L("Russe"), pl: L("Polonais"),
   sv: L("Suédois"), da: L("Danois"), no: L("Norvégien"), fi: L("Finnois"), tr: L("Turc"), cs: L("Tchèque"), hu: L("Hongrois") };
 const langInput = form.elements.tmdb_languages;
-const svgIcon = (d) => { const v = document.createElementNS("http://www.w3.org/2000/svg", "svg"); v.setAttribute("viewBox", "0 0 24 24"); v.setAttribute("aria-hidden", "true"); v.innerHTML = `<path d="${d}"></path>`; return v; };
+const svgIcon = svgPath;
 const langCodes = () => langInput.value.split(",").filter(Boolean);
 function setLangs(codes, focus) {
   langInput.value = codes.join(",");
@@ -4015,8 +4097,6 @@ function aboutChip({ update, news, version }) {
 }
 
 const longDate = (iso) => new Date(iso + "T12:00:00").toLocaleDateString(LOCALE, { day: "numeric", month: "long", year: "numeric" });
-const svgPath = (d) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true");
-  const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", d); s.append(p); return s; };
 // Téléphone, écrans compacts (maquette du 23 décembre 2026, choix de Guillaume) : une action en icône seule, ou en icône
 // avec un libellé court dessous (short) ; le libellé entier reste le nom du bouton, et le texte affiché sur ordinateur.
 const IC = {
@@ -4571,7 +4651,7 @@ function lrStep(r, d) {
 function lrImage(r, img) {
   const c = cand(r);
   const st = r.model ? lotStyle(r, LR.preset) : null;
-  if (!st) { img.src = c.thumb; return; }
+  if (!st) { img.src = ext(c.thumb); return; }
   const key = c.ref + "|" + JSON.stringify(st);
   if (LR.cache.has(key)) { img.src = LR.cache.get(key); return; }
   img.removeAttribute("src");
@@ -4589,7 +4669,7 @@ function lrPump() {
       const url = URL.createObjectURL(b);
       LR.cache.set(job.key, url);
       if (job.img.dataset.key === job.key) job.img.src = url;
-    }).catch(() => { if (job.img.dataset.key === job.key) job.img.src = job.thumb; })  // aperçu impossible : la miniature seule
+    }).catch(() => { if (job.img.dataset.key === job.key) job.img.src = ext(job.thumb); })  // aperçu impossible : la miniature seule
       .finally(() => { LR.busy--; lrPump(); });
   }
 }
@@ -4856,6 +4936,7 @@ function homeRing(key, title, vocab) {
       el("i", { style: `background:${s.color}`, "aria-hidden": "true" }), el("span", {}, stLabel(s.key, key)), el("b", {}, pctTxt(s.pct)))))));
 }
 async function loadHome() {
+  pageSkel($("#home-groups"), 6, "ux-sk-tiles");
   const h = await api("/api/home");
   renderMenuCounts(h);
   HOME.h = h;
@@ -4931,7 +5012,7 @@ function renderHome() {
 function renderStatsTiles(o) {
   const t = o.tiles, box = $("#st-home");
   if (!t) { box.replaceChildren(); return; }
-  const kind = (k) => () => { ST.kind = k; guard(loadStats)(); };
+  const kind = (k) => () => { ST.kind = k; pageGuard("tab-stats", loadStats)(); };
   const tiles = [
     ST.kind !== "Series" && t.types.Movie ? homeTile({ label: L("Films"), n: t.types.Movie, go: kind("Movie") }) : "",
     ST.kind !== "Movie" && t.types.Series ? homeTile({ label: L("Séries"), n: t.types.Series, go: kind("Series") }) : "",
@@ -5205,7 +5286,7 @@ function mfReco(d, r, on) {
     await api("/api/recommendations/ignore", { json: { id: d.id, rule: r.rule, on } });
     const fresh = await api("/api/items/" + d.id);
     d.score = fresh.score; mfScore(d);
-    if (!$("#tab-reco").hidden) guard(rcShow)();  // la page Recommandations derrière la fiche suit
+    if (!$("#tab-reco").hidden) pageGuard("tab-reco", rcShow)();  // la page Recommandations derrière la fiche suit
   });
   // « Ignorer » en œil barré, « Reprendre » en œil ouvert, sans texte (retours du 27 décembre 2026)
   return el("li", {}, el("span", { class: "chip" }, RECO_NAMES[r.type] || r.type), el("span", { class: "rc-tx" }, r.text),
@@ -5441,7 +5522,7 @@ async function delFiles(d, /** @type {{seasons?: number[], episodes?: number[][]
   toast([r.bytes ? L`${size(r.bytes)} libérés` : L("Fichiers supprimés"), r.search ? L("recherche lancée") : "",
     r.failed.length ? nt(r.failed.length, "{n} erreur (voir le Journal)", "{n} erreurs (voir le Journal)") : ""].filter(Boolean).join(" · "), !r.failed.length);
   if (MF.id === d.id) guard(openMedia)(d.id, false);
-  guard(loadItems)();
+  pageGuard("tab-items", loadItems)();
 }
 // « Relire » (retour du 23 décembre 2026) : relit les fichiers de ce seul titre, après un remplacement ou pour vérifier
 // une valeur, sans attendre l'analyse de toute la médiathèque.
@@ -5573,8 +5654,9 @@ async function openMedia(id, push = true, nav = false) {
   if (!dlg.open) { MF.opener = document.activeElement; MF.nav = nav; }
   MFN.ready = guard(mfNeighbors)(id);
   const img = `/api/emby-image/${d.id}?w=400`;
-  $("#mf-bg").src = img; $("#mf-poster").src = img; $("#mf-poster").alt = L`Affiche actuelle : ${d.display}`;
+  $("#mf-bg").src = ext(img); $("#mf-poster").src = ext(img); $("#mf-poster").alt = L`Affiche actuelle : ${d.display}`;
   $("#mf-title").textContent = d.display;
+  document.title = `${d.display} · Postero`;
   const m = d.media, sum = m?.summary, series = d.type === "Series";
   const added = d.added ? new Date(d.added).toLocaleDateString(LOCALE, { dateStyle: "long" }) : "";
   const nSeasons = (m?.seasons || []).filter((x) => x.season != null).length;
@@ -5728,6 +5810,7 @@ $("#mf-edit").addEventListener("click", () => mediaEdit(MF.id));
 $("#media").addEventListener("cancel", (e) => { e.preventDefault(); closeMedia(); });
 $("#media").addEventListener("click", (e) => { if (e.target === e.currentTarget) closeMedia(); });  // clic sur le fond
 $("#media").addEventListener("close", () => {
+  docTitle();
   const o = MF.opener;
   if ($("#drawer").hidden && o && o.isConnected) o.focus({ preventScroll: true });
 });
@@ -5850,7 +5933,7 @@ $("#sel-apply").addEventListener("click", guard(async () => {
   toast((add ? L`Tag ${label} ajouté à ${r.done} titre(s)` : L`Tag ${label} retiré de ${r.done} titre(s)`)
     + (r.missing ? L` · ${r.missing} hors de Radarr et Sonarr` : ""), true);
   setSel(false);
-  guard(loadItems)();
+  pageGuard("tab-items", loadItems)();
 }));
 // Supprimer la sélection : récapitulatif d'abord (titres protégés et instances coupées écartés).
 $("#sel-del").addEventListener("click", () => guard(openDelete)([...SEL.ids], null, "sel"));
@@ -6045,7 +6128,7 @@ $("#del-go").addEventListener("click", guard(async () => {
     const whole = !delBody().seasons[DEL.series];
     if (whole) closeMedia(); else guard(openMedia)(MF.id, false);
   }
-  guard(loadItems)();
+  pageGuard("tab-items", loadItems)();
   refreshMenuCounts().catch(() => {});
 }));
 $("#mf-del").addEventListener("click", () => {
@@ -6742,7 +6825,7 @@ const stOn = (key, v) => (ST.f[key] || []).includes(v);
 function stToggle(key, v) {
   const next = toggleIn(ST.f[key] || [], v);
   if (next.length) ST.f[key] = next; else delete ST.f[key];
-  guard(loadStats)();
+  pageGuard("tab-stats", loadStats)();
 }
 const stHint = () => L("Clic : ajouter au filtre");
 
@@ -6874,7 +6957,7 @@ function stFilterBar(o) {
     "aria-label": L`Retirer le filtre ${L(ST_FNAMES[k])} : ${stLabel(v, k)}`, onclick: () => stToggle(k, v) },
     el("span", { class: "st-chip-k" }, L(ST_FNAMES[k]) + " : "), stLabel(v, k), el("span", { "aria-hidden": "true" }, " ×"))));
   bar.replaceChildren(el("div", { class: "st-chips" }, el("span", { class: "muted st-fl" }, L("Filtré sur")), ...chips,
-    el("button", { type: "button", class: "link", onclick: () => { ST.f = {}; guard(loadStats)(); } }, L("Tout effacer"))),
+    el("button", { type: "button", class: "link", onclick: () => { ST.f = {}; pageGuard("tab-stats", loadStats)(); } }, L("Tout effacer"))),
     stMappable() && o.titles ? el("button", { type: "button", class: "st-go", onclick: () => stGoList() },
       el("span", { class: "st-go-l" }, nt(o.titles, "Voir ce titre dans la Médiathèque", "Voir ces {n} titres dans la Médiathèque")),
       el("span", { class: "st-go-s" }, L("Voir les titres")), " ›") : "");
@@ -6978,7 +7061,7 @@ function stHBars(rows, bars = true) {
     el("b", {}, r.text))));
 }
 function stMoreCard(cls, title, sub, ...body) {
-  const id = "st-h-" + cls;
+  const id = "st-h-" + cls.split(" ")[0];  // « st-added st-w2 » : un seul mot dans l'identifiant (audit A11Y-11)
   return el("section", { class: "st-card st-m " + cls, "aria-labelledby": id }, el("div", { class: "st-card-head" }, el("h3", { id }, title)),
     sub ? el("p", { class: "muted st-msub" }, sub) : "", ...body);
 }
@@ -7069,7 +7152,7 @@ function renderStats() {
   stMore(o);
   stHistory(o);
   clearTimeout(ST.timer);
-  if (a.running) ST.timer = setTimeout(() => { if (document.body.dataset.tab === "stats") guard(loadStats)(); }, 4000);
+  if (a.running) ST.timer = setTimeout(() => { if (document.body.dataset.tab === "stats") pageGuard("tab-stats", loadStats)(); }, 4000);
 }
 // Premier affichage (vidéo du 24 décembre 2026) : les cartes Historique et Couverture, fixes, s'affichaient seules,
 // puis les tuiles arrivaient au-dessus et poussaient tout. Des tuiles grises tiennent la place jusqu'aux nombres.
@@ -7134,7 +7217,7 @@ for (const [id, key] of [["#st-kind", "kind"], ["#st-range", "range"]]) {
     if (!b || b.disabled) return;
     if (key === "range") { ST.range = Number(b.dataset.v); renderStats(); return; }
     ST[key] = b.dataset.v;
-    guard(loadStats)();
+    pageGuard("tab-stats", loadStats)();
   });
 }
 
@@ -7210,7 +7293,6 @@ const acPoster = (it, w = 80) => it.item || it.poster ? el("img", { class: "ac-p
 const acEta = (s) => s == null ? "—" : s < 60 ? L("< 1 min") : s < 3600 ? L`${Math.round(s / 60)} min` : s < 86400 * 2
   ? L`${Math.floor(s / 3600)} h ${String(Math.round((s % 3600) / 60)).padStart(2, "0")}` : L`${Math.round(s / 86400)} jours`;
 const acRate = (b) => (b ? size(b) + L("/s") : "");
-const acPct = (p) => Math.floor((p || 0) * 100) + " %";
 const acDay = (iso) => new Date(iso).toLocaleDateString(LOCALE, { weekday: "short", day: "numeric", month: "short" });
 const acAgo = (iso) => ago(new Date(iso).getTime() / 1000);
 function acStateText(it) {
@@ -7375,6 +7457,7 @@ acDesk.addEventListener("change", () => { if (!AC.bar) return; if (AC.sub === "m
 const HL_RELOAD = $("#hl-reload");
 function hdSync() {
   const tab = document.body.dataset.tab || "", on = phone.matches && tab !== "home";
+  docTitle();
   document.body.classList.toggle("hd-on", on);
   document.querySelectorAll(".hd-moved").forEach((x) => x.classList.remove("hd-moved"));
   // Accueil sur téléphone : le logo en haut, la barre du bas dit la page ; le titre « Accueil » en double part
@@ -7579,6 +7662,8 @@ function acDrawQueue() {
     : !items.length ? el("p", { class: "ac-empty muted" }, L("Aucun téléchargement pour ce filtre."))
       : el("div", { class: "ac-q" + (cards ? " cards" : ""), role: "table", "aria-label": L("File de téléchargement") },
         el("div", { class: "ac-qh", role: "row" }, ...[L("Type"), "", L("Titre"), L("Taille"), L("Avancement"), L("Vitesse"), L("Reste"), L("État"), ""].map(th)), ...items.map(acQueueRow));
+  // En-têtes sans texte visible (affiche, actions) : nommés pour les lecteurs d'écran (audit A11Y-13)
+  body.querySelectorAll(".ac-qh > span:nth-child(2), .ac-qh > span:nth-child(9)").forEach((h, i) => h.append(el("span", { class: "sr-only" }, i ? L("Actions") : L("Affiche"))));
   $("#ac-body").replaceChildren(body);
 }
 const IC_FORCE = "M4 5l8 7-8 7zM12 5l8 7-8 7z";
@@ -7645,7 +7730,7 @@ function acActions(btn, it) {
 }
 function closePopMenu(focus = false) {
   if (!popM) return;
-  $("#contenu").inert = false;
+  for (const c of $("#contenu").children) /** @type {HTMLElement} */ (c).inert = false;
   popM.btn.setAttribute("aria-expanded", "false");
   popM.el.remove();
   if (focus) popM.btn.focus();
@@ -7665,14 +7750,15 @@ function popMenu(btn, items) {
   m.addEventListener("keydown", (e) => {
     const bs = [...m.querySelectorAll("button")], i = bs.indexOf(/** @type {HTMLButtonElement} */ (document.activeElement));
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); bs[(i + (e.key === "ArrowDown" ? 1 : bs.length - 1)) % bs.length].focus(); }
-    else if (e.key === "Tab") closePopMenu();
+    else if (e.key === "Tab") { e.preventDefault(); closePopMenu(); btn.focus(); }  // retour au bouton, pas en haut de page (audit A11Y-14)
   });
   // Dans une fenêtre (fiche minimale) : le menu y est posé, sinon il serait derrière elle et inerte.
+  // Hors fenêtre : dans la zone principale (lecteurs d'écran : le menu reste dans <main>, audit CI-04), le reste de la
+  // page sous le menu ne réagit plus, la barre du bas et le bandeau restent : un toucher à côté referme le menu.
   const host = btn.closest("dialog"), sy = host ? 0 : scrollY;
-  (host || document.body).append(m);
+  (host || $("#contenu")).append(m);
   if (host) m.style.position = "fixed";
-  // La page sous le menu ne réagit plus, la barre du bas et le bandeau restent : un toucher à côté referme le menu.
-  else $("#contenu").inert = true;
+  else for (const c of $("#contenu").children) if (c !== m) /** @type {HTMLElement} */ (c).inert = true;
   const r = btn.getBoundingClientRect(), h = m.offsetHeight;
   const bar = $("#tabbar").getBoundingClientRect(), bottom = bar.height ? bar.top : innerHeight;
   const up = r.bottom + 6 + h > bottom && r.top - 6 - h > 0;  // pas la place dessous (barre du bas comprise) : au-dessus
@@ -7988,8 +8074,8 @@ function acDrawMissing() {
   }
   // Tri sur les titres de colonne (demande du 26 décembre 2026), fait par le serveur pour toutes les pages ; un second
   // clic inverse. Sortie : recent/old ; les autres colonnes : la clé, ou la clé suivie de _desc.
-  const acMTh = ([k, t]) => {
-    if (!k) return el("span", { role: "columnheader" }, t);
+  const acMTh = ([k, t, sr]) => {
+    if (!k) return el("span", { role: "columnheader" }, t || el("span", { class: "sr-only" }, sr));
     const [cur, desc] = acMSortCol(), on = cur === k;
     return el("span", { role: "columnheader", "aria-sort": on ? (desc ? "descending" : "ascending") : "none" },
       el("button", { type: "button", class: "rel-sh" + (on ? " on" : ""), onclick: () => {
@@ -8037,7 +8123,8 @@ function acDrawMissing() {
     el("div", { class: "ac-mh", role: "row" },
       el("span", { role: "columnheader" }, el("input", { type: "checkbox", class: "ac-ck", checked: allOn, "aria-label": L("Choisir toute la page"),
         onchange: (e) => { for (const [k, w] of allKeys) { if (e.target.checked) m.sel.set(k, w); else m.sel.delete(k); } acDrawMissing(); } })),
-      ...[["", ""], ["", ""], ["title", L("Titre")], ["kind", L("Type")], ["count", L("Manquant")], ["date", L("Sortie")], ["", ""], ["by", L("Par")], ["", ""]].map(acMTh)),
+      ...[["", "", L("Déplier")], ["", "", L("Affiche")], ["title", L("Titre")], ["kind", L("Type")], ["count", L("Manquant")], ["date", L("Sortie")],
+        ["", "", L("Écart")], ["by", L("Par")], ["", "", L("Actions")]].map(acMTh)),
     ...rows, foot()), bot());
 }
 
@@ -8068,7 +8155,6 @@ function acDrawRequests() {
   const byOk = (r) => !AC.rby.size || AC.rby.has(r.by || ""), stOk = (r) => !AC.rst.size || AC.rst.has(r.status);
   const kinds = { all: all.length, movie: all.filter((r) => reqMedia(r) === "movie").length, series: all.filter((r) => reqMedia(r) === "series").length };
   const people = [...new Set(all.map((r) => r.by).filter(Boolean))].sort((a, b) => a.localeCompare(b, LOCALE));
-  const n = (x) => el("span", { class: "ac-n" }, fmtN(x));
   // Par et État : des listes à cocher (maquette du 26 décembre 2026, choix de Guillaume), plusieurs choix à la fois
   const cap = (t) => L(t).replace(/^./, (x) => x.toUpperCase());
   const flip = (set) => (v) => { if (set.has(v)) set.delete(v); else set.add(v); acDrawRequests(); };
@@ -8092,8 +8178,8 @@ function acDrawRequests() {
   const okNo = (r) => r.status === "pending" ? el("span", { class: "ac-rq-ok" }, act(r, "approve", L("Accepter"), "small primary"), act(r, "decline", L("Refuser"))) : "";
   const stOf = (r) => { const [t, tone] = REQ_STATUS[r.status] || [r.status, "muted"]; return [L(t).replace(/^./, (x) => x.toUpperCase()), tone]; };
   const tag = (r) => el("span", { class: "ac-rk" }, acBadge(reqMedia(r)), r.is4k ? el("span", { class: "ac-r4k" }, "4K") : "", what(r) ? el("small", { class: "muted" }, what(r)) : "");
-  const th = ([k, t]) => {
-    if (!k) return el("span", { role: "columnheader" }, t);
+  const th = ([k, t, sr]) => {
+    if (!k) return el("span", { role: "columnheader" }, t || el("span", { class: "sr-only" }, sr));
     const on = AC.rsort.k === k;
     return el("span", { role: "columnheader", "aria-sort": on ? (AC.rsort.desc ? "descending" : "ascending") : "none" },
       el("button", { type: "button", class: "rel-sh" + (on ? " on" : ""), onclick: () => {
@@ -8113,8 +8199,8 @@ function acDrawRequests() {
           el("small", { class: "muted" }, [r.by, acReqDate(r.date)].filter(Boolean).join(" · ")), okNo(r));
       }))
         : el("div", { class: "ac-rq", role: "table", "aria-label": L("Demandes") },
-          el("div", { class: "ac-rqh", role: "row" }, ...[["", ""], ["title", L("Titre")], ["kind", L("Type")], ["year", L("Année")], ["by", L("Par")],
-            ["date", L("Demandée")], ["status", L("État")], ["", ""]].map(th)),
+          el("div", { class: "ac-rqh", role: "row" }, ...[["", "", L("Affiche")], ["title", L("Titre")], ["kind", L("Type")], ["year", L("Année")], ["by", L("Par")],
+            ["date", L("Demandée")], ["status", L("État")], ["", "", L("Actions")]].map(th)),
           ...items.map((r) => {
             const [st, tone] = stOf(r);
             return el("div", { class: "ac-rqr", role: "row", "data-req": r.id },
@@ -8310,7 +8396,7 @@ function clDraw() {
     fb.replaceChildren(svgPath(IC.filt), el("span", { class: "lbl" }, L("Filtres")), n ? el("span", { class: "fl-n" }, String(n)) : "");
   }
   $("#cl-count").textContent = rows.length === all ? "" : L`${fmt(rows.length)} sur ${fmt(all)}`;
-  const open = (c) => () => guard(clShow)(c.id);
+  const open = (c) => () => pageGuard("tab-collections", clShow)(c.id);
   if (!rows.length) {
     $("#cl-pg-top").replaceChildren(); $("#cl-pg-bot").replaceChildren();
     box.replaceChildren(el("p", { class: "muted" }, all ? L("Aucune collection ne correspond.") : L("Aucune collection."))); return;
@@ -8405,7 +8491,7 @@ async function clOne(id) {
     el("div", { class: "cl-hero" }, el("span", { class: "cl-bg", style: `background-image:url(/api/emby-image/${encodeURIComponent(id)}?w=400)` }),
       el("div", { class: "cl-in" }, clPoster(`/api/emby-image/${encodeURIComponent(id)}?w=300`, d.title),
         el("div", {},
-          el("button", { type: "button", class: "cl-back", onclick: () => guard(clShow)(null) }, "‹ " + L("Collections")),
+          el("button", { type: "button", class: "cl-back", onclick: () => pageGuard("tab-collections", clShow)(null) }, "‹ " + L("Collections")),
           el("h2", {}, d.title), el("p", {}, sub),
           el("div", { class: "cl-acts" },
             d.editable ? el("button", { type: "button", class: "primary", onclick: () => guard(clAdd)(d) }, L("Ajouter un titre")) : "",
@@ -8466,7 +8552,7 @@ async function loadGenres() {
   const d = await api("/api/genres"), body = $("#gn-body");
   $("#gn-sub").textContent = L`Genres de vos titres dans ${SRV}` + " · " + nt(d.genres.length, "{n} genre", "{n} genres") + " · " + nt(d.titles, "{n} titre", "{n} titres");
   const num = (n) => el("span", { class: "gn-n" }, fmt(n));
-  const pair = (p) => [el("span", { class: "gn-g" }, p.src), num(p.src_n), el("span", { class: "gn-ar", "aria-label": L("dans") }, "→"), el("span", { class: "gn-g" }, p.dst), num(p.dst_n)];
+  const pair = (p) => [el("span", { class: "gn-g" }, p.src), num(p.src_n), el("span", { class: "gn-ar" }, el("span", { "aria-hidden": "true" }, "→"), el("span", { class: "sr-only" }, L("dans"))), el("span", { class: "gn-g" }, p.dst), num(p.dst_n)];
   body.replaceChildren(
     d.pairs.length ? el("section", { class: "gn-c", "aria-labelledby": "gn-h1" }, el("h4", { id: "gn-h1" }, L("Doublons probables")),
       el("p", { class: "muted" }, L`La fusion remplace le premier par le second sur tous les titres, et le verrouille dans ${SRV}.`),
@@ -8731,7 +8817,7 @@ async function openTitle(ref, push = true) {
   $("#mf-nav").hidden = true;
   dlg.classList.add("mf-min");
   const none = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";  // pas d'affiche : le cadre vide, sans texte de remplacement
-  $("#mf-bg").src = f.poster || none; $("#mf-poster").src = f.poster || none; $("#mf-poster").alt = f.poster ? L`Affiche : ${f.title}` : "";
+  $("#mf-bg").src = ext(f.poster) || none; $("#mf-poster").src = ext(f.poster) || none; $("#mf-poster").alt = f.poster ? L`Affiche : ${f.title}` : "";
   $("#mf-title").textContent = f.title;
   $("#mf-meta").textContent = [series ? L("Série") : L("Film"), f.year, !series && f.runtime ? L`${f.runtime} min` : "",
     series && f.seasons?.length ? nt(f.seasons.length, "{n} saison", "{n} saisons") : "", f.network, ...(f.genres || []).slice(0, 2),
@@ -9022,7 +9108,7 @@ function hlDraw() {
     el("div", { class: "hl-head" }, ...head(x)), x.body || ""))));
 }
 phone.addEventListener("change", () => { if (document.body.dataset.tab === "health") hlDraw(); });
-$("#hl-reload").addEventListener("click", guard(loadHealth));
+$("#hl-reload").addEventListener("click", pageGuard("tab-health", loadHealth));
 // Réglages › Liste noire (venue de la Santé, retour du 26 décembre 2026)
 async function loadBlocklist() {
   const b = await api("/api/activity/blocklist");
@@ -9056,16 +9142,27 @@ function mcpAccess(cur, onPick) {
       el("button", { type: "button", "aria-pressed": String(cur === v), onclick: () => onPick(v) }, t)));
   return el("div", { class: "mcp-line" }, el("span", { class: "muted" }, L("Droits")), seg);
 }
+// Mot de passe du compte local, redemandé pour créer un jeton (audit SEC-29 du 27 décembre 2026)
+function mcpPassword(s) {
+  if (!s.need_password) return { row: null, value: () => "" };
+  const inp = el("input", { type: "password", id: "mcp-pw", autocomplete: "current-password", required: "" });
+  return { row: el("div", { class: "mcp-line" }, el("label", { for: "mcp-pw", class: "muted" }, L("Mot de passe")), inp),
+    value: () => inp.value };
+}
+async function mcpNewToken(write, pw) {
+  if (pw.row && !pw.value()) { $("#mcp-pw").focus(); throw new Error(L("Mot de passe à renseigner")); }
+  MCP.fresh = (await api("/api/mcp/token", { json: { write, password: pw.value() } })).token;
+  await loadMcp();
+}
 async function loadMcp() {
-  const s = await api("/api/mcp"), b = $("#mcp-body");
+  const s = await api("/api/mcp"), b = $("#mcp-body"), pw = mcpPassword(s);
   $("#sum-mcp").textContent = s.set ? (s.write ? L("lecture et actions") : L("lecture seule")) : "";
   if (!s.set) {
     let write = true;
-    const draw = () => b.replaceChildren(
-      mcpAccess(write, (v) => { write = v; draw(); }),
-      el("div", { class: "bar" }, el("button", { type: "button", class: "primary", onclick: guard(async () => {
-        MCP.fresh = (await api("/api/mcp/token", { json: { write } })).token; await loadMcp();
-      }) }, L("Créer le jeton"))));
+    const draw = () => b.replaceChildren(...[
+      mcpAccess(write, (v) => { write = v; draw(); }), pw.row,
+      el("div", { class: "bar" }, el("button", { type: "button", class: "primary", onclick: guard(() => mcpNewToken(write, pw)) },
+        L("Créer le jeton")))].filter(Boolean));
     draw();
     return;
   }
@@ -9081,10 +9178,12 @@ async function loadMcp() {
       mcpLine(L("Claude Code"), `claude mcp add --transport http postero ${mcpUrl()} --header "Authorization: Bearer ${t}"`),
       mcpLine(L("claude.ai, connecteur personnalisé"), `${mcpUrl()}/${t}`)));
   } else parts.push(mcpLine(L("Adresse"), mcpUrl()));
+  if (pw.row) parts.push(pw.row);
   parts.push(el("div", { class: "bar" },
     el("button", { type: "button", onclick: guard(async () => {
+      if (pw.row && !pw.value()) { $("#mcp-pw").focus(); throw new Error(L("Mot de passe à renseigner")); }
       if (!confirm(L("Créer un nouveau jeton ? L'actuel cesse de marcher tout de suite."))) return;
-      MCP.fresh = (await api("/api/mcp/token", { json: { write: s.write } })).token; await loadMcp();
+      await mcpNewToken(s.write, pw);
     }) }, L("Nouveau jeton")),
     el("button", { type: "button", class: "danger", onclick: guard(async () => {
       if (!confirm(L("Révoquer le jeton ? Claude n'aura plus accès à Postero."))) return;

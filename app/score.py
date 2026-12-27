@@ -271,44 +271,68 @@ def text(rec: dict) -> str:
 
 def title_recs(t: dict, rules: dict, kind: str) -> list[dict]:
     """Recommandations d'un titre d'après sa fiche (valeurs dominantes) : t a res, vcodec, acodec, ch, version, langs
-    (codes), subs (codes, None : inconnus), size (fichier, films seulement), bitrate (le plus haut), score."""
-    on = lambda rid: rules.get(rid, {}).get("on")  # noqa: E731
-    p = lambda rid, k: rules[rid][k]  # noqa: E731
-    res, vc, out = t.get("res"), t.get("vcodec"), []
-    sc, gb, mbps = t.get("score"), _gb(t.get("size")), (t.get("bitrate") or 0) / 1e6
+    (codes), subs (codes, None : inconnus), size (fichier, films seulement), bitrate (le plus haut), score.
+    Chaque famille de règles a sa fonction (audit QUAL-04) ; l'ordre des recommandations reste le même."""
+    def on(rid):
+        return rules.get(rid, {}).get("on")
+
+    def p(rid, k):
+        return rules[rid][k]
+    out = _recs_quality(t, on, p)
+    if kind == "movie" and _gb(t.get("size")):
+        out += _recs_size(t, on, p)
+    out += _recs_bitrate(t, on, p) + _recs_language(t, on) + _recs_missing(t, on)
+    return out
+
+
+def _recs_quality(t: dict, on, p) -> list[dict]:
+    """Score bas, ancien codec en HD, son pauvre en HD."""
+    res, vc, sc, out = t.get("res"), t.get("vcodec"), t.get("score"), []
     if sc is not None:
-        for rid in ("very_low_score", "low_score"):
-            if on(rid) and sc < p(rid, "score"):
-                out.append(_rec(rid))
+        out += [_rec(rid) for rid in ("very_low_score", "low_score") if on(rid) and sc < p(rid, "score")]
     if on("old_codec_hd") and res in ("720p", "1080p", "4K") and vc in OLD_CODECS:
         out.append(_rec("old_codec_hd", res=res, codec=vc))
     if on("poor_audio_channels_hd") and res in ("1080p", "4K") and t.get("ch") in ("1.0", "2.0"):
         out.append(_rec("poor_audio_channels_hd", ch=t["ch"], res=res))
-    if kind == "movie" and gb:
-        for small, big, r in (("large_720p", "very_large_720p", "720p"), ("large_1080p", "very_large_1080p", "1080p"),
-                              ("large_4k", "very_large_4k", "4K")):
-            if res != r:
-                continue
-            if on(big) and gb > p(big, "gb"):
-                out.append(_rec(big, "very_large", res=res, gb=_fmt(gb)))
-            elif on(small) and gb > p(small, "gb"):
-                out.append(_rec(small, "large", res=res, gb=_fmt(gb)))
-        if on("old_codec_large") and vc in OLD_CODECS and gb > p("old_codec_large", "gb"):
-            out.append(_rec("old_codec_large", gb=_fmt(gb), codec=vc))
-    for rid, r in (("high_bitrate_1080p", "1080p"), ("high_bitrate_4k", "4K")):
-        if on(rid) and res == r and mbps > p(rid, "mbps"):
-            out.append(_rec(rid, "high_bitrate", mbps=_fmt(mbps), res=res))
-    langs, subs, version = t.get("langs") or set(), t.get("subs"), t.get("version")
+    return out
+
+
+def _recs_size(t: dict, on, p) -> list[dict]:
+    """Films : fichier lourd (ou très lourd) pour sa résolution, ancien codec lourd."""
+    res, vc, gb, out = t.get("res"), t.get("vcodec"), _gb(t.get("size")), []
+    for small, big, r in (("large_720p", "very_large_720p", "720p"), ("large_1080p", "very_large_1080p", "1080p"),
+                          ("large_4k", "very_large_4k", "4K")):
+        if res != r:
+            continue
+        if on(big) and gb > p(big, "gb"):
+            out.append(_rec(big, "very_large", res=res, gb=_fmt(gb)))
+        elif on(small) and gb > p(small, "gb"):
+            out.append(_rec(small, "large", res=res, gb=_fmt(gb)))
+    if on("old_codec_large") and vc in OLD_CODECS and gb > p("old_codec_large", "gb"):
+        out.append(_rec("old_codec_large", gb=_fmt(gb), codec=vc))
+    return out
+
+
+def _recs_bitrate(t: dict, on, p) -> list[dict]:
+    res, mbps = t.get("res"), (t.get("bitrate") or 0) / 1e6
+    return [_rec(rid, "high_bitrate", mbps=_fmt(mbps), res=res)
+            for rid, r in (("high_bitrate_1080p", "1080p"), ("high_bitrate_4k", "4K")) if on(rid) and res == r and mbps > p(rid, "mbps")]
+
+
+def _recs_language(t: dict, on) -> list[dict]:
+    langs, subs, version, out = t.get("langs") or set(), t.get("subs"), t.get("version"), []
     if on("no_french_audio") and langs and "fr" not in langs:
         out.append(_rec("no_french_audio"))
     if on("vo_only") and version == "VO":
         out.append(_rec("vo_only"))
     if on("vo_without_french_subs") and version == "VO" and subs and "none" not in subs and "fr" not in subs:
         out.append(_rec("vo_without_french_subs"))
-    for rid, key in (("missing_res", "res"), ("missing_vcodec", "vcodec"), ("missing_acodec", "acodec"),
-                     ("missing_ch", "ch"), ("missing_langs", "version")):
-        if on(rid) and not t.get(key):
-            out.append(_rec(rid))
+    return out
+
+
+def _recs_missing(t: dict, on) -> list[dict]:
+    out = [_rec(rid) for rid, key in (("missing_res", "res"), ("missing_vcodec", "vcodec"), ("missing_acodec", "acodec"),
+                                       ("missing_ch", "ch"), ("missing_langs", "version")) if on(rid) and not t.get(key)]
     if on("missing_size") and t.get("analysed") and not t.get("total"):
         out.append(_rec("missing_size"))
     return out

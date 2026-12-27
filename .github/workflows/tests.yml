@@ -48,7 +48,7 @@ jobs:
       - name: Types du front (tsc, sans compilation)
         run: npx --yes -p typescript@5.9.3 tsc -p jsconfig.json
       - name: Tests
-        run: python -m pytest -q
+        run: python -m pytest -q --cov=app --cov-branch --cov-report=term:skip-covered
 
   dockerfile:
     name: Dockerfile (hadolint)

@@ -141,22 +141,7 @@ def _apply_item(it: dict, by_id: dict, source: Source, style: dict | None, mode:
     if do_file:
         target = paths.target_for(it, by_id, cfg["path_map"], cfg["movie_naming"], kind)
     if dry:
-        plan = {"mode": mode, "bytes": len(out)}
-        if target:
-            plan.update(
-                file=str(target["dir"] / (target["base"] + ext)),
-                reason=target["reason"],
-                dir_exists=target["dir"].is_dir(),
-                conflicts=[str(p) for p in paths.existing_conflicts(target)],
-            )
-        if do_api:
-            plan["api"] = (f"POST /library/metadata/{rid}/posters ({ctype})" if kind == "plex"
-                           else f"POST /Items/{rid}/Images/Primary ({ctype})")
-            if kind == "plex" and cfg["plex_lock"]:
-                plan["lock"] = True
-        if mirrors:
-            plan["servers"] = [servers.name_of(m["server"], cfg) for m in mirrors]
-        return {"dry_run": True, "plan": plan}
+        return {"dry_run": True, "plan": _dry_plan(mode, out, ext, ctype, target, do_api, kind, rid, mirrors, cfg)}
 
     backup_dir = config.DATA_DIR / "backups" / it["id"]
     detail: dict = {"file": None, "emby_backup": None, "api": False, "had_primary": it["has_primary"], "retouches": _retouches(style)}
@@ -172,31 +157,8 @@ def _apply_item(it: dict, by_id: dict, source: Source, style: dict | None, mode:
         if before is None and detail["file"]["backups"]:
             before = Path(detail["file"]["backups"][0]["backup"]).read_bytes()
     if do_api:
-        try:
-            old, old_type = emby.get_image(rid, "Primary")
-            before = old
-            bp = paths.backup_path(backup_dir, f"emby-primary{'.png' if 'png' in old_type else '.jpg'}")
-            bp.write_bytes(old)
-            detail["emby_backup"] = str(bp)
-        except httpx.HTTPError:
-            pass  # pas d'image actuelle à sauvegarder
-        emby.put_image(rid, out, ctype)
-        detail["api"] = True
-    refreshed = False
-    if cfg["refresh_after"] and emby:
-        try:
-            emby.refresh(rid)
-            refreshed = True
-        except httpx.HTTPError:
-            pass
-    detail["refreshed"] = refreshed
-    # Plex : verrou de l'affiche envoyée (après l'actualisation, qui ne la remplace donc plus). Levé au retour.
-    if do_api and kind == "plex" and cfg["plex_lock"]:
-        try:
-            emby.lock_poster(rid, True)
-            detail["locked"] = True
-        except (ValueError, httpx.HTTPError):
-            detail["locked"] = False
+        before = _api_write(emby, rid, out, ctype, backup_dir, detail) or before
+    _after_write(emby, rid, do_api and kind == "plex", cfg, detail)
     if mirrors:
         detail["servers"] = [_pose_on(m, out, ctype, backup_dir, cfg) for m in mirrors]
     if carry is None:
@@ -204,16 +166,76 @@ def _apply_item(it: dict, by_id: dict, source: Source, style: dict | None, mode:
     else:
         detail.update({k: carry[k] for k in ("retouches", "badges", "style", "source_copy", "badges_ref") if k in carry},
                       reposed=True)
+    hid = _record(it, source, mode, detail, out, ext, before, None if carry is not None else data)
+    return {"dry_run": False, "history_id": hid, "detail": detail}
+
+
+def _dry_plan(mode, out, ext, ctype, target, do_api, kind, rid, mirrors, cfg) -> dict:
+    """Simulation : ce qui serait écrit (fichier, envoi au serveur, autres serveurs)."""
+    plan = {"mode": mode, "bytes": len(out)}
+    if target:
+        plan.update(
+            file=str(target["dir"] / (target["base"] + ext)),
+            reason=target["reason"],
+            dir_exists=target["dir"].is_dir(),
+            conflicts=[str(p) for p in paths.existing_conflicts(target)],
+        )
+    if do_api:
+        plan["api"] = (f"POST /library/metadata/{rid}/posters ({ctype})" if kind == "plex"
+                       else f"POST /Items/{rid}/Images/Primary ({ctype})")
+        if kind == "plex" and cfg["plex_lock"]:
+            plan["lock"] = True
+    if mirrors:
+        plan["servers"] = [servers.name_of(m["server"], cfg) for m in mirrors]
+    return plan
+
+
+def _api_write(emby, rid: str, out: bytes, ctype: str, backup_dir: Path, detail: dict) -> bytes | None:
+    """Envoi au serveur, après la sauvegarde de son affiche actuelle (rendue, pour la miniature « avant »)."""
+    old = None
+    try:
+        old, old_type = emby.get_image(rid, "Primary")
+        bp = paths.backup_path(backup_dir, f"emby-primary{'.png' if 'png' in old_type else '.jpg'}")
+        bp.write_bytes(old)
+        detail["emby_backup"] = str(bp)
+    except httpx.HTTPError:
+        pass  # pas d'image actuelle à sauvegarder
+    emby.put_image(rid, out, ctype)
+    detail["api"] = True
+    return old
+
+
+def _after_write(emby, rid: str, plex_api: bool, cfg: dict, detail: dict) -> None:
+    """Actualisation du titre sur le serveur, puis (Plex) verrou de l'affiche envoyée : posé après l'actualisation,
+    qui ne la remplace donc plus. Levé au retour."""
+    detail["refreshed"] = False
+    if cfg["refresh_after"] and emby:
+        try:
+            emby.refresh(rid)
+            detail["refreshed"] = True
+        except httpx.HTTPError:
+            pass
+    if plex_api and cfg["plex_lock"]:
+        try:
+            emby.lock_poster(rid, True)
+            detail["locked"] = True
+        except (ValueError, httpx.HTTPError):
+            detail["locked"] = False
+
+
+def _record(it: dict, source: Source, mode: str, detail: dict, out: bytes, ext: str, before: bytes | None,
+            source_data: bytes | None) -> int:
+    """Journal de la pose, copie pour « À reposer », miniatures avant, après et source (sans retouches)."""
     hid = db.add_history(it["id"], _display(it), f"{source.kind}:{source.ref}", mode, detail)
     h = db.get_history(hid)
     repose.on_apply(it, hid, out, ext)  # copie de l'affiche écrite, suivi de l'image du serveur
     _save_thumb(h, "after", out)
     if before is not None:
         _save_thumb(h, "before", before)
-    if carry is None:
-        _save_thumb(h, "source", data)  # image d'origine, sans retouches : référence de la ressemblance
+    if source_data is not None:
+        _save_thumb(h, "source", source_data)  # image d'origine, sans retouches : référence de la ressemblance
     db.set_has_primary(it["id"], 1)  # le titre a maintenant une affiche (filtre « sans affiche »)
-    return {"dry_run": False, "history_id": hid, "detail": detail}
+    return hid
 
 
 def _pose_on(m: dict, out: bytes, ctype: str, backup_dir: Path, cfg: dict) -> dict:

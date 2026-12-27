@@ -14,6 +14,14 @@ OLD_TMDB_LANGUAGES = "fr,en,null"  # ancienne valeur par défaut (l'ordre ne com
 SECRET_KEYS = ("emby_key", "tmdb_key", "tpdb_cookie", "fanart_key", "notify_url", "radarr_key", "sonarr_key", "seerr_key",
                "prowlarr_key", "transmission_password", "qbittorrent_password", "rutorrent_password", "nzbget_password",
                "sabnzbd_key")
+# Clé de chaque adresse de service : quand l'hôte ou le port de l'adresse change, la clé enregistrée n'y part pas
+# sans être retapée (audit SEC-25 du 27 décembre 2026).
+URL_SECRETS = {"emby_url": ("emby_key",), "radarr_url": ("radarr_key",), "sonarr_url": ("sonarr_key",),
+               "seerr_url": ("seerr_key",), "prowlarr_url": ("prowlarr_key",), "sabnzbd_url": ("sabnzbd_key",),
+               **{f"{k}_url": (f"{k}_password",) for k in ("transmission", "qbittorrent", "rutorrent", "nzbget")}}
+SERVICE_NAMES = {"radarr": "Radarr", "sonarr": "Sonarr", "seerr": "Seerr", "prowlarr": "Prowlarr",
+                 "transmission": "Transmission", "qbittorrent": "qBittorrent", "rutorrent": "ruTorrent",
+                 "sabnzbd": "SABnzbd", "nzbget": "NZBGet"}
 _lock = threading.RLock()
 OLD_FILE = "settings.json"  # ancien emplacement des réglages, avant la base
 
@@ -292,105 +300,152 @@ def size_targets(value) -> dict:
     return out
 
 
+# --- validation des réglages : un validateur par réglage (audit QUAL-04 du 27 décembre 2026) ------------------
+# Toute valeur de Réglages passe par _clean ; un réglage sans validateur est un texte débarrassé de ses espaces.
+def _choice(allowed, default):
+    return lambda v: v if v in allowed else default
+
+
+def _int_in(allowed, default):
+    def check(v):
+        try:
+            v = int(v)
+        except (TypeError, ValueError):
+            return default
+        return v if v in allowed else default
+    return check
+
+
+def _tpdb_delay(v) -> float:
+    try:
+        return max(1.0, min(30.0, float(v)))
+    except (TypeError, ValueError):
+        return 3.0
+
+
+def _tpdb_user(v) -> str:
+    v = str(v).strip()
+    return v if re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", v) else ""
+
+
+def _csv_list(v) -> list:
+    return v if isinstance(v, list) else str(v or "").split(",")
+
+
+def _delete_allowed(v) -> list[str]:
+    return list(dict.fromkeys(x for x in (str(x).strip() for x in _csv_list(v)) if re.fullmatch(r"(radarr|sonarr)(-\d+)?|seerr", x)))
+
+
+def _protected_tags(v) -> list[str]:
+    return list(dict.fromkeys(t for t in (tag_label(x) for x in _csv_list(v)) if t))[:20]
+
+
+def _country(v) -> str:
+    v = str(v).strip().upper()
+    return v if re.fullmatch(r"[A-Z]{2}", v) else "FR"
+
+
+def _streaming_tags(v) -> dict:
+    from .streaming import PLATFORMS  # import tardif : streaming importe config
+    pairs = ((k, tag_label(t)) for k, t in (v if isinstance(v, dict) else {}).items())
+    return {k: t for k, t in pairs if k in PLATFORMS and t}
+
+
+def _exclude_dirs(v) -> list:
+    return _rules((v.splitlines() if isinstance(v, str) else v) or [])
+
+
+def _skip_libraries(v) -> list[str]:
+    return list(dict.fromkeys(x for x in (str(x).strip() for x in (v if isinstance(v, list) else [])) if x))
+
+
+def _path_map(v) -> list[dict]:
+    rows = ((str(r.get("emby", "")).strip(), str(r.get("local", "")).strip()) for r in v or [])
+    return [{"emby": e, "local": loc} for e, loc in rows if e and loc]
+
+
+def _score_points(v):
+    from . import score  # import tardif : score importe ce module
+    return score.clean_points(v)
+
+
+def _score_rules(v):
+    from . import score
+    return score.clean_rules(v)
+
+
+def _scan_cron(v):
+    from .cron import clean  # import tardif, comme streaming
+    return clean(v)
+
+
+_BOOLS = ("refresh_after", "plex_lock", "dry_run", "tpdb_enabled", "tmdb_enabled", "fanart_enabled", "notify_new",
+          "notify_badges", "notify_repose", "notify_errors", "analysis_enabled", "score_enabled")
+_URLS = ("radarr_url", "sonarr_url", "seerr_url", "prowlarr_url", "transmission_url", "qbittorrent_url", "rutorrent_url",
+         "sabnzbd_url", "nzbget_url")
+_USERS = ("transmission_user", "qbittorrent_user", "rutorrent_user", "nzbget_user")
+_CLEAN = {
+    "size_targets": lambda v: size_targets(v),
+    "score_points": _score_points,
+    "score_rules": _score_rules,
+    "server_kind": lambda v: server_kind(v),
+    "write_mode": _choice(("file", "api", "both"), "file"),
+    "movie_naming": _choice(("auto", "poster", "name"), "auto"),
+    "tpdb_delay": _tpdb_delay,
+    "tpdb_user": _tpdb_user,
+    "notify_url": lambda v: "\n".join(u.strip() for u in str(v).splitlines() if u.strip()),
+    "tpdb_cookie": lambda v: str(v).replace("\n", " ").replace("\r", " ").strip(),
+    "scan_cron": _scan_cron,
+    "delete_allowed": _delete_allowed,
+    "protected_tags": _protected_tags,
+    "streaming_country": _country,
+    "streaming_tags": _streaming_tags,
+    "scan_every": lambda v: _int_in(SCAN_EVERY, 0)(v),
+    "tmdb_languages": lambda v: tmdb_languages(v),
+    "tmdb_min_width": lambda v: _int_in(TMDB_MIN_WIDTH, 1000)(v),
+    "tmdb_sort": lambda v: v if v in TMDB_SORT else "rating",
+    "exclude_dirs": _exclude_dirs,
+    "skip_libraries": _skip_libraries,
+    "path_map": _path_map,
+    **{k: bool for k in _BOOLS},
+    **{k: (lambda v: arr_url(v)) for k in _URLS},
+    **{k: (lambda v: str(v or "").strip()[:100]) for k in _USERS},
+}
+
+
 def _clean(key, value):
-    if key == "size_targets":
-        return size_targets(value)
-    if key == "score_points":
-        from . import score  # import tardif : score importe ce module
+    check = _CLEAN.get(key)
+    return check(value) if check else str(value).strip()
 
-        return score.clean_points(value)
-    if key == "score_rules":
-        from . import score
 
-        return score.clean_rules(value)
-    if key == "server_kind":
-        return server_kind(value)
-    if key == "write_mode":
-        return value if value in ("file", "api", "both") else "file"
-    if key == "movie_naming":
-        return value if value in ("auto", "poster", "name") else "auto"
-    if key in ("refresh_after", "plex_lock", "dry_run", "tpdb_enabled", "tmdb_enabled", "fanart_enabled", "notify_new", "notify_badges", "notify_repose", "notify_errors",
-               "analysis_enabled", "score_enabled"):
-        return bool(value)
-    if key == "tpdb_delay":
-        try:
-            return max(1.0, min(30.0, float(value)))
-        except (TypeError, ValueError):
-            return 3.0
-    if key == "tpdb_user":
-        v = str(value).strip()
-        return v if re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", v) else ""
-    if key == "notify_url":
-        return "\n".join(u.strip() for u in str(value).splitlines() if u.strip())
-    if key == "tpdb_cookie":
-        return str(value).replace("\n", " ").replace("\r", " ").strip()
-    if key in ("radarr_url", "sonarr_url", "seerr_url", "prowlarr_url", "transmission_url", "qbittorrent_url", "rutorrent_url",
-               "sabnzbd_url", "nzbget_url"):
-        return arr_url(value)
-    if key in ("transmission_user", "qbittorrent_user", "rutorrent_user", "nzbget_user"):
-        return str(value or "").strip()[:100]
-    if key == "scan_cron":
-        from .cron import clean  # import tardif, comme streaming
-        return clean(value)
-    if key == "delete_allowed":
-        vals = value if isinstance(value, list) else str(value or "").split(",")
-        return list(dict.fromkeys(v for v in (str(x).strip() for x in vals) if re.fullmatch(r"(radarr|sonarr)(-\d+)?|seerr", v)))
-    if key == "protected_tags":
-        vals = value if isinstance(value, list) else str(value or "").split(",")
-        return list(dict.fromkeys(t for t in (tag_label(v) for v in vals) if t))[:20]
-    if key == "streaming_country":
-        v = str(value).strip().upper()
-        return v if re.fullmatch(r"[A-Z]{2}", v) else "FR"
-    if key == "streaming_tags":
-        from .streaming import PLATFORMS  # import tardif : streaming importe config
-        out = {}
-        for k, v in (value if isinstance(value, dict) else {}).items():
-            v = tag_label(v)
-            if k in PLATFORMS and v:
-                out[k] = v
-        return out
-    if key == "scan_every":
-        try:
-            v = int(value)
-        except (TypeError, ValueError):
-            return 0
-        return v if v in SCAN_EVERY else 0
-    if key == "tmdb_languages":
-        return tmdb_languages(value)
-    if key == "tmdb_min_width":
-        try:
-            v = int(value)
-        except (TypeError, ValueError):
-            return 1000
-        return v if v in TMDB_MIN_WIDTH else 1000
-    if key == "tmdb_sort":
-        return value if value in TMDB_SORT else "rating"
-    if key == "exclude_dirs":
-        if isinstance(value, str):
-            value = value.splitlines()
-        return _rules(value or [])
-    if key == "skip_libraries":
-        out = []
-        for v in value if isinstance(value, list) else []:
-            v = str(v).strip()
-            if v and v not in out:
-                out.append(v)
-        return out
-    if key == "path_map":
-        out = []
-        for row in value or []:
-            e = str(row.get("emby", "")).strip()
-            loc = str(row.get("local", "")).strip()
-            if e and loc:
-                out.append({"emby": e, "local": loc})
-        return out
-    return str(value).strip()
+def same_place(a: str, b: str) -> bool:
+    """Deux adresses du même service : même hôte et même port (le chemin peut changer)."""
+    from urllib.parse import urlparse
+    pa, pb = urlparse(str(a or "").strip().lower()), urlparse(str(b or "").strip().lower())
+    try:
+        return (pa.hostname, pa.port or {"https": 443}.get(pa.scheme, 80)) == (
+            pb.hostname, pb.port or {"https": 443}.get(pb.scheme, 80))
+    except ValueError:
+        return False
+
+
+def key_moved(old_url: str, new_url, key) -> bool:
+    """Une clé enregistrée resterait sans être retapée alors que l'adresse change d'hôte ou de port."""
+    return bool(old_url) and new_url not in (None, "") and not (key and str(key).strip()) and not same_place(old_url, new_url)
 
 
 def save(patch: dict) -> dict:
     with _lock:
         cur = load()
         known = defaults()
+        for uk, sks in URL_SECRETS.items():
+            if uk in patch and any(cur.get(k) for k in sks) and key_moved(cur.get(uk), patch[uk], "".join(
+                    str(patch.get(k) or "") for k in sks)):
+                from .errors import UserError
+                from .i18n import tr
+                name = server_name(cur) if uk == "emby_url" else SERVICE_NAMES.get(uk[:-4], uk[:-4])
+                raise UserError(tr("L'adresse de {name} a changé d'hôte ou de port : retapez sa clé ou son mot de passe",
+                                   name=name))
         for k, v in patch.items():
             if k not in known:
                 continue

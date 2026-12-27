@@ -70,23 +70,65 @@ def init() -> None:
             CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
             """
         )
-        # Colonnes ajoutées après coup : date d'ajout dans Emby, première apparition dans Postero.
-        cols = {r[1] for r in c.execute("PRAGMA table_info(items)")}
-        for col, kind in (("added", "TEXT"), ("first_seen", "REAL"), ("quality", "TEXT"), ("tvdb", "INTEGER"),
-                          ("qkey", "TEXT"), ("qdone", "TEXT"), ("ptag", "TEXT"), ("tech", "TEXT"),
-                          ("genres", "TEXT"), ("rating", "REAL")):
-            if col not in cols:
-                c.execute(f"ALTER TABLE items ADD COLUMN {col} {kind}")
-        c.execute("CREATE INDEX IF NOT EXISTS history_item ON history(item_id)")
-        for table in ("history", "scans"):  # journal global : qui a agi
-            if "actor" not in {r[1] for r in c.execute(f"PRAGMA table_info({table})")}:
-                c.execute(f"ALTER TABLE {table} ADD COLUMN actor TEXT")
-        if "names" not in {r[1] for r in c.execute("PRAGMA table_info(arr_media)")}:  # autres titres (26 décembre 2026)
-            c.execute("ALTER TABLE arr_media ADD COLUMN names TEXT")
+        _migrate(c)
     with conn() as c:
         # Journal WAL : les lectures (l'interface) n'attendent pas les écritures (scan, lots). Réglage gardé
         # dans le fichier de la base ; posé hors transaction.
         c.execute("PRAGMA journal_mode=WAL")
+
+
+# --- version du schéma (audit FIAB-04 du 27 décembre 2026) -----------------------------------------------------
+# PRAGMA user_version dit quelle version du schéma a écrit la base ; chaque migration la fait avancer d'un cran, dans
+# l'ordre, et peut être rejouée sans dommage (une base d'avant ce numéro les rejoue toutes). Ajouter une migration :
+# une fonction à la fin de MIGRATIONS, jamais au milieu.
+def _columns(c, table: str) -> set[str]:
+    return {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
+
+
+def _m1_items_columns(c) -> None:
+    """Colonnes ajoutées après coup : date d'ajout dans Emby, première apparition dans Postero, qualité, analyse…"""
+    cols = _columns(c, "items")
+    for col, kind in (("added", "TEXT"), ("first_seen", "REAL"), ("quality", "TEXT"), ("tvdb", "INTEGER"),
+                      ("qkey", "TEXT"), ("qdone", "TEXT"), ("ptag", "TEXT"), ("tech", "TEXT"),
+                      ("genres", "TEXT"), ("rating", "REAL")):
+        if col not in cols:
+            c.execute(f"ALTER TABLE items ADD COLUMN {col} {kind}")
+    c.execute("CREATE INDEX IF NOT EXISTS history_item ON history(item_id)")
+
+
+def _m2_actor(c) -> None:
+    """Journal global : qui a agi."""
+    for table in ("history", "scans"):
+        if "actor" not in _columns(c, table):
+            c.execute(f"ALTER TABLE {table} ADD COLUMN actor TEXT")
+
+
+def _m3_arr_names(c) -> None:
+    """Autres titres d'un film ou d'une série de Radarr et Sonarr (26 décembre 2026)."""
+    if "names" not in _columns(c, "arr_media"):
+        c.execute("ALTER TABLE arr_media ADD COLUMN names TEXT")
+
+
+MIGRATIONS = [_m1_items_columns, _m2_actor, _m3_arr_names]
+SCHEMA_VERSION = len(MIGRATIONS)
+
+
+def _migrate(c) -> None:
+    have = c.execute("PRAGMA user_version").fetchone()[0]
+    if have > SCHEMA_VERSION:  # base écrite par une version plus récente (sauvegarde restaurée) : rien n'est défait
+        import logging
+        logging.getLogger("postero").warning("base de données en version %s, plus récente que cette application (%s)",
+                                             have, SCHEMA_VERSION)
+        return
+    for n, step in enumerate(MIGRATIONS, start=1):
+        if n > have:
+            step(c)
+            c.execute(f"PRAGMA user_version = {n}")
+
+
+def schema_version() -> int:
+    with conn() as c:
+        return c.execute("PRAGMA user_version").fetchone()[0]
 
 
 def meta_get(key: str, default=None):
@@ -105,6 +147,13 @@ def meta_set(key: str, value) -> None:
 # qu'il lance. Posé par l'authentification et par le scan automatique, suivi dans les tâches de fond.
 ACTOR: contextvars.ContextVar[str] = contextvars.ContextVar("actor", default="user")
 EVENTS_DAYS = 365
+IP_DAYS = 30  # adresses IP des connexions effacées du journal au bout de 30 jours (audit RGPD-03, minimisation)
+
+
+def _prune_events(c, now: float) -> None:
+    c.execute("DELETE FROM events WHERE ts < ?", (now - EVENTS_DAYS * 86400,))
+    c.execute("UPDATE events SET detail = json_remove(detail, '$.ip') WHERE ts < ? AND json_extract(detail, '$.ip') IS NOT NULL",
+              (now - IP_DAYS * 86400,))
 
 
 def add_event(kind: str, action: str, detail: dict, undo: dict | None = None, actor: str | None = None) -> int:
@@ -113,7 +162,7 @@ def add_event(kind: str, action: str, detail: dict, undo: dict | None = None, ac
         cur = c.execute("INSERT INTO events(ts,kind,action,actor,detail,undo) VALUES(?,?,?,?,?,?)",
                         (now, kind, action, actor or ACTOR.get(), json.dumps(detail, ensure_ascii=False),
                          json.dumps(undo, ensure_ascii=False) if undo else None))
-        c.execute("DELETE FROM events WHERE ts < ?", (now - EVENTS_DAYS * 86400,))
+        _prune_events(c, now)
         return cur.lastrowid
 
 
@@ -124,7 +173,7 @@ def add_events_at(rows: list[tuple]) -> None:
     with conn() as c:
         c.executemany("INSERT INTO events(ts,kind,action,actor,detail) VALUES(?,?,?,?,?)",
                       [(ts, k, a, actor, json.dumps(d, ensure_ascii=False)) for ts, k, a, actor, d in rows])
-        c.execute("DELETE FROM events WHERE ts < ?", (time.time() - EVENTS_DAYS * 86400,))
+        _prune_events(c, time.time())
 
 
 def _event(r) -> dict:
@@ -533,16 +582,6 @@ def mirrors(item_id: str) -> list[dict]:
         return [dict(r) for r in c.execute(
             "SELECT s.server, s.rid FROM server_items s JOIN connections k ON k.id = s.server "
             "WHERE s.item_id=? ORDER BY k.pos, k.id", (item_id,))]
-
-
-def mirrors_all() -> dict[str, list[dict]]:
-    """Rapprochements de tous les titres : {titre: [{server, rid}]}, dans l'ordre des serveurs."""
-    out: dict[str, list[dict]] = {}
-    with conn() as c:
-        for r in c.execute("SELECT s.item_id, s.server, s.rid FROM server_items s JOIN connections k ON k.id = s.server "
-                           "ORDER BY k.pos, k.id"):
-            out.setdefault(r[0], []).append({"server": r[1], "rid": r[2]})
-    return out
 
 
 def mirrors_set(server: str, pairs: list[tuple[str, str]]) -> None:
