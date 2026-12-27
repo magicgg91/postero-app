@@ -70,23 +70,65 @@ def init() -> None:
             CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
             """
         )
-        # Colonnes ajoutées après coup : date d'ajout dans Emby, première apparition dans Postero.
-        cols = {r[1] for r in c.execute("PRAGMA table_info(items)")}
-        for col, kind in (("added", "TEXT"), ("first_seen", "REAL"), ("quality", "TEXT"), ("tvdb", "INTEGER"),
-                          ("qkey", "TEXT"), ("qdone", "TEXT"), ("ptag", "TEXT"), ("tech", "TEXT"),
-                          ("genres", "TEXT"), ("rating", "REAL")):
-            if col not in cols:
-                c.execute(f"ALTER TABLE items ADD COLUMN {col} {kind}")
-        c.execute("CREATE INDEX IF NOT EXISTS history_item ON history(item_id)")
-        for table in ("history", "scans"):  # journal global : qui a agi
-            if "actor" not in {r[1] for r in c.execute(f"PRAGMA table_info({table})")}:
-                c.execute(f"ALTER TABLE {table} ADD COLUMN actor TEXT")
-        if "names" not in {r[1] for r in c.execute("PRAGMA table_info(arr_media)")}:  # autres titres (26 décembre 2026)
-            c.execute("ALTER TABLE arr_media ADD COLUMN names TEXT")
+        _migrate(c)
     with conn() as c:
         # Journal WAL : les lectures (l'interface) n'attendent pas les écritures (scan, lots). Réglage gardé
         # dans le fichier de la base ; posé hors transaction.
         c.execute("PRAGMA journal_mode=WAL")
+
+
+# --- version du schéma (audit FIAB-04 du 27 décembre 2026) -----------------------------------------------------
+# PRAGMA user_version dit quelle version du schéma a écrit la base ; chaque migration la fait avancer d'un cran, dans
+# l'ordre, et peut être rejouée sans dommage (une base d'avant ce numéro les rejoue toutes). Ajouter une migration :
+# une fonction à la fin de MIGRATIONS, jamais au milieu.
+def _columns(c, table: str) -> set[str]:
+    return {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
+
+
+def _m1_items_columns(c) -> None:
+    """Colonnes ajoutées après coup : date d'ajout dans Emby, première apparition dans Postero, qualité, analyse…"""
+    cols = _columns(c, "items")
+    for col, kind in (("added", "TEXT"), ("first_seen", "REAL"), ("quality", "TEXT"), ("tvdb", "INTEGER"),
+                      ("qkey", "TEXT"), ("qdone", "TEXT"), ("ptag", "TEXT"), ("tech", "TEXT"),
+                      ("genres", "TEXT"), ("rating", "REAL")):
+        if col not in cols:
+            c.execute(f"ALTER TABLE items ADD COLUMN {col} {kind}")
+    c.execute("CREATE INDEX IF NOT EXISTS history_item ON history(item_id)")
+
+
+def _m2_actor(c) -> None:
+    """Journal global : qui a agi."""
+    for table in ("history", "scans"):
+        if "actor" not in _columns(c, table):
+            c.execute(f"ALTER TABLE {table} ADD COLUMN actor TEXT")
+
+
+def _m3_arr_names(c) -> None:
+    """Autres titres d'un film ou d'une série de Radarr et Sonarr (26 décembre 2026)."""
+    if "names" not in _columns(c, "arr_media"):
+        c.execute("ALTER TABLE arr_media ADD COLUMN names TEXT")
+
+
+MIGRATIONS = [_m1_items_columns, _m2_actor, _m3_arr_names]
+SCHEMA_VERSION = len(MIGRATIONS)
+
+
+def _migrate(c) -> None:
+    have = c.execute("PRAGMA user_version").fetchone()[0]
+    if have > SCHEMA_VERSION:  # base écrite par une version plus récente (sauvegarde restaurée) : rien n'est défait
+        import logging
+        logging.getLogger("postero").warning("base de données en version %s, plus récente que cette application (%s)",
+                                             have, SCHEMA_VERSION)
+        return
+    for n, step in enumerate(MIGRATIONS, start=1):
+        if n > have:
+            step(c)
+            c.execute(f"PRAGMA user_version = {n}")
+
+
+def schema_version() -> int:
+    with conn() as c:
+        return c.execute("PRAGMA user_version").fetchone()[0]
 
 
 def meta_get(key: str, default=None):

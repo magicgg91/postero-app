@@ -70,7 +70,7 @@ def _known(request: Request) -> bool:
     return auth.known_device(request.cookies.get(auth.DEVICE_COOKIE))
 
 
-@router.get("/auth/login")
+@router.api_route("/auth/login", methods=["GET", "HEAD"])  # HEAD aussi (audit COMP-02)
 def login_page(request: Request, next: str = "/"):
     if auth.read_session(auth.session_token(request.cookies)):
         return RedirectResponse(auth.safe_next(next), status_code=303)

@@ -82,7 +82,13 @@ async function api(path, opts = {}) {
     o.method = o.method || "POST";
     delete o.json;
   }
-  const r = await fetch(path, o);
+  let r;
+  try {
+    r = await fetch(path, o);
+  } catch (e) {  // réseau coupé, serveur arrêté : un message lisible, pas « Failed to fetch » (audit UX-03)
+    if (e instanceof TypeError) throw new Error(L("Serveur injoignable : vérifiez la connexion"));
+    throw e;
+  }
   if (r.status === 401) {  // session expirée : retour à la page de connexion, puis ici
     location.href = "/auth/login?" + new URLSearchParams({ next: location.pathname + location.search });
     throw new Error(L("Connexion nécessaire"));

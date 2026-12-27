@@ -2370,7 +2370,8 @@
   "Jeton Claude refusé": "Claude token refused",
   "Trop de connexions refusées : appareils inconnus freinés": "Too many refused sign-ins: unknown devices slowed down",
   "jeton Claude": "Claude token",
-  "{0} échecs en {1} min": "{0} failures in {1} min"
+  "{0} échecs en {1} min": "{0} failures in {1} min",
+  "Serveur injoignable : vérifiez la connexion": "Server unreachable: check the connection"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

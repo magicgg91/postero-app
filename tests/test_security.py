@@ -324,3 +324,67 @@ def test_boot_groups_the_startup_calls(env, monkeypatch):
     monkeypatch.setattr(activity, "services", boom)
     b = client.get("/api/boot").json()
     assert "/api/activity/services" not in b and "/api/home" in b
+
+
+def test_failed_saga_retried_after_a_day(env, monkeypatch):
+    """FIAB-05 : une saga en échec n'est pas redemandée à chaque affichage ; sa liste d'avant reste ; écritures
+    simultanées sans perte."""
+    import threading
+    import time as t
+
+    from app import collections, db
+    db.meta_set("col_parts", {"10": {"ids": [1, 2], "at": 0}})
+
+    class Tmdb:
+        calls = 0
+
+        def collection_parts(self, tid):
+            Tmdb.calls += 1
+            raise RuntimeError("404")
+    monkeypatch.setattr(collections.deps, "make_tmdb", lambda cfg: Tmdb())
+    monkeypatch.setattr(collections.time, "sleep", lambda s: None)
+    collections._parts_fill([10], {})
+    k = db.meta_get("col_parts")["10"]
+    assert Tmdb.calls == 1 and k["ids"] == [1, 2]
+    left = collections.PARTS_TTL - (t.time() - k["at"])
+    assert collections.PARTS_RETRY - 60 < left <= collections.PARTS_RETRY  # redemandée dans un jour, pas avant
+    ths = [threading.Thread(target=collections._parts_save, args=(100 + i, [{"id": i, "release_date": "2000-01-01"}]))
+           for i in range(20)]
+    [x.start() for x in ths]
+    [x.join() for x in ths]
+    assert all(str(100 + i) in db.meta_get("col_parts") for i in range(20))
+
+
+def test_schema_has_a_version_and_migrates_old_bases(tmp_path, monkeypatch):
+    """FIAB-04 : la base porte son numéro de schéma ; une base d'avant (sans numéro, colonnes manquantes) est mise à
+    jour ; une base plus récente n'est pas touchée."""
+    import sqlite3
+
+    from app import config
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    old = sqlite3.connect(tmp_path / "app.db")
+    old.executescript("CREATE TABLE items(id TEXT PRIMARY KEY, type TEXT, name TEXT, original TEXT, year INTEGER, path TEXT,"
+                      " tmdb INTEGER, parent_id TEXT, idx INTEGER, library TEXT, series_name TEXT, has_primary INTEGER);"
+                      "CREATE TABLE history(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, item_id TEXT, name TEXT, source TEXT,"
+                      " mode TEXT, detail TEXT, restored INTEGER DEFAULT 0);"
+                      "INSERT INTO items(id, name) VALUES('1', 'Alien');")
+    old.commit()
+    old.close()
+    db.init()
+    assert db.schema_version() == db.SCHEMA_VERSION >= 3
+    with db.conn() as c:
+        assert {"added", "rating", "genres"} <= db._columns(c, "items") and "actor" in db._columns(c, "history")
+        assert c.execute("SELECT name FROM items").fetchone()[0] == "Alien"  # données gardées
+        c.execute(f"PRAGMA user_version = {db.SCHEMA_VERSION + 5}")
+    db.init()  # plus récente : laissée telle quelle
+    assert db.schema_version() == db.SCHEMA_VERSION + 5
+
+
+def test_head_and_favicon(env):
+    """COMP-02 : HEAD répond sur la connexion, le manifeste et le service worker ; /favicon.ico est public."""
+    client = env[0]
+    for path in ("/auth/login", "/manifest.webmanifest", "/sw.js", "/favicon.ico"):
+        assert client.head(path).status_code == 200, path
+    client.cookies.clear()
+    r = client.get("/favicon.ico", follow_redirects=False)
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"

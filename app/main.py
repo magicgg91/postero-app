@@ -112,7 +112,7 @@ mimetypes.add_type("font/woff2", ".woff2")
 # Accessible sans connexion (page de connexion et ce qu'elle charge). Comparé au chemin normalisé : un chemin
 # avec « .. » ou « // » n'est jamais public.
 PUBLIC_PATHS = {"/api/health", "/static/style.css", "/static/login.js", "/static/boot.js", "/manifest.webmanifest",
-                "/sw.js", "/static/offline.html", "/robots.txt"}
+                "/sw.js", "/static/offline.html", "/robots.txt", "/favicon.ico"}
 PUBLIC_PREFIXES = ("/auth/", "/static/icons/", "/static/fonts/")
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -398,7 +398,7 @@ def offline(request: Request):
     return _page("offline.html", request)
 
 
-@app.get("/sw.js")
+@app.api_route("/sw.js", methods=["GET", "HEAD"])  # HEAD aussi (audit COMP-02)
 def service_worker():
     # À la racine pour couvrir tout le site ; ne garde que la page « hors ligne » (voir sw.js), dans un cache
     # nommé d'après l'empreinte de l'interface.
@@ -411,10 +411,17 @@ def robots():
     return PlainTextResponse("User-agent: *\nDisallow: /\n")
 
 
-@app.get("/manifest.webmanifest")
+@app.api_route("/manifest.webmanifest", methods=["GET", "HEAD"])
 def manifest():
     # À la racine pour que l'application installée couvre tout le site.
     return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")
+
+
+@app.api_route("/favicon.ico", methods=["GET", "HEAD"])
+def favicon():
+    # Demandée d'office par les navigateurs : l'icône du site, sans session (audit COMP-02).
+    return FileResponse(STATIC / "icons" / "favicon-64.png", media_type="image/png",
+                        headers={"Cache-Control": "public, max-age=604800"})
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")  # après /static/offline.html
