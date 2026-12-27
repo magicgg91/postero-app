@@ -12,3 +12,4 @@ TODO.md
 .claude/
 tests/e2e/node_modules/
 .coverage
+tools/minify/node_modules/

@@ -307,3 +307,20 @@ def test_rutorrent_answers_without_xml_entities():
             b'<string>&a;</string></value></param></params></methodResponse>')
     with pytest.raises(Exception, match="(?i)entit"):
         xmlrpc.client.loads(bomb)
+
+
+def test_boot_groups_the_startup_calls(env, monkeypatch):
+    """PERF-07 : /api/boot rend les réponses des routes d'amorçage ; une partie en erreur est seulement absente."""
+    from app import activity
+    client = env[0]
+    b = client.get("/api/boot").json()
+    for path in ("/api/me", "/api/account", "/api/settings", "/api/news", "/api/fonts", "/api/presets", "/api/filters",
+                 "/api/activity/services", "/api/home"):
+        assert b[path] == client.get(path).json(), path
+    assert "emby_key" not in b["/api/settings"] and b["/api/settings"]["emby_key_set"]  # jamais de secret
+
+    def boom():
+        raise RuntimeError("x")
+    monkeypatch.setattr(activity, "services", boom)
+    b = client.get("/api/boot").json()
+    assert "/api/activity/services" not in b and "/api/home" in b

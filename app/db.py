@@ -535,16 +535,6 @@ def mirrors(item_id: str) -> list[dict]:
             "WHERE s.item_id=? ORDER BY k.pos, k.id", (item_id,))]
 
 
-def mirrors_all() -> dict[str, list[dict]]:
-    """Rapprochements de tous les titres : {titre: [{server, rid}]}, dans l'ordre des serveurs."""
-    out: dict[str, list[dict]] = {}
-    with conn() as c:
-        for r in c.execute("SELECT s.item_id, s.server, s.rid FROM server_items s JOIN connections k ON k.id = s.server "
-                           "ORDER BY k.pos, k.id"):
-            out.setdefault(r[0], []).append({"server": r[1], "rid": r[2]})
-    return out
-
-
 def mirrors_set(server: str, pairs: list[tuple[str, str]]) -> None:
     """Remplace les rapprochements d'un serveur par ceux du scan : [(titre, identifiant sur ce serveur)]."""
     with conn() as c:

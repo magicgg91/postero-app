@@ -45,7 +45,7 @@ def test_servers_add_update_remove(fresh):
     assert servers.add("emby", "", "http://emby:8096", "k1") == servers.PRIMARY
     assert servers.add("jellyfin", "", "http://jf:8096", "k2") == "server-2"
     assert servers.add("jellyfin", "", "http://jf2:8096", "k3") == "server-3"
-    names = [s["name"] for s in servers.usable()]
+    names = [s["name"] for s in [servers.primary(), *servers.extras()]]
     assert names[0] == "Emby" and names[1:] == ["Jellyfin", "Jellyfin 2"]
     with pytest.raises(UserError):
         servers.add("emby", "jellyfin", "http://e2:8096", "k")  # nom pris, sans distinction de casse

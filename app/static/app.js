@@ -65,8 +65,16 @@ function setServer(kind, keep = true) {
 }
 try { setServer(localStorage.getItem("postero.srv")); } catch (_) { setServer("emby"); }
 
+// Amorçage (audit PERF-07) : les réponses demandées à chaque chargement arrivent en un appel (/api/boot) ; la
+// première demande de chacune dans les 15 premières secondes la prend là, les autres passent par sa route.
+const BOOT = fetch("/api/boot").then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+const BOOT_UNTIL = Date.now() + 15000;
 /** @param {string} path @param {{ json?: any, body?: any, headers?: any, method?: string, [k: string]: any }} [opts] */
 async function api(path, opts = {}) {
+  if (!Object.keys(opts).length && Date.now() < BOOT_UNTIL) {
+    const b = await BOOT;
+    if (Object.hasOwn(b, path)) { const v = b[path]; delete b[path]; return v; }
+  }
   const o = { ...opts };
   if (o.json !== undefined) {
     o.body = JSON.stringify(o.json);
@@ -833,7 +841,7 @@ function renderFilters(d) {
         FX.added.add(k);
         FX.open = k;
         renderFilters(FX.last);
-        renderQuick(lastTotal, 0);
+        renderQuick(lastTotal);
         $(`#fbar .fx[data-k="${k}"] .fx-opt`)?.focus();
       } }));
   }
@@ -1037,7 +1045,7 @@ async function loadItems() {
     itemsStale = true;
     lastTotal = d.total;
     renderFilters(d);
-    renderQuick(d.total, 0);
+    renderQuick(d.total);
     return;
   }
   itemsStale = false;
@@ -1064,7 +1072,7 @@ async function loadItems() {
   }
   renderPager($("#pager-top"), d.total, pages);
   renderPager($("#pager-bottom"), d.total, pages);
-  renderQuick(d.total, pages);
+  renderQuick(d.total);
   if (F.badges || !$("#badges-panel").hidden) guard(loadBadges)();
   if (F.repose || !$("#repose-panel").hidden) guard(loadRepose)();
 }
@@ -3813,7 +3821,6 @@ addEventListener("popstate", () => {
 });
 // Résumé de chaque partie, sous son nom dans la liste.
 const sum = (k, text) => { $("#sum-" + k).textContent = text; };
-const selText = (sel) => sel.selectedOptions[0]?.textContent.trim() || "";
 function settingsSummaries(s) {
   const every = { 0: L("scan à la main"), 1: L("scan toutes les heures"), 6: L("scan toutes les 6 h"), 12: L("scan toutes les 12 h"), 24: L("scan chaque jour"), 168: L("scan chaque semaine") };
   sum("emby", [(SERVERS[s.server_kind] || SERVERS.emby)[0], s.scan_cron ? L`scan planifié (${s.scan_cron})` : every[s.scan_every] || ""].filter(Boolean).join(" · "));
@@ -3868,7 +3875,7 @@ $("#slot-badges").append(badgePick());
 small.addEventListener("change", () => { placeListControls(); showScanAgo(); if (!$("#tab-items").hidden) guard(loadItems)(); });  // pages : en ligne ou en bas
 placeListControls();
 
-function renderQuick(total, pages) {
+function renderQuick(total) {
   // Téléphone (maquette lib2-m) : sous les onglets de type, les filtres actifs en boutons ; un appui ouvre la
   // feuille sur ce filtre. Le bouton Filtres porte le nombre de filtres actifs.
   const chips = [...document.querySelectorAll("#fbar .fx")].filter((g) => g.querySelector(".fx-v"))
@@ -7237,7 +7244,6 @@ const acPoster = (it, w = 80) => it.item || it.poster ? el("img", { class: "ac-p
 const acEta = (s) => s == null ? "—" : s < 60 ? L("< 1 min") : s < 3600 ? L`${Math.round(s / 60)} min` : s < 86400 * 2
   ? L`${Math.floor(s / 3600)} h ${String(Math.round((s % 3600) / 60)).padStart(2, "0")}` : L`${Math.round(s / 86400)} jours`;
 const acRate = (b) => (b ? size(b) + L("/s") : "");
-const acPct = (p) => Math.floor((p || 0) * 100) + " %";
 const acDay = (iso) => new Date(iso).toLocaleDateString(LOCALE, { weekday: "short", day: "numeric", month: "short" });
 const acAgo = (iso) => ago(new Date(iso).getTime() / 1000);
 function acStateText(it) {
@@ -8098,7 +8104,6 @@ function acDrawRequests() {
   const byOk = (r) => !AC.rby.size || AC.rby.has(r.by || ""), stOk = (r) => !AC.rst.size || AC.rst.has(r.status);
   const kinds = { all: all.length, movie: all.filter((r) => reqMedia(r) === "movie").length, series: all.filter((r) => reqMedia(r) === "series").length };
   const people = [...new Set(all.map((r) => r.by).filter(Boolean))].sort((a, b) => a.localeCompare(b, LOCALE));
-  const n = (x) => el("span", { class: "ac-n" }, fmtN(x));
   // Par et État : des listes à cocher (maquette du 26 décembre 2026, choix de Guillaume), plusieurs choix à la fois
   const cap = (t) => L(t).replace(/^./, (x) => x.toUpperCase());
   const flip = (set) => (v) => { if (set.has(v)) set.delete(v); else set.add(v); acDrawRequests(); };

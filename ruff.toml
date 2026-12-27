@@ -1,8 +1,13 @@
-# Lint lancé par la CI : erreurs de syntaxe, pyflakes et bugbear.
+# Lint lancé par la CI : erreurs de syntaxe, pyflakes, bugbear, et complexité plafonnée.
 line-length = 120
 target-version = "py312"
 
 [lint]
-select = ["E9", "F", "B", "E741"]
+select = ["E9", "F", "B", "E741", "C901"]
 # B008 : File(...) et Depends(...) en valeur par défaut sont l'usage normal de FastAPI.
 ignore = ["B008"]
+
+[lint.mccabe]
+# Audit QUAL-04 (27 décembre 2026) : les fonctions de plus de 17 chemins ont été découpées ; ce plafond empêche
+# d'en écrire de nouvelles. À abaisser à mesure que d'autres sont découpées.
+max-complexity = 17

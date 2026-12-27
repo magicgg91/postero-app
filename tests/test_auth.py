@@ -70,6 +70,8 @@ def test_first_start_creates_the_admin_account(client):
     assert client.get("/api/items").status_code == 401
     assert client.get("/auth/methods").json() == {"setup": True, "password": False, "oidc": False,
                                                   "oidc_name": "SSO", "error": "", "user": ""}
+    page = client.get("/auth/login").text  # PERF-06 : le formulaire de création arrive déjà visible
+    assert '<form id="login-setup" method="post" action="/auth/setup">' in page and 'id="login-pw" method="post" action="/auth/password" hidden' in page
     _login_pw(client, PW)
     assert "Créez d'abord" in client.get("/auth/methods").json()["error"]
 

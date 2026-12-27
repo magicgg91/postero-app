@@ -53,12 +53,6 @@ def get(sid: str, cfg: dict | None = None) -> dict | None:
     return next((i for i in extras() if i["id"] == sid), None)
 
 
-def usable(cfg: dict | None = None) -> list[dict]:
-    """Serveurs utilisables (adresse et clé), le principal en premier."""
-    p = primary(cfg)
-    return [i for i in [p, *extras()] if i["url"] and i["key"]]
-
-
 def name_of(sid: str, cfg: dict | None = None) -> str:
     i = get(sid, cfg)
     return i["name"] if i else sid

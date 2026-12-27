@@ -20,6 +20,8 @@
   <link rel="preload" href="/static/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/static/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/style.css">
+  <!-- Chargé pendant la lecture de la page, lancé une fois la page lue (audit PERF-05) -->
+  <script src="/static/app.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#contenu">Aller au contenu</a>
@@ -1043,6 +1045,5 @@
   <label class="search cx-pick-q"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><input id="cx-pick-q" type="search" placeholder="Chercher un service" aria-label="Chercher un service" autocomplete="off"></label>
   <div id="cx-pick-list" class="cx-pick-list"></div>
 </dialog>
-<script src="/static/app.js"></script>
 </body>
 </html>

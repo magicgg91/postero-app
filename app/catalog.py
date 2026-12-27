@@ -184,23 +184,7 @@ def _scan_extras(rows: dict[str, dict]) -> None:
         if not (inst["url"] and inst["key"]):
             continue
         try:
-            srv = deps.make_server(sid)
-            libs = srv.libraries()
-            if not isinstance(libs, list):
-                raise UserError(tr("Réponse inattendue {de} pour les médiathèques", de=inst["name"], name=inst["name"]))
-            found: dict[str, dict] = {}
-            for lib in libs:
-                name, parent = lib.get("Name", ""), lib.get("ItemId") or lib.get("Id")
-                if name not in kinds:
-                    names.append(name)
-                    kinds[name] = (lib.get("CollectionType") or "").lower()
-                if parent:
-                    for it in srv.items(",".join(TYPES), parent_id=parent, streams=True):
-                        found.setdefault(str(it["Id"]), _row(it, name))
-            try:
-                sids[sid] = srv.server_id()
-            except Exception:  # noqa: BLE001 : seulement pour le lien de la fiche
-                pass
+            found = _read_server(inst, names, kinds, sids)
         except Exception as e:  # noqa: BLE001 : ce serveur seulement ; ses titres d'avant restent
             log.warning("Scan de %s : %s", inst["name"], e)
             pre = sid + "_"
@@ -209,45 +193,71 @@ def _scan_extras(rows: dict[str, dict]) -> None:
                     rows.setdefault(r["id"], {**r, "tmdb": r.get("tmdb_emby", r["tmdb"])})
             scans[sid] = {**scans.get(sid, {}), "error": _why(e), "at": time.time()}
             continue
-        index: dict[tuple, str] = {}
-        for r in rows.values():
-            for k in _keys(r):
-                index.setdefault(k, r["id"])
-        pairs: list[tuple[str, str]] = []
-        taken: set[str] = set()  # titres déjà rapprochés d'un titre de ce serveur (un doublon sur ce serveur reste à part)
-        series: dict[str, str] = {}  # série de ce serveur → titre retenu
-        mine = 0
-        for rid, r in found.items():
-            if r["type"] == "Season":
-                continue
-            cid = next((index[k] for k in _keys(r) if k in index), None)
-            if cid is None or cid in taken:
-                cid = servers.item_id(sid, rid)
-                rows[cid] = {**r, "id": cid}
-            else:
-                pairs.append((cid, rid))
-                taken.add(cid)
-            if r["type"] == "Series":
-                series[rid] = cid
-            mine += r["type"] in ("Movie", "Series")
-        seasons = {(r["parent_id"], r["idx"]): r["id"] for r in rows.values() if r["type"] == "Season"}
-        for rid, r in found.items():
-            if r["type"] != "Season":
-                continue
-            parent = series.get(r["parent_id"], servers.item_id(sid, r["parent_id"]))
-            cid = seasons.get((parent, r["idx"])) if r["idx"] is not None else None
-            if cid is None or cid in taken:
-                cid = servers.item_id(sid, rid)
-                rows[cid] = {**r, "id": cid, "parent_id": parent}
-            else:
-                pairs.append((cid, rid))
-                taken.add(cid)
+        pairs, mine = _match_server(sid, found, rows)
         db.mirrors_set(sid, pairs)
         scans[sid] = {"at": time.time(), "count": mine, "error": None}
     db.meta_set("server_scans", scans)
     db.meta_set("server_ids", sids)
     db.meta_set("libraries", names)
     db.meta_set("library_kinds", kinds)
+
+
+def _read_server(inst: dict, names: list, kinds: dict, sids: dict) -> dict[str, dict]:
+    """Titres d'un serveur ajouté, par identifiant ; ses médiathèques s'ajoutent à la liste (names, kinds)."""
+    srv = deps.make_server(inst["id"])
+    libs = srv.libraries()
+    if not isinstance(libs, list):
+        raise UserError(tr("Réponse inattendue {de} pour les médiathèques", de=inst["name"], name=inst["name"]))
+    found: dict[str, dict] = {}
+    for lib in libs:
+        name, parent = lib.get("Name", ""), lib.get("ItemId") or lib.get("Id")
+        if name not in kinds:
+            names.append(name)
+            kinds[name] = (lib.get("CollectionType") or "").lower()
+        if parent:
+            for it in srv.items(",".join(TYPES), parent_id=parent, streams=True):
+                found.setdefault(str(it["Id"]), _row(it, name))
+    try:
+        sids[inst["id"]] = srv.server_id()
+    except Exception:  # noqa: BLE001 : seulement pour le lien de la fiche
+        pass
+    return found
+
+
+def _match_server(sid: str, found: dict[str, dict], rows: dict[str, dict]) -> tuple[list[tuple[str, str]], int]:
+    """Rapproche les titres d'un serveur ajouté de ceux déjà lus ; rend les rapprochements et le nombre de titres."""
+    index: dict[tuple, str] = {}
+    for r in rows.values():
+        for k in _keys(r):
+            index.setdefault(k, r["id"])
+    pairs: list[tuple[str, str]] = []
+    taken: set[str] = set()  # titres déjà rapprochés d'un titre de ce serveur (un doublon sur ce serveur reste à part)
+    series: dict[str, str] = {}  # série de ce serveur → titre retenu
+    mine = 0
+
+    def place(rid: str, r: dict, cid: str | None, extra: dict) -> str:
+        if cid is None or cid in taken:
+            cid = servers.item_id(sid, rid)
+            rows[cid] = {**r, "id": cid, **extra}
+        else:
+            pairs.append((cid, rid))
+            taken.add(cid)
+        return cid
+
+    for rid, r in found.items():
+        if r["type"] == "Season":
+            continue
+        cid = place(rid, r, next((index[k] for k in _keys(r) if k in index), None), {})
+        if r["type"] == "Series":
+            series[rid] = cid
+        mine += r["type"] in ("Movie", "Series")
+    seasons = {(r["parent_id"], r["idx"]): r["id"] for r in rows.values() if r["type"] == "Season"}
+    for rid, r in found.items():
+        if r["type"] != "Season":
+            continue
+        parent = series.get(r["parent_id"], servers.item_id(sid, r["parent_id"]))
+        place(rid, r, seasons.get((parent, r["idx"])) if r["idx"] is not None else None, {"parent_id": parent})
+    return pairs, mine
 
 
 def _dedupe(rows: dict[str, dict]) -> None:

@@ -1,6 +1,8 @@
 """Routes : création du compte, connexion (compte local, OIDC), déconnexion, réglages du compte."""
 import hmac
+import html as htmlmod
 import os
+import re
 import time
 from urllib.parse import urlencode, urlparse
 
@@ -28,9 +30,24 @@ def _secure(request: Request) -> bool:
     return os.environ.get("PUBLIC_URL", "").startswith("https://") or _https(request)
 
 
+def _shown(page: str, ids: list[str]) -> str:
+    """Retire « hidden » des éléments nommés : la page arrive avec le bon formulaire déjà visible (audit PERF-06)."""
+    for i in ids:
+        page = re.sub(r'(id="' + i + r'"[^>]*?) hidden>', r"\1>", page, count=1)
+    return page
+
+
 def _login_page(request: Request) -> HTMLResponse:
-    return HTMLResponse(page_html("login.html", i18n.current()),
-                        headers={"Cache-Control": "no-store", "Vary": "Accept-Language"})
+    """Page de connexion, avec la méthode proposée déjà affichée : sans attendre login.js, rien ne bouge à l'écran."""
+    page, m = page_html("login.html", i18n.current()), auth.methods()
+    if m["setup"]:
+        page = _shown(page, ["login-welcome", "login-setup"])
+        sub = htmlmod.escape(tr("Créez le compte administrateur. Il protège Postero, qui peut écrire dans la médiathèque."))
+        page = re.sub(r'(id="login-sub">)[^<]*', lambda g: g.group(1) + sub, page, count=1)
+    else:
+        page = _shown(page, (["login-pw"] if m["password"] else []) + (["login-oidc"] if m["oidc"] else [])
+                      + (["login-or"] if m["password"] and m["oidc"] else []))
+    return HTMLResponse(page, headers={"Cache-Control": "no-store", "Vary": "Accept-Language"})
 
 
 def _set_session(r: Response, request: Request, token: str) -> None:

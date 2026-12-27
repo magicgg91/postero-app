@@ -642,62 +642,69 @@ def answer(rid: int, action: str, cfg: dict | None = None) -> dict:
 
 
 # --- santé ----------------------------------------------------------------------------------------------------------
-def health(cfg: dict | None = None) -> dict:
-    """Services (version, réponse), alertes de Radarr, Sonarr et Prowlarr, disques, indexeurs en panne."""
-    cfg = _cfg(cfg)
-    svcs, alerts, disks = [], [], {}
-    t0 = time.monotonic()
+class _Health:
+    """État de la page Santé, rempli service par service (découpé, audit QUAL-04)."""
 
-    def one(sid: str, name: str, make, extra=None):
+    def __init__(self):
+        self.svcs, self.alerts, self.disks = [], [], {}
+
+    def one(self, sid: str, name: str, make, extra=None) -> None:
         """Une ligne par service ; ce qui suit la réponse (alertes, disques) en échec devient une alerte, jamais
         une seconde ligne."""
         try:
             c = make()
             info = c.ping()
         except (ValueError, httpx.HTTPError) as e:
-            svcs.append({"id": sid, "name": name, "ok": False, "detail": str(e) if isinstance(e, UserError) else _why(e)})
+            self.svcs.append({"id": sid, "name": name, "ok": False, "detail": str(e) if isinstance(e, UserError) else _why(e)})
             return
-        svcs.append({"id": sid, "name": name, "ok": True, "version": str(info.get("version") or info.get("Version") or "")})
+        self.svcs.append({"id": sid, "name": name, "ok": True, "version": str(info.get("version") or info.get("Version") or "")})
         if extra:
             try:
                 extra(c)
             except (ValueError, httpx.HTTPError) as e:
-                alerts.append({"level": "warning", "source": name, "service": name, "url": "",
-                               "message": tr("Détails illisibles : {detail}", detail=str(e) if isinstance(e, UserError) else _why(e))})
+                self.alerts.append({"level": "warning", "source": name, "service": name, "url": "",
+                                    "message": tr("Détails illisibles : {detail}", detail=str(e) if isinstance(e, UserError) else _why(e))})
 
-    def arr_extra(name, disk=True):
+    def arr_extra(self, name: str, disk: bool = True):
         def f(c):
-            for h in c.health():
-                alerts.append({**h, "service": name})
+            self.alerts.extend({**h, "service": name} for h in c.health())
             if disk:  # Prowlarr n'a pas de disques
                 for d in c.diskspace():
-                    disks.setdefault(d["path"], d)
+                    self.disks.setdefault(d["path"], d)
         return f
 
-    if cfg.get("emby_url") and cfg.get("emby_key"):
-        one("emby", config.server_name(cfg), lambda: deps.make_emby(cfg))
-    for i in _instances(cfg):
-        one(i["id"], i["name"], lambda i=i: deps.make_arr(i["id"], cfg), arr_extra(i["name"]))
-    if _has(cfg, "prowlarr"):
-        def prow(c):
-            arr_extra("Prowlarr", disk=False)(c)
-            for ix in c.indexers():
-                if ix["enabled"] and ix["disabled_till"]:
-                    alerts.append({"level": "warning", "source": ix["name"], "service": "Prowlarr",
-                                   "message": tr("Indexeur {name} en pause après des échecs", name=ix["name"]), "url": ""})
-        one("prowlarr", "Prowlarr", lambda: deps.make_prowlarr(cfg), prow)
-    if _has(cfg, "seerr"):
-        one("seerr", "Seerr", lambda: deps.make_seerr(cfg))
-    for cid in _clients(cfg):
-        def dl(c, cid=cid):
+    def prowlarr(self, c) -> None:
+        self.arr_extra("Prowlarr", disk=False)(c)
+        self.alerts.extend({"level": "warning", "source": ix["name"], "service": "Prowlarr", "url": "",
+                            "message": tr("Indexeur {name} en pause après des échecs", name=ix["name"])}
+                           for ix in c.indexers() if ix["enabled"] and ix["disabled_till"])
+
+    def client(self, cid: str):
+        def f(c):
             lim = c.limits()
             free = c.free_space(lim["dir"]) if lim["dir"] else None
             if lim["dir"] and free is not None:
-                disks.setdefault(lim["dir"], {"path": lim["dir"], "label": CLIENTS[cid], "free": free, "total": 0})
-        one(cid, CLIENTS[cid], lambda cid=cid: deps.make_client(cid, cfg), dl)
+                self.disks.setdefault(lim["dir"], {"path": lim["dir"], "label": CLIENTS[cid], "free": free, "total": 0})
+        return f
+
+
+def health(cfg: dict | None = None) -> dict:
+    """Services (version, réponse), alertes de Radarr, Sonarr et Prowlarr, disques, indexeurs en panne."""
+    cfg = _cfg(cfg)
+    h, t0 = _Health(), time.monotonic()
+    if cfg.get("emby_url") and cfg.get("emby_key"):
+        h.one("emby", config.server_name(cfg), lambda: deps.make_emby(cfg))
+    for i in _instances(cfg):
+        h.one(i["id"], i["name"], lambda i=i: deps.make_arr(i["id"], cfg), h.arr_extra(i["name"]))
+    if _has(cfg, "prowlarr"):
+        h.one("prowlarr", "Prowlarr", lambda: deps.make_prowlarr(cfg), h.prowlarr)
+    if _has(cfg, "seerr"):
+        h.one("seerr", "Seerr", lambda: deps.make_seerr(cfg))
+    for cid in _clients(cfg):
+        h.one(cid, CLIENTS[cid], lambda cid=cid: deps.make_client(cid, cfg), h.client(cid))
     levels = {"error": 0, "warning": 1, "notice": 2}
-    alerts.sort(key=lambda a: levels.get(a["level"], 3))
-    return {"services": svcs, "alerts": alerts, "disks": sorted(disks.values(), key=lambda d: d["path"]),
+    h.alerts.sort(key=lambda a: levels.get(a["level"], 3))
+    return {"services": h.svcs, "alerts": h.alerts, "disks": sorted(h.disks.values(), key=lambda d: d["path"]),
             "took": round(time.monotonic() - t0, 2)}
 
 

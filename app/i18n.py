@@ -117,7 +117,6 @@ def tr(msg: str, /, lang: str | None = None, **kw) -> str:
 _COMMENT = re.compile(r"<!--.*?-->[ \t]*\n?", re.S)
 _TAG = re.compile(r"<(?:[^>\"']|\"[^\"]*\"|'[^']*')*>")
 _ATTR = re.compile(r'(\s(?:title|aria-label|placeholder|alt|data-tip|data-seg|data-srv|content)=")([^"]*)(")')
-TEXT_ATTRS = ("title", "aria-label", "placeholder", "alt", "data-tip", "data-seg", "data-srv")
 
 
 def _key(text: str) -> str:

@@ -2699,6 +2699,7 @@
   "Connexion refusée par le fournisseur ({code})": "Sign-in refused by the provider ({code})",
   "Adresse non reconnue pour créer le compte : ouvrez Postero par son adresse IP, ou indiquez son nom dans PUBLIC_URL ou ALLOWED_HOSTS": "Unrecognized address for creating the account: open Postero by its IP address, or set its name in PUBLIC_URL or ALLOWED_HOSTS",
   "Mot de passe incorrect": "Incorrect password",
-  "L'adresse de {name} a changé d'hôte ou de port : retapez sa clé ou son mot de passe": "The address of {name} moved to another host or port: type its key or password again"
+  "L'adresse de {name} a changé d'hôte ou de port : retapez sa clé ou son mot de passe": "The address of {name} moved to another host or port: type its key or password again",
+  "Créez le compte administrateur. Il protège Postero, qui peut écrire dans la médiathèque.": "Create the administrator account. It protects Postero, which can write to your library."
  }
 }

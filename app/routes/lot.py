@@ -23,8 +23,6 @@ router = APIRouter()
 # en tâche de fond des affiches pour chacun, puis on coche celles à poser. Rien n'est écrit avant la pose,
 # qui passe par _apply_item (sauvegarde de l'ancienne affiche, journal), comme une affiche posée depuis la fiche.
 # ThePosterDB n'est jamais interrogé ici : sa règle (une recherche à l'ouverture d'un titre) reste celle de la fiche.
-LOT_ENGINES = ("tmdb", "fanart", "both")
-LOT_LANGS = ("settings", "null", "fr", "en")
 LOT_MAX = 12  # propositions gardées par titre
 LOT_SIMILAR = 20  # « La plus proche de l'actuelle » : propositions de la première langue classées par ressemblance
 FANART_SIZE = (1000, 1426)  # Fanart.tv ne donne pas la taille : ses affiches font 1000 × 1426
