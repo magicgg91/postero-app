@@ -76,10 +76,27 @@ const BOOT = /** @type {any} */ (window).POSTERO_BOOT || fetch("/api/boot").then
 const BOOT_UNTIL = Date.now() + 15000;
 /** @param {string} path @param {{ json?: any, body?: any, headers?: any, method?: string, [k: string]: any }} [opts] */
 async function api(path, opts = {}) {
-  if (!Object.keys(opts).length && Date.now() < BOOT_UNTIL) {
-    const b = await BOOT;
-    if (Object.hasOwn(b, path)) { const v = b[path]; delete b[path]; return v; }
+  if (!Object.keys(opts).length) {
+    if (Date.now() < BOOT_UNTIL) {
+      const b = await BOOT;
+      if (Object.hasOwn(b, path)) { const v = b[path]; delete b[path]; return v; }
+    }
+    // Lecture déjà en cours (deux parties de la page demandent la même chose en même temps : la file, les
+    // connexions) : une seule demande au serveur, chacun reçoit sa copie (audit de performance du 27 décembre 2026).
+    let p = INFLIGHT.get(path);
+    if (!p) {
+      p = apiFetch(path, opts).finally(() => INFLIGHT.delete(path));
+      INFLIGHT.set(path, p);
+    }
+    const v = await p;
+    return v instanceof Response ? v.clone() : structuredClone(v);
   }
+  return apiFetch(path, opts);
+}
+/** @type {Map<string, Promise<any>>} */
+const INFLIGHT = new Map();
+/** @param {string} path @param {{ json?: any, body?: any, headers?: any, method?: string, [k: string]: any }} opts */
+async function apiFetch(path, opts) {
   const o = { ...opts };
   if (o.json !== undefined) {
     o.body = JSON.stringify(o.json);
@@ -6585,10 +6602,19 @@ function cxSeed(k) {
     idle: ion && /** @type {HTMLInputElement} */ (ion).checked ? Math.round(v(i)) : null } });
   box.append(sec);
 }
-async function loadConn() {
+// Dernière lecture des connexions : ouvrir Connexions juste après l'ouverture des Réglages reprend celle-ci, et la
+// liste des services d'Activité n'est relue que si les connexions ont changé (audit de performance du 27 décembre 2026).
+let CONN_P = /** @type {Promise<void> | null} */ (null), CONN_AT = 0, CONN_SIG = "";
+const recentConn = () => (CONN_P && Date.now() - CONN_AT < 3000 ? CONN_P : loadConn());
+function loadConn() {
+  CONN_AT = Date.now();
+  return (CONN_P = loadConnNow());
+}
+async function loadConnNow() {
   const busy = Object.fromEntries(Object.entries(CONN).filter(([, v]) => v?.busy));
   const keep = Object.fromEntries(Object.entries(CONN).filter(([k]) => k.startsWith("new:")));
-  CONN = { ...(await api("/api/connections")), ...keep };
+  const got = await api("/api/connections"), sig = JSON.stringify(got);
+  CONN = { ...got, ...keep };
   CX_SEED.data = null;
   document.querySelectorAll(".cx-seed:not([data-dirty])").forEach((x) => x.remove());
   for (const a of [...(CONN.arr || []), ...(CONN.servers || [])]) CONN[a.id] = a;
@@ -6596,14 +6622,15 @@ async function loadConn() {
   if (cxSvc && !cxSvc.startsWith("new:") && !CONN[cxSvc]) cxSvc = "";  // instance supprimée
   renderConn();
   renderDelSvcs();
-  guard(loadAcServices)();
+  if (CONN_SIG && sig !== CONN_SIG) guard(loadAcServices)();
+  CONN_SIG = sig;
 }
 // Partie ouverte : la liste, avec le bloc du premier service en échec déplié (aucun sinon).
 function connOpened() {
   const pick = () => cxGroups().flatMap(([, ks]) => ks).find((k) => cxState(k).tone === "ko") || "";
   cxSvc = cxSvc || pick();
   renderConn();
-  loadConn().then(() => { if (!cxSvc && (cxSvc = pick())) renderConn(); }).catch(() => {});
+  recentConn().then(() => { if (!cxSvc && (cxSvc = pick())) renderConn(); }).catch(() => {});
 }
 /** Déplie le bloc d'un service (lien depuis une autre partie ou page : Sources, Scan, Tags…). Radarr ou Sonarr :
  * leur première instance, ou une nouvelle s'il n'y en a pas. */
