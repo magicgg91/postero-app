@@ -71,6 +71,28 @@ def test_file_reunit_arr_et_transmission(stack):
     assert acts[:2] == ["remove", "remove"] and "pause" in acts
 
 
+def test_forcer_un_telechargement_temporise(stack):
+    """Temporisé par Radarr (profil de délai) : « Forcer » l'envoie au client sans attendre ; le Journal ouvre la fiche
+    de ce que la File a touché (retour du 27 décembre 2026 : « repris » ne s'ouvrait pas)."""
+    client, s = stack
+    s.state["radarr"]["queue"].append({"id": 7001, "movieId": 4, "title": "Ebenezer.2026.MULTi.1080p.WEB.H265-SUPPLY", "size": 3 << 30,
+                                       "sizeleft": 3 << 30, "timeleft": "", "status": "delay", "statusMessages": [],
+                                       "downloadClient": "", "downloadId": "", "protocol": "torrent"})
+    by = {i["title"]: i for i in client.get("/api/activity/queue").json()["items"]}
+    eb = next(i for i in by.values() if i["id"] == "radarr:7001")
+    assert eb["delayed"] and eb["state"] == "queued" and not by["Dune : Deuxième partie"]["delayed"]
+    assert client.post("/api/activity/queue/force", json={"id": by["Dune : Deuxième partie"]["id"]}).status_code == 400
+    assert client.post("/api/activity/queue/force", json={"id": eb["id"]}).json()["ok"]
+    assert s.state["queue_grabbed"] == [("radarr", 7001)]
+    client.post("/api/activity/queue/pause", json={"id": by["Dune : Deuxième partie"]["id"], "resume": True})
+    feed = {}
+    for e in journal.feed(1):  # la plus récente d'abord
+        if e["kind"] == "activity":
+            feed.setdefault(e["action"], e["detail"])
+    assert feed["force"]["instance"] == "radarr" and feed["force"]["arr_id"] == 4
+    assert feed["resume"]["instance"] == "radarr" and feed["resume"]["arr_id"] == 1
+
+
 def test_nettoyer_aperçu_puis_retrait(stack):
     client, s = stack
     s.state["transmission"]["torrents"][1]["error"], s.state["transmission"]["torrents"][1]["errorString"] = 3, "disque plein"

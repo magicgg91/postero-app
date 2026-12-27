@@ -259,6 +259,7 @@ def queue(cfg: dict | None = None) -> dict:
               "progress": t["progress"] if t else q["progress"], "rate": t["rate"] if t else 0,
               "eta": eta, "timeleft": q["timeleft"], "ratio": t["ratio"] if t else None,
               "hash": t["hash"] if t else q["download_id"].lower(), "client": t["client"] if t else "", "state": _state(q, t),
+              "delayed": not t and q["status"] == "delay",
               "messages": q["messages"] or ([q["error"]] if q["error"] else []) or ([t["error"]] if t and t["error"] else []),
               "arr_id": q["arr_id"], "tmdb": q["tmdb"], "tvdb": q["tvdb"], "download_id": q["download_id"],
               "episode_ids": q["episode_ids"], "tracked": True}
@@ -291,14 +292,20 @@ def _find(qid: str, cfg: dict) -> dict:
     raise UserError(tr("Téléchargement introuvable (déjà terminé ?)"))
 
 
+def _ref(it: dict) -> dict:
+    """De quoi ouvrir la fiche depuis le Journal (retour du 27 décembre 2026 : « repris » ne s'ouvrait pas)."""
+    return {k: it[k] for k in ("item", "instance", "arr_id") if it.get(k)}
+
+
 def pause(qid: str | None = None, resume: bool = False, cfg: dict | None = None) -> dict:
     """Met en pause (ou reprend) un téléchargement ; sans identifiant, tous."""
     cfg = _cfg(cfg)
     if not _clients(cfg):
         raise UserError(tr("Aucun client de téléchargement connecté"))
-    title = ""
+    title, ref = "", {}
     if qid:
         it = _find(qid, cfg)
+        ref = _ref(it)
         if not it["client"]:
             raise UserError(tr("Ce téléchargement n'est dans aucun client de téléchargement connecté"))
         c = _client(it["client"], cfg)
@@ -308,7 +315,7 @@ def pause(qid: str | None = None, resume: bool = False, cfg: dict | None = None)
         for cid in _clients(cfg):
             c = deps.make_client(cid, cfg)
             (c.start if resume else c.stop)(None)
-    journal.log("activity", "resume" if resume else "pause", {"title": title or "*"})
+    journal.log("activity", "resume" if resume else "pause", {"title": title or "*", **ref})
     return {"ok": True}
 
 
@@ -321,7 +328,18 @@ def remove(qid: str, blocklist: bool = False, cfg: dict | None = None) -> dict:
         deps.make_arr(it["instance"], cfg).queue_remove(int(qid.rsplit(":", 1)[1]), blocklist=blocklist)
     else:
         _client(it["client"], cfg).remove([it["hash"]], delete_data=True)
-    journal.log("activity", "remove", {"title": it["title"], "by": it["by"], "blocklist": bool(blocklist)})
+    journal.log("activity", "remove", {"title": it["title"], "by": it["by"], "blocklist": bool(blocklist), **_ref(it)})
+    return {"ok": True, "title": it["title"]}
+
+
+def force(qid: str, cfg: dict | None = None) -> dict:
+    """Envoie tout de suite au client un téléchargement temporisé par Radarr ou Sonarr (retour du 27 décembre 2026)."""
+    cfg = _cfg(cfg)
+    it = _find(qid, cfg)
+    if not it.get("delayed"):
+        raise UserError(tr("Ce téléchargement n'est pas temporisé"))
+    deps.make_arr(it["instance"], cfg).queue_grab(int(qid.rsplit(":", 1)[1]))
+    journal.log("activity", "force", {"title": it["title"], "by": it["by"], **_ref(it)})
     return {"ok": True, "title": it["title"]}
 
 

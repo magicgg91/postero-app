@@ -298,6 +298,10 @@ class Stack:
             return httpx.Response(200, json=it) if it else httpx.Response(404)
         if path == "/queue":
             return httpx.Response(200, json={"totalRecords": len(s["queue"]), "records": [enrich(q) for q in s["queue"]]})
+        m = re.fullmatch(r"/queue/grab/(\d+)", path)
+        if m and req.method == "POST":
+            st.setdefault("queue_grabbed", []).append((kind, int(m[1])))
+            return httpx.Response(200, json={})
         m = re.fullmatch(r"/queue/(\d+)", path)
         if m and req.method == "DELETE":
             s["queue"] = [q for q in s["queue"] if q["id"] != int(m[1])]

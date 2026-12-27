@@ -964,6 +964,9 @@ function badgePick() {
       } }, name())));
 }
 
+/** Barre de complétude au bas d'une affiche : verte et pleine si tout est là, orange sinon (maquette m69 A). */
+const epBar = (have, all) => el("span", { class: "ep-bar", "aria-hidden": "true" },
+  el("i", { class: have >= all ? "full" : "", style: `width:${Math.min(100, Math.round(have / all * 100))}%` }));
 function tile(it) {
   const kind = KIND[it.type] || "";
   const label = STATUS[it.status] + (it.status === "redhead" && it.redhead > 1 ? ` (${it.redhead})` : "");
@@ -983,10 +986,10 @@ function tile(it) {
     // Catégorie puis année (choix B du 9 décembre 2026) ; le statut est la pastille de couleur.
     el("span", { class: "over" },
       el("span", { class: "t" }, it.display), sep(),
-      el("span", { class: "m" }, [kind && kind[0].toUpperCase() + kind.slice(1), it.year].filter(Boolean).join(" · "),
-        lacks ? [" · ", el("b", { class: "ep-n" }, L`${it.eps[0]} / ${it.eps[1]} ép.`)] : "")),
-    // Série incomplète (choix B du 27 décembre 2026) : une barre au bas de la vignette, épisodes présents sur sortis
-    lacks ? el("span", { class: "ep-bar", "aria-hidden": "true" }, el("i", { style: `width:${Math.round(it.eps[0] / it.eps[1] * 100)}%` })) : "",
+      el("span", { class: "m" }, [kind && kind[0].toUpperCase() + kind.slice(1), it.year].filter(Boolean).join(" · ")),
+      // Épisodes présents sur sortis, sur leur ligne, pour toutes les séries (maquette m69 A du 27 décembre 2026)
+      it.eps ? [sep(), el("span", { class: "ep-n" + (lacks ? " lacks" : "") }, L`${it.eps[0]} / ${it.eps[1]} ép.`)] : ""),
+    it.eps ? epBar(it.eps[0], it.eps[1]) : "",
     // Coin haut gauche, en colonne : badges choisis (les saisons à traiter d'une série en sont une), puis « Nouveau ».
     el("span", { class: "tl" },
       ...tileBadges(it).flatMap((b) => [sep(), b]),
@@ -2848,10 +2851,15 @@ function jgText(e) {
   }
   if (e.kind === "activity") {
     const t = d.title && d.title !== "*" ? d.title : "";
+    // Le titre ouvre sa fiche (retour du 27 décembre 2026 : « repris » ne s'ouvrait pas)
+    const more = d.item ? () => el("button", { type: "button", class: "jg-link", onclick: () => openMedia(d.item) }, L("Voir le titre"))
+      : d.arr_id && d.instance ? () => el("button", { type: "button", class: "jg-link", onclick: () => guard(openTitle)({ instance: d.instance, arr_id: d.arr_id }) }, L("Voir la fiche"))
+        : undefined;
     const T = {
-      pause: () => ({ title: t ? L`**${t}** mis en pause` : L("Téléchargements en pause"), sub: "" }),
-      resume: () => ({ title: t ? L`**${t}** repris` : L("Téléchargements repris"), sub: "" }),
-      remove: () => ({ title: L`**${d.title}** retiré de la file`, sub: [d.by, d.blocklist ? L("mis en liste noire") : ""].filter(Boolean).join(" · ") }),
+      pause: () => ({ title: t ? L`**${t}** mis en pause` : L("Téléchargements en pause"), sub: "", more }),
+      resume: () => ({ title: t ? L`**${t}** repris` : L("Téléchargements repris"), sub: "", more }),
+      remove: () => ({ title: L`**${d.title}** retiré de la file`, sub: [d.by, d.blocklist ? L("mis en liste noire") : ""].filter(Boolean).join(" · "), more }),
+      force: () => ({ title: L`**${d.title}** envoyé sans attendre`, sub: d.by || "", more }),
       seed: () => ({ title: L("Limites de partage modifiées"), sub: [d.client || "", d.ratio != null ? L`ratio ${d.ratio}` : L("sans limite de ratio"),
         d.idle != null ? L`${d.idle} min sans envoi` : L("sans limite de durée")].filter(Boolean).join(" · ") }),
       search: () => ({ title: L("Recherche lancée"), sub: [d.instance === "*" ? L("tous les manquants") : jgSvc(d.instance),
@@ -7204,6 +7212,7 @@ const acPct = (p) => Math.floor((p || 0) * 100) + " %";
 const acDay = (iso) => new Date(iso).toLocaleDateString(LOCALE, { weekday: "short", day: "numeric", month: "short" });
 const acAgo = (iso) => ago(new Date(iso).getTime() / 1000);
 function acStateText(it) {
+  if (it.delayed) return L("temporisé");
   const [t] = AC_STATE[it.state] || [it.state];
   const msg = it.messages?.[0] || "";
   if ((it.state === "blocked" || it.state === "failed") && msg) return `${L(t)} : ${msg}`;
@@ -7570,11 +7579,20 @@ function acDrawQueue() {
         el("div", { class: "ac-qh", role: "row" }, ...[L("Type"), "", L("Titre"), L("Taille"), L("Avancement"), L("Vitesse"), L("Reste"), L("État"), ""].map(th)), ...items.map(acQueueRow));
   $("#ac-body").replaceChildren(body);
 }
+const IC_FORCE = "M4 5l8 7-8 7zM12 5l8 7-8 7z";
+async function acForce(it) {
+  await api("/api/activity/queue/force", { json: { id: it.id } });
+  toast(L`${it.title} envoyé sans attendre`, true);
+  await loadQueue();
+}
 function acQueueRow(it) {
   const [, tone] = AC_STATE[it.state] || ["", "muted"];
   const dl = it.state === "downloading";
   const pct = Math.floor((it.progress || 0) * 100);
-  const pause = it.client && it.state !== "done"
+  // Temporisé par Radarr ou Sonarr (maquette m70 A) : la double flèche l'envoie au client sans attendre
+  const pause = it.delayed ? el("button", { type: "button", class: "icon-btn", "aria-label": L`Forcer le téléchargement de ${it.title}`,
+    title: L("Forcer le téléchargement"), onclick: guard(() => acForce(it)) }, svgIcon(IC_FORCE))
+    : it.client && it.state !== "done"
     ? el("button", { type: "button", class: "icon-btn", "aria-label": (it.state === "paused" ? L`Reprendre ${it.title}` : L`Mettre en pause ${it.title}`),
       title: it.state === "paused" ? L("Reprendre") : L("Mettre en pause"), onclick: guard(() => acPause(it)) },
     svgIcon(it.state === "paused" ? "M7 4l13 8-13 8z" : "M8 5v14M16 5v14")) : "";
@@ -7618,6 +7636,7 @@ function acActions(btn, it) {
   const paused = it.state === "paused";
   popMenu(btn, [
     it.state === "blocked" && it.tracked ? { label: L("Import manuel…"), icon: "M12 4v11M7 10l5 5 5-5M5 20h14", fn: () => acImport(it) } : null,
+    it.delayed ? { label: L("Forcer le téléchargement"), icon: IC_FORCE, fn: () => acForce(it) } : null,
     it.client && it.state !== "done" ? { label: paused ? L("Reprendre") : L("Mettre en pause"), icon: paused ? "M7 4l13 8-13 8z" : "M8 5v14M16 5v14",
       fn: () => acPause(it) } : null,
     { label: L("Retirer…"), icon: "M6 6l12 12M18 6L6 18", fn: () => acRemove(it), danger: true }]);
@@ -7992,13 +8011,18 @@ function acDrawMissing() {
       const open = g.item ? () => guard(openMedia)(g.item) : ref ? () => guard(openTitle)(ref) : null;
       const year = g.year || (g.date ? new Date(g.date).getFullYear() : "");
       // Épisodes manquants sur sortis (« 13 / 28 ép. », choix B du 27 décembre 2026)
-      const chip = g.media === "series" ? (!up && g.aired ? L`${g.count} / ${g.aired} ép.` : nt(g.count, "{n} ép.", "{n} ép.")) : up && g.date ? fmtD(g.date) : "";
+      // Série sortie : épisodes présents sur sortis, sur leur ligne, et la barre de la Médiathèque (maquette m69 A) ;
+      // sinon le nombre d'épisodes (ou la date de sortie à venir) en pastille
+      const done = g.media === "series" && !up && g.aired ? [Math.max(0, g.aired - g.count), g.aired] : null;
+      const chip = done ? "" : g.media === "series" ? nt(g.count, "{n} ép.", "{n} ép.") : up && g.date ? fmtD(g.date) : "";
       const t = el(open ? "button" : "span", { class: "tile ac-mtt" + (g.item || g.poster ? "" : " noimg"), ...(open ? { type: "button", onclick: open } : {}) },
         g.item || g.poster ? el("img", { loading: "lazy", alt: "", src: g.item ? `/api/emby-image/${g.item}?w=300` : g.poster,
           onerror: (e) => { e.target.remove(); t.classList.add("noimg"); } }) : "",
         el("span", { class: "fallback", "data-t": (g.title || "?").trim().charAt(0).toUpperCase(), "aria-hidden": "true" }),
         el("span", { class: "over" }, el("span", { class: "t" }, g.title), sep(),
-          el("span", { class: "m" }, [g.media === "series" ? L("Série") : L("Film"), year].filter(Boolean).join(" · "))),
+          el("span", { class: "m" }, [g.media === "series" ? L("Série") : L("Film"), year].filter(Boolean).join(" · ")),
+          done ? [sep(), el("span", { class: "ep-n lacks" }, L`${done[0]} / ${done[1]} ép.`)] : ""),
+        done ? epBar(done[0], done[1]) : "",
         chip ? el("span", { class: "tl" }, sep(), el("span", { class: "tb" + (g.media === "series" ? " warn" : "") }, chip)) : "");
       return el("li", { class: "ac-mtile" },
         el("span", { class: "ac-mtp" }, t, box(key, acMWhat(g), L`Choisir ${g.title}`)),
@@ -8300,8 +8324,11 @@ function clDraw() {
   if (CL.view === "grid") {
     box.replaceChildren(el("div", { class: "grid cl-grid" }, ...shown.map((c) => el("div", { class: "cl-t" },
       el("button", { type: "button", class: "cl-open", onclick: open(c) },
-        clPoster(`/api/emby-image/${c.id}?w=300`, c.title, c.count != null ? el("span", { class: "cl-n" }, fmt(c.count)) : ""), el("b", {}, c.title)),
-      el("small", {}, clMeta(c))))));
+        // Saga connue (maquette m69 A) : la barre de complétude remplace la pastille du nombre de titres
+        clPoster(`/api/emby-image/${c.id}?w=300`, c.title, c.parts ? epBar(c.parts[0], c.parts[1]) : c.count != null ? el("span", { class: "cl-n" }, fmt(c.count)) : ""),
+        el("b", {}, c.title)),
+      el("small", {}, clMeta(c)),
+      c.parts ? el("small", { class: "cl-parts" + (c.parts[0] < c.parts[1] ? " lacks" : "") }, nt(c.parts[1], "{have} / {n} film", "{have} / {n} films", { have: fmtN(c.parts[0]) })) : ""))));
     return;
   }
   const th = (t, cls) => el("th", { scope: "col", class: cls }, t);

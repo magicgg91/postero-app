@@ -289,6 +289,10 @@ class Arr:
                         "episode_ids": [int(r["episodeId"])] if r.get("episodeId") else [], **self._ref(r)})
         return out
 
+    def queue_grab(self, qid: int) -> None:
+        """Envoie tout de suite au client une sortie temporisée (profil de délai), sans attendre la fin du délai."""
+        self._req("POST", f"/queue/grab/{int(qid)}")
+
     def queue_remove(self, qid: int, blocklist: bool = False, remove_from_client: bool = True) -> None:
         """Retire un élément de la file ; blocklist : la sortie passe en liste noire et une autre est cherchée."""
         self._req("DELETE", f"/queue/{int(qid)}", params={"removeFromClient": str(remove_from_client).lower(),

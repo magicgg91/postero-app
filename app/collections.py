@@ -57,9 +57,63 @@ def _brief(it: dict) -> dict:
             "poster": bool(it.get("has_primary"))}
 
 
+# Complétude d'une saga (retour du 27 décembre 2026, maquette m69 A) : les films sortis de chaque saga TMDB, gardés
+# sept jours en base ; la liste les lit sans attendre et une tâche de fond demande les sagas inconnues ou trop vieilles,
+# une requête à la fois, une demi-seconde entre deux.
+PARTS_TTL = 7 * 86400
+_PARTS_RUN = threading.Lock()
+
+
+def _released(parts: list[dict]) -> list[int]:
+    today = dt.date.today().isoformat()
+    return sorted({int(p["id"]) for p in parts if p.get("id") and (p.get("release_date") or "") and p["release_date"] <= today})
+
+
+def _parts_save(tmdb_id: int, parts: list[dict]) -> None:
+    known = db.meta_get("col_parts") or {}
+    known[str(int(tmdb_id))] = {"ids": _released(parts), "at": time.time()}
+    db.meta_set("col_parts", known)
+
+
+def _parts_fill(todo: list[int], cfg: dict) -> None:
+    """Demande à TMDB les films des sagas de todo (une à la fois) ; rien si une autre demande tourne déjà."""
+    if not _PARTS_RUN.acquire(blocking=False):
+        return
+    try:
+        t = deps.make_tmdb(cfg)
+        for n, tid in enumerate(todo):
+            if n:
+                time.sleep(0.5)
+            try:
+                _parts_save(tid, t.collection_parts(tid))
+            except Exception:  # noqa: BLE001 - TMDB muet : la saga sera redemandée à la prochaine liste
+                continue
+    finally:
+        _PARTS_RUN.release()
+
+
+def _completion(by_id: dict, cfg: dict) -> dict[str, list[int]]:
+    """[films de la saga dans la médiathèque, films sortis de la saga] par collection, d'après ce qui est gardé."""
+    boxes = {it["id"]: int(it["tmdb"]) for it in by_id.values() if it["type"] == "BoxSet" and str(it.get("tmdb") or "").isdigit()}
+    if not boxes or not cfg.get("tmdb_key"):
+        return {}
+    known, now = db.meta_get("col_parts") or {}, time.time()
+    todo = sorted({t for t in boxes.values() if now - float((known.get(str(t)) or {}).get("at") or 0) > PARTS_TTL})
+    if todo:
+        threading.Thread(target=_parts_fill, args=(todo, cfg), name="col-parts", daemon=True).start()
+    have = {int(i["tmdb"]) for i in by_id.values() if i["type"] == "Movie" and str(i.get("tmdb") or "").isdigit()}
+    out = {}
+    for cid, t in boxes.items():
+        ids = (known.get(str(t)) or {}).get("ids") or []
+        if ids:
+            out[cid] = [sum(1 for i in ids if i in have), len(ids)]
+    return out
+
+
 def listing() -> dict:
     by_id = _by_id()
     m = members(by_id)
+    parts = _completion(by_id, config.load())
     out = []
     for it in by_id.values():
         if it["type"] != "BoxSet":
@@ -70,7 +124,8 @@ def listing() -> dict:
         out.append({"id": it["id"], "title": _display(it), "count": len(ids) if m.get(it["id"]) is not None else None,
                     "kinds": sorted({by_id[i]["type"] for i in ids}),
                     "years": [min(years), max(years)] if years else None, "added": it.get("added") or "",
-                    "poster": bool(it.get("has_primary")), "names": [_display(by_id[i]) for i in ids]})
+                    "poster": bool(it.get("has_primary")), "names": [_display(by_id[i]) for i in ids],
+                    **({"parts": parts[it["id"]]} if it["id"] in parts else {})})
     out.sort(key=lambda r: r["title"].casefold())
     return {"items": out, "total": len(out)}
 
@@ -100,6 +155,7 @@ def detail(cid: str) -> dict:
         today = dt.date.today().isoformat()
         try:
             parts = deps.make_tmdb(cfg).collection_parts(int(box["tmdb"]))
+            _parts_save(int(box["tmdb"]), parts)
         except Exception:  # noqa: BLE001 - TMDB muet : la collection s'affiche sans les manquants
             parts = []
         for p in parts:

@@ -2356,7 +2356,14 @@
   "Chercher la {0}": "Search {0}",
   "Manquante": "Missing",
   "Recherche manuelle : épisode {0}": "Manual search: episode {0}",
-  "{0} / {1} ép.": "{0} / {1} ep."
+  "{0} / {1} ép.": "{0} / {1} ep.",
+  "**{0}** envoyé sans attendre": "**{0}** sent without waiting",
+  "Forcer le téléchargement": "Force download",
+  "Forcer le téléchargement de {0}": "Force download of {0}",
+  "temporisé": "delayed",
+  "{0} envoyé sans attendre": "{0} sent without waiting",
+  "{have} / {n} film": "{have} / {n} film",
+  "{have} / {n} films": "{have} / {n} films"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
@@ -2678,6 +2685,7 @@
   "Titre protégé par le tag {tags}": "Title protected by the tag {tags}",
   "Suppression coupée pour {svc}": "Deletion turned off for {svc}",
   "Titre hors de Radarr et Sonarr": "Title not in Radarr or Sonarr",
-  "Aucun fichier à supprimer": "No file to delete"
+  "Aucun fichier à supprimer": "No file to delete",
+  "Ce téléchargement n'est pas temporisé": "This download is not delayed"
  }
 }
