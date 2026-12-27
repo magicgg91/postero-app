@@ -5226,7 +5226,11 @@ function mfFiles(d) {
   // donne déjà sa résolution et son audio, l'épisode ne les répète que s'ils diffèrent (en orange).
   const fileRow = (f, season = null) => {
     const name = f.path.slice(f.path.lastIndexOf("/") + 1);
-    const tech = f.analysed ? [f.res, f.vcodec, aud(f), f.duration ? mfDur(f.duration) : ""] : [f.error ? L("Illisible") : L("Pas encore analysé")];
+    // Épisode d'une saison (choix B du 27 décembre 2026) : la résolution et les codecs, donnés par la ligne de la saison,
+    // ne s'affichent que s'ils en diffèrent, dans une seule colonne ; le nom du fichier prend la place.
+    const odd = season && f.analysed ? [f.res !== season.res ? f.res : "", f.vcodec !== season.vcodec ? f.vcodec : "", aud(f) !== aud(season) ? aud(f) : ""].filter(Boolean) : [];
+    const tech = !f.analysed ? [f.error ? L("Illisible") : L("Pas encore analysé")]
+      : season ? [el("span", { class: "warn" }, odd.join(" · ")), f.duration ? mfDur(f.duration) : ""] : [f.res, f.vcodec, aud(f), f.duration ? mfDur(f.duration) : ""];
     const diff = season && f.analysed ? [f.res !== season.res ? f.res : "", aud(f) !== aud(season) ? aud(f) : ""].filter(Boolean) : null;
     const meta = diff ? [...diff.flatMap((t) => [el("span", { class: "warn" }, t), " · "]), f.duration ? mfDur(f.duration) : ""]
       : [(f.analysed ? [f.res, aud(f), f.duration ? mfDur(f.duration) : ""] : tech).filter(Boolean).join(" · ")];
@@ -5292,7 +5296,7 @@ function mfFiles(d) {
     return el("div", { class: "mf-season" + (open ? " open" : "") },
       dl && x.season != null ? el("div", { class: "mf-shead" }, head, find(L`Chercher les sorties de la ${mfSeason(x.season).toLowerCase()}`, mfSeason(x.season), { season: x.season }),
         P ? sEye(x) : "", P ? sBin(x) : "") : head,
-      open ? el("ul", { class: "mf-eps" + (dl ? " dl" : ""), id }, ...m.files.filter((f) => f.season === x.season).map((f) => fileRow(f, x))) : "");
+      open ? el("ul", { class: "mf-eps sd" + (dl ? " dl" : ""), id }, ...m.files.filter((f) => f.season === x.season).map((f) => fileRow(f, x))) : "");
   }));
 }
 // Suivi d'une saison (avec ses épisodes) ou d'un épisode, par Sonarr ; la fiche se met à jour sur place.

@@ -2304,6 +2304,13 @@ button.ac-name:hover { text-decoration:underline; }
 .mf-find { flex:none; white-space:nowrap; padding:3px 10px; font-size:12.5px; height:auto; min-height:30px; display:inline-flex; align-items:center; gap:5px; }
 .mf-find .ico { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:2; }
 .mf-eps.dl .mf-ep { grid-template-columns:40px minmax(0, 1fr) 54px 64px 120px 58px 64px 72px auto; }
+/* Épisodes d'une saison : une colonne pour ce qui diffère de la saison, le nom du fichier en entier (choix B du 27 décembre 2026) */
+@media (min-width:760px) {
+  .mf-eps.sd .mf-ep { grid-template-columns:40px minmax(0, 1fr) 150px 58px 64px 72px; }
+  .mf-eps.sd.dl .mf-ep { grid-template-columns:40px minmax(0, 1fr) 150px 58px 64px 72px auto; }
+  .mf-eps.sd .mf-ep-f { white-space:normal; overflow:visible; overflow-wrap:anywhere; color:var(--text); }
+  .mf-eps.sd .mf-ep-t .warn { font-weight:600; }
+}
 /* Suivi (œil) et corbeille par saison et par épisode (choix B du 26 décembre 2026) */
 .mf-acts { display:flex; align-items:center; justify-content:flex-end; gap:2px; }
 .mf-ic { flex:none; width:30px; height:30px; min-height:0; padding:0; display:grid; place-items:center; border:0; background:none; color:var(--muted); border-radius:8px; }
