@@ -412,6 +412,16 @@ def _by_id(skipped: bool = False):
             if i["library"] not in skip and not (rules and config.excluded(i["path"], rules))}
 
 
+def poster_version(rows: list[dict]) -> None:
+    """Ajoute pv à chaque titre : version de son affiche (étiquette d'image du serveur, dernière affiche posée par
+    Postero). L'interface la met dans l'adresse de l'affiche, gardée alors une semaine par le navigateur ; elle change
+    au scan qui suit un changement fait sur le serveur, et à chaque affiche posée ou annulée dans Postero."""
+    marks = db.poster_marks([r["id"] for r in rows])
+    for r in rows:
+        tag, mark = r.get("ptag") or "", marks.get(r["id"], "")
+        r["pv"] = f"{tag}.{mark}" if tag or mark else ""
+
+
 def _display(it: dict) -> str:
     if it["type"] == "Season":
         return f"{it['series_name']} — {it['name']}"

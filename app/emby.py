@@ -7,6 +7,7 @@ import base64
 
 import httpx
 
+from . import tls
 from .errors import UserError
 from .i18n import tr
 
@@ -27,7 +28,7 @@ class Emby:
             raise UserError(tr("Clé API {de} non renseignée", de=OF[self.kind], name=NAMES[self.kind]))
         self.prefix = "/emby" if self.kind == "emby" else ""
         auth = {"X-Emby-Token": key} if self.kind == "emby" else {"Authorization": f'MediaBrowser Token="{key}"'}
-        self.c = httpx.Client(
+        self.c = httpx.Client(verify=tls.CONTEXT, 
             base_url=base,
             headers={**auth, "Accept": "application/json"},
             timeout=30,

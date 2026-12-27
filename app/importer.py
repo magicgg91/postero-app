@@ -68,8 +68,10 @@ class Index:
         self.local: list[dict] = []
         self.by_tmdb: dict[int, list[dict]] = {}
         self.by_title: dict[str, list[dict]] = {}
+        self.gen = 0  # version de l'index (clé du cache de la liste de la Médiathèque)
 
     def _reindex(self) -> None:
+        self.gen += 1
         self.by_tmdb, self.by_title = {}, {}
         for e in self.local:
             if e.get("tmdb"):

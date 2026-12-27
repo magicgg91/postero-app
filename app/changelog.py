@@ -18,11 +18,11 @@ from pathlib import Path
 
 import httpx
 
-from . import db
+from . import db, tls
 from .gitversion import SHA as _SHA, git_commit
 from .errors import UserError
 
-VERSION = 130  # numéro de l'entrée la plus récente de changelog.json (le numéro de la PR qui l'apporte)
+VERSION = 135  # numéro de l'entrée la plus récente de changelog.json (le numéro de la PR qui l'apporte)
 FILE = Path(__file__).with_name("changelog.json")
 REPO = "magicgg91/postero-app"
 DEVELOPER = "magicgg91"
@@ -195,7 +195,7 @@ def _upcoming(client: httpx.Client, sha: str) -> list[dict]:
 def _check(commit: str) -> dict:
     now = time.time()
     try:
-        with httpx.Client(timeout=TIMEOUT, follow_redirects=False, transport=TRANSPORT) as client:
+        with httpx.Client(verify=tls.CONTEXT, timeout=TIMEOUT, follow_redirects=False, transport=TRANSPORT) as client:
             data = json.loads(_get(client, f"/repos/{REPO}/branches/main", "application/vnd.github+json"))
             sha = str((data.get("commit") or {}).get("sha") or "").lower()
             if not _SHA.fullmatch(sha):

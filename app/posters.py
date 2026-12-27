@@ -8,7 +8,7 @@ import httpx
 from PIL import Image
 from pydantic import BaseModel
 
-from . import badges, config, db, deps, fanart, manual, paths, render, repose, servers, tpdb
+from . import badges, config, db, deps, fanart, manual, paths, render, repose, servers, tls, tpdb
 from .catalog import _display, _import_path
 from .deps import STATIC, _cache
 from .emby import Emby
@@ -48,7 +48,7 @@ def fetch_source(src: Source, cfg: dict) -> bytes:
     if src.kind == "tmdb":
         if not PATH_RE.match(src.ref):
             raise UserError(tr("Référence TMDB invalide"))
-        r = httpx.get(f"{IMG}original{src.ref}", timeout=60)
+        r = httpx.get(f"{IMG}original{src.ref}", verify=tls.CONTEXT, timeout=60)
         r.raise_for_status()
         data = r.content
     elif src.kind == "import":

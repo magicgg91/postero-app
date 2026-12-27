@@ -16,6 +16,7 @@ from urllib.parse import quote
 
 import httpx
 
+from . import tls
 from .errors import UserError
 from .i18n import tr
 
@@ -100,7 +101,7 @@ class Plex:
             raise UserError(tr("URL de Plex non renseignée"))
         if not key:
             raise UserError(tr("Jeton de Plex non renseigné"))
-        self.c = httpx.Client(
+        self.c = httpx.Client(verify=tls.CONTEXT, 
             base_url=base,
             headers={"X-Plex-Token": key, "Accept": "application/json", "X-Plex-Product": "Postero",
                      "X-Plex-Client-Identifier": "postero"},

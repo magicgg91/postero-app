@@ -8,3 +8,8 @@ try {
   const v = localStorage.getItem("postero.tiles");
   if (v === "s" || v === "m" || v === "l") r.dataset.tiles = v;
 } catch (e) { /* stockage local indisponible : réglages par défaut */ }
+// Page de l'application (meta postero-boot) : l'amorçage (/api/boot) part dès la tête de la page, sans attendre le
+// téléchargement et l'exécution d'app.js, qui reprend cette réponse (audit de performance du 27 décembre 2026).
+if (document.querySelector('meta[name="postero-boot"]')) {
+  /** @type {any} */ (window).POSTERO_BOOT = fetch("/api/boot").then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+}

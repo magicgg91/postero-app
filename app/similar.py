@@ -24,7 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 import httpx
 from PIL import Image
 
-from . import db, fanart
+from . import db, fanart, tls
 from .images import open_image
 from .tmdb import IMG, PATH_RE
 
@@ -204,7 +204,7 @@ def _small_url(key: str) -> str:
 
 
 def _fetch(url: str) -> bytes:
-    r = httpx.get(url, timeout=15)
+    r = httpx.get(url, verify=tls.CONTEXT, timeout=15)
     r.raise_for_status()
     return r.content
 

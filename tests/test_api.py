@@ -3507,7 +3507,8 @@ def test_collections_page(env, monkeypatch):
     monkeypatch.setattr(deps, "make_tmdb", lambda cfg=None: Tmdb("k", transport=httpx.MockTransport(lambda req: httpx.Response(503))))
     r = client.get("/api/collections").json()
     assert r["items"] == [{"id": "90", "title": "Dune - Saga", "count": 0, "kinds": [], "years": None,
-                           "added": r["items"][0]["added"], "poster": r["items"][0]["poster"], "names": []}]
+                           "added": r["items"][0]["added"], "poster": r["items"][0]["poster"], "names": [],
+                           "pv": r["items"][0]["pv"]}]
     # Candidats : films et séries pas encore dans la collection, avec une recherche
     assert [i["id"] for i in client.get("/api/collections/90/candidates").json()["items"]] == ["10", "20"]
     assert [i["id"] for i in client.get("/api/collections/90/candidates?q=dun").json()["items"]] == ["10"]

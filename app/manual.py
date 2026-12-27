@@ -18,7 +18,7 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 from PIL import Image
 
-from . import config
+from . import config, tls
 from .images import open_image
 from .errors import UserError
 from .i18n import tr
@@ -85,7 +85,7 @@ def _pinned(c: httpx.Client, url: str, ip: str) -> httpx.Request:
 def download(url: str, transport=None, resolve=socket.getaddrinfo) -> bytes:
     """Télécharge une image publique. Chaque saut de redirection est revérifié."""
     url = (url or "").strip()
-    with httpx.Client(timeout=30, follow_redirects=False, transport=transport, headers={"User-Agent": UA}) as c:
+    with httpx.Client(verify=tls.CONTEXT, timeout=30, follow_redirects=False, transport=transport, headers={"User-Agent": UA}) as c:
         for _ in range(MAX_REDIRECTS + 1):
             parts = urlsplit(url)
             if parts.scheme not in ("http", "https"):

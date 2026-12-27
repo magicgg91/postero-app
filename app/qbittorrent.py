@@ -8,6 +8,7 @@ import json
 
 import httpx
 
+from . import tls
 from .errors import UserError
 from .i18n import tr
 
@@ -30,7 +31,7 @@ class QBittorrent:
         url = url.rstrip("/")
         self.url = url[:-7] if url.endswith("/api/v2") else url
         self.user, self.password = user, password
-        self.c = httpx.Client(timeout=30, transport=transport, follow_redirects=False, headers={"Referer": self.url + "/"})
+        self.c = httpx.Client(verify=tls.CONTEXT, timeout=30, transport=transport, follow_redirects=False, headers={"Referer": self.url + "/"})
         self.logged = False
 
     def _login(self) -> None:

@@ -28,7 +28,7 @@ from urllib.parse import urlencode
 import httpx
 import jwt
 
-from . import config, db
+from . import config, db, tls
 from .i18n import tr
 
 COOKIE = "postero_session"
@@ -472,7 +472,7 @@ _discovery: dict = {}
 def http() -> httpx.Client:
     global _http
     if _http is None:
-        _http = httpx.Client(timeout=15, follow_redirects=True)
+        _http = httpx.Client(verify=tls.CONTEXT, timeout=15, follow_redirects=True)
     return _http
 
 

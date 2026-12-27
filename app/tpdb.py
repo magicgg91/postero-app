@@ -23,7 +23,7 @@ from urllib.parse import quote
 
 import httpx
 
-from . import config, db
+from . import config, db, tls
 from .importer import norm
 from .tpdb_parse import has_next, parse_posters, parse_search
 from .errors import UserError
@@ -63,7 +63,7 @@ def _client(cfg: dict, transport=None) -> httpx.Client:
     headers = {"User-Agent": UA, "Accept-Language": "fr,en;q=0.8"}
     if cfg.get("tpdb_cookie"):
         headers["Cookie"] = cfg["tpdb_cookie"]
-    return httpx.Client(headers=headers, timeout=30, follow_redirects=True, transport=transport)
+    return httpx.Client(verify=tls.CONTEXT, headers=headers, timeout=30, follow_redirects=True, transport=transport)
 
 
 def _get(c: httpx.Client, url: str, delay: float) -> httpx.Response:

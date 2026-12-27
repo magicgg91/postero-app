@@ -10,6 +10,7 @@ from urllib.parse import quote
 
 import httpx
 
+from . import tls
 from .errors import UserError
 from .i18n import tr
 
@@ -45,7 +46,7 @@ class Arr:
         self.kind, self.name = kind, name
         self.api = "/api/v1" if kind in ("seerr", "prowlarr") else "/api/v3"
         self.url = url.rstrip("/")
-        self.c = httpx.Client(headers={"X-Api-Key": key.strip()}, timeout=30, transport=transport)
+        self.c = httpx.Client(verify=tls.CONTEXT, headers={"X-Api-Key": key.strip()}, timeout=30, transport=transport)
 
     def _req(self, method: str, path: str, **kw):
         """Requête à l'API. Une redirection sur la même machine (http vers https, sous-dossier ajouté) est suivie,
