@@ -583,10 +583,17 @@ def _walk(by_id: dict, f: Filters, keep_id: str | None = None, redo: dict | None
 
 
 def _season_badges(page: list[dict], by_id: dict):
-    """Pour chaque série de la page : ses saisons et celles qui restent à traiter (badge de la vignette)."""
+    """Pour chaque série de la page : ses saisons et celles qui restent à traiter (badge de la vignette), et ses
+    épisodes présents sur ceux sortis d'après Sonarr (eps, barre de la vignette, choix B du 27 décembre 2026)."""
     series = {it["id"]: it for it in page if it["type"] == "Series"}
     if not series:
         return
+    health = db.meta_get("arr_health") or {}
+    for iid, a in tags.index(series).items():
+        svc, aid = a["all"][0][0], a["all"][0][1]
+        x = ((health.get(svc) or {}).get("items") or {}).get(str(aid)) or {}
+        if int(x.get("aired") or 0) > 0:
+            series[iid]["eps"] = [int(x.get("have") or 0), int(x["aired"])]
     applied, decided = db.applied_item_ids(), db.decisions()
     for it in series.values():
         it["seasons"], it["seasons_todo"] = 0, 0

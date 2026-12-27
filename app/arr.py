@@ -189,7 +189,8 @@ class Arr:
         for e in self._req("GET", "/episode", params={"seriesId": int(arr_id)}) or []:
             fid = int(e.get("episodeFileId") or 0) if e.get("hasFile") else 0
             eps.append({"id": int(e["id"]), "season": int(e.get("seasonNumber") or 0), "episode": int(e.get("episodeNumber") or 0),
-                        "title": e.get("title") or "", "monitored": bool(e.get("monitored")), "file": fid, "size": sizes.get(fid, 0)})
+                        "title": e.get("title") or "", "monitored": bool(e.get("monitored")), "file": fid, "size": sizes.get(fid, 0),
+                        "date": e.get("airDateUtc") or ""})  # date de sortie : épisodes manquants de la fiche (27 décembre 2026)
         eps.sort(key=lambda e: (e["season"], e["episode"]))
         seasons = sorted(({"season": int(x["seasonNumber"]), "monitored": bool(x.get("monitored"))}
                           for x in s.get("seasons") or [] if "seasonNumber" in x), key=lambda x: x["season"])

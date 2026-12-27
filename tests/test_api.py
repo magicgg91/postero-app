@@ -3627,3 +3627,14 @@ def test_statistiques_maquette_7(env):
     assert [b["id"] for b in m["biggest"]] == ["a", "b"]
     assert m["bitrate"] == [{"res": "4K", "kbps": 30000, "n": 2}, {"res": "1080p", "kbps": 8000, "n": 1}]
     assert m["frsub"] == {"with": 1, "without": 1}  # « c » est en VF : pas compté
+
+
+def test_vignette_episodes_presents_sur_sortis(env, monkeypatch):
+    """Vignette d'une série (choix B du 27 décembre 2026) : épisodes présents sur sortis d'après Sonarr ; sans Sonarr
+    ni épisode sorti, rien."""
+    from app import catalog, tags
+    page = [{"id": "s1", "type": "Series"}, {"id": "s2", "type": "Series"}, {"id": "m1", "type": "Movie"}]
+    monkeypatch.setattr(tags, "index", lambda by: {"s1": {"all": [["sonarr", 7, []]]}, "s2": {"all": [["sonarr", 8, []]]}})
+    db.meta_set("arr_health", {"sonarr": {"items": {"7": {"aired": 28, "have": 15, "gone": 0}, "8": {"aired": 0, "have": 0, "gone": 0}}}})
+    catalog._season_badges(page, {})
+    assert page[0]["eps"] == [15, 28] and "eps" not in page[1] and "eps" not in page[2]

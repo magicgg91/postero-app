@@ -150,6 +150,10 @@ def test_calendrier_manquants_recherche(stack):
     assert (sev["media"], sev["count"], sev["seasons"], sev["episode_ids"]) == ("series", 2, [1, 2], [101, 103])
     assert [(e["season"], e["episode"], e["name"]) for e in sev["episodes"]] == [(2, 5, "Trojan's Horse"), (1, 4, "The You You Are")]
     assert by["The Brutalist"]["poster"] == "/api/activity/poster/radarr/3"  # pas dans la médiathèque : affiche de Radarr
+    # Épisodes sortis de la série d'après Sonarr (« 2 / 10 ép. », 27 décembre 2026) ; inconnus : les manquants seuls
+    assert sev["aired"] == 2 and "aired" not in by["The Brutalist"]
+    db.meta_set("arr_health", {"sonarr": {"items": {str(sev["arr_id"]): {"aired": 10, "have": 8, "gone": 0}}}})
+    assert {i["title"]: i for i in client.get("/api/activity/missing").json()["items"]}["Severance"]["aired"] == 10
     up = client.get("/api/activity/missing?when=upcoming").json()
     assert [(i["title"], i["available"]) for i in up["items"]] == [("Nosferatu", False)]
     films = client.get("/api/activity/missing?kind=movie&sort=title").json()
