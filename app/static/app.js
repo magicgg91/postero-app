@@ -71,7 +71,8 @@ try { setServer(localStorage.getItem("postero.srv")); } catch (_) { setServer("e
 
 // Amorçage (audit PERF-07) : les réponses demandées à chaque chargement arrivent en un appel (/api/boot) ; la
 // première demande de chacune dans les 15 premières secondes la prend là, les autres passent par sa route.
-const BOOT = fetch("/api/boot").then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+// Lancé dès la tête de la page par boot.js ; sinon (ancienne page gardée par le navigateur) ici.
+const BOOT = /** @type {any} */ (window).POSTERO_BOOT || fetch("/api/boot").then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
 const BOOT_UNTIL = Date.now() + 15000;
 /** @param {string} path @param {{ json?: any, body?: any, headers?: any, method?: string, [k: string]: any }} [opts] */
 async function api(path, opts = {}) {
