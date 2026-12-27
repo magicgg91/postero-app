@@ -1416,19 +1416,29 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
 .mf-blocks { grid-template-columns:repeat(2, minmax(0, 1fr)); }
 .mf-blocks > #mf-score { grid-column:1 / -1; }
 #mf-mini[hidden] { display:none; }  /* la fiche minimale ne reste pas sous la fiche d'un titre de la Médiathèque (27 décembre 2026) */
-#mf-score-b { display:grid; grid-template-columns:auto minmax(0, 1fr) minmax(0, 1.25fr); gap:12px 28px; align-items:start; }
-#mf-score .qs-main { align-self:stretch; display:flex; align-items:center; justify-content:center; padding:0 18px 0 4px; border-right:1px solid var(--line); }
-#mf-score .qs-main .qs-big { flex-direction:column; align-items:center; gap:6px; margin:0; }
-#mf-score .qs-main .qs-big b { font-size:56px; display:flex; align-items:center; }
-#mf-score .qs-main .qs-big b::before { width:14px; height:14px; }
-#mf-score .qs-parts .qp { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px 24px; margin:0; }
-#mf-score .qs-parts .qp li { align-content:start; }
-#mf-score .qs-parts .qs-seasons { margin:12px 0 0; }
-#mf-score .qs-side { border-left:1px solid var(--line); padding-left:24px; min-width:0; }
-@media (max-width:1199px) {
-  #mf-score-b { grid-template-columns:auto minmax(0, 1fr); }
-  #mf-score .qs-side { grid-column:1 / -1; border-left:0; padding-left:0; border-top:1px solid var(--line); padding-top:12px; }
-}
+/* Score de qualité (maquettes du 27 décembre 2026) : anneau du total puis les tuiles des parties ; recommandations dessous */
+#mf-score { position:relative; }
+#mf-score-b { display:block; }
+#mf-score .qs-top { display:grid; grid-template-columns:auto minmax(0, 1fr); gap:20px; align-items:center; }
+#mf-score .qs-ring, #mf-score .qs-mini { position:relative; display:grid; place-items:center; color:var(--text); }
+#mf-score .qs-ring > *, #mf-score .qs-mini > * { grid-area:1 / 1; }
+#mf-score .qs-ring { width:104px; height:104px; } #mf-score .qs-ring b { font-size:32px; line-height:1; margin-top:-12px; }
+#mf-score .qs-ring small { color:var(--muted); font-size:12px; margin-top:30px; }
+#mf-score .qs-ring svg, #mf-score .qs-mini svg { width:100%; height:100%; transform:rotate(-90deg); }
+#mf-score circle { fill:none; stroke-width:3.2; } #mf-score circle.tr { stroke:var(--line); } #mf-score circle.fg { stroke:var(--lvc); stroke-linecap:round; }
+#mf-score .qs-mini { display:none; }
+#mf-score .qs-tiles { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px; }
+@media (max-width:1199px) { #mf-score .qs-tiles { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+#mf-score .qs-tiles li { position:relative; overflow:hidden; display:grid; grid-template-columns:minmax(0, 1fr) auto; align-content:start; gap:2px 8px; padding:10px 12px 15px; border-radius:12px; background:var(--card); border:1px solid var(--line); }
+#mf-score .qt-n { color:var(--muted); font-size:13px; grid-column:1 / -1; }
+#mf-score .qt-v { font-size:20px; font-variant-numeric:tabular-nums; grid-column:1 / -1; } #mf-score .qt-v span { font-size:13px; color:var(--muted); font-weight:500; }
+#mf-score .qt-d { grid-column:1 / -1; color:var(--muted); font-size:12px; }
+#mf-score .qt-bar { position:absolute; left:0; right:0; bottom:0; height:5px; background:var(--line); }
+#mf-score .qt-bar i { display:block; height:100%; background:var(--accent); }
+#mf-score li.full .qt-bar i { background:var(--ok); } #mf-score li.low .qt-bar i { background:var(--warn); }
+#mf-score .qs-seasons { margin:14px 0 0; }
+#mf-score .qs-side { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); min-width:0; }
+#mf-score .qs-recs li { align-items:center; } #mf-score .qs-recs .rc-tx { flex:1; min-width:0; }
 .mf-card { padding:14px 16px; border-radius:14px; background:var(--card2); border:1px solid var(--line); min-width:0; }
 .mf-card h3 { margin:0 0 10px; font-size:12px; text-transform:uppercase; letter-spacing:1px; color:var(--muted); font-weight:600; }
 .mf-card h4 { margin:14px 0 6px; font-size:13px; }
@@ -1454,12 +1464,15 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
   .mf-dl-acts { flex:1 1 100%; } .mf-dl-acts button { flex:1 1 40%; }
   .mf-dl { grid-template-columns:minmax(0, 1fr); gap:2px; } .mf-dl dt { font-size:12.5px; margin-top:6px; }
   .mf-blocks { padding:14px 16px 24px; grid-template-columns:minmax(0, 1fr); }
-  #mf-score-b { display:block; }
-  #mf-score .qs-main { display:block; padding:0; border:0; }
-  #mf-score .qs-main .qs-big { flex-direction:row; align-items:baseline; margin:0 0 10px; }
-  #mf-score .qs-main .qs-big b { font-size:32px; display:inline; }
-  #mf-score .qs-parts .qp { grid-template-columns:minmax(0, 1fr); margin:0 0 10px; }
-  #mf-score .qs-side { border:0; padding:0; }
+  /* Score : le total dans un cercle en haut à droite, les tuiles sans détail, deux par ligne */
+  #mf-score .qs-mini { display:grid; position:absolute; top:8px; right:12px; width:56px; height:56px; }
+  #mf-score .qs-mini b { font-size:20px; font-weight:800; line-height:1; }
+  #mf-score #mf-score-h { min-height:48px; display:flex; align-items:center; margin-bottom:6px; padding-right:66px; }
+  #mf-score .qs-top { display:block; } #mf-score .qs-ring { display:none; }
+  #mf-score .qs-tiles { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  #mf-score .qs-tiles li { padding:9px 12px 13px; align-items:baseline; }
+  #mf-score .qt-n { grid-column:1; font-size:14px; } #mf-score .qt-v { grid-column:2; font-size:17px; white-space:nowrap; } #mf-score .qt-v span { font-size:12.5px; }
+  #mf-score .qt-d { display:none; }
   .mf-head { grid-template-areas:"poster id" "act act" "chips chips"; }
   .mf-chips { margin-top:0; }
   .mf-pathbar { margin:14px 16px 0; flex-wrap:wrap; gap:6px 12px; }
@@ -3169,7 +3182,6 @@ main .rq-q select { height:34px; min-height:0; border-radius:10px; font-size:13.
   .mf-tile small { font-size:11px; }
   .mf-tile b { font-size:14.5px; line-height:1.25; }
   .mf-tile span { font-size:11px; line-height:1.3; }
-  #mf-score .qs-main .qs-big { margin:0 0 6px; } #mf-score .qs-main .qs-big b { font-size:28px; }
 }
 /* Mise en page alignée sur la Médiathèque, sur ordinateur (maquette validée le 26 décembre 2026) : informations à côté du
    titre, recherche de même largeur partout, affichage en icônes seules (grille d'abord), boutons sans nombres. */

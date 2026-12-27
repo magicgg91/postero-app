@@ -5138,35 +5138,54 @@ function mfScore(d) {
   const sc = d.score, box = $("#mf-score");
   box.hidden = !sc;
   if (!sc) return $("#mf-score-b").replaceChildren();
+  // Anneau du total et tuiles des parties (maquettes du 27 décembre 2026) : sur ordinateur l'anneau puis les quatre
+  // tuiles en ligne, avec leur détail ; sur téléphone le total dans un petit cercle en haut à droite et les tuiles
+  // sans détail, deux par ligne. La barre d'une tuile est verte quand la partie a tous ses points.
+  const ring = (cls, inner) => el("span", { class: cls + " lv" + sc.level, role: "img", "aria-label": L`Score de qualité : ${sc.score} sur 100` },
+    svgRing(sc.score), ...inner);
   const part = ([k, name, subs]) => {
-    const [v, max] = sc.parts[k];
+    const [v, max] = sc.parts[k], r = max ? v / max : 0;
     const det = subs.map(([s, w]) => `${L(w)} ${pts(sc.detail[s])}`).join(" · ");
-    return el("li", {}, el("span", { class: "qp-n" }, L(name)), el("span", { class: "qp-v" }, L`${pts(v)} / ${max}`),
-      el("span", { class: "qp-bar", "aria-hidden": "true" }, el("i", { style: `width:${max ? Math.round(v / max * 100) : 0}%` })),
-      det ? el("small", { class: "qp-d" }, det) : "");
+    return el("li", { class: r >= 0.999 ? "full" : r < 0.55 ? "low" : "" }, el("span", { class: "qt-n" }, L(name)),
+      el("b", { class: "qt-v" }, pts(v), el("span", {}, L` / ${max}`)), det ? el("small", { class: "qt-d" }, det) : "",
+      el("span", { class: "qt-bar", "aria-hidden": "true" }, el("i", { style: `width:${Math.round(r * 100)}%` })));
   };
-  // Bandeau (maquette B du 23 décembre 2026, retouchée) : le total sur toute la hauteur, les parties, puis les
-  // recommandations, les plus larges ; empilés sur téléphone.
   $("#mf-score-b").replaceChildren(
-    el("div", { class: "qs-main" }, el("p", { class: "qs-big lv" + sc.level }, el("b", {}, String(sc.score)), el("span", {}, L(" / 100")))),
-    el("div", { class: "qs-parts" }, el("ul", { class: "qp" }, ...SCORE_PARTS.map(part)), mfSeasonScores(d)),
+    ring("qs-mini", [el("b", { "aria-hidden": "true" }, String(sc.score))]),
+    el("div", { class: "qs-top" }, ring("qs-ring", [el("b", { "aria-hidden": "true" }, String(sc.score)), el("small", { "aria-hidden": "true" }, L(" / 100"))]),
+      el("ul", { class: "qs-tiles" }, ...SCORE_PARTS.map(part))),
+    mfSeasonScores(d),
     el("div", { class: "qs-side" },
       sc.recs.length ? el("ul", { class: "qs-recs", "aria-label": L("Recommandations") }, ...sc.recs.map((r) => mfReco(d, r, true)))
         : el("p", { class: "muted" }, L("Aucune recommandation.")),
       (sc.ignored || []).length ? el("details", { class: "qs-ign" }, el("summary", {}, nt(sc.ignored.length, "{n} recommandation ignorée", "{n} recommandations ignorées")),
         el("ul", { class: "qs-recs" }, ...sc.ignored.map((r) => mfReco(d, r, false)))) : ""));
 }
+// Cercle de progression (anneau du score) : le remplissage suit le score sur 100
+const svgRing = (v) => {
+  const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 36 36"); svg.setAttribute("aria-hidden", "true");
+  for (const [cls, dash] of [["tr", ""], ["fg", `${Math.max(0, Math.min(100, v))} 100`]]) {
+    const c = document.createElementNS(NS, "circle");
+    for (const [k, x] of Object.entries({ cx: "18", cy: "18", r: "15", class: cls, pathLength: "100" })) c.setAttribute(k, x);
+    if (dash) c.setAttribute("stroke-dasharray", dash);
+    svg.append(c);
+  }
+  return svg;
+};
 // « Je suis au courant, j'ignore » (retour du 23/12) : la recommandation sort des comptes, se reprend ici ou dans
 // Recommandations › Ignorées.
 function mfReco(d, r, on) {
+  const go = guard(async () => {
+    await api("/api/recommendations/ignore", { json: { id: d.id, rule: r.rule, on } });
+    const fresh = await api("/api/items/" + d.id);
+    d.score = fresh.score; mfScore(d);
+    if (!$("#tab-reco").hidden) guard(rcShow)();  // la page Recommandations derrière la fiche suit
+  });
+  // « Ignorer » en œil barré, comme dans Recommandations (retour du 27 décembre 2026) ; « Reprendre » reste en texte
   return el("li", {}, el("span", { class: "chip" }, RECO_NAMES[r.type] || r.type), el("span", { class: "rc-tx" }, r.text),
-    el("button", { type: "button", class: "rc-x", "aria-label": (on ? L("Ignorer") : L("Reprendre")) + " : " + r.text,
-      onclick: guard(async () => {
-        await api("/api/recommendations/ignore", { json: { id: d.id, rule: r.rule, on } });
-        const fresh = await api("/api/items/" + d.id);
-        d.score = fresh.score; mfScore(d);
-        if (!$("#tab-reco").hidden) guard(rcShow)();  // la page Recommandations derrière la fiche suit
-      }) }, on ? L("Ignorer") : L("Reprendre")));
+    on ? icAct(L("Ignorer"), IC.eyeOff, go, { cls: "rc-x", attrs: { "aria-label": L("Ignorer") + " : " + r.text, title: L("Ignorer") } })
+      : el("button", { type: "button", class: "rc-x rc-back", "aria-label": L("Reprendre") + " : " + r.text, onclick: go }, L("Reprendre")));
 }
 // Score par saison (maquette D du 23 décembre 2026) : barres ou colonnes au choix (gardé sur l'appareil), la saison la
 // plus faible signalée ; le détail de chaque saison (parties du score) est dans « Saisons et épisodes ».

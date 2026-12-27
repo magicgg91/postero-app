@@ -1853,7 +1853,6 @@
   "score {0}": "score {0}",
   "{0} ({1})": "{0} ({1})",
   "{0} / 100": "{0} / 100",
-  "{0} / {1}": "{0} / {1}",
   "{0} titres notés sur {1}": "{0} titles scored out of {1}",
   "{0}, {1} (points)": "{0}, {1} (points)",
   "{n} titre noté": "{n} title scored",
@@ -2355,7 +2354,8 @@
   "Pause": "Pause",
   "Copier le chemin de l'affiche": "Copy the poster path",
   "Chemin de l'affiche copié": "Poster path copied",
-  "Affiche à reposer": "Poster to re-apply"
+  "Affiche à reposer": "Poster to re-apply",
+  " / {0}": " / {0}"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
