@@ -5261,12 +5261,12 @@ function mfFiles(d) {
   const fitCell = (f) => f.fit === "over" ? el("span", { class: "warn" }, L`+${size(f.excess)}`) : f.fit === "ok" ? el("span", { class: "ok" }, L("OK")) : "";
   // Recherche automatique (Radarr / Sonarr) et recherche manuelle (les sorties, maquette 1 du 23 décembre 2026) pour
   // chaque saison et chaque épisode, quand Sonarr a le titre (27 décembre 2026)
-  const find = (label, text, json) => el("button", { type: "button", class: "small mf-find", title: label, "aria-label": label,
+  const find = (label, text, json) => el("button", { type: "button", class: "small mf-find" + (text ? "" : " ic"), title: label, "aria-label": label,
     onclick: guard(async (/** @type {Event} */ ev) => {
       const b = /** @type {HTMLButtonElement} */ (ev.currentTarget);
       await api("/api/activity/search", { json: { instance: dl[0], arr_id: dl[1], ...json } });
       toast(L`Recherche lancée : ${label}`, true); b.disabled = true;
-    }) }, strokeIcon("m20 20-4.5-4.5", [11, 11, 6.5]), el("span", { class: "mf-find-l" }, text));
+    }) }, strokeIcon("m20 20-4.5-4.5", [11, 11, 6.5]), text ? el("span", { class: "mf-find-l" }, text) : "");
   const manual = (label, scope) => el("button", { type: "button", class: "mf-ic mf-man", title: L("Recherche manuelle"), "aria-label": label,
     onclick: guard(() => acReleases(dl[0], dl[1], d, scope)) }, svgPath("M4 6h16M4 12h16M4 18h10"));
   const epFind = (season, episode, id) => [id ? find(L`Chercher l'épisode ${episode}`, L("Chercher"), { episode_ids: [id] }) : "",
@@ -5341,7 +5341,7 @@ function mfFiles(d) {
     if (x.season != null) $("#mf-files-h").textContent = L`Épisodes · ${mfSeason(x.season)}`;
     if (dl && x.season != null) $("#mf-files-h").after(...sFind(x.season, ""));
     if (P && x.season != null) $("#mf-files-h").parentElement?.append(sEye(x), sBin(x));
-    const fit = x.over ? el("span", { class: "warn" }, nt(x.over, "{n} trop gros", "{n} trop gros")) : x.judged ? el("span", { class: "ok" }, L("Dans la cible")) : "";
+    const fit = x.over ? el("span", { class: "warn" }, nt(x.over, "{n} trop gros", "{n} trop gros")) : "";
     return $("#mf-files-body").replaceChildren(
       el("p", { class: "mf-s1 muted" }, [epCount(x), size(x.size)].join(" · "), fit ? [" · ", fit] : ""),
       el("ul", { class: "mf-eps mf-eps1" + (dl ? " dl" : "") }, ...m.files.map((f) => fileRow(f)), ...missOf(x.season).map((e) => missRow(e, 4))));
@@ -5356,17 +5356,13 @@ function mfFiles(d) {
   $("#mf-unfold").onclick = () => { for (const k of keys) { if (all) MF.open.delete(k); else MF.open.add(k); } mfFiles(d); };
   $("#mf-files-body").replaceChildren(...seasons.map((x) => {
     const k = String(x.season), open = MF.open.has(k), id = "mf-s-" + (x.season ?? "x");
-    const fit = x.none ? el("span", { class: "warn" }, L("Manquante")) : x.over ? el("span", { class: "warn" }, nt(x.over, "{n} trop gros", "{n} trop gros"))
-      : x.judged ? el("span", { class: "ok" }, L("Dans la cible")) : "";
+    // « Dans la cible » n'est plus dit, seul ce qui ne va pas (27 décembre 2026)
+    const fit = x.none ? el("span", { class: "warn" }, L("Manquante")) : x.over ? el("span", { class: "warn" }, nt(x.over, "{n} trop gros", "{n} trop gros")) : "";
     const cells = [x.res, x.vcodec, aud(x), x.version ? stLabel(x.version) : ""];
     // Score de la saison et ses parties (celles qui perdent beaucoup de points en orange)
-    const ssc = (d.score?.seasons || []).find((s) => s.season === x.season && s.season != null && s.parts);
-    const part = (/** @type {[string, string, any]} */ [pk, name]) => {
-      const [v, mx] = ssc.parts[pk];
-      return el("span", { class: "mf-spart" + (mx && v < mx * 0.6 ? " lost" : "") }, el("span", {}, L(name), " ", el("b", {}, pts(v), "/", String(mx))),
-        el("span", { class: "qp-bar", "aria-hidden": "true" }, el("i", { style: `width:${mx ? Math.round(v / mx * 100) : 0}%` })));
-    };
-    const scored = ssc ? [el("span", { class: "mf-sscore" }, scorePill(ssc.score)), el("span", { class: "mf-sparts lv" + scoreLevel(ssc.score) }, ...SCORE_PARTS.map(part)),
+    // Une ligne par saison (choix A du 27 décembre 2026) : la note seule, son détail est dans « Par saison » du score
+    const ssc = (d.score?.seasons || []).find((s) => s.season === x.season && s.season != null);
+    const scored = ssc ? [el("span", { class: "mf-sscore" }, scorePill(ssc.score)),
       el("span", { class: "mf-stech" }, cells.filter(Boolean).join(" · "))] : cells.map((c) => el("span", { class: "mf-ep-t" }, c || ""));
     const head = el("button", { type: "button", class: "mf-srow" + (ssc ? " sc" : ""), "aria-expanded": String(open), "aria-controls": id,
         onclick: () => { if (open) MF.open.delete(k); else MF.open.add(k); mfFiles(d); } },
@@ -5375,7 +5371,7 @@ function mfFiles(d) {
         ...scored, el("span", { class: "mf-ep-s" }, x.size ? size(x.size) : ""), el("span", { class: "mf-sfit" }, fit),
         el("span", { class: "mf-ep-m" }, [...cells, x.size ? size(x.size).replace(" ", "\u00a0") : ""].filter(Boolean).join(" · "), fit ? [cells.some(Boolean) || x.size ? " · " : "", fit.cloneNode(true)] : ""));
     return el("div", { class: "mf-season" + (open ? " open" : "") },
-      dl && x.season != null ? el("div", { class: "mf-shead" }, head, ...sFind(x.season, mfSeason(x.season)),
+      dl && x.season != null ? el("div", { class: "mf-shead" }, head, ...sFind(x.season, ""),
         P ? sEye(x) : "", P ? sBin(x) : "") : head,
       open ? el("ul", { class: "mf-eps sd" + (dl ? " dl" : ""), id }, ...m.files.filter((f) => f.season === x.season).map((f) => fileRow(f, x)),
         ...missOf(x.season).map((e) => missRow(e, 2))) : "");
