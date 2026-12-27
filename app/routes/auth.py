@@ -64,7 +64,7 @@ def login_page(request: Request, next: str = "/"):
 def login_methods(request: Request):
     """Ce que propose la page de connexion, et le message d'erreur de la dernière tentative (lu une fois)."""
     msg = auth.unsign(request.cookies.get(MSG_COOKIE), "login-msg")
-    r = JSONResponse({**auth.methods(), "error": (msg or {}).get("m", "")})
+    r = JSONResponse({**auth.methods(), "error": (msg or {}).get("m", ""), "user": (msg or {}).get("u", "")})
     if MSG_COOKIE in request.cookies:
         r.delete_cookie(MSG_COOKIE, path="/auth/")
     return r
@@ -85,12 +85,13 @@ OIDC_ERRORS = {"access_denied", "login_required", "consent_required", "interacti
                "unauthorized_client", "invalid_scope"}
 
 
-def _login_error(message: str, next_url: str = "/") -> RedirectResponse:
+def _login_error(message: str, next_url: str = "/", user: str = "") -> RedirectResponse:
     """Retour à la page de connexion avec un message. Le texte passe par un cookie signé (2 minutes), jamais par
-    l'adresse : personne ne peut faire afficher un faux message par un lien."""
+    l'adresse : personne ne peut faire afficher un faux message par un lien. Le nom d'utilisateur tapé revient avec lui
+    et est remis dans le champ (audit A11Y-17)."""
     r = RedirectResponse("/auth/login?" + urlencode({"error": "1", "next": auth.safe_next(next_url)}),
                          status_code=303)
-    r.set_cookie(MSG_COOKIE, auth.sign({"m": message, "exp": int(time.time()) + 120}, "login-msg"), max_age=120,
+    r.set_cookie(MSG_COOKIE, auth.sign({"m": message, "u": user[:64], "exp": int(time.time()) + 120}, "login-msg"), max_age=120,
                  httponly=True, samesite="lax", path="/auth/")
     return r
 
@@ -106,7 +107,7 @@ async def setup(request: Request):
         user = await run_in_threadpool(auth.create_account, str(form.get("user") or ""),
                                        str(form.get("password") or ""), str(form.get("confirm") or ""))
     except auth.AccountError as e:
-        return _login_error(str(e), next_url)
+        return _login_error(str(e), next_url, str(form.get("user") or ""))
     log.info("compte administrateur créé : %s (depuis %s)", user, client_ip(request))
     return _logged_in(request, user, "local", next_url)
 
@@ -122,11 +123,11 @@ async def login_password(request: Request):
     ip = client_ip(request)
     wait = auth.password_wait(ip, _known(request))
     if wait:
-        return _login_error(tr("Trop d'essais : réessayez dans {wait} s", wait=wait), next_url)
+        return _login_error(tr("Trop d'essais : réessayez dans {wait} s", wait=wait), next_url, str(form.get("user") or ""))
     if not await run_in_threadpool(auth.password_ok, ip, str(form.get("user") or ""), str(form.get("password") or "")):
         log.warning("connexion refusée (compte local) depuis %s", ip)
         journal.safe("account", "login_failed", {"via": "local", "user": str(form.get("user") or "")[:60], "ip": ip}, actor="anon")
-        return _login_error(tr("Nom d'utilisateur ou mot de passe incorrect"), next_url)
+        return _login_error(tr("Nom d'utilisateur ou mot de passe incorrect"), next_url, str(form.get("user") or ""))
     return _logged_in(request, auth.account()["user"], "local", next_url)
 
 

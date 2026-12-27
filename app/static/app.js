@@ -87,14 +87,19 @@ async function api(path, opts = {}) {
   return (r.headers.get("content-type") || "").includes("json") ? r.json() : r;
 }
 
+// Messages : affichés 5 s (gardés tant que le pointeur ou le focus est dessus), et lus par les lecteurs d'écran par
+// deux régions toujours présentes : « status » pour une confirmation, « alert » pour une erreur (audit A11Y-09).
 let toastTimer;
 function toast(msg, ok = false) {
-  const t = $("#toast");
+  const t = $("#toast"), say = $(ok ? "#toast-say" : "#toast-alert");
   t.textContent = msg;
   t.className = ok ? "ok" : "";
   t.hidden = false;
+  say.textContent = "";
+  setTimeout(() => { say.textContent = msg; }, 50);  // vidée puis remplie : le même message est relu
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.hidden = true), 5000);
+  const hide = () => { if (t.matches(":hover, :focus-within")) toastTimer = setTimeout(hide, 1000); else t.hidden = true; };
+  toastTimer = setTimeout(hide, 5000);
 }
 // Icône SVG d'un tracé, construite élément par élément (jamais par innerHTML avec un gabarit, audit SEC-33)
 function svgPath(d) {
@@ -154,7 +159,20 @@ function setTab(tab) {
 // Page affichée dans l'adresse (retour du 24 décembre 2026 : recharger ramenait à la Médiathèque) : « ?tab=activity&sub=calendar »,
 // « ?tab=settings&sub=set-emby ». La Médiathèque garde ses filtres dans l'adresse, l'accueil est « / ».
 // replaceState : changer de page n'ajoute pas d'entrée à l'historique, comme avant.
+// Titre de l'onglet du navigateur : la page (et la partie des Réglages), ou le titre ouvert (audit A11Y-10)
+function docTitle() {
+  if ($("#media").open && $("#mf-title").textContent) { document.title = `${$("#mf-title").textContent} · Postero`; return; }
+  const tab = document.body.dataset.tab || "items";
+  const page = $("#nav button.on .lbl")?.textContent || (tab === "items" ? L("Médiathèque") : "");
+  const sub = tab === "settings" && $("#tab-settings").dataset.sub ? $("#sub-title").textContent : "";
+  document.title = [sub, page, "Postero"].filter(Boolean).join(" · ");
+  // Le logo (titre de niveau 1) est caché sur téléphone hors de l'Accueil : la page prend sa place (audit A11Y-12)
+  const h1 = $("#page-h1");
+  h1.textContent = page;
+  h1.hidden = !(matchMedia("(max-width:600px)").matches && tab !== "home" && page);
+}
 function pageUrl() {
+  docTitle();
   const tab = document.body.dataset.tab || "items", here = location.pathname + location.search;
   const had = new URLSearchParams(location.search).has("tab");
   if (tab === "items") { if (had) writeUrl(false); return; }
@@ -187,6 +205,7 @@ function markMenu() {
   });
   renderNavSaved();
   hqSync();
+  docTitle();
 }
 // Téléphone et tablette (retour du 23 décembre 2026) : la recherche de la page en cours est dans la barre du haut, à
 // côté du thème ; elle écrit dans le champ de la page, caché, qui garde sa logique. Ouverte tant qu'il y a un texte ;
@@ -987,11 +1006,12 @@ function tile(it) {
       onerror: (e) => { e.target.remove(); t.classList.remove("skel"); t.classList.add("noimg"); } }),
     el("span", { class: "fallback", "data-t": it.display, "aria-hidden": "true" }),
     el("span", { class: "dot st-" + it.status, title: label, "aria-hidden": "true" }),
-    it.score != null ? [sep(), el("span", { class: "sr-only" }, L`score ${it.score}`), scorePill(it.score, "qs", true)] : "",
+    it.score != null ? scorePill(it.score, "qs", true) : "",  // lu après le titre et l'année (audit A11Y-15)
     // Catégorie puis année (choix B du 9 décembre 2026) ; le statut est la pastille de couleur.
     el("span", { class: "over" },
       el("span", { class: "t" }, it.display), sep(),
       el("span", { class: "m" }, [kind && kind[0].toUpperCase() + kind.slice(1), it.year].filter(Boolean).join(" · ")),
+      it.score != null ? el("span", { class: "sr-only" }, ", " + L`score ${it.score}`) : "",
       // Épisodes présents sur sortis, sur leur ligne, pour toutes les séries (maquette m69 A du 27 décembre 2026)
       it.eps ? [sep(), el("span", { class: "ep-n" + (lacks ? " lacks" : "") }, L`${it.eps[0]} / ${it.eps[1]} ép.`)] : ""),
     it.eps ? epBar(it.eps[0], it.eps[1]) : "",
@@ -2172,7 +2192,7 @@ $("#pp-name").addEventListener("input", presetPopSync);
 $("#pp-cancel").addEventListener("click", () => closePresetPop());
 pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePresetPop(); } });
 document.addEventListener("pointerdown", (e) => { if (!pop.hidden && !e.target.closest("#preset-pop, #preset-save")) closePresetPop(false); });
-pop.addEventListener("submit", guard(async (e) => {
+$("#pp-form").addEventListener("submit", guard(async (e) => {
   e.preventDefault();
   const name = $("#pp-name").value.trim().slice(0, 60);
   if (!name) return;
@@ -5580,6 +5600,7 @@ async function openMedia(id, push = true, nav = false) {
   const img = `/api/emby-image/${d.id}?w=400`;
   $("#mf-bg").src = img; $("#mf-poster").src = img; $("#mf-poster").alt = L`Affiche actuelle : ${d.display}`;
   $("#mf-title").textContent = d.display;
+  document.title = `${d.display} · Postero`;
   const m = d.media, sum = m?.summary, series = d.type === "Series";
   const added = d.added ? new Date(d.added).toLocaleDateString(LOCALE, { dateStyle: "long" }) : "";
   const nSeasons = (m?.seasons || []).filter((x) => x.season != null).length;
@@ -5733,6 +5754,7 @@ $("#mf-edit").addEventListener("click", () => mediaEdit(MF.id));
 $("#media").addEventListener("cancel", (e) => { e.preventDefault(); closeMedia(); });
 $("#media").addEventListener("click", (e) => { if (e.target === e.currentTarget) closeMedia(); });  // clic sur le fond
 $("#media").addEventListener("close", () => {
+  docTitle();
   const o = MF.opener;
   if ($("#drawer").hidden && o && o.isConnected) o.focus({ preventScroll: true });
 });
@@ -6983,7 +7005,7 @@ function stHBars(rows, bars = true) {
     el("b", {}, r.text))));
 }
 function stMoreCard(cls, title, sub, ...body) {
-  const id = "st-h-" + cls;
+  const id = "st-h-" + cls.split(" ")[0];  // « st-added st-w2 » : un seul mot dans l'identifiant (audit A11Y-11)
   return el("section", { class: "st-card st-m " + cls, "aria-labelledby": id }, el("div", { class: "st-card-head" }, el("h3", { id }, title)),
     sub ? el("p", { class: "muted st-msub" }, sub) : "", ...body);
 }
@@ -7380,6 +7402,7 @@ acDesk.addEventListener("change", () => { if (!AC.bar) return; if (AC.sub === "m
 const HL_RELOAD = $("#hl-reload");
 function hdSync() {
   const tab = document.body.dataset.tab || "", on = phone.matches && tab !== "home";
+  docTitle();
   document.body.classList.toggle("hd-on", on);
   document.querySelectorAll(".hd-moved").forEach((x) => x.classList.remove("hd-moved"));
   // Accueil sur téléphone : le logo en haut, la barre du bas dit la page ; le titre « Accueil » en double part
@@ -7584,6 +7607,8 @@ function acDrawQueue() {
     : !items.length ? el("p", { class: "ac-empty muted" }, L("Aucun téléchargement pour ce filtre."))
       : el("div", { class: "ac-q" + (cards ? " cards" : ""), role: "table", "aria-label": L("File de téléchargement") },
         el("div", { class: "ac-qh", role: "row" }, ...[L("Type"), "", L("Titre"), L("Taille"), L("Avancement"), L("Vitesse"), L("Reste"), L("État"), ""].map(th)), ...items.map(acQueueRow));
+  // En-têtes sans texte visible (affiche, actions) : nommés pour les lecteurs d'écran (audit A11Y-13)
+  body.querySelectorAll(".ac-qh > span:nth-child(2), .ac-qh > span:nth-child(9)").forEach((h, i) => h.append(el("span", { class: "sr-only" }, i ? L("Actions") : L("Affiche"))));
   $("#ac-body").replaceChildren(body);
 }
 const IC_FORCE = "M4 5l8 7-8 7zM12 5l8 7-8 7z";
@@ -7670,7 +7695,7 @@ function popMenu(btn, items) {
   m.addEventListener("keydown", (e) => {
     const bs = [...m.querySelectorAll("button")], i = bs.indexOf(/** @type {HTMLButtonElement} */ (document.activeElement));
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); bs[(i + (e.key === "ArrowDown" ? 1 : bs.length - 1)) % bs.length].focus(); }
-    else if (e.key === "Tab") closePopMenu();
+    else if (e.key === "Tab") { e.preventDefault(); closePopMenu(); btn.focus(); }  // retour au bouton, pas en haut de page (audit A11Y-14)
   });
   // Dans une fenêtre (fiche minimale) : le menu y est posé, sinon il serait derrière elle et inerte.
   const host = btn.closest("dialog"), sy = host ? 0 : scrollY;
@@ -8471,7 +8496,7 @@ async function loadGenres() {
   const d = await api("/api/genres"), body = $("#gn-body");
   $("#gn-sub").textContent = L`Genres de vos titres dans ${SRV}` + " · " + nt(d.genres.length, "{n} genre", "{n} genres") + " · " + nt(d.titles, "{n} titre", "{n} titres");
   const num = (n) => el("span", { class: "gn-n" }, fmt(n));
-  const pair = (p) => [el("span", { class: "gn-g" }, p.src), num(p.src_n), el("span", { class: "gn-ar", "aria-label": L("dans") }, "→"), el("span", { class: "gn-g" }, p.dst), num(p.dst_n)];
+  const pair = (p) => [el("span", { class: "gn-g" }, p.src), num(p.src_n), el("span", { class: "gn-ar" }, el("span", { "aria-hidden": "true" }, "→"), el("span", { class: "sr-only" }, L("dans"))), el("span", { class: "gn-g" }, p.dst), num(p.dst_n)];
   body.replaceChildren(
     d.pairs.length ? el("section", { class: "gn-c", "aria-labelledby": "gn-h1" }, el("h4", { id: "gn-h1" }, L("Doublons probables")),
       el("p", { class: "muted" }, L`La fusion remplace le premier par le second sur tous les titres, et le verrouille dans ${SRV}.`),

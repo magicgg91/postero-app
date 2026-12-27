@@ -69,7 +69,7 @@ def test_first_start_creates_the_admin_account(client):
     assert r.status_code == 303 and r.headers["location"].startswith("/auth/login")
     assert client.get("/api/items").status_code == 401
     assert client.get("/auth/methods").json() == {"setup": True, "password": False, "oidc": False,
-                                                  "oidc_name": "SSO", "error": ""}
+                                                  "oidc_name": "SSO", "error": "", "user": ""}
     _login_pw(client, PW)
     assert "Créez d'abord" in client.get("/auth/methods").json()["error"]
 
@@ -94,6 +94,16 @@ def test_first_start_creates_the_admin_account(client):
     assert client.get("/auth/methods").json()["setup"] is False
 
 
+def test_login_error_keeps_the_user_name(admin):
+    """A11Y-17 : après une erreur, le nom tapé revient (le mot de passe jamais), lu une seule fois."""
+    client = admin
+    client.cookies.clear()
+    _login_pw(client, "faux mot de passe", user="guillaume")
+    m = client.get("/auth/methods").json()
+    assert m["error"] and m["user"] == "guillaume" and "faux" not in str(m)
+    assert client.get("/auth/methods").json()["user"] == ""
+
+
 def test_password_login_session_and_logout(admin):
     client = admin
     r = client.get("/?status=done")
@@ -104,7 +114,7 @@ def test_password_login_session_and_logout(admin):
     assert client.get("/static/app.js").status_code == 303  # mais pas l'application
     assert client.get("/auth/login").status_code == 200
     assert client.get("/auth/methods").json() == {"setup": False, "password": True, "oidc": False, "oidc_name": "SSO",
-                                                  "error": ""}
+                                                  "error": "", "user": ""}
 
     r = _login_pw(client, "faux")
     assert r.status_code == 303 and "error=" in r.headers["location"] and auth.COOKIE not in r.cookies
@@ -415,7 +425,7 @@ def test_local_auth_off_with_oidc(admin, idp, monkeypatch):
     _login_pw(client, PW)
     monkeypatch.setenv("LOCAL_AUTH", "off")
     assert client.get("/auth/methods").json() == {"setup": False, "password": False, "oidc": True,
-                                                  "oidc_name": "Authelia", "error": ""}
+                                                  "oidc_name": "Authelia", "error": "", "user": ""}
     assert client.get("/api/items").status_code == 401  # la session locale ne vaut plus
     assert client.get("/api/items", headers=_basic("guillaume", PW)).status_code == 401
     client.cookies.clear()

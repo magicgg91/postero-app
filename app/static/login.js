@@ -14,6 +14,14 @@
   const $ = (s) => document.querySelector(s);
   const m = await (await fetch("/auth/methods")).json();
   if (m.error) { $("#login-error").textContent = m.error; $("#login-error").hidden = false; }
+  // Après une erreur : le nom tapé revient, les champs sont marqués et reliés au message (audit A11Y-17)
+  /** @param {HTMLFormElement} f */
+  const marked = (f) => {
+    if (!m.error || !m.user) return;  // erreur venue d'ailleurs (OIDC, réglage) : champs non marqués
+    f.querySelectorAll("input:not([type=hidden])").forEach((i) => { i.setAttribute("aria-invalid", "true"); i.setAttribute("aria-describedby", ["login-error", i.getAttribute("aria-describedby")].filter(Boolean).join(" ")); });
+    f.querySelector("[name=user]").value = m.user;
+    f.querySelector("[name=password]").focus();
+  };
   if (m.setup) {
     document.title = L("Bienvenue · Postero");
     $("#login-welcome").hidden = false;
@@ -26,6 +34,7 @@
     pw.addEventListener("input", same);
     confirm.addEventListener("input", same);
     f.querySelector("[name=user]").focus();
+    marked(f);
     return;
   }
   if (m.password) {
@@ -33,6 +42,7 @@
     $("#login-pw [name=next]").value = next;
     if (m.oidc) $("#login-pw button").classList.remove("primary");  // le bouton du fournisseur est le principal
     else $("#login-pw [name=user]").focus();
+    marked($("#login-pw"));
   }
   if (m.oidc) {
     const a = $("#login-oidc");
