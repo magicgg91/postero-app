@@ -3151,8 +3151,9 @@ main .rq-q select { height:34px; min-height:0; border-radius:10px; font-size:13.
 @media (max-width:600px) {
   #mf-chips { display:none; }
   .mf-pathbar { margin:12px 16px 0; padding:8px 12px; gap:4px 8px; }
-  .mf-path { gap:4px 10px; }
-  .mf-path code { font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; overflow-wrap:normal; direction:rtl; text-align:left; display:block; min-width:0; flex:1; }
+  .mf-path { gap:4px 10px; align-items:start; }  /* dossier et fichier en entier (maquette A du 27 décembre 2026) */
+  .mf-path dt { padding-top:5px; } .mf-path dd { align-items:flex-start; }
+  .mf-path code { font-size:12.5px; line-height:1.4; padding-top:4px; overflow-wrap:anywhere; display:block; min-width:0; flex:1; }
   .mf-path .mf-copy, .mf-pathbar .mf-copy { min-height:0; height:28px; padding:0 10px; font-size:13px; }
   .mf-path dd > button { height:28px; width:28px; min-height:0; }
   .mf-tiles { grid-template-columns:repeat(3, minmax(0,1fr)); gap:6px; margin:8px 16px 0; }
