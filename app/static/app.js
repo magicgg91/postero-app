@@ -5,10 +5,14 @@
 const $ = (s, r = document) => r.querySelector(s);
 /** Menu ouvert sous un bouton (popMenu) : { el, btn }. */
 let popM = /** @type {{el: HTMLElement, btn: HTMLElement} | null} */ (null);
+// Images de TMDB et de Fanart.tv relayées par Postero : ces sites ne voient pas le navigateur (audit RGPD-04).
+/** @param {any} u */
+const ext = (u) => typeof u === "string" && /^https:\/\/(image\.tmdb\.org|assets\.fanart\.tv)\//.test(u) ? "/api/ext-image?u=" + encodeURIComponent(u) : u;
 const el = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
     if (k === "class") e.className = v;
+    else if (k === "src") e.setAttribute(k, ext(v));
     else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
     else if (v === true) e.setAttribute(k, "");
     else if (v !== false && v != null) e.setAttribute(k, v);
@@ -1910,7 +1914,7 @@ function schedulePreview(delay = 300) {
 async function preview() {
   if (!S.source) return;
   const n = ++S.req, img = $("#preview");
-  if ($("#raw").checked) { img.src = S.thumb; return; }
+  if ($("#raw").checked) { img.src = ext(S.thumb); return; }
   const r = await api("/api/preview", { json: { source: S.source, style: styleSend() } });
   const url = URL.createObjectURL(await r.blob());
   if (n === S.req) img.src = url;
@@ -2505,7 +2509,7 @@ async function groupPreviews() {
     if (n !== G.req) return;
     const st = groupStyle(row);
     const img = row.fig.querySelector("img");
-    if (!st) { img.src = S.thumb; continue; }
+    if (!st) { img.src = ext(S.thumb); continue; }
     const r = await api("/api/preview", { json: { source: S.source, style: st } });
     const url = URL.createObjectURL(await r.blob());
     if (n === G.req) img.src = url;
@@ -4609,7 +4613,7 @@ function lrStep(r, d) {
 function lrImage(r, img) {
   const c = cand(r);
   const st = r.model ? lotStyle(r, LR.preset) : null;
-  if (!st) { img.src = c.thumb; return; }
+  if (!st) { img.src = ext(c.thumb); return; }
   const key = c.ref + "|" + JSON.stringify(st);
   if (LR.cache.has(key)) { img.src = LR.cache.get(key); return; }
   img.removeAttribute("src");
@@ -4627,7 +4631,7 @@ function lrPump() {
       const url = URL.createObjectURL(b);
       LR.cache.set(job.key, url);
       if (job.img.dataset.key === job.key) job.img.src = url;
-    }).catch(() => { if (job.img.dataset.key === job.key) job.img.src = job.thumb; })  // aperçu impossible : la miniature seule
+    }).catch(() => { if (job.img.dataset.key === job.key) job.img.src = ext(job.thumb); })  // aperçu impossible : la miniature seule
       .finally(() => { LR.busy--; lrPump(); });
   }
 }
@@ -5611,7 +5615,7 @@ async function openMedia(id, push = true, nav = false) {
   if (!dlg.open) { MF.opener = document.activeElement; MF.nav = nav; }
   MFN.ready = guard(mfNeighbors)(id);
   const img = `/api/emby-image/${d.id}?w=400`;
-  $("#mf-bg").src = img; $("#mf-poster").src = img; $("#mf-poster").alt = L`Affiche actuelle : ${d.display}`;
+  $("#mf-bg").src = ext(img); $("#mf-poster").src = ext(img); $("#mf-poster").alt = L`Affiche actuelle : ${d.display}`;
   $("#mf-title").textContent = d.display;
   document.title = `${d.display} · Postero`;
   const m = d.media, sum = m?.summary, series = d.type === "Series";
@@ -8772,7 +8776,7 @@ async function openTitle(ref, push = true) {
   $("#mf-nav").hidden = true;
   dlg.classList.add("mf-min");
   const none = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";  // pas d'affiche : le cadre vide, sans texte de remplacement
-  $("#mf-bg").src = f.poster || none; $("#mf-poster").src = f.poster || none; $("#mf-poster").alt = f.poster ? L`Affiche : ${f.title}` : "";
+  $("#mf-bg").src = ext(f.poster) || none; $("#mf-poster").src = ext(f.poster) || none; $("#mf-poster").alt = f.poster ? L`Affiche : ${f.title}` : "";
   $("#mf-title").textContent = f.title;
   $("#mf-meta").textContent = [series ? L("Série") : L("Film"), f.year, !series && f.runtime ? L`${f.runtime} min` : "",
     series && f.seasons?.length ? nt(f.seasons.length, "{n} saison", "{n} saisons") : "", f.network, ...(f.genres || []).slice(0, 2),

@@ -147,6 +147,13 @@ def meta_set(key: str, value) -> None:
 # qu'il lance. Posé par l'authentification et par le scan automatique, suivi dans les tâches de fond.
 ACTOR: contextvars.ContextVar[str] = contextvars.ContextVar("actor", default="user")
 EVENTS_DAYS = 365
+IP_DAYS = 30  # adresses IP des connexions effacées du journal au bout de 30 jours (audit RGPD-03, minimisation)
+
+
+def _prune_events(c, now: float) -> None:
+    c.execute("DELETE FROM events WHERE ts < ?", (now - EVENTS_DAYS * 86400,))
+    c.execute("UPDATE events SET detail = json_remove(detail, '$.ip') WHERE ts < ? AND json_extract(detail, '$.ip') IS NOT NULL",
+              (now - IP_DAYS * 86400,))
 
 
 def add_event(kind: str, action: str, detail: dict, undo: dict | None = None, actor: str | None = None) -> int:
@@ -155,7 +162,7 @@ def add_event(kind: str, action: str, detail: dict, undo: dict | None = None, ac
         cur = c.execute("INSERT INTO events(ts,kind,action,actor,detail,undo) VALUES(?,?,?,?,?,?)",
                         (now, kind, action, actor or ACTOR.get(), json.dumps(detail, ensure_ascii=False),
                          json.dumps(undo, ensure_ascii=False) if undo else None))
-        c.execute("DELETE FROM events WHERE ts < ?", (now - EVENTS_DAYS * 86400,))
+        _prune_events(c, now)
         return cur.lastrowid
 
 
@@ -166,7 +173,7 @@ def add_events_at(rows: list[tuple]) -> None:
     with conn() as c:
         c.executemany("INSERT INTO events(ts,kind,action,actor,detail) VALUES(?,?,?,?,?)",
                       [(ts, k, a, actor, json.dumps(d, ensure_ascii=False)) for ts, k, a, actor, d in rows])
-        c.execute("DELETE FROM events WHERE ts < ?", (time.time() - EVENTS_DAYS * 86400,))
+        _prune_events(c, time.time())
 
 
 def _event(r) -> dict:

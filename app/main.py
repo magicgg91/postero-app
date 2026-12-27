@@ -28,6 +28,7 @@ from .importer import INDEX
 from .routes import activity as r_activity
 from .routes import auth as r_auth
 from .routes import boot as r_boot
+from .routes import relay as r_relay
 from .routes import badges as r_badges
 from .routes import delete as r_delete
 from .routes import discover as r_discover
@@ -293,7 +294,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6,
 # vignettes TMDB et Fanart.tv que le navigateur charge directement ; jamais dans un cadre d'un autre site.
 CSP = "; ".join([
     "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob: https://image.tmdb.org https://assets.fanart.tv", "font-src 'self'",
+    "img-src 'self' data: blob:", "font-src 'self'",
     "connect-src 'self'", "manifest-src 'self'", "worker-src 'self'", "object-src 'none'",
     "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'",
 ])
@@ -375,7 +376,7 @@ def health():
     return {"ok": True, "version": deps._asset_version()}
 
 
-for _r in (r_settings, r_home, r_items, r_imports, r_posters, r_history, r_lot, r_badges, r_repose, r_stats, r_tags, r_delete, r_activity, r_discover, r_collections, r_genres, r_mcp, r_auth, r_boot):
+for _r in (r_settings, r_home, r_items, r_imports, r_posters, r_history, r_lot, r_badges, r_repose, r_stats, r_tags, r_delete, r_activity, r_discover, r_collections, r_genres, r_mcp, r_auth, r_boot, r_relay):
     app.include_router(_r.router)
 
 

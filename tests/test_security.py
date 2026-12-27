@@ -388,3 +388,55 @@ def test_head_and_favicon(env):
     client.cookies.clear()
     r = client.get("/favicon.ico", follow_redirects=False)
     assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+
+
+def test_ip_addresses_erased_after_30_days(env):
+    """RGPD-03 : l'adresse IP d'une connexion est effacée du journal après 30 jours ; l'événement reste."""
+    import time as t
+    old = t.time() - 31 * 86400
+    db.add_events_at([(old, "account", "login", "user", {"via": "local", "user": "g", "ip": "203.0.113.9"})])
+    db.add_event("account", "login", {"via": "local", "user": "g", "ip": "198.51.100.1"})
+    evs = {e["detail"].get("user") + str(round(e["ts"] - old) > 86400): e["detail"] for e in db.events(0) if e["action"] == "login"}
+    assert evs["gFalse"] == {"via": "local", "user": "g"} and evs["gTrue"]["ip"] == "198.51.100.1"
+
+
+def test_tmdb_and_fanart_images_are_relayed(env, monkeypatch):
+    """RGPD-04 : les images de TMDB et Fanart.tv passent par Postero ; toute autre adresse est refusée ; la CSP ne
+    laisse plus le navigateur les demander lui-même."""
+    import contextlib
+
+    from app.routes import relay
+    asked = []
+
+    class R:
+        status_code = 200
+
+        def iter_bytes(self):
+            yield b"\xff\xd8\xff\xe0" + b"0" * 100
+
+    @contextlib.contextmanager
+    def stream(method, url, **kw):
+        asked.append(url)
+        yield R()
+    monkeypatch.setattr(relay.httpx, "stream", stream)
+    client = env[0]
+    ok = "https://image.tmdb.org/t/p/w342/abc123.jpg"
+    r = client.get("/api/ext-image", params={"u": ok})
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and asked == [ok]
+    assert r.headers["cache-control"].startswith("private")
+    assert client.get("/api/ext-image", params={"u": "https://assets.fanart.tv/preview/movies/1/movieposter/a-b.jpg"}).status_code == 200
+    for bad in ("https://evil.example/x.jpg", "https://image.tmdb.org/t/p/w342/../../x.jpg", "http://image.tmdb.org/t/p/w92/a.jpg",
+                "https://image.tmdb.org.evil.example/t/p/w92/a.jpg"):
+        assert client.get("/api/ext-image", params={"u": bad}).status_code in (400, 422), bad
+    assert len(asked) == 2
+    assert "tmdb" not in client.get("/").headers.get("content-security-policy", "")
+
+
+def test_session_key_from_a_docker_secret(env, tmp_path, monkeypatch):
+    """SEC-33 : SESSION_SECRET_FILE donne la clé de signature (secret Docker), hors de la base."""
+    from app import auth
+    f = tmp_path / "k"
+    f.write_text("cle-du-secret-docker\n")
+    monkeypatch.delenv("SESSION_SECRET", raising=False)
+    monkeypatch.setenv("SESSION_SECRET_FILE", str(f))
+    assert auth._secret() == b"cle-du-secret-docker"

@@ -8,7 +8,8 @@ variables d'environnement (compose) :
   OIDC_NAME (libellé du bouton), OIDC_SCOPES, OIDC_ALLOWED_USERS, OIDC_ALLOWED_GROUPS, OIDC_GROUPS_CLAIM.
   Le compte local peut être lié à un compte OIDC : ce compte-là ouvre alors une session du compte local.
 - PUBLIC_URL : adresse publique de Postero (adresse de retour OIDC, cookie « Secure » en HTTPS).
-- SESSION_SECRET, SESSION_DAYS : clé de signature (sinon générée dans data/) et durée d'une session.
+- SESSION_SECRET (ou SESSION_SECRET_FILE, un secret Docker), SESSION_DAYS : clé de signature (sinon générée et gardée
+  dans la base) et durée d'une session.
 - FORWARDED_ALLOW_IPS (lu par uvicorn) : adresse du reverse proxy, pour que le freinage des essais voie l'adresse
   de chaque visiteur et non celle du proxy.
 Mot de passe oublié : « docker exec -it postero postero-reset » (app/reset_password.py).
@@ -96,6 +97,11 @@ _key_lock = threading.Lock()
 
 def _secret() -> bytes:
     s = _env("SESSION_SECRET")
+    if not s and _env("SESSION_SECRET_FILE"):  # secret Docker (/run/secrets/…) : la clé hors de la base (audit SEC-33)
+        try:
+            s = open(_env("SESSION_SECRET_FILE"), encoding="utf-8").read().strip()
+        except OSError as e:
+            raise RuntimeError(f"SESSION_SECRET_FILE illisible : {e.strerror}") from None
     if s:
         return s.encode()
     # Gardé en base (choix du 22 décembre 2026 : pas d'autre fichier que les affiches et la base) ; l'ancien
