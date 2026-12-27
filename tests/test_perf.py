@@ -35,7 +35,7 @@ def test_data_version_ignores_journal_and_background_notes(tmp_path, monkeypatch
     assert db.data_gen() != after
 
 
-def test_poster_url_version_changes_when_a_poster_is_applied(env):
+def test_poster_url_version_changes_when_a_poster_is_applied(env):  # noqa: F811
     """Lot 3 : l'adresse de l'affiche porte sa version (gardée une semaine) ; poser une affiche la change."""
     import io
 
@@ -56,7 +56,7 @@ def test_poster_url_version_changes_when_a_poster_is_applied(env):
     assert after["10"] != pv["10"] and after["10"].startswith("t.")
 
 
-def test_library_list_kept_per_filter_and_data_version(env, monkeypatch):
+def test_library_list_kept_per_filter_and_data_version(env, monkeypatch):  # noqa: F811
     """Lot 6 : changer de page ne refait pas le parcours des titres ; une écriture (décision) le refait."""
     from app.routes import items as route
     client, *_ = env
