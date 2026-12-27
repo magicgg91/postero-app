@@ -2381,7 +2381,9 @@
   "Impossible de charger les recommandations.": "Couldn't load the recommendations.",
   "Impossible de charger la Santé.": "Couldn't load Health.",
   "Impossible de charger les Statistiques.": "Couldn't load the Statistics.",
-  "Impossible de charger les Réglages.": "Couldn't load the Settings."
+  "Impossible de charger les Réglages.": "Couldn't load the Settings.",
+  "Déplier": "Expand",
+  "Écart": "Time to release"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",

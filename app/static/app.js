@@ -7730,7 +7730,7 @@ function acActions(btn, it) {
 }
 function closePopMenu(focus = false) {
   if (!popM) return;
-  $("#contenu").inert = false;
+  for (const c of $("#contenu").children) /** @type {HTMLElement} */ (c).inert = false;
   popM.btn.setAttribute("aria-expanded", "false");
   popM.el.remove();
   if (focus) popM.btn.focus();
@@ -7753,11 +7753,12 @@ function popMenu(btn, items) {
     else if (e.key === "Tab") { e.preventDefault(); closePopMenu(); btn.focus(); }  // retour au bouton, pas en haut de page (audit A11Y-14)
   });
   // Dans une fenêtre (fiche minimale) : le menu y est posé, sinon il serait derrière elle et inerte.
+  // Hors fenêtre : dans la zone principale (lecteurs d'écran : le menu reste dans <main>, audit CI-04), le reste de la
+  // page sous le menu ne réagit plus, la barre du bas et le bandeau restent : un toucher à côté referme le menu.
   const host = btn.closest("dialog"), sy = host ? 0 : scrollY;
-  (host || document.body).append(m);
+  (host || $("#contenu")).append(m);
   if (host) m.style.position = "fixed";
-  // La page sous le menu ne réagit plus, la barre du bas et le bandeau restent : un toucher à côté referme le menu.
-  else $("#contenu").inert = true;
+  else for (const c of $("#contenu").children) if (c !== m) /** @type {HTMLElement} */ (c).inert = true;
   const r = btn.getBoundingClientRect(), h = m.offsetHeight;
   const bar = $("#tabbar").getBoundingClientRect(), bottom = bar.height ? bar.top : innerHeight;
   const up = r.bottom + 6 + h > bottom && r.top - 6 - h > 0;  // pas la place dessous (barre du bas comprise) : au-dessus
@@ -8073,8 +8074,8 @@ function acDrawMissing() {
   }
   // Tri sur les titres de colonne (demande du 26 décembre 2026), fait par le serveur pour toutes les pages ; un second
   // clic inverse. Sortie : recent/old ; les autres colonnes : la clé, ou la clé suivie de _desc.
-  const acMTh = ([k, t]) => {
-    if (!k) return el("span", { role: "columnheader" }, t);
+  const acMTh = ([k, t, sr]) => {
+    if (!k) return el("span", { role: "columnheader" }, t || el("span", { class: "sr-only" }, sr));
     const [cur, desc] = acMSortCol(), on = cur === k;
     return el("span", { role: "columnheader", "aria-sort": on ? (desc ? "descending" : "ascending") : "none" },
       el("button", { type: "button", class: "rel-sh" + (on ? " on" : ""), onclick: () => {
@@ -8122,7 +8123,8 @@ function acDrawMissing() {
     el("div", { class: "ac-mh", role: "row" },
       el("span", { role: "columnheader" }, el("input", { type: "checkbox", class: "ac-ck", checked: allOn, "aria-label": L("Choisir toute la page"),
         onchange: (e) => { for (const [k, w] of allKeys) { if (e.target.checked) m.sel.set(k, w); else m.sel.delete(k); } acDrawMissing(); } })),
-      ...[["", ""], ["", ""], ["title", L("Titre")], ["kind", L("Type")], ["count", L("Manquant")], ["date", L("Sortie")], ["", ""], ["by", L("Par")], ["", ""]].map(acMTh)),
+      ...[["", "", L("Déplier")], ["", "", L("Affiche")], ["title", L("Titre")], ["kind", L("Type")], ["count", L("Manquant")], ["date", L("Sortie")],
+        ["", "", L("Écart")], ["by", L("Par")], ["", "", L("Actions")]].map(acMTh)),
     ...rows, foot()), bot());
 }
 
@@ -8176,8 +8178,8 @@ function acDrawRequests() {
   const okNo = (r) => r.status === "pending" ? el("span", { class: "ac-rq-ok" }, act(r, "approve", L("Accepter"), "small primary"), act(r, "decline", L("Refuser"))) : "";
   const stOf = (r) => { const [t, tone] = REQ_STATUS[r.status] || [r.status, "muted"]; return [L(t).replace(/^./, (x) => x.toUpperCase()), tone]; };
   const tag = (r) => el("span", { class: "ac-rk" }, acBadge(reqMedia(r)), r.is4k ? el("span", { class: "ac-r4k" }, "4K") : "", what(r) ? el("small", { class: "muted" }, what(r)) : "");
-  const th = ([k, t]) => {
-    if (!k) return el("span", { role: "columnheader" }, t);
+  const th = ([k, t, sr]) => {
+    if (!k) return el("span", { role: "columnheader" }, t || el("span", { class: "sr-only" }, sr));
     const on = AC.rsort.k === k;
     return el("span", { role: "columnheader", "aria-sort": on ? (AC.rsort.desc ? "descending" : "ascending") : "none" },
       el("button", { type: "button", class: "rel-sh" + (on ? " on" : ""), onclick: () => {
@@ -8197,8 +8199,8 @@ function acDrawRequests() {
           el("small", { class: "muted" }, [r.by, acReqDate(r.date)].filter(Boolean).join(" · ")), okNo(r));
       }))
         : el("div", { class: "ac-rq", role: "table", "aria-label": L("Demandes") },
-          el("div", { class: "ac-rqh", role: "row" }, ...[["", ""], ["title", L("Titre")], ["kind", L("Type")], ["year", L("Année")], ["by", L("Par")],
-            ["date", L("Demandée")], ["status", L("État")], ["", ""]].map(th)),
+          el("div", { class: "ac-rqh", role: "row" }, ...[["", "", L("Affiche")], ["title", L("Titre")], ["kind", L("Type")], ["year", L("Année")], ["by", L("Par")],
+            ["date", L("Demandée")], ["status", L("État")], ["", "", L("Actions")]].map(th)),
           ...items.map((r) => {
             const [st, tone] = stOf(r);
             return el("div", { class: "ac-rqr", role: "row", "data-req": r.id },
