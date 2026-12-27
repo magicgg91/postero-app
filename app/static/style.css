@@ -2830,13 +2830,22 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
   .mf-shead > :not(.mf-srow), .mf-eps.dl .mf-acts > button, .mf-eps.dl .mf-acts > span:empty {
     width:34px; height:34px; min-height:34px; padding:0; display:grid; place-items:center; border-radius:9px; }
   .mf-shead > .mf-ic, .mf-eps.dl .mf-acts > .mf-ic { border:1px solid var(--line); background:var(--card); }
+  /* Saison dépliée (maquette m68 A) : numéro, durée et taille sur la 1re rangée de boutons, nom du fichier à côté de la
+     2e ; épisodes alignés sur le nom de la saison, trait gardé */
+  .mf-eps.dl .mf-ep { grid-template-columns:36px minmax(0, 1fr) auto 72px; grid-template-areas:"n m s b" "f f f b"; align-items:start; row-gap:2px; padding:6px 0; }
+  .mf-eps.dl .mf-ep > :not(.mf-acts) { align-self:start; }
+  .mf-eps.dl .mf-ep .mf-ep-n, .mf-eps.dl .mf-ep .mf-ep-m, .mf-eps.dl .mf-ep .mf-ep-s { line-height:34px; }
+  .mf-eps.dl .mf-ep .mf-ep-f { margin-top:0; padding-top:6px; font-size:11px; line-height:1.4; }
+  .mf-shead .mf-srow { align-self:start; }
+  .mf-files .mf-eps { margin-left:6px; padding-left:18px; }
   .mf-shead .mf-find .mf-find-l, .mf-files-head .mf-find .mf-find-l { display:none; }
   .mf-shead .mf-find, .mf-files-head .mf-find { width:34px; height:34px; min-height:34px; padding:0; justify-content:center; border-radius:9px; }
   .mf-files-head:has(.mf-find) { align-items:center; }
   .mf-files-head .mf-find { margin-left:auto; }
   /* Nom du fichier sous la ligne, sur toute la largeur (choix C du 27 décembre 2026) */
   .mf-ep .mf-ep-f { white-space:normal; overflow:visible; overflow-wrap:anywhere; font-size:11.5px; line-height:1.35; margin-top:2px; }
-  .mf-ep, .mf-eps.dl .mf-ep { grid-template-areas:"n m s b" "f f f f"; row-gap:0; }
+  .mf-ep { row-gap:0; }
+  .mf-eps.dl .mf-ep { grid-template-areas:"n m s b" "f f f b"; row-gap:2px; }  /* nom du fichier à côté des boutons (m68 A) */
   .mf-ep { grid-template-columns:36px minmax(0, 1fr) auto; grid-template-areas:"n m s" "f f f"; }
   .mf-eps1 { margin:0; padding:0; border-left:0; }
   .mf-s1 { margin:2px 0 6px; font-size:13px; }
