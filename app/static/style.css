@@ -2560,6 +2560,9 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
 /* Tuiles des Statistiques : une seule grille, chaque tuile à sa largeur (retour du 23/12 : « Score moyen » trop large) */
 .st-tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:12px; margin-bottom:18px; }
 .st-tiles .h-tile { min-height:0; }
+/* Autant de tuiles par ligne que la largeur le permet, lignes équilibrées : 8, ou 4 + 4, jamais une seule tuile sur
+   sa ligne (choix B du 27 décembre 2026) ; --st-cols est calculé par stTilesCols */
+@media (min-width:601px) { .st-tiles[style*="--st-cols"] { grid-template-columns:repeat(var(--st-cols), minmax(0, 1fr)); } }
 @media (max-width:600px) { .st-vb { gap:3px; height:170px; } .st-vb-l { font-size:10.5px; } .st-vb-v { font-size:10px; }
   .st-tiles { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; } }
 

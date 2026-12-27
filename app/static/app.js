@@ -4939,7 +4939,21 @@ function renderStatsTiles(o) {
     t.score ? homeTile({ label: L("Score moyen"), n: t.score.avg, text: L`${t.score.avg} / 100`,
       detail: t.score.scored < t.score.total ? L`${fmt(t.score.scored)} titres notés sur ${fmt(t.score.total)}` : nt(t.score.scored, "{n} titre noté", "{n} titres notés"),
       go: () => stGoList() }) : ""].filter(Boolean);
-  box.replaceChildren(el("div", { class: "h-tiles st-tiles" }, ...tiles));
+  const g = el("div", { class: "h-tiles st-tiles" }, ...tiles);
+  box.replaceChildren(g);
+  ST_RO.disconnect();
+  ST_RO.observe(g);
+  stTilesCols(g);
+}
+// Tuiles des Statistiques (choix B du 27 décembre 2026) : autant par ligne que la largeur le permet (150 px au moins),
+// puis des lignes égales (8 tuiles : 8, ou 4 + 4, plutôt que 7 + 1 ou 5 + 3)
+const ST_RO = new ResizeObserver((es) => es.forEach((e) => stTilesCols(/** @type {HTMLElement} */ (e.target))));
+function stTilesCols(/** @type {HTMLElement} */ g) {
+  const n = g.children.length, w = g.clientWidth;
+  if (!n || !w) return;
+  const fit = Math.max(1, Math.floor((w + 12) / (150 + 12))), rows = Math.ceil(n / Math.min(n, fit));
+  const cols = String(Math.ceil(n / rows));
+  if (g.style.getPropertyValue("--st-cols") !== cols) g.style.setProperty("--st-cols", cols);
 }
 // Tuile en modification : poignée (glisser, ou flèches du clavier), taille N / L, retrait. Sur téléphone, une ligne.
 function homeEdTile(d, t, gi, ti, node, rows) {
