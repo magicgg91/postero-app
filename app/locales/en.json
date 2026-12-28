@@ -427,7 +427,6 @@
   "Tags protégés": "Protected tags",
   "Ajouter une tuile": "Add a tile",
   "Chercher une tuile": "Search tiles",
-  "Glissez ⠿ pour déplacer une tuile ; 1 à 4 : sa largeur en tuiles ; un nom de groupe se renomme d'un clic.": "Drag ⠿ to move a tile; 1 to 4: its width in tiles; click a group name to rename it.",
   "Activité": "Activity",
   "Actualiser": "Refresh",
   "Adresse de Prowlarr": "Prowlarr address",
@@ -2218,8 +2217,6 @@
   "Coupez une médiathèque pour que Postero l'ignore.": "Turn a library off for Postero to ignore it.",
   "La fusion remplace le premier par le second sur tous les titres, et le verrouille dans {0}.": "Merging replaces the first with the second on every title, and locks it in {0}.",
   "Plus d'actions": "More actions",
-  "Poser un tag : sélection de la Médiathèque ou fiche d'un titre.": "To add a tag: Library selection or a title's page.",
-  "posé et retiré par le scan.": "added and removed by the scan.",
   "{n} filtre": "{n} filter",
   "{n} filtres": "{n} filters",
   "Vérification : {0}": "Check: {0}",
@@ -2427,7 +2424,9 @@
   "Profil": "Profile",
   "Nouveau dossier": "New folder",
   "{0} : déplacement demandé à {1}": "{0}: move sent to {1}",
-  "{0} avec « {1} »": "{0} with “{1}”"
+  "{0} avec « {1} »": "{0} with “{1}”",
+  "Voir {0} dans la Médiathèque": "View {0} in Library",
+  "Retirer {0} de la liste noire": "Remove {0} from the blocklist"
  },
  "server": {
   "{title} importé il y a plus d'une heure, toujours absent de {server}": "{title} imported over an hour ago, still missing from {server}",
@@ -2670,7 +2669,6 @@
   "Indexeur {name} en pause après des échecs": "Indexer {name} paused after failures",
   "Non suivi : {name} ne le cherche pas": "Not monitored: {name} is not looking for it",
   "Pas encore sorti": "Not released yet",
-  "Profil inconnu": "Unknown profile",
   "Période de 62 jours au plus": "62 days at most",
   "Ratio entre 0,1 et 100": "Ratio between 0.1 and 100",
   "Titre et épisodes à choisir": "Choose the title and episodes",
