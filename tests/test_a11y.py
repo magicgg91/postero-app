@@ -34,5 +34,5 @@ def test_unique_landmark_names():
 
 def test_light_accent_contrast_and_reduced_motion():
     """A11Y-01 et A11Y-08 : accent du thème clair assez foncé ; mouvement réduit pour toute la page."""
-    assert CSS.count("--accent:#0f766e") == 2 and "#0d9488" not in CSS
+    assert CSS.count("--accent:#5b3fd6") == 2 and "#0d9488" not in CSS
     assert re.search(r"prefers-reduced-motion: reduce\) \{\s*\*, ::before, ::after", CSS)
