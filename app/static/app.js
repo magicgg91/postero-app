@@ -7754,7 +7754,8 @@ function hdSync() {
   if (!h) return;
   // Le titre et son résumé, chacun caché à part : leur bloc n'a pas de boîte sur téléphone (display:contents)
   h.classList.add("hd-moved");
-  if (tab === "items") { $("#hd-sub").textContent = $("#scan-ago").textContent; $("#scan-ago").classList.add("hd-moved"); }  // le titre change de place selon la largeur
+  // Médiathèque : le nombre de titres après filtres, puis le dernier scan (retour du 28 décembre 2026)
+  if (tab === "items") { $("#hd-sub").textContent = [n ? nt(lastTotal, "{n} titre", "{n} titres") : "", $("#scan-ago").textContent].filter(Boolean).join(" · "); $("#scan-ago").classList.add("hd-moved"); }  // le titre change de place selon la largeur
   if (next && sub && !n && next.textContent === sub) next.classList.add("hd-moved");
   // Premier groupe qui porte le nom de la page (Réglages › « RÉGLAGES ») : en double avec la barre
   const g = sec.querySelector(".sm-h");
@@ -7862,14 +7863,13 @@ async function loadQueue() {
   const free = q.clients.filter((c) => c.free != null);
   const stat = (b, t) => el("span", {}, el("b", {}, b), " ", t);
   $("#ac-sub").replaceChildren(el("span", { class: "ac-sum" },
-    q.items.length ? stat(fmtN(q.items.length), nt(q.items.length, "élément", "éléments")) : L("Aucun téléchargement"),
-    live.length ? stat(fmtN(live.length), nt(live.length, "actif", "actifs")) : "",
+    q.items.length ? el("span", { id: "ac-qn" }) : L("Aucun téléchargement"),
+    el("span", { id: "ac-qa" }),
     rate ? el("span", {}, "↓ ", el("b", {}, acRate(rate))) : "",
     left ? el("span", {}, L("reste"), " ", el("b", {}, acEta(left))) : "",
     free.length ? el("span", { title: free.map((c) => L`${c.name} : ${size(c.free)} libres sur ${c.dir}`).join("\n") }, L("libre"), " ",
       el("b", {}, size(free.reduce((a, c) => a + c.free, 0)))) : ""));
-  acHead(q.items.length ? [nt(q.items.length, "{n} élément", "{n} éléments"), rate ? "↓ " + acRate(rate) : "", left ? L("reste") + " " + acEta(left) : ""].filter(Boolean).join(" · ")
-    : L("Aucun téléchargement"));
+  AC.qhead = [rate ? "↓ " + acRate(rate) : "", left ? L("reste") + " " + acEta(left) : ""];
   const paused = q.items.length && q.items.every((i) => !["downloading", "queued", "seeding"].includes(i.state));
   // Sans « Ajouter un titre » (Rechercher et la fiche le font) ; « Pause » / « Reprendre » (26 décembre 2026).
   // Icônes seules partout, avec Actualiser qui relit tout de suite les clients (demandes du 27 décembre 2026).
@@ -7933,6 +7933,11 @@ function acDrawQueue() {
       () => { if (on) AC.qst.delete(k); else AC.qst.add(k); acDrawQueue(); }, k === "blocked" ? "bad" : "") : "";
   }), q.items.length > 1 ? acSortSel(cards) : ""], q.items.length ? view : null, acKindSeg(kinds, acDrawQueue));
   const items = acSorted(ofKind.filter((i) => (!AC.qst.size || [...AC.qst].some((k) => AC_QST[k][1].includes(i.state))) && acFound(i.title, i.name)));
+  // Le nombre d'éléments du titre suit le type, l'état et la recherche (retour du 28 décembre 2026)
+  $("#ac-qn")?.replaceChildren(el("b", {}, fmtN(items.length)), " ", nt(items.length, "élément", "éléments"));
+  const nlive = items.filter((i) => i.state === "downloading").length;
+  $("#ac-qa")?.replaceChildren(...(nlive ? [el("b", {}, fmtN(nlive)), " ", nt(nlive, "actif", "actifs")] : []));
+  acHead(q.items.length ? [nt(items.length, "{n} élément", "{n} éléments"), ...(AC.qhead || [])].filter(Boolean).join(" · ") : L("Aucun téléchargement"));
   // un clic trie, un second inverse, un troisième revient à l'ordre de la file
   const th = (t) => {
     const col = AC_QSORT.find((c) => L(c[1]) === t);
@@ -8207,7 +8212,8 @@ function acDrawCal() {
   for (const it of items) (byDay[acIso(new Date(it.date))] ||= []).push(it);
   const days = [];
   for (let x = a; x <= b; x = acAdd1(x, 1)) days.push(x);
-  const inRange = v === "month" ? all.filter((it) => new Date(it.date).getMonth() === AC.cal.at.getMonth()) : all;
+  const inRange = (v === "month" ? all.filter((it) => new Date(it.date).getMonth() === AC.cal.at.getMonth()) : all)
+    .filter((it) => !AC.cal.hide || !it.has_file);  // le nombre suit aussi « téléchargées masquées » (retour du 28 décembre 2026)
   const done = inRange.filter((it) => it.has_file).length;
   $("#ac-title").textContent = L("Calendrier");
   const span = v === "month" ? AC.cal.at.toLocaleDateString(LOCALE, { month: "long", year: "numeric" })
@@ -8310,11 +8316,13 @@ function acDrawMissing() {
   const d = AC.missData, m = AC.miss;
   acDegraded(d.degraded);
   const c = d.counts, up = m.when === "upcoming";
+  // Le nombre du titre suit le type et la recherche (retour du 28 décembre 2026) ; les filtres gardent les comptes entiers
+  const sh = d.shown || c, n = sh.movie + sh.episodes;
   $("#ac-title").textContent = L("Manquants");
-  $("#ac-sub").textContent = [up ? nt(c.movie + c.episodes, "{n} pas encore sorti", "{n} pas encore sortis") : nt(d.total, "{n} sorti sans fichier", "{n} sortis sans fichier"),
-    [c.series ? nt(c.series, "{n} série", "{n} séries") : "", c.movie ? nt(c.movie, "{n} film", "{n} films") : ""].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
+  $("#ac-sub").textContent = [up ? nt(n, "{n} pas encore sorti", "{n} pas encore sortis") : nt(n, "{n} sorti sans fichier", "{n} sortis sans fichier"),
+    [sh.series ? nt(sh.series, "{n} série", "{n} séries") : "", sh.movie ? nt(sh.movie, "{n} film", "{n} films") : ""].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
   const nsel = m.sel.size;
-  acHead(up ? nt(c.movie + c.episodes, "{n} pas encore sorti", "{n} pas encore sortis") : nt(d.total, "{n} sans fichier", "{n} sans fichier"));
+  acHead(up ? nt(n, "{n} pas encore sorti", "{n} pas encore sortis") : nt(n, "{n} sans fichier", "{n} sans fichier"));
   $("#ac-act").replaceChildren(
     icAct(nsel ? L`Chercher la sélection (${nsel})` : L("Chercher la sélection"), IC.search, guard(async () => {
       await acMSearch([...m.sel.values()], nt(nsel, "Recherche lancée : {n} élément", "Recherche lancée : {n} éléments"));
@@ -8450,10 +8458,7 @@ async function loadRequests() {
   if (AC.sub !== "requests") return;
   acDegraded(d.degraded);
   AC.req = d.items;
-  const pend = d.items.filter((r) => r.status === "pending").length;
   $("#ac-title").textContent = L("Demandes");
-  $("#ac-sub").textContent = nt(pend, "{n} en attente", "{n} en attente");
-  acHead($("#ac-sub").textContent);
   acDrawRequests();
 }
 // Filtres (demande du 23 décembre 2026) : type, demandé par, statut ; un clic choisit, un second l'enlève.
@@ -8486,6 +8491,10 @@ function acDrawRequests() {
     on ? el("button", { type: "button", class: "fx-reset", onclick: () => { AC.kind = "all"; AC.rby.clear(); AC.rst.clear(); acDrawRequests(); } }, L("Tout effacer")) : ""],
   all.length ? view : null);
   const items = acReqSorted(ofKind.filter((r) => byOk(r) && stOk(r) && acFound(r.title)));
+  // Le nombre du titre suit le type, Par, État et la recherche (retour du 28 décembre 2026)
+  const pend = items.filter((r) => r.status === "pending").length;
+  $("#ac-sub").textContent = [nt(items.length, "{n} demande", "{n} demandes"), pend ? nt(pend, "{n} en attente", "{n} en attente") : ""].filter(Boolean).join(" · ");
+  acHead($("#ac-sub").textContent);
   const name = (r) => acName(r, r.tmdb ? { kind: reqMedia(r) === "series" ? "series" : "movie", tmdb: r.tmdb } : null);
   const what = (r) => r.kind === "tv" ? (r.seasons.length ? nt(r.seasons.length, "{n} saison", "{n} saisons") : L("série")) : "";
   const del = (r) => el("button", { type: "button", class: "icon-btn ac-rx", "aria-label": L`Supprimer la demande de ${r.title}`, title: L("Supprimer"),
@@ -8579,7 +8588,9 @@ function rcRows() {
 }
 function rcDraw() {
   const rows = rcRows(), all = RC.ign ? RC.data.ignored : RC.data.total, box = $("#rc-list");
-  $("#rc-count").textContent = rows.length === all ? "" : L`${fmt(rows.length)} sur ${fmt(all)}`;
+  // Le nombre du titre suit les filtres (type, catégorie, Ignorées, recherche) : retour du 28 décembre 2026
+  const h = $("#rc-h");
+  if (h) { h.dataset.sub = nt(rows.length, "{n} recommandation", "{n} recommandations"); h.querySelector(".n").textContent = fmt(rows.length); }
   for (const b of document.querySelectorAll("#rc-types button[data-v]")) b.setAttribute("aria-pressed", String(b.dataset.v === RC.type));
   $("#rc-ign").setAttribute("aria-pressed", String(RC.ign));
   if (!rows.length) { box.replaceChildren(el("p", { class: "muted" }, all ? L("Aucun titre ne correspond.") : RC.ign ? L("Aucune recommandation ignorée.") : L("Aucune recommandation."))); return; }
@@ -8639,13 +8650,12 @@ async function rcShow() {
   const q = /** @type {HTMLInputElement} */ (el("input", { id: "rc-q", type: "search", placeholder: L("Rechercher un titre"), "aria-label": L("Rechercher un titre"), value: RC.q,
     oninput: (e) => { RC.q = e.target.value; rcDraw(); } }));
   const top = el("div", { class: "cl-top" },
-    el("h2", { "data-sub": nt(d.total, "{n} recommandation", "{n} recommandations") }, L("Recommandations"), " ", el("span", { class: "n" }, fmt(d.total))),
+    el("h2", { id: "rc-h", "data-sub": nt(d.total, "{n} recommandation", "{n} recommandations") }, L("Recommandations"), " ", el("span", { class: "n" }, fmt(d.total))),
     el("label", { class: "search" }, el("span", { class: "rc-ico", "aria-hidden": "true" }), q));
   body.replaceChildren(top,
     el("div", { class: "cl-bar hscroll" }, kinds, types,
       el("select", { id: "rc-sort", "aria-label": L("Trier"), onchange: (e) => { RC.sort = e.target.value; rcDraw(); } },
-        ...RC_SORTS.map(([v, t]) => el("option", { value: v, selected: v === RC.sort }, L(t)))),
-      el("span", { id: "rc-count", class: "muted" })),
+        ...RC_SORTS.map(([v, t]) => el("option", { value: v, selected: v === RC.sort }, L(t))))),
     el("div", { id: "rc-list" }));
   $("#rc-body .rc-ico").replaceWith(SVG_SEARCH());
   rcDraw();
@@ -8708,7 +8718,9 @@ function clDraw() {
     fb.setAttribute("aria-label", L("Filtres") + (n ? " · " + nt(n, "{n} filtre", "{n} filtres") : ""));
     fb.replaceChildren(svgPath(IC.filt), el("span", { class: "lbl" }, L("Filtres")), n ? el("span", { class: "fl-n" }, String(n)) : "");
   }
-  $("#cl-count").textContent = rows.length === all ? "" : L`${fmt(rows.length)} sur ${fmt(all)}`;
+  // Le nombre du titre suit la recherche, le type et « Sans affiche » (retour du 28 décembre 2026)
+  const h = $("#cl-h");
+  if (h) { h.dataset.sub = nt(rows.length, "{n} collection", "{n} collections"); h.querySelector(".n").textContent = fmt(rows.length); }
   const open = (c) => () => pageGuard("tab-collections", clShow)(c.id);
   if (!rows.length) {
     $("#cl-pg-top").replaceChildren(); $("#cl-pg-bot").replaceChildren();
@@ -8767,7 +8779,7 @@ async function clList() {
     flDlg.addEventListener("close", () => $("#cl-count")?.before(bare, sort), { once: true });
   } });
   const top = el("div", { class: "cl-top" },
-    el("h2", { "data-sub": nt(CL.data.total, "{n} collection", "{n} collections") }, L("Collections"), " ", el("span", { class: "n" }, fmt(CL.data.total))),
+    el("h2", { id: "cl-h", "data-sub": nt(CL.data.total, "{n} collection", "{n} collections") }, L("Collections"), " ", el("span", { class: "n" }, fmt(CL.data.total))),
     el("label", { class: "search" }, SVG_SEARCH(), inp));
   top.append(seg("cl-view", L("Vue"), CL.view, [["grid", L("Grille"), () => svgShapes([[4, 4], [13.5, 4], [4, 13.5], [13.5, 13.5]].map(([x, y]) => /** @type {[string, Record<string, number>]} */ (["rect", { x, y, width: 6.5, height: 6.5, rx: 1.5 }])))],
     ["table", L("Tableau"), () => svgPath("M4 6h16M4 12h16M4 18h10")]],

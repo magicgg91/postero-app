@@ -2601,7 +2601,7 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
 .rc-more { margin-top:10px; }
 @media (max-width:640px) {
   .rc-types { order:2; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; flex:1 1 100%; }
-  #rc-sort { order:1; flex:1 1 0; min-width:0; } #rc-count { order:3; }
+  #rc-sort { order:1; flex:1 1 0; min-width:0; }
 }
 
 /* Fusion de genres : avancement (retour du 23/12) */
@@ -2664,7 +2664,7 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
   .jg-bar.hscroll #jg-kind { width:auto; overflow:visible; }
   .cl-bar.hscroll #cl-kind, .cl-bar.hscroll #cl-sort, .cl-bar.hscroll #rc-sort { flex:none; min-width:0; }
   .cl-bar.hscroll .rc-types { order:0; flex:none; overflow:visible; display:flex; gap:6px; }
-  .hscroll #rc-count, .hscroll #cl-count { display:none; }
+  .hscroll #cl-count { display:none; }
   /* Fiche : liens Radarr, Seerr, TMDB sur toute la largeur mais moins hauts ; actions de téléchargement en icônes légendées */
   .mf-actions > a, .mf-actions > button:not(#mf-edit) { height:34px; font-size:14px; }
   .mf-dl-acts { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:6px; }
@@ -3339,3 +3339,4 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance:none; ap
 .ac-mv-dirs { display:flex; flex-wrap:wrap; gap:6px; }
 .ac-mv-dirs .chip { min-height:32px; padding:4px 12px; font:500 13px/1.2 var(--mono, ui-monospace, monospace); color:var(--text); cursor:pointer; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 @media (max-width:600px) { .ac-mv input { font-size:16px; } }  /* sous 16 px, l'iPhone zoome sur le champ */
+.ac-sum > span:empty { display:none; }  /* « actifs » vide quand aucun téléchargement montré n'est actif */

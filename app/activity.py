@@ -613,10 +613,14 @@ def missing(kind: str = "all", when: str = "aired", sort: str = "recent", page: 
                "by": lambda g: (g.get("by") or "").lower()}.get(col, lambda g: g["title"].lower())
         items.sort(key=key, reverse=desc)
     n = len(items)
+    # Ce qui est montré après le type et la recherche, pour le nombre du titre (retour du 28 décembre 2026)
+    shown = {"movie": sum(1 for g in items if g["media"] == "movie"),
+             "episodes": sum(g["count"] for g in items if g["media"] == "series"),
+             "series": sum(1 for g in items if g["media"] == "series")}
     page = max(1, int(page))
     if per:
         items = items[(page - 1) * per: page * per]
-    return {"items": items, "groups": n, "page": page, "per": per, "counts": counts,
+    return {"items": items, "groups": n, "page": page, "per": per, "counts": counts, "shown": shown,
             "total": counts["movie"] + counts["episodes"], "degraded": degraded}
 
 
