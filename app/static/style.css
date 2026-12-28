@@ -1294,7 +1294,7 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
 .h-handle { width:30px; height:30px; padding:0; display:grid; place-items:center; border:0; border-radius:8px; background:none; color:var(--muted); cursor:grab; touch-action:none; }
 .h-handle svg { width:18px; height:18px; fill:currentColor; }
 .h-handle:active { cursor:grabbing; }
-.h-size { padding:2px; border-radius:8px; } .h-size button { padding:3px 8px; font-size:12px; border-radius:6px; }
+.h-size { padding:2px; border-radius:8px; } .h-size button { min-width:24px; min-height:24px; padding:3px 8px; font-size:12px; border-radius:6px; }  /* cible de 24 px au moins (axe target-size) */
 .h-rm { width:30px; height:30px; padding:0; border:0; border-radius:8px; background:none; color:var(--err); font-size:20px; line-height:1; }
 .h-ghead { display:flex; align-items:center; gap:12px; margin:0 0 10px; }
 .h-gname { padding:2px 0; border:0; background:none; font-size:12px; text-transform:uppercase; letter-spacing:1px; color:var(--muted); font-weight:600; }
@@ -1327,7 +1327,7 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
   .h-tiles.h-rows > * { grid-column:auto; }
   #home-add-btn { display:none; }
   .h-ed.h-row { grid-template-rows:none; grid-template-columns:auto minmax(0, 1fr) auto auto auto; align-items:center; gap:8px; padding:8px 8px 8px 4px; border-style:solid; border-color:var(--line); background:var(--card); }
-  .h-ed.h-row { gap:6px; } .h-row .h-per { width:94px; padding:0 14px 0 6px; background-position:right 2px center; } .h-row .h-size button { padding:3px 6px; }  /* le nom reste lisible */
+  .h-ed.h-row { gap:6px; } .h-row .h-per { width:94px; padding:0 14px 0 6px; background-position:right 2px center; } .h-row .h-size button { padding:3px 4px; }  /* le nom reste lisible */
   .h-row-l { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .h-row-v { color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
   .home-add { top:auto; left:0; width:auto; max-height:80dvh; border-left:0; border-top:1px solid var(--line); border-radius:18px 18px 0 0;
