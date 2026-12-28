@@ -512,12 +512,12 @@ const STATUS = { todo: L("à traiter"), redhead: L("importée"), done: L("rempla
 const KIND = { Movie: L("film"), Series: L("série"), Season: L("saison"), BoxSet: L("collection") };
 // Libellés des types et catégories de médiathèques ; les types affichés sont ceux qu'Emby renvoie.
 const KINDS = { Movie: L("Films"), Series: L("Séries"), Season: L("Saisons"), BoxSet: L("Collections") };
-// Tout / Films / Séries en icônes (retour du 24 décembre 2026) : l'icône seule sur téléphone, avec le mot sur ordinateur ;
+// Tout / Films / Séries en icônes seules, sur téléphone comme sur ordinateur ;
 // le mot reste le nom du bouton (aria-label, avec le nombre affiché à côté s'il y en a un).
 const KIND_IC = { all: "M12 3 21 8l-9 5-9-5 9-5zM3 13l9 5 9-5M3 17.5l9 5 9-5", movie: "M4 4h16v16H4zM8 4v16M16 4v16M4 8.5h4M4 15.5h4M16 8.5h4M16 15.5h4",
   series: "M3 7h18v13H3zM8 2.5l4 4 4-4", box: "M4 9h16v11H4zM6 6h12M8 3h8", mixed: "M3 9h11v11H3zM8 4h13v11h-3" };
 const KIND_OF = { "": "all", all: "all", Movie: "movie", movie: "movie", Series: "series", series: "series", tv: "series", Season: "series", BoxSet: "box", mixed: "mixed" };
-/** Contenu d'un bouton de type : icône, mot (caché sur téléphone), nombre ; pose le nom du bouton. @param {HTMLElement} b */
+/** Contenu d'un bouton de type : icône, mot (caché, lu comme nom du bouton), nombre. @param {HTMLElement} b */
 function kindFace(b, v, label, n = "") {
   const d = KIND_IC[KIND_OF[v]];
   if (!d) { b.replaceChildren(label, n ? el("span", { class: "ac-n" }, n) : ""); return b; }
@@ -859,6 +859,8 @@ const SCORE_NAMES = { 5: L("81 à 100"), 4: L("61 à 80"), 3: L("41 à 60"), 2: 
 const RECO_NAMES = { quality: L("Qualité"), space: L("Place"), languages: L("Langues"), data: L("Données"), series: L("Séries"), none: L("Aucune") };
 const scoreLevel = (n) => (n <= 20 ? 1 : n <= 40 ? 2 : n <= 60 ? 3 : n <= 80 ? 4 : 5);
 // Pastille du score : le nombre, la couleur de son niveau en repère (jamais seule).
+/** Anneau du score sur une affiche (en verre), caché aux lecteurs d'écran : le score est lu dans la légende. */
+const scoreRing = (n) => el("span", { class: `qs ring lv${scoreLevel(n)}`, style: `--p:${Math.max(0, Math.min(100, n))}`, title: L`Score de qualité : ${n} sur 100`, "aria-hidden": "true" }, String(n));
 const scorePill = (n, cls = "qs", hidden = false) => el("span", { class: `${cls} lv${scoreLevel(n)}`, title: L`Score de qualité : ${n} sur 100`,
   ...(hidden ? { "aria-hidden": "true" } : {}) }, String(n));
 const FIT_NAMES = { over: L("Trop gros"), ok: L("Dans la cible") };
@@ -1017,7 +1019,7 @@ function skeletons(n) {
   }
   if ($("#grid").children.length && !$("#grid .empty")) return;
   $("#ltable").hidden = true; $("#grid").hidden = false;
-  $("#grid").replaceChildren(...Array.from({ length: Math.min(n, 18) }, () => el("div", { class: "tile skel", "aria-hidden": "true" })));
+  $("#grid").replaceChildren(...Array.from({ length: Math.min(n, 18) }, () => el("div", { class: "tile skel", "aria-hidden": "true" }, el("span", { class: "pic" }), el("span", { class: "over" }, el("i"), el("i")))));
 }
 
 // --- Vue Tableau (maquette lib2) : une ligne par titre ; sur téléphone, une liste (affiche, titre, détails, tags). ---
@@ -1140,24 +1142,26 @@ function tile(it) {
   const lacks = it.eps && it.eps[0] < it.eps[1];
   const t = el("button", { type: "button", class: "tile skel", "data-id": it.id, ...(SEL.on ? { "aria-pressed": String(SEL.ids.has(it.id)) } : {}),
     onclick: () => (SEL.on ? toggleSel(it.id, t) : posterMode() ? openDrawer(it.id) : openMedia(it.id, true, true)) },
-    el("img", { loading: "lazy", alt: "", src: posterUrl(it, 300),
-      onload: () => t.classList.remove("skel"),
-      onerror: (e) => { e.target.remove(); t.classList.remove("skel"); t.classList.add("noimg"); } }),
-    el("span", { class: "fallback", "data-t": it.display, "aria-hidden": "true" }),
-    el("span", { class: "dot st-" + it.status, title: label, "aria-hidden": "true" }),
-    it.score != null ? scorePill(it.score, "qs", true) : "",  // lu après le titre et l'année (audit A11Y-15)
-    // Catégorie puis année (choix B du 9 décembre 2026) ; le statut est la pastille de couleur.
+    // L'affiche à coins arrondis : anneau du score en haut à droite, badges et « Nouveau » en haut à gauche, complétude en bas.
+    el("span", { class: "pic" },
+      el("img", { loading: "lazy", alt: "", src: posterUrl(it, 300),
+        onload: () => t.classList.remove("skel"),
+        onerror: (e) => { e.target.remove(); t.classList.remove("skel"); t.classList.add("noimg"); } }),
+      el("span", { class: "fallback", "data-t": it.display, "aria-hidden": "true" }),
+      it.score != null ? scoreRing(it.score) : "",  // lu après le titre et l'année (audit A11Y-15)
+      it.eps ? epBar(it.eps[0], it.eps[1]) : "",
+      // Coin haut gauche, en colonne : badges choisis (les saisons à traiter d'une série en sont une), puis « Nouveau ».
+      el("span", { class: "tl" },
+        ...tileBadges(it).flatMap((b) => [sep(), b]),
+        it.new ? [sep(), el("span", { class: "new-badge" }, L("Nouveau"))] : "")),
+    // Légende sous l'affiche : titre, puis statut (pastille), année et résolution, ou épisodes présents sur sortis.
     el("span", { class: "over" },
       el("span", { class: "t" }, it.display), sep(),
-      el("span", { class: "m" }, [kind && kind[0].toUpperCase() + kind.slice(1), it.year].filter(Boolean).join(" · ")),
-      it.score != null ? el("span", { class: "sr-only" }, ", " + L`score ${it.score}`) : "",
-      // Épisodes présents sur sortis, sur leur ligne, pour toutes les séries (maquette m69 A du 27 décembre 2026)
-      it.eps ? [sep(), el("span", { class: "ep-n" + (lacks ? " lacks" : "") }, L`${it.eps[0]} / ${it.eps[1]} ép.`)] : ""),
-    it.eps ? epBar(it.eps[0], it.eps[1]) : "",
-    // Coin haut gauche, en colonne : badges choisis (les saisons à traiter d'une série en sont une), puis « Nouveau ».
-    el("span", { class: "tl" },
-      ...tileBadges(it).flatMap((b) => [sep(), b]),
-      it.new ? [sep(), el("span", { class: "new-badge" }, L("Nouveau"))] : ""),
+      el("span", { class: "m" }, el("span", { class: "dot st-" + it.status, title: label, "aria-hidden": "true" }),
+        el("span", { class: "sr-only" }, (kind && kind[0].toUpperCase() + kind.slice(1)) + " · "),
+        [it.year, it.res && it.res !== "?" ? it.res : ""].filter(Boolean).join(" · "),
+        it.eps ? [" · ", el("span", { class: "ep-n" + (lacks ? " lacks" : "") }, L`${it.eps[0]} / ${it.eps[1]} ép.`)] : ""),
+      it.score != null ? el("span", { class: "sr-only" }, ", " + L`score ${it.score}`) : ""),
     el("span", { class: "sr-only" }, `, ${label}`));
   return t;
 }
@@ -8462,14 +8466,15 @@ function acDrawMissing() {
       const done = g.media === "series" && !up && g.aired ? [Math.max(0, g.aired - g.count), g.aired] : null;
       const chip = done ? "" : g.media === "series" ? nt(g.count, "{n} ép.", "{n} ép.") : up && g.date ? fmtD(g.date) : "";
       const t = el(open ? "button" : "span", { class: "tile ac-mtt" + (g.item || g.poster ? "" : " noimg"), ...(open ? { type: "button", onclick: open } : {}) },
-        g.item || g.poster ? el("img", { loading: "lazy", alt: "", src: g.item ? `/api/emby-image/${g.item}?w=300` : g.poster,
-          onerror: (e) => { e.target.remove(); t.classList.add("noimg"); } }) : "",
-        el("span", { class: "fallback", "data-t": (g.title || "?").trim().charAt(0).toUpperCase(), "aria-hidden": "true" }),
+        el("span", { class: "pic" },
+          g.item || g.poster ? el("img", { loading: "lazy", alt: "", src: g.item ? `/api/emby-image/${g.item}?w=300` : g.poster,
+            onerror: (e) => { e.target.remove(); t.classList.add("noimg"); } }) : "",
+          el("span", { class: "fallback", "data-t": (g.title || "?").trim().charAt(0).toUpperCase(), "aria-hidden": "true" }),
+          done ? epBar(done[0], done[1]) : "",
+          chip ? el("span", { class: "tl" }, sep(), el("span", { class: "tb" + (g.media === "series" ? " warn" : "") }, chip)) : ""),
         el("span", { class: "over" }, el("span", { class: "t" }, g.title), sep(),
-          el("span", { class: "m" }, [g.media === "series" ? L("Série") : L("Film"), year].filter(Boolean).join(" · ")),
-          done ? [sep(), el("span", { class: "ep-n lacks" }, L`${done[0]} / ${done[1]} ép.`)] : ""),
-        done ? epBar(done[0], done[1]) : "",
-        chip ? el("span", { class: "tl" }, sep(), el("span", { class: "tb" + (g.media === "series" ? " warn" : "") }, chip)) : "");
+          el("span", { class: "m" }, [g.media === "series" ? L("Série") : L("Film"), year].filter(Boolean).join(" · "),
+            done ? [" · ", el("span", { class: "ep-n lacks" }, L`${done[0]} / ${done[1]} ép.`)] : "")));
       return el("li", { class: "ac-mtile" },
         el("span", { class: "ac-mtp" }, t, box(key, acMWhat(g), L`Choisir ${g.title}`)),
         el("span", { class: "ac-mtb" }, srch(acMWhat(g), g.title), g.arr_id ? pick(g, g.title, scopeOf(g)) : ""));
