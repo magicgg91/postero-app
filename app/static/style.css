@@ -1253,29 +1253,31 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
 .home-head > div:first-child { display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 12px; min-width:0; }
 .home-head h2 { margin:0; font-size:var(--fs-5); font-weight:650; letter-spacing:-.03em; }
 .home-head p { margin:0; font-size:var(--fs-2); }
-.home-groups { display:grid; gap:22px; }
-.h-group h3, .h-card h3 { margin:0 0 10px; font-size:12px; text-transform:uppercase; letter-spacing:1px; color:var(--muted); font-weight:600; }
+#tab-settings > h2 { margin:4px 0 18px; font-size:var(--fs-5); font-weight:650; letter-spacing:-.03em; }
+.home-groups { display:grid; gap:28px; }
+.h-group h3, .h-card h3 { margin:0 0 10px; font-size:var(--fs-1); text-transform:uppercase; letter-spacing:.08em; color:var(--faint); font-weight:600; }
 /* Chaque groupe : une grille de tuiles de même largeur ; une tuile en occupe 1 à 4 (h-w1 à h-w4), la même en
    modification et à l'affichage (retour du 28 décembre 2026 : « je veux pouvoir définir en largeur de 1/2/3/4 tuiles »).
    Moins de colonnes que la largeur demandée (écran étroit) : toute la ligne. */
 .h-group { container-type:inline-size; }
-.h-tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr)); gap:12px; align-items:start; }
+.h-tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:16px; align-items:start; }
 .h-tiles > .h-w2 { grid-column:span 2; } .h-tiles > .h-w3 { grid-column:span 3; } .h-tiles > .h-w4 { grid-column:span 4; }
 .h-tiles > .h-tile, .h-tiles > .h-ed { align-self:stretch; }
 @container (max-width:755px) { .h-tiles > .h-w4 { grid-column:1 / -1; } }
 @container (max-width:563px) { .h-tiles > .h-w3 { grid-column:1 / -1; } }
 @container (max-width:371px) { .h-tiles > .h-w2 { grid-column:1 / -1; } }
-.h-tile { position:relative; display:grid; align-content:start; gap:4px; min-height:118px; padding:14px 16px 12px; border-radius:14px; text-align:left;
-  background:var(--card); border:1px solid var(--line); overflow:hidden; }
-.h-tile:hover { border-color:var(--muted); }
-.h-lbl { font-size:var(--fs-2); color:var(--muted); font-weight:600; }
-.h-n { font-size:30px; font-weight:650; letter-spacing:-.03em; line-height:1.1; font-variant-numeric:tabular-nums; }
-.h-det { font-size:12.5px; color:var(--muted); }
+/* Cartes en grille (bento) : coins de 20 px, ombre douce, léger soulèvement au survol. */
+.h-tile { position:relative; display:grid; align-content:start; gap:6px; min-height:124px; padding:18px 20px 16px; border-radius:var(--r-3); text-align:left;
+  background:var(--card); border:1px solid var(--line-soft); box-shadow:var(--sh); overflow:hidden; transition:transform var(--dur) var(--ease), border-color var(--dur) var(--ease); }
+.h-tile:hover { background:var(--card); border-color:var(--line); transform:translateY(-2px); }
+.h-lbl { font-size:var(--fs-2); color:var(--muted); font-weight:500; }
+.h-n { font-size:var(--fs-6); font-weight:650; letter-spacing:-.04em; line-height:1.1; font-variant-numeric:tabular-nums; }
+.h-det { font-size:var(--fs-1); color:var(--muted); }
 .h-tile.accent .h-n { color:var(--accent); } .h-tile.warn .h-n { color:var(--warn); }
 .spark { width:100%; height:30px; margin-top:6px; overflow:visible; }
 .spark polyline { fill:none; stroke:var(--accent); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke; }
-.home-more { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap:12px; margin-top:26px; }
-.h-card { padding:16px 18px; border-radius:14px; background:var(--card); border:1px solid var(--line); min-width:0; }
+.home-more { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap:16px; margin-top:28px; }
+.h-card { padding:18px 20px; border-radius:var(--r-3); background:var(--card); border:1px solid var(--line-soft); box-shadow:var(--sh); min-width:0; }
 .h-wide { grid-column:1 / -1; }
 .h-bar { display:flex; gap:2px; height:14px; border-radius:7px; overflow:hidden; margin:4px 0 12px; }
 .h-bar i { display:block; min-width:3px; background:var(--muted); }
@@ -1288,8 +1290,8 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
 .h-libs li:last-child { border-bottom:0; } .h-libs .muted { font-variant-numeric:tabular-nums; font-size:13px; }
 .h-recent { display:grid; grid-template-columns:repeat(auto-fill, minmax(110px, 1fr)); gap:12px; }
 .h-recent button { display:grid; gap:4px; width:100%; padding:0; border:0; background:none; text-align:left; font-size:13px; }
-.h-recent img, .h-recent .noimg { display:block; width:100%; aspect-ratio:2/3; object-fit:cover; border-radius:8px; background:var(--card2); }
-.h-recent .t { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .h-recent .muted { font-size:12px; }
+.h-recent img, .h-recent .noimg { display:block; width:100%; aspect-ratio:2/3; object-fit:cover; border-radius:var(--r-2); background:var(--card2); }
+.h-recent .t { font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .h-recent .muted { font-size:12px; }
 .h-recent button:hover .t { color:var(--accent); }
 /* Accueil personnalisable (maquette edit du 22 décembre 2026) : tuiles larges, mode « Modifier », panneau « Ajouter ». */
 .home-act { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
@@ -1300,7 +1302,7 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
 .h-ring-l li { display:flex; align-items:center; gap:6px; white-space:nowrap; }
 .h-ring-l i { width:9px; height:9px; border-radius:3px; flex:none; }
 .h-ring-l span { overflow:hidden; text-overflow:ellipsis; color:var(--muted); } .h-ring-l b { margin-left:auto; font-weight:600; font-variant-numeric:tabular-nums; }
-.home-edit .h-ed { display:grid; grid-template-rows:1fr auto; gap:4px; border:1px dashed var(--muted); border-radius:16px; padding:3px; min-width:0; }
+.home-edit .h-ed { display:grid; grid-template-rows:1fr auto; gap:4px; border:1px dashed var(--muted); border-radius:calc(var(--r-3) + 4px); padding:3px; min-width:0; }
 .home-edit .h-ed > .h-inner { pointer-events:none; min-height:100%; }
 .h-ed-bar { display:flex; align-items:center; gap:4px; padding:0 2px 1px; }
 .h-ed-bar .h-size { margin-left:auto; }
@@ -2164,7 +2166,7 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-po-none { font-size:12px; }
 
 /* File : tableau */
-.ac-q { background:var(--card); border:1px solid var(--line); border-radius:16px; overflow:hidden; display:grid; column-gap:12px;
+.ac-q { background:var(--card); border:1px solid var(--line-soft); border-radius:var(--r-2); overflow:hidden; display:grid; column-gap:12px;
   grid-template-columns:max-content 34px minmax(120px, 3fr) max-content minmax(90px, 1fr) max-content max-content max-content max-content; }
 .ac-qh, .ac-qr { display:grid; grid-column:1 / -1; grid-template-columns:subgrid; align-items:center; padding:0 12px; }
 .ac-qh { min-height:36px; color:var(--muted); font-size:12.5px; border-bottom:1px solid var(--line); white-space:nowrap; }
@@ -2196,13 +2198,24 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-imp-b { color:var(--warn); }
 .ac-m .ac-st.ok, .ac-pct2 { font-weight:600; }
 
+/* File sur téléphone : une seule liste groupée, une ligne par téléchargement (titre et actions, puis état et infos) ;
+   le nom de la sortie reste dans l'info-bulle et la fiche. */
+@media (max-width:759px) {
+  main .ac-q.cards { gap:0; background:var(--card); border:1px solid var(--line-soft); border-radius:var(--r-2); overflow:hidden; }
+  main .ac-q.cards .ac-qr { border:0; border-radius:0; border-top:1px solid var(--line-soft); background:none; padding:9px 8px 11px 10px; grid-template-areas:"po t x" "po t x"; }
+  main .ac-q.cards .ac-qh + .ac-qr { border-top:0; }
+  main .ac-q.cards .ac-qr .ac-c-rel { display:none; }
+  main .ac-q.cards .ac-c-po .ac-po { width:32px; height:48px; } main .ac-q.cards .ac-qr { grid-template-columns:32px minmax(0, 1fr) auto; }
+  main .ac-q.cards .ac-c-b3 { display:none; } main .ac-q.cards .ac-c-b2 { display:inline; }
+  main .ac-q.cards .ac-c-x .icon-btn:not(.ac-more) { display:none; }  /* pause, retrait… dans « ⋯ » */
+}
 /* File : cartes (ordinateur ; maquette B du 26 décembre 2026 : icône d'état, % en bas à droite, type sous l'affiche, barre au bord).
    Téléphone et tablette : les mêmes cartes, toujours (maquette A du 26 décembre 2026, choix de Guillaume). */
 @media all {
   .ac-q.cards { grid-template-columns:repeat(auto-fill, minmax(min(290px, 100%), 1fr)); gap:8px; background:none; border:0; border-radius:0; overflow:visible; }
   .ac-q.cards .ac-qh { display:none; }
   .ac-q.cards .ac-qr { position:relative; overflow:hidden; grid-column:auto; grid-template-columns:40px minmax(0, 1fr) auto; grid-template-areas:"po t x" "po r r";
-    gap:2px 10px; padding:10px 10px 12px 12px; background:var(--card); border:1px solid var(--line); border-radius:14px; }
+    gap:2px 10px; padding:10px 10px 12px 12px; background:var(--card); border:1px solid var(--line-soft); border-radius:var(--r-2); }
   .ac-q.cards .ac-c-po { grid-area:po; align-self:start; display:flex; flex-direction:column; align-items:center; gap:5px; }
   .ac-q.cards .ac-c-po .ac-po { width:40px; height:60px; border-radius:6px; }
   .ac-q.cards .ac-c-b3 { display:block; line-height:1; } .ac-q.cards .ac-c-b3 .ac-badge { font-size:10.5px; padding:0 4px; }
@@ -2734,7 +2747,7 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
   /* Tuiles de chiffres : moins hautes, détail sur une ligne */
   .h-group { margin-bottom:14px; } .h-group > h3 { margin:0 0 6px; }
   .h-tiles, .st-tiles { gap:8px; }
-  .h-tile, .st-tiles .h-tile { min-height:0; padding:9px 12px 8px; gap:1px; border-radius:12px; }
+  .h-tile, .st-tiles .h-tile { min-height:0; padding:9px 12px 8px; gap:1px; border-radius:16px; }
   .h-tile .h-n { font-size:22px; line-height:1.15; }
   .h-tile .h-lbl { font-size:13px; }
   .h-tile .h-det { font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
