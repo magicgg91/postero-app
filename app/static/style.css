@@ -3317,6 +3317,8 @@ main .ac-head .ac-act > .ac-reload.spin > svg { animation:spin .8s linear infini
 @media (max-width:999px) {
   .ac-dlg { margin-bottom:var(--kb, 0px); max-height:calc(92dvh - var(--kb, 0px)); }
   html.kb-on .ac-dlg { padding-bottom:16px; }
+  html.kb-on .ac-dlg { overflow-y:auto; overscroll-behavior:contain; }
+  html.kb-bar .ac-dlg { margin-bottom:calc(var(--kb, 0px) + 60px); max-height:calc(92dvh - var(--kb, 0px) - 60px); border-bottom:1px solid var(--line); border-radius:16px; }
 }
 /* La hauteur d'une barre se mesure dans la zone du tracé : la plus haute ne passe plus sous la ligne de base (retour du 28 décembre 2026). */
 .st-vb-plot { flex:1 1 0; min-height:0; display:flex; flex-direction:column; justify-content:flex-end; }
@@ -3334,3 +3336,6 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance:none; ap
 .tm-form .sx { min-width:0; }
 @container (max-width:340px) { .tm-form .sx:has(> #tm-q) { grid-column:1 / -1; } .tm-form.no-year .sx:has(> #tm-q) { grid-column:auto; } }
 @media (max-width:600px) { .sx:has(> #rq-kw) { flex:1 1 100%; width:auto; height:34px; } }
+.ac-mv-dirs { display:flex; flex-wrap:wrap; gap:6px; }
+.ac-mv-dirs .chip { min-height:32px; padding:4px 12px; font:500 13px/1.2 var(--mono, ui-monospace, monospace); color:var(--text); cursor:pointer; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+@media (max-width:600px) { .ac-mv input { font-size:16px; } }  /* sous 16 px, l'iPhone zoome sur le champ */
