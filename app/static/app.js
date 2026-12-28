@@ -1331,6 +1331,13 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && popM) { closePopMenu(true); return; }
   if (e.key === "Escape" && !e.defaultPrevented && escTopDialog()) { e.preventDefault(); return; }
   if (document.querySelector("dialog[open]")) return;  // une fenêtre ouverte garde ses touches
+  // ⌘K / Ctrl+K : le champ de recherche de la page, sinon la page Rechercher
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    const f = [...document.querySelectorAll("main section:not([hidden]) label.search input")].find((x) => x.offsetParent);
+    if (f) f.focus(); else { showTab("search", true); $("#rq-in").focus(); }
+    return;
+  }
   if (e.key === "Escape" && !$("#drawer").hidden) { closeDrawer(); return; }
   if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !$("#drawer").hidden) {
     e.preventDefault();
