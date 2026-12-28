@@ -511,7 +511,10 @@
   "Chercher une autre sortie ensuite": "Search for another release afterwards",
   "Fichiers seulement": "Files only",
   "Que supprimer": "What to delete",
-  "Retirer de Radarr": "Remove from Radarr"
+  "Retirer de Radarr": "Remove from Radarr",
+  "Filtrer les sorties par mot-clé": "Filter releases by keyword",
+  "Mot-clé": "Keyword",
+  "Rechercher une plateforme": "Search for a platform"
  },
  "same": [
   "1500 px",
@@ -2383,7 +2386,19 @@
   "Impossible de charger les Statistiques.": "Couldn't load the Statistics.",
   "Impossible de charger les Réglages.": "Couldn't load the Settings.",
   "Déplier": "Expand",
-  "Écart": "Time to release"
+  "Écart": "Time to release",
+  "**{0}** déplacé": "**{0}** moved",
+  "Actualiser": "Refresh",
+  "Actuel : {0}": "Current: {0}",
+  "Changer le chemin : {0}": "Change path: {0}",
+  "Changer le chemin…": "Change path…",
+  "Déplacer": "Move",
+  "Filtrer les sorties par mot-clé": "Filter releases by keyword",
+  "Mot-clé": "Keyword",
+  "Médiathèque des demandes": "Library for requests",
+  "Nouveau dossier": "New folder",
+  "{0} : déplacement demandé à {1}": "{0}: move sent to {1}",
+  "{0} avec « {1} »": "{0} with “{1}”"
  },
  "server": {
   "Adresse introuvable : {host}": "Address not found: {host}",
@@ -2713,6 +2728,8 @@
   "Adresse non reconnue pour créer le compte : ouvrez Postero par son adresse IP, ou indiquez son nom dans PUBLIC_URL ou ALLOWED_HOSTS": "Unrecognized address for creating the account: open Postero by its IP address, or set its name in PUBLIC_URL or ALLOWED_HOSTS",
   "Mot de passe incorrect": "Incorrect password",
   "L'adresse de {name} a changé d'hôte ou de port : retapez sa clé ou son mot de passe": "The address of {name} moved to another host or port: type its key or password again",
-  "Créez le compte administrateur. Il protège Postero, qui peut écrire dans la médiathèque.": "Create the administrator account. It protects Postero, which can write to your library."
+  "Créez le compte administrateur. Il protège Postero, qui peut écrire dans la médiathèque.": "Create the administrator account. It protects Postero, which can write to your library.",
+  "Chemin invalide : un dossier complet, depuis la racine": "Invalid path: a full folder, from the root",
+  "{name} ne sait pas déplacer ce téléchargement": "{name} cannot move this download"
  }
 }

@@ -407,3 +407,28 @@ def test_demandes_rattachees_a_la_mediatheque(stack, monkeypatch):
     d = {r["title"]: r for r in client.get("/api/activity/requests").json()["items"]}
     assert (d["Heat"]["item"], d["Heat"]["poster"]) == ("m1", "")  # numéro TMDB différent : par le nom et l'année
     assert d["Silo"]["item"] == "s1" and d["Conclave"]["item"] is None
+
+
+def test_changer_le_chemin_d_un_torrent(stack):
+    """Carte du 28 décembre 2026 : Transmission déplace les fichiers (move) ; chemin relatif ou « .. » refusé ;
+    un téléchargement d'un client qui ne sait pas déplacer est refusé ; noté au Journal."""
+    client, s = stack
+    by = {i["title"]: i for i in client.get("/api/activity/queue").json()["items"]}
+    dune = by["Dune : Deuxième partie"]
+    assert dune["movable"] and dune["dir"]
+    r = client.post("/api/activity/queue/move", json={"id": dune["id"], "path": "/disque2/films"})
+    assert r.json() == {"ok": True, "title": dune["title"], "dir": "/disque2/films"}
+    assert s.state["rpc"][-1] == ("torrent-set-location", {"ids": ["aaaa1111"], "location": "/disque2/films", "move": True})
+    assert {i["id"]: i["dir"] for i in client.get("/api/activity/queue").json()["items"]}[dune["id"]] == "/disque2/films"
+    for bad in ("films", "/disque2/../etc", "C:"):
+        assert client.post("/api/activity/queue/move", json={"id": dune["id"], "path": bad}).status_code == 400
+    n = len(s.state["rpc"])
+    assert client.post("/api/activity/queue/move", json={"id": dune["id"], "path": "/disque2/films/"}).json()["ok"]  # déjà là
+    assert not any(m == "torrent-set-location" for m, _ in s.state["rpc"][n:])
+    e = next(e for e in journal.feed(1) if e["kind"] == "activity" and e["action"] == "move")
+    assert (e["detail"]["from"], e["detail"]["to"], e["detail"]["by"]) == (dune["dir"], "/disque2/films", "Transmission")
+    activity.MOVABLE, saved = (), activity.MOVABLE
+    try:
+        assert client.post("/api/activity/queue/move", json={"id": dune["id"], "path": "/x"}).status_code == 400
+    finally:
+        activity.MOVABLE = saved

@@ -2,7 +2,7 @@
 Sur la fausse pile de services (fake_stack.py)."""
 import httpx
 
-from app import config, deps, discover, journal
+from app import config, db, deps, discover, journal
 from tests.test_activity import stack  # noqa: F401 (fixture)
 
 
@@ -110,3 +110,21 @@ def test_message_d_un_service_sans_cle_ni_balise():
     assert failures.service_name("http://nas.lan:5055/api/v1/request", cfg) == "Seerr"
     assert failures.service_name("http://nas.lan:7878/api/v3/movie", cfg) == "Radarr"
     assert failures.service_name("http://autre.lan/x", cfg) == "autre.lan"
+
+
+def test_mediatheque_de_destination(stack):  # noqa: F811
+    """Carte du 28 décembre 2026 : les dossiers de Sonarr vus par Seerr, nommés d'après les médiathèques ; la demande
+    part dans le dossier choisi ; un dossier inconnu est refusé."""
+    client, s = stack
+    discover._DEST.clear()
+    db.meta_set("library_paths", {"Séries": ["/data/series"], "Dessins animés": ["/data/seriesenfants"]})
+    d = client.get("/api/discover/destinations", params={"kind": "tv"}).json()["items"]
+    assert [(x["label"], x["folder"], x["default"]) for x in d] == [
+        ("Séries", "/media/series", True), ("Dessins animés", "/media/Séries enfants", False)]
+    assert client.get("/api/discover/destinations", params={"kind": "movie"}).json()["items"] == []  # pas de Radarr dans Seerr
+    r = client.post("/api/discover/request", json={"kind": "tv", "tmdb": 93405, "seasons": [3], "server": 0, "folder": "/media/Séries enfants"})
+    assert r.json()["ok"] and s.state["seerr"]["asked"][-1] == {
+        "mediaType": "tv", "mediaId": 93405, "seasons": [3], "serverId": 0, "rootFolder": "/media/Séries enfants"}
+    r = client.post("/api/discover/request", json={"kind": "tv", "tmdb": 93405, "server": 0, "folder": "/ailleurs"})
+    assert r.status_code == 400
+    discover._DEST.clear()

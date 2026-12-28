@@ -40,15 +40,15 @@ def _offer_key(it: dict, cfg: dict, tmdb_id=None) -> str | None:
     return f"{'movie' if it['type'] == 'Movie' else 'tv'}:{int(tmdb_id)}:{cfg.get('streaming_country') or 'FR'}"
 
 
-def _platform(names: list[str] | None) -> str | None:
+def _platform(names: list[str] | None, plats: dict) -> str | None:
     """Première plateforme connue d'un titre (ordre de Réglages › Streaming), « Autres » pour une offre non suivie,
     « Aucune » sans offre ; None quand l'offre n'a pas été lue."""
     if names is None:
         return None
     if not names:
         return "none"
-    found = streaming.platforms_of(names)
-    return next((streaming.PLATFORMS[k][0] for k in streaming.PLATFORMS if k in found), "other")
+    found = streaming.platforms_of(names, plats)
+    return next((plats[k][0] for k in plats if k in found), "other")
 
 
 _TITLES_CACHE: dict = {}
@@ -59,7 +59,7 @@ def _titles_key(cfg: dict) -> tuple:
     """Clé du cache des titres : la version des données (db.data_gen : toute écriture qui compte, de ce processus ou
     d'un autre ; ni le Journal ni les relevés de fond) et les réglages qui comptent."""
     conf = json.dumps({k: cfg.get(k) for k in ("skip_libraries", "size_targets", "streaming_country",
-                                                     "score_enabled", "score_points", "score_rules")},
+                                                     "streaming_extra", "score_enabled", "score_points", "score_rules")},
                       sort_keys=True, default=str)
     return db.data_gen(), conf
 
@@ -132,6 +132,7 @@ def _titles(cfg: dict) -> list[dict]:
     files = shared_files(every)
     arr = tags.index({i["id"]: i for i in items})
     targets = cfg.get("size_targets") or {}
+    plats = streaming.platforms(cfg)
     kept = db.stream_all(OFFERS_MAX_AGE)
     points, rules = score.settings(cfg)
     scoring = bool(cfg.get("score_enabled", True))
@@ -159,16 +160,16 @@ def _titles(cfg: dict) -> list[dict]:
             skip = lambda r, ign=ign: "*" in ign or r["id"] in ign  # noqa: E731
             sc = {**sc, "recs": [r for r in sc["recs"] if not skip(r)], "ignored": [r for r in sc["recs"] if skip(r)]}
         names = _offers(it, cfg, a and a.get("tmdb"), kept)
-        found = streaming.platforms_of(names or [])
+        found = streaming.platforms_of(names or [], plats)
         hdr = tech.get("hdr") or ("SDR" if tech.get("res") else None)
         judged = fit([(f["tech"].get("res"), f["tech"].get("vcodec"), f["size"] or 0) for f in fs],
                      "movie" if it["type"] == "Movie" else "episode", targets)[0]
         out.append({"id": it["id"], "type": it["type"], "library": it["library"] or "", "size": size, "files": nfiles,
                     "res": tech.get("res"), "vcodec": tech.get("vcodec"), "acodec": tech.get("acodec"),
-                    "langs": tech.get("langs"), "hdr": hdr, "platform": _platform(names),
+                    "langs": tech.get("langs"), "hdr": hdr, "platform": _platform(names, plats),
                     "gb": _gb(size), "fit": judged, "decade": _decade(it.get("year")), "note": _note(it.get("rating")),
                     "genre": sorted({genre_names.canon(g) for g in (it.get("genres") or "").split("|") if g}),
-                    "platforms": [k for k in streaming.PLATFORMS if k in found], "offers_read": names is not None,
+                    "platforms": [k for k in plats if k in found], "offers_read": names is not None,
                     "name": it.get("name") or "", "year": it.get("year"), "tags": a["tags"] if a else [],
                     "service": a["service"] if a else None, "arr": [a["service"], a["arr_id"]] if a else None,
                     "added": (it.get("added") or "")[:7], "kbps": kbps, "frsub": frsub,
@@ -290,6 +291,7 @@ def _filter_index(by_id: dict, tag_idx: dict | None, cfg: dict) -> dict[str, dic
     offers = db.stream_all(OFFERS_MAX_AGE)
     country = cfg.get("streaming_country") or "FR"
     targets = cfg.get("size_targets") or {}
+    plats = streaming.platforms(cfg)
     scores = {r["id"]: r for r in titles(cfg)} if cfg.get("score_enabled", True) else {}
     out: dict[str, dict] = {}
     for it in by_id.values():
@@ -307,7 +309,7 @@ def _filter_index(by_id: dict, tag_idx: dict | None, cfg: dict) -> dict[str, dic
         t["note"] = _note(it.get("rating"))
         tmdb = it.get("tmdb") or (a and a.get("tmdb"))
         names = offers.get(f"{'movie' if it['type'] == 'Movie' else 'tv'}:{int(tmdb)}:{country}") if tmdb else None
-        t["plat"] = None if names is None else (streaming.platforms_of(names) & set(streaming.PLATFORMS)) or {"none"}
+        t["plat"] = None if names is None else streaming.platforms_of(names, plats) or {"none"}
         t["fit"], t["excess"] = fit(t.get("files"), "movie" if it["type"] == "Movie" else "episode", targets)
         out[it["id"]] = t
     return out
@@ -319,6 +321,7 @@ def page_extra(page: list[dict], fidx: dict, tag_idx: dict | None, cfg: dict) ->
     keys = {it["id"]: _offer_key(it, cfg, ((tag_idx or {}).get(it["id"]) or {}).get("tmdb")) for it in page
             if it["type"] in ("Movie", "Series")}
     kept = db.stream_many([k for k in keys.values() if k], OFFERS_MAX_AGE)
+    plats = streaming.platforms(cfg)
     for it in page:
         t, a = fidx.get(it["parent_id"] if it["type"] == "Season" else it["id"]) or {}, (tag_idx or {}).get(it["id"])
         it["res"] = t.get("res")
@@ -332,8 +335,8 @@ def page_extra(page: list[dict], fidx: dict, tag_idx: dict | None, cfg: dict) ->
         if it["type"] in ("Movie", "Series"):
             names = kept.get(keys[it["id"]]) if keys.get(it["id"]) else None
             if names is not None:
-                found = streaming.platforms_of(names)
-                it["platforms"] = [streaming.PLATFORMS[k][0] for k in streaming.PLATFORMS if k in found]
+                found = streaming.platforms_of(names, plats)
+                it["platforms"] = [plats[k][0] for k in plats if k in found]
 
 
 def size_of(it: dict, fidx: dict, tag_idx: dict | None):
@@ -432,7 +435,7 @@ def overview(kind: str = "all", by: str = "size", filters: dict | None = None) -
             "platform_known": platform_known,
             "rings": {k: _ring(_filtered(rows, flt, k), k, by) for k in RINGS},
             "genres": genre_bars(_filtered(rows, flt, "genre"), by),
-            "plat_keys": {v[0]: k for k, v in streaming.PLATFORMS.items()},
+            "plat_keys": {v[0]: k for k, v in streaming.platforms().items()},
             "analysis": analysis.status(), "analysis_enabled": bool(config.load().get("analysis_enabled")),
             "history": db.history_points(), "libraries": db.meta_get("libraries") or [],
             "tags": tag_bars(_filtered(rows, flt, "tag"), by), "more": more(sel), "tiles": stat_tiles(sel),
@@ -457,7 +460,7 @@ def stat_tiles(sel: list[dict]) -> dict:
     known = [r for r in sel if r["size"]]
     scored = [r for r in sel if r.get("score") is not None]
     notag = [r for r in sel if r.get("service") and not r["tags"]]
-    subs = [k for k in streaming.PLATFORMS if k in (cfg.get("streaming_tags") or {})]
+    subs = [k for k in streaming.platforms(cfg) if k in (cfg.get("streaming_tags") or {})]
     return {"types": {t: sum(1 for r in sel if r["type"] == t) for t in ("Movie", "Series")},
             "size": {"size": sum(r["size"] for r in known), "known": len(known), "total": len(sel)},
             "rec": {**recoverable(sel, rules(cfg)), "plat": subs, "notag": cfg.get("protected_tags") or []} if subs else None,
@@ -538,9 +541,10 @@ def tag_bars(rows: list[dict], by: str) -> dict | None:
             d["size"] += r["size"] or 0
     key = "size" if by == "size" else "count"
     out = sorted(c.values(), key=lambda d: (-d[key], -d["count"], d["label"]))
+    plats = streaming.platforms(cfg)
     for d in out:
         p = auto.get(d["label"])
-        d["auto"] = streaming.PLATFORMS[p][0] if p in streaming.PLATFORMS else None
+        d["auto"] = plats[p][0] if p in plats else None
     return {"tags": out, "none": none, "protected": cfg.get("protected_tags") or []}
 
 
@@ -574,7 +578,7 @@ def streaming_info() -> dict:
 def recoverable_query(cfg: dict) -> str | None:
     """Adresse du filtre « Place récupérable » de la Médiathèque : mes plateformes, sans tag protégé ; None sans
     abonnement."""
-    subs = [k for k in streaming.PLATFORMS if k in (cfg.get("streaming_tags") or {})]
+    subs = [k for k in streaming.platforms(cfg) if k in (cfg.get("streaming_tags") or {})]
     if not subs:
         return None
     return urlencode([("status", "all")] + [("plat", k) for k in subs] + [("notag", t) for t in cfg.get("protected_tags") or []])

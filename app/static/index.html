@@ -159,6 +159,7 @@
       </label>
       <select id="rq-idx" aria-label="Indexeurs" hidden><option value="">Tous les indexeurs</option></select>
       <select id="rq-sort" aria-label="Trier" hidden><option value="seeders">Sources</option><option value="size">Taille</option><option value="age">Plus récentes</option><option value="title">Sortie</option><option value="category">Catégorie</option><option value="indexer">Indexeur</option></select>
+      <input id="rq-kw" class="rel-kw" type="search" autocomplete="off" enterkeyhint="done" placeholder="Mot-clé" aria-label="Filtrer les sorties par mot-clé" hidden>
       <button type="submit" class="primary rq-go">Chercher</button>
     </form>
     <p id="rq-msg" class="muted rq-msg" role="status"></p>
@@ -566,6 +567,7 @@
           <label>Pays des offres<select name="streaming_country"><option value="FR">France</option><option value="BE">Belgique</option><option value="CH">Suisse</option><option value="CA">Canada</option><option value="LU">Luxembourg</option><option value="GB">Royaume-Uni</option><option value="US">États-Unis</option><option value="DE">Allemagne</option><option value="ES">Espagne</option><option value="IT">Italie</option></select></label>
           <div class="field" role="group" aria-labelledby="plats-h">
             <span id="plats-h">Plateformes abonnées et leur tag</span>
+            <label class="search plat-q"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><input id="plat-q" type="search" autocomplete="off" placeholder="Rechercher une plateforme" aria-label="Rechercher une plateforme"></label>
             <ul id="plats" class="plats"></ul>
           </div>
           <p class="muted note-tight">Disponibilités d'après TMDB, ou Seerr à défaut, relues tous les 3 jours.</p>
@@ -1012,7 +1014,7 @@
   <fieldset id="del-pick" class="del-pick" hidden><legend class="sr-only">Quoi supprimer</legend></fieldset>
   <div id="del-rows" class="del-rows"></div>
   <div id="del-skip" class="del-skip"></div>
-  <label id="del-again" class="check del-again" hidden><input type="checkbox" id="del-search" checked> Chercher une autre sortie ensuite</label>
+  <label id="del-again" class="check del-again" hidden><input type="checkbox" id="del-search"> Chercher une autre sortie ensuite</label>
   <div class="del-bt"><button type="button" id="del-cancel">Annuler</button><button type="button" id="del-go" class="danger-fill" disabled>Supprimer</button></div>
 </dialog>
 <!-- Activité : une fenêtre pour chaque action (retrait, import manuel, sorties, ajout, partage, diagnostic). -->

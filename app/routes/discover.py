@@ -24,11 +24,18 @@ class Ask(BaseModel):
     tmdb: int = Field(gt=0)
     seasons: list[int] | None = Field(default=None, max_length=200)
     title: str = Field(default="", max_length=300)
+    server: int | None = Field(default=None, ge=0)
+    folder: str = Field(default="", max_length=1000)
 
 
 @router.post("/api/discover/request")
 def ask(body: Ask):
-    return discover.request(body.kind, body.tmdb, body.seasons, body.title)
+    return discover.request(body.kind, body.tmdb, body.seasons, body.title, server=body.server, folder=body.folder)
+
+
+@router.get("/api/discover/destinations")
+def destinations(kind: Literal["movie", "tv"]):
+    return discover.destinations(kind)
 
 
 @router.get("/api/discover/trackers")

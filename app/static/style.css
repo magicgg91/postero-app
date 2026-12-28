@@ -2451,6 +2451,7 @@ button.ac-name:hover { text-decoration:underline; }
   .rq-q .search { order:2; flex:1 1 200px; min-width:0; max-width:none; }
   .rq-q .rq-tabs { order:0; } .rq-q #rq-kind { order:1; } .rq-go { order:3; padding:0 14px; }
   .rq-q > select { order:4; flex:1 1 40%; min-width:0; }
+  .rq-q #rq-kw { order:5; flex:1 1 100%; width:auto; }
   .rq-q select { flex:1 1 auto; min-width:0; }
 }
 
@@ -2894,8 +2895,8 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
 
 /* --- Recommandations (maquette 3 du 26 décembre 2026) : des tuiles, deux colonnes sur ordinateur ; sous le titre, le
    détail du score deux par ligne ; les recommandations sur toute la largeur, Ignorer et Tout ignorer en icônes. ------- */
-.rc-list { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; align-items:start; }
-.rc-row { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 12px 8px; display:grid; grid-template-columns:48px minmax(0, 1fr) auto; gap:4px 12px; align-items:start; min-width:0; }
+.rc-list { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; align-items:stretch; }  /* tuiles d'une rangée à la même hauteur, vide en bas (28 décembre 2026) */
+.rc-row { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 12px 8px; display:grid; grid-template-columns:48px minmax(0, 1fr) auto; gap:4px 12px; align-items:start; align-content:start; min-width:0; }
 .rc-img { grid-column:1; grid-row:1; }
 .rc-img img, .rc-img .r-noimg { display:block; width:48px; height:72px; object-fit:cover; border-radius:6px; background:var(--card2); }
 .rc-h { grid-column:2; grid-row:1; min-width:0; display:flex; flex-wrap:wrap; gap:2px 8px; align-items:baseline; }
@@ -3265,3 +3266,32 @@ main .rq-q select { height:34px; min-height:0; border-radius:10px; font-size:13.
 .ux-sk-tiles { grid-template-columns:repeat(auto-fill, minmax(min(190px,100%), 1fr)); }
 .ux-sk-tiles .skel { height:86px; border-radius:16px; }
 .ux-sk-rows .skel { height:52px; border-radius:10px; }
+
+/* File : Actualiser, Nettoyer et Pause en icônes seules sur tous les écrans, nom en bulle au survol (27 décembre 2026) */
+main .ac-head .ac-act > .ic-m.ic-only { position:relative; display:inline-grid; place-items:center; width:34px; min-width:34px; height:34px; padding:0; }
+main .ac-head .ac-act > .ic-m.ic-only > svg { display:block; width:18px; height:18px; }
+main .ac-head .ac-act > .ic-m.ic-only > .ic-l { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+main .ac-head .ac-act > .ac-reload.spin > svg { animation:spin .8s linear infinite; }
+
+/* Médiathèque de destination à l'ajout (28 décembre 2026) */
+.dest-row { display:flex; align-items:center; gap:8px; margin:10px 0 0; font-size:14px; }
+.dest-row > span { color:var(--muted); }
+.dest-sel { max-width:240px; min-width:0; }
+.cl-acts .dest-row { margin:0; }
+#mf-dl .dest-sel { height:40px; }
+
+/* Mot-clé dans les sorties (Sorties, Rechercher › Indexeurs ; 28 décembre 2026) */
+.rel-picks { display:contents; }
+.rel-kw { width:180px; min-width:0; height:38px; border-radius:10px; }
+#rq-kw { width:180px; }
+@media (max-width:600px) { .rel-bar .rel-kw, #rq-kw { flex:1 1 100%; width:auto; height:34px; } }
+
+/* Réglages › Streaming : toutes les plateformes du pays, avec une recherche (28 décembre 2026) */
+.plat-q { margin:6px 0 0; max-width:360px; }
+#plats { max-height:420px; overflow-y:auto; overscroll-behavior:contain; padding-right:4px; }
+#plats li[hidden] { display:none; }
+
+/* File : changer le chemin d'un téléchargement (28 décembre 2026) */
+.ac-mv { display:grid; gap:6px; }
+.ac-mv > span { font-size:14px; color:var(--muted); }
+.ac-mv input { width:100%; font-family:var(--mono, ui-monospace, monospace); font-size:14px; }

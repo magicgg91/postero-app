@@ -2,10 +2,10 @@
 import json
 from typing import Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
-from .. import analysis, config, genre_names, score, stats
+from .. import analysis, config, deps, genre_names, score, stats, streaming
 
 router = APIRouter()
 
@@ -58,6 +58,12 @@ def streaming_info():
     """Réglages › Streaming : place récupérable, sources des offres, tags connus. (La page Streaming est devenue
     le filtre « Place récupérable » de la Médiathèque, PR 96.)"""
     return stats.streaming_info()
+
+
+@router.get("/api/streaming/providers")
+def streaming_providers(country: str = Query("FR", pattern=r"^[A-Za-z]{2}$")):
+    """Réglages › Streaming : toutes les plateformes que TMDB connaît pour le pays (carte du 28 décembre 2026)."""
+    return streaming.catalog(deps.stream_sources(config.load()), country.upper())
 
 
 @router.get("/api/score/settings")

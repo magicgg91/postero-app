@@ -259,6 +259,7 @@ def queue(cfg: dict | None = None) -> dict:
               "progress": t["progress"] if t else q["progress"], "rate": t["rate"] if t else 0,
               "eta": eta, "timeleft": q["timeleft"], "ratio": t["ratio"] if t else None,
               "hash": t["hash"] if t else q["download_id"].lower(), "client": t["client"] if t else "", "state": _state(q, t),
+              "dir": t["dir"] if t else "", "movable": bool(t) and t["client"] in MOVABLE,
               "delayed": not t and q["status"] == "delay",
               "messages": q["messages"] or ([q["error"]] if q["error"] else []) or ([t["error"]] if t and t["error"] else []),
               "arr_id": q["arr_id"], "tmdb": q["tmdb"], "tvdb": q["tvdb"], "download_id": q["download_id"],
@@ -276,6 +277,7 @@ def queue(cfg: dict | None = None) -> dict:
                     "quality": "", "size": t["size"], "progress": t["progress"], "rate": t["rate"],
                     "eta": t["eta"] if t["eta"] >= 0 else None, "timeleft": "", "ratio": t["ratio"], "hash": h,
                     "state": _state(None, t), "messages": [t["error"]] if t["error"] else [], "arr_id": None,
+                    "dir": t["dir"], "movable": t["client"] in MOVABLE,
                     "tmdb": None, "tvdb": None, "item": item, "download_id": "", "episode_ids": [], "tracked": False})
         if not item and ref:
             out[-1] = _link({**out[-1], **ref}, idx)
@@ -330,6 +332,28 @@ def remove(qid: str, blocklist: bool = False, cfg: dict | None = None) -> dict:
         _client(it["client"], cfg).remove([it["hash"]], delete_data=True)
     journal.log("activity", "remove", {"title": it["title"], "by": it["by"], "blocklist": bool(blocklist), **_ref(it)})
     return {"ok": True, "title": it["title"]}
+
+
+# Changer le chemin d'un téléchargement (carte du 28 décembre 2026) : les clients qui déplacent eux-mêmes les fichiers.
+# ruTorrent (sans greffon), SABnzbd et NZBGet ne le permettent pas (étude dans le dépôt privé).
+MOVABLE = ("transmission", "qbittorrent")
+
+
+def move(qid: str, path: str, cfg: dict | None = None) -> dict:
+    """Déplace les fichiers d'un torrent dans un autre dossier, par son client ; Radarr et Sonarr relisent le chemin
+    au client et importent depuis le nouveau dossier."""
+    cfg = _cfg(cfg)
+    path = (path or "").strip()
+    if not re.fullmatch(r"(/|[A-Za-z]:[\\/])[^\x00]*", path) or ".." in re.split(r"[\\/]", path) or len(path) > 1000:
+        raise UserError(tr("Chemin invalide : un dossier complet, depuis la racine"))
+    it = _find(qid, cfg)
+    if not it.get("movable"):
+        raise UserError(tr("{name} ne sait pas déplacer ce téléchargement", name=it["by"]))
+    if path.rstrip("/\\") == (it.get("dir") or "").rstrip("/\\"):
+        return {"ok": True, "title": it["title"], "dir": it["dir"]}
+    _client(it["client"], cfg).move([it["hash"]], path)
+    journal.log("activity", "move", {"title": it["title"], "by": CLIENTS[it["client"]], "from": it.get("dir") or "", "to": path, **_ref(it)})
+    return {"ok": True, "title": it["title"], "dir": path}
 
 
 def force(qid: str, cfg: dict | None = None) -> dict:

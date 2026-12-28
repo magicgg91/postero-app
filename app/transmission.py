@@ -75,6 +75,10 @@ class Transmission:
     def remove(self, hashes: list[str], delete_data: bool = True) -> None:
         self._rpc("torrent-remove", ids=hashes, **{"delete-local-data": bool(delete_data)})
 
+    def move(self, hashes: list[str], location: str) -> None:
+        """Change le dossier des torrents ; leurs fichiers y sont déplacés par Transmission."""
+        self._rpc("torrent-set-location", ids=hashes, location=location, move=True)
+
     def limits(self) -> dict:
         """Limites de partage : ratio et inactivité (minutes), avec leur état, et le dossier de téléchargement."""
         s = self._rpc("session-get", fields=["seedRatioLimit", "seedRatioLimited", "idle-seeding-limit",
