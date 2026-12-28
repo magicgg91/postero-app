@@ -16,6 +16,8 @@ router = APIRouter()
 MONTHS = 12  # courbes des tuiles : les 12 derniers mois, le mois en cours compris
 RECENT_DAYS = 30  # « +14 ce mois » : sur les 30 derniers jours
 RECENT_POSTED = 6  # dernières affiches posées affichées sous les tuiles
+DAILY = 365  # évolutions des tuiles (7 jours, 30 jours, 3 mois ou 12 mois, au choix par tuile) : un compte par jour
+PERIODS = (7, 30, 90, 365)
 
 
 def _months(now: float) -> list[str]:
@@ -27,6 +29,16 @@ def _months(now: float) -> list[str]:
         out.append(f"{y:04d}-{m:02d}")
         y, m = (y - 1, 12) if m == 1 else (y, m - 1)
     return out[::-1]
+
+
+def _daily(days: list[str], now: float) -> list[int]:
+    """Nombre d'ajouts par jour (AAAA-MM-JJ, UTC) sur les DAILY derniers jours, du plus ancien à aujourd'hui."""
+    per = Counter(days)
+    return [per.get(time.strftime("%Y-%m-%d", time.gmtime(now - (DAILY - 1 - i) * 86400)), 0) for i in range(DAILY)]
+
+
+def _day(ts: float) -> str:
+    return time.strftime("%Y-%m-%d", time.gmtime(ts)) if ts else ""
 
 
 def _cumulative(dates: list[str], months: list[str]) -> list[int]:
@@ -70,6 +82,8 @@ def home():
         flags["badges"] += it["id"] in redo
         flags["repose"] += it["id"] in replaced
     hist = db.all_history()
+    # Épisodes : fichiers vidéo des séries vus par l'analyse, datés de leur fichier (arrivée sur le disque)
+    eps = [_day(m) for i, m in db.file_dates() if by_id.get(i, {}).get("type") == "Series"]
     posted = Counter(time.strftime("%Y-%m", time.gmtime(h["ts"])) for h in hist)
     order = db.meta_get("libraries") or []
     names = [n for n in order if n in libs] + sorted((n for n in libs if n not in order), key=str.casefold)
@@ -85,6 +99,12 @@ def home():
         "posted": {"spark": [posted.get(mo, 0) for mo in months],
                    "recent": sum(1 for h in hist if h["ts"] >= now - RECENT_DAYS * 86400)},
         "months": months,
+        # Évolutions au choix par tuile (retour du 28 décembre 2026 : « 7 j par défaut, et laisser le choix ») :
+        # ajouts par jour sur 365 jours ; l'interface en tire le nombre et la courbe de la période choisie.
+        "daily": {"Movie": _daily([d[:10] for d in added["Movie"] if d], now),
+                  "Series": _daily([d[:10] for d in added["Series"] if d], now),
+                  "episodes": _daily(eps, now), "episodes_total": len(eps),
+                  "posted": _daily([_day(h["ts"]) for h in hist], now), "posted_total": len(hist)},
         "libraries": [{"name": n, "count": libs[n]} for n in names],
         "recent": recent,
         "last_scan": db.meta_get("last_scan"),
@@ -131,6 +151,7 @@ TILE_ID = re.compile(r"[a-z0-9][a-z0-9:_-]{0,40}")
 class TileIn(BaseModel):
     id: str
     size: str = "n"
+    days: int | None = None  # période de l'évolution (7, 30, 90 ou 365 jours) ; absente : 7 jours
 
 
 class GroupIn(BaseModel):
@@ -145,7 +166,7 @@ class LayoutIn(BaseModel):
 @router.put("/api/home/layout")
 def home_layout_put(body: LayoutIn):
     """Enregistre la disposition de l'accueil : identifiants de tuile inconnus de forme écartés, doublons retirés
-    (la première place gagne), taille « n » ou « l »."""
+    (la première place gagne), taille « n » ou « l », période de l'évolution (gardée seulement si ce n'est pas 7 jours)."""
     seen: set[str] = set()
     groups = []
     for g in body.groups:
@@ -153,7 +174,10 @@ def home_layout_put(body: LayoutIn):
         for t in g.tiles:
             if TILE_ID.fullmatch(t.id) and t.id not in seen:
                 seen.add(t.id)
-                tiles.append({"id": t.id, "size": "l" if t.size == "l" else "n"})
+                tile = {"id": t.id, "size": "l" if t.size == "l" else "n"}
+                if t.days in PERIODS and t.days != PERIODS[0]:
+                    tile["days"] = t.days
+                tiles.append(tile)
         groups.append({"name": " ".join(g.name.split())[:40], "tiles": tiles})
     layout = {"groups": groups}
     db.meta_set("home_layout", layout)

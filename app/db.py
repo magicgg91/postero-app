@@ -727,6 +727,12 @@ def files_all() -> dict[str, dict]:
     return {r[0]: {"item_id": r[1], "size": r[2], "mtime": r[3], "tech": json.loads(r[4]) if r[4] else None} for r in rows}
 
 
+def file_dates() -> list[tuple[str, float]]:
+    """Titre et date de chaque fichier vidéo vu (sans la fiche technique : lecture légère pour l'accueil)."""
+    with conn() as c:
+        return [(r[0], r[1] or 0) for r in c.execute("SELECT item_id, mtime FROM media_files").fetchall()]
+
+
 def files_by_item() -> dict[str, list[dict]]:
     out: dict[str, list[dict]] = {}
     for path, r in files_all().items():
