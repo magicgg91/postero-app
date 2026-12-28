@@ -1290,6 +1290,11 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
 .h-ed.h-w1:not(.h-row) .h-ed-bar { flex-wrap:wrap; row-gap:4px; }
 .h-ed.h-w1:not(.h-row) .h-ed-bar .h-per { order:9; flex:1 1 100%; max-width:none; margin-left:0; }
 .h-ed.h-w1:not(.h-row) .h-ed-bar .h-per + .h-size { margin-left:auto; }
+/* tuile d'une colonne : poignée, largeurs et × tiennent sur une ligne (retour du 28 décembre 2026 : « bouton supprimer
+   la tuile sur 1 ligne dédiée bof ») */
+.h-ed.h-w1:not(.h-row) .h-ed-bar { gap:2px; }
+.h-ed.h-w1:not(.h-row) .h-handle, .h-ed.h-w1:not(.h-row) .h-rm { width:26px; flex:none; }
+.h-ed.h-w1:not(.h-row) .h-size button { padding:3px 4px; }
 .h-ed.dragging { opacity:.55; outline:2px solid var(--accent); }
 .h-handle { width:30px; height:30px; padding:0; display:grid; place-items:center; border:0; border-radius:8px; background:none; color:var(--muted); cursor:grab; touch-action:none; }
 .h-handle svg { width:18px; height:18px; fill:currentColor; }
