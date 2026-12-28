@@ -1576,7 +1576,7 @@ async function openDrawer(id, push = true) {
   } else S.seriesFig = null;
   $("#c-current").replaceChildren(box);
   guard(renderFamily)(d);
-  buildStyle();
+  buildStyle(true);
   selectSource("emby", d.id, "", cur); // l'affiche actuelle d'Emby s'affiche en premier, dans l'aperçu
   guard(loadTpdb)(false);
   guard(loadFanart)();
@@ -2169,7 +2169,8 @@ function renderLogos() {
 function pickLogo() {
   if (S.style.logo.enabled && !S.style.logo.ref && S.logos?.length) S.style.logo.ref = S.logos[0].file_path;
 }
-function buildStyle() {
+/** fresh : ouverture d'une fiche ou d'un modèle ; en cartes, tous les blocs repliés (retour du 28 décembre 2026). */
+function buildStyle(fresh = false) {
   const st = S.style;
   HINTS = []; ACTIVE = [];
   const parts = [
@@ -2250,8 +2251,11 @@ function buildStyle() {
     return b;
   }));
   $("#style").replaceChildren(nav, ...parts);
-  // Bloc ouvert : celui choisi en dernier s'il existe pour ce titre, sinon le texte 1 (ou le logo).
-  openSec(S.sec ?? store.get("postero.inspSec") ?? (logoOn() ? L("Logo") : "Texte 1"));
+  // Cartes : aucun bloc déplié à l'ouverture d'une fiche (retour du 28 décembre 2026 : « par défaut aucun bloc ne doit
+  // être déplié ») ; ensuite, celui qu'on a ouvert reste ouvert quand les retouches se reconstruisent (préréglage…).
+  // Onglets : un bloc est toujours choisi, le dernier retenu, sinon le texte 1 (ou le logo).
+  if (fresh && inspLayout() === "cards") openSec(null);
+  else openSec(S.sec !== undefined && (S.sec || inspLayout() === "cards") ? S.sec : store.get("postero.inspSec") ?? (logoOn() ? L("Logo") : "Texte 1"));
   applyInspLayout();
   renderLogos();
   hints();
@@ -2391,7 +2395,7 @@ function openModel(name, isNew = false) {
   $("#preview").removeAttribute("src");
   $("#drawer").classList.add("model");
   modelHead();
-  buildStyle();
+  buildStyle(true);
   history.pushState({ model: name }, "");
   showDrawer(true);
   schedulePreview(0);
