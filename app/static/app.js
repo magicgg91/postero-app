@@ -7818,6 +7818,10 @@ function acQueueRow(it) {
       it.state === "blocked" && it.tracked ? el("button", { type: "button", class: "icon-btn ac-imp-b", "aria-label": L`Importer ${it.title}`, title: L("Importer…"),
         onclick: guard(() => acImport(it)) }, svgIcon("M12 4v11M7 10l5 5 5-5M5 20h14")) : "",
       pause,
+      // Changer le chemin : une icône dans la ligne du tableau sur ordinateur, où « ⋯ » n'est pas affiché (retour du
+      // 28 décembre 2026) ; téléphone et vue Grille : dans « ⋯ ».
+      it.movable ? el("button", { type: "button", class: "icon-btn ac-mv-b", "aria-label": L`Changer le chemin de ${it.title}`, title: L("Changer le chemin…"),
+        onclick: guard(() => acMove(it)) }, svgIcon(IC_MOVE)) : "",
       el("button", { type: "button", class: "icon-btn", "aria-label": L`Retirer ${it.title}`, title: L("Retirer"), onclick: guard(() => acRemove(it)) }, svgIcon("M6 6l12 12M18 6L6 18")),
       el("button", { type: "button", class: "icon-btn ac-more", "aria-label": L`Actions pour ${it.title}`, title: L("Actions"),
         "aria-haspopup": "menu", "aria-expanded": "false", onclick: (e) => acActions(/** @type {HTMLElement} */ (e.currentTarget), it) },
@@ -7826,6 +7830,7 @@ function acQueueRow(it) {
 }
 // Téléphone et vue en cartes : « ⋯ » ouvre les actions d'un téléchargement sous le bouton (retour du 25 décembre
 // 2026 : plus de fenêtre qui monte du bas). Le nom du titre ouvre déjà sa fiche.
+const IC_MOVE = "M3 7h6l2 2h10v10H3zM13 14h6M16 11l3 3-3 3";
 function acActions(btn, it) {
   const paused = it.state === "paused";
   popMenu(btn, [
@@ -7833,7 +7838,7 @@ function acActions(btn, it) {
     it.delayed ? { label: L("Forcer le téléchargement"), icon: IC_FORCE, fn: () => acForce(it) } : null,
     it.client && it.state !== "done" ? { label: paused ? L("Reprendre") : L("Mettre en pause"), icon: paused ? "M7 4l13 8-13 8z" : "M8 5v14M16 5v14",
       fn: () => acPause(it) } : null,
-    it.movable ? { label: L("Changer le chemin…"), icon: "M3 7h6l2 2h10v10H3zM13 14h6M16 11l3 3-3 3", fn: () => acMove(it) } : null,
+    it.movable ? { label: L("Changer le chemin…"), icon: IC_MOVE, fn: () => acMove(it) } : null,
     { label: L("Retirer…"), icon: "M6 6l12 12M18 6L6 18", fn: () => acRemove(it), danger: true }]);
 }
 function closePopMenu(focus = false) {

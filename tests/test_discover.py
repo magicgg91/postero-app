@@ -44,6 +44,32 @@ def test_titres_par_tmdb(stack, monkeypatch):  # noqa: F811
         config.forget(["tmdb_key"])
 
 
+def test_deja_dans_radarr_ou_sonarr_n_est_plus_a_demander(stack, monkeypatch):  # noqa: F811
+    """Retour du 28 décembre 2026 : « Demander » restait sur un titre déjà demandé. Un titre déjà dans Radarr ou Sonarr
+    (demandé puis transmis, sans fichier encore) est « Demandé » ; un film d'une instance Sonarr reste une série."""
+    client, s = stack
+
+    class Fake:
+        def search(self, kind, q):
+            return [{"id": 55, "title": "Dune", "popularity": 9}] if kind == "movie" else [{"id": 1, "name": "Dune (série)", "popularity": 1}]
+
+    monkeypatch.setattr(deps, "make_tmdb", lambda cfg=None: Fake())
+    monkeypatch.setattr(discover, "_library", lambda: {})  # titres laissés par d'autres tests
+    config.save({"tmdb_key": "k"})
+    row = {"tvdb": None, "title": "x", "year": None, "tags": [], "size": 0, "path": "", "slug": ""}
+    try:
+        db.arr_replace("radarr", [{**row, "id": 7, "tmdb": 55}])
+        db.arr_replace("sonarr-2", [{**row, "id": 8, "tmdb": 1}])
+        d = client.get("/api/discover/titles", params={"q": "dune"}).json()
+        assert [(r["kind"], r["tmdb"], r["state"]) for r in d["items"]] == [("movie", 55, "requested"), ("tv", 1, "requested")]
+        db.arr_replace("sonarr-2", [])
+        d = client.get("/api/discover/titles", params={"q": "dune"}).json()
+        assert [(r["kind"], r["tmdb"], r["state"]) for r in d["items"]] == [("movie", 55, "requested"), ("tv", 1, "")]
+    finally:
+        db.arr_replace("radarr", [])
+        config.forget(["tmdb_key"])
+
+
 def test_fiche_et_demande_d_une_serie(stack):  # noqa: F811
     client, s = stack
     f = client.get("/api/discover/title/tv/93405").json()

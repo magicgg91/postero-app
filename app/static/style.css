@@ -2192,7 +2192,7 @@ button.ac-name:hover { text-decoration:underline; }
   .ac-q.cards .ac-c-x .icon-btn { width:28px; height:28px; } .ac-q.cards .ac-c-x .icon-btn svg { width:15px; height:15px; }
   .ac-q.cards .ac-c-rel { grid-area:r; margin:2px 0 0; padding-right:44px; font-size:11.5px; white-space:normal; overflow-wrap:anywhere; }
   .ac-q.cards .ac-c-b, .ac-q.cards .ac-c-b2, .ac-q.cards .ac-m2, .ac-q.cards .ac-c-st, .ac-q.cards .ac-c-sz, .ac-q.cards .ac-c-rate, .ac-q.cards .ac-c-eta { display:none; }
-  .ac-q.cards .ac-c-x .ac-imp-b { display:none; } .ac-q.cards .ac-c-x .ac-more { display:inline-grid; }
+  .ac-q.cards .ac-c-x .ac-imp-b, .ac-q.cards .ac-c-x .ac-mv-b { display:none; } .ac-q.cards .ac-c-x .ac-more { display:inline-grid; }
 }
 
 /* Calendrier */

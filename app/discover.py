@@ -56,6 +56,15 @@ def _library() -> dict:
     return out
 
 
+def _known() -> dict:
+    """Titres déjà dans Radarr (films) ou Sonarr (séries), par (movie|tv, numéro TMDB) : déjà demandés."""
+    out: dict = {}
+    for m in db.arr_media():
+        if m.get("tmdb"):
+            out[("movie" if str(m["service"]).startswith("radarr") else "tv", int(m["tmdb"]))] = 2
+    return out
+
+
 def _row(r: dict, kind: str) -> dict:
     return {"kind": kind, "tmdb": int(r["id"]), "title": r.get("title") or r.get("name") or "",
             "original": r.get("original_title") or r.get("original_name") or r.get("originalTitle") or r.get("originalName") or "",
@@ -78,10 +87,13 @@ def titles(q: str, kind: str = "all", cfg: dict | None = None) -> dict:
         kinds = ("movie", "tv") if kind == "all" else (kind,)
         found = [(r, k) for k in kinds for r in t.search(k, q)]
         found.sort(key=lambda x: -float(x[0].get("popularity") or 0))
+        # Déjà demandé (retour du 28 décembre 2026 : « Demander » restait sur un titre déjà demandé) : une demande de
+        # Seerr encore valable (en attente, acceptée, terminée), ou le titre déjà dans Radarr ou Sonarr.
+        status.update(_known())
         try:
-            for r in s.requests(100):
-                if r["tmdb"] and r["status"] in ("pending", "approved"):
-                    status[(r["kind"], int(r["tmdb"]))] = 2
+            for r in s.requests(200):
+                if r["tmdb"] and r["status"] in ("pending", "approved", "completed"):
+                    status.setdefault((r["kind"], int(r["tmdb"])), 2)
         except (UserError, httpx.HTTPError):
             pass
     else:
