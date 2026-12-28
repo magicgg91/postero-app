@@ -2192,7 +2192,7 @@ button.ac-name:hover { text-decoration:underline; }
   .ac-q.cards .ac-c-x .icon-btn { width:28px; height:28px; } .ac-q.cards .ac-c-x .icon-btn svg { width:15px; height:15px; }
   .ac-q.cards .ac-c-rel { grid-area:r; margin:2px 0 0; padding-right:44px; font-size:11.5px; white-space:normal; overflow-wrap:anywhere; }
   .ac-q.cards .ac-c-b, .ac-q.cards .ac-c-b2, .ac-q.cards .ac-m2, .ac-q.cards .ac-c-st, .ac-q.cards .ac-c-sz, .ac-q.cards .ac-c-rate, .ac-q.cards .ac-c-eta { display:none; }
-  .ac-q.cards .ac-c-x .ac-imp-b { display:none; } .ac-q.cards .ac-c-x .ac-more { display:inline-grid; }
+  .ac-q.cards .ac-c-x .ac-imp-b, .ac-q.cards .ac-c-x .ac-mv-b { display:none; } .ac-q.cards .ac-c-x .ac-more { display:inline-grid; }
 }
 
 /* Calendrier */
@@ -3295,3 +3295,42 @@ main .ac-head .ac-act > .ac-reload.spin > svg { animation:spin .8s linear infini
 .ac-mv { display:grid; gap:6px; }
 .ac-mv > span { font-size:14px; color:var(--muted); }
 .ac-mv input { width:100%; font-family:var(--mono, ui-monospace, monospace); font-size:14px; }
+.rq-dlg .dest-row > span:first-child { min-width:7.5em; }
+/* Statistiques : évolution de la médiathèque (carte du 28 décembre 2026) : une petite courbe par indicateur, sous la grande. */
+.st-evo { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:8px; margin-top:14px; padding-top:14px; border-top:1px solid var(--line); }
+.st-evo-t { display:flex; flex-direction:column; align-items:stretch; gap:2px; min-height:0; padding:8px 10px; text-align:left; border:1px solid var(--line);
+  border-radius:10px; background:none; color:inherit; font:inherit; cursor:pointer; }
+.st-evo-t[aria-pressed="true"] { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); }
+.st-evo-l { font-size:12.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.st-evo-n { font-size:16px; font-variant-numeric:tabular-nums; }
+.st-evo-t .spark, .st-evo-sp { display:block; height:22px; margin-top:4px; }
+.st-tip-r { display:flex; align-items:center; gap:6px; }
+.st-tip-r i { width:8px; height:8px; border-radius:50%; flex:none; }
+.st-evo-vb { height:170px; gap:2px; }
+@media (max-width:600px) { .st-evo { grid-template-columns:repeat(2, minmax(0, 1fr)); } .st-evo-vb { height:150px; gap:1px; } }
+/* Message en bas d'écran dans la couche du dessus (popover) : visible aussi devant une fenêtre ouverte. */
+#toast:popover-open { top:auto; right:auto; margin:0; color:inherit; overflow:visible; }
+/* Évolution (retour du 28 décembre 2026) : toutes les colonnes gardent la même ligne de base, les jours (10, 15…) ne sont plus coupés. */
+.st-evo-vb .st-vb-l { min-height:1.4em; overflow:visible; text-overflow:clip; }
+.st-evo-vb .st-vb-v { overflow:visible; }
+/* Téléphone : une fenêtre en bas d'écran remonte au-dessus du clavier (retour du 28 décembre 2026, Changer le chemin). */
+@media (max-width:999px) {
+  .ac-dlg { margin-bottom:var(--kb, 0px); max-height:calc(92dvh - var(--kb, 0px)); }
+  html.kb-on .ac-dlg { padding-bottom:16px; }
+}
+/* La hauteur d'une barre se mesure dans la zone du tracé : la plus haute ne passe plus sous la ligne de base (retour du 28 décembre 2026). */
+.st-vb-plot { flex:1 1 0; min-height:0; display:flex; flex-direction:column; justify-content:flex-end; }
+/* Croix pour effacer dans chaque champ de recherche (retour du 28 décembre 2026) : cachée quand le champ est vide. */
+input:placeholder-shown + .sxc { display:none; }
+input[type="search"]::-webkit-search-cancel-button { -webkit-appearance:none; appearance:none; }  /* celle du navigateur ferait doublon */
+.search .clear { max-height:100%; }
+.sx { position:relative; display:flex; align-items:center; min-width:0; padding:0; border:0; background:none; }
+.sx:has(> input[hidden]) { display:none; }
+.sx > input { flex:1 1 auto; width:100%; min-width:0; height:100%; padding-right:36px; }
+.sx > .clear { position:absolute; right:3px; top:50%; translate:0 -50%; display:flex; align-items:center; justify-content:center;
+  width:30px; height:30px; min-width:0; min-height:0; padding:0; border:0; border-radius:8px; background:transparent; color:var(--muted); }
+.sx > .clear:hover { color:var(--text); background:var(--card2); }
+.sx > .clear svg, .search .sxc svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; }
+.tm-form .sx { min-width:0; }
+@container (max-width:340px) { .tm-form .sx:has(> #tm-q) { grid-column:1 / -1; } .tm-form.no-year .sx:has(> #tm-q) { grid-column:auto; } }
+@media (max-width:600px) { .sx:has(> #rq-kw) { flex:1 1 100%; width:auto; height:34px; } }

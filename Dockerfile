@@ -1,6 +1,6 @@
 # Commit installé (page Réglages › À propos) : lu dans .git au build, sans copier .git dans l'image.
 # Sans dossier .git (archive téléchargée), le fichier reste vide : version « non précisée ».
-# Image de base : toujours la dernière Python 3.13 slim, sans empreinte, pour recevoir ses correctifs à chaque
+# Image de base : toujours la dernière Python 3.15 slim, sans empreinte, pour recevoir ses correctifs à chaque
 # construction (choix de Guillaume du 27 décembre 2026, audit SEC-30 ; l'image est reconstruite chaque semaine).
 FROM python:3.15-slim AS commit
 WORKDIR /src

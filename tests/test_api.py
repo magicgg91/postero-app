@@ -2742,7 +2742,10 @@ def test_statistiques_et_analyse_des_fichiers(env, monkeypatch):
     monkeypatch.setattr(analysis, "_local", lambda it, cfg: str(tmp / "absent") if it["type"] == "Series" else it["path"])
     assert analysis.run()["missing"] == 1 and stats.overview("Series")["files"] == 2
     snap = stats.snapshot()
-    assert snap["Series"] == {"n": 1, "size": 900, "files": 2, "rec": {"n": 0, "size": 0}}
+    assert {k: v for k, v in snap["Series"].items() if k != "ind"} == {"n": 1, "size": 900, "files": 2, "rec": {"n": 0, "size": 0}}
+    ind = snap["Series"]["ind"]  # évolution (carte du 28 décembre 2026) : épisodes lus, taille moyenne d'un épisode
+    assert ind["avg"] == {"movie": None, "episode": 450} and ind["known"]["n"] == 1 and ind["missing"] == 0
+    assert set(client.get("/api/stats?kind=Series").json()["flows"]) == {"posted", "added"}
     days = [p["day"] for p in db.history_points()]
     assert len(days) == len(set(days))  # un relevé par jour
     db.meta_set("analysis", None)
@@ -3618,7 +3621,9 @@ def test_statistiques_maquette_7(env):
     """Statistiques (maquette 7) : séries complètes, incomplètes, partielles ; profil de qualité atteint ; ajouts par
     mois ; plus gros titres ; débit par résolution ; sous-titres français des titres en VO."""
     from app import arr, stats
-    assert arr._health("radarr", {"hasFile": True, "movieFile": {"qualityCutoffNotMet": True}}) == {"file": True, "cutoff": True}
+    assert arr._health("radarr", {"hasFile": True, "movieFile": {"qualityCutoffNotMet": True}}) == {"file": True, "cutoff": True,
+                                                                                              "avail": True, "mon": True}
+    assert arr._health("radarr", {"isAvailable": False, "monitored": False})["avail"] is False  # manquants (évolution)
     sn = {"statistics": {"episodeCount": 20, "episodeFileCount": 10},
           "seasons": [{"seasonNumber": 0, "statistics": {"episodeCount": 3, "episodeFileCount": 0}},
                       {"seasonNumber": 1, "statistics": {"episodeCount": 10, "episodeFileCount": 10}},

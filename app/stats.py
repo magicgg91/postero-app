@@ -13,7 +13,7 @@ from . import analysis, config, db, genre_names, score, streaming, tags
 # Anneaux de la page Statistiques ; avec genre et tag (des barres : un titre en a plusieurs), ce sont aussi ses
 # filtres croisés (maquette statx du 22 décembre 2026).
 RINGS = ("library", "res", "hdr", "vcodec", "acodec", "langs", "platform", "gb", "fit", "decade", "note", "level")
-FILTERS = RINGS + ("genre", "tag")
+FILTERS = RINGS + ("genre", "tag", "added", "posted")  # added, posted : une barre de l'évolution (jour ou mois)
 ORDER = {"res": ["4K", "1080p", "720p", "SD"], "langs": ["MULTI", "VF", "VO"], "level": ["5", "4", "3", "2", "1"],
          "hdr": ["Dolby Vision", "HDR10+", "HDR10", "HLG", "HDR", "SDR"], "gb": ["lt5", "5-20", "20-50", "50-100", "gt100"],
          "fit": ["over", "ok"], "note": ["8", "7", "6", "lt6", "none"],
@@ -137,14 +137,20 @@ def _titles(cfg: dict) -> list[dict]:
     points, rules = score.settings(cfg)
     scoring = bool(cfg.get("score_enabled", True))
     ignored = reco_ignored()
+    # Affiches posées par titre (saisons comprises), un jour par affiche : barres et filtre de l'évolution
+    parent = {i["id"]: i.get("parent_id") for i in every if i["type"] == "Season"}
+    posted: dict[str, list[str]] = {}
+    for h in db.all_history():
+        posted.setdefault(parent.get(h["item_id"]) or h["item_id"], []).append(time.strftime("%Y-%m-%d", time.localtime(h["ts"])))
     out = []
     for it in items:
         a = arr.get(it["id"])
         fs = [f for f in files.get(it["id"], []) if f["tech"] and "error" not in f["tech"]]
         if fs:
             techs = [f["tech"] for f in fs]
-            tech = {k: analysis.dominant(t.get(k) for t in techs) for k in ("res", "vcodec", "acodec", "hdr")}
+            tech = {k: analysis.dominant(t.get(k) for t in techs) for k in ("res", "vcodec", "acodec", "hdr", "ch")}
             tech["langs"] = analysis.dominant(analysis.langs_simple(t.get("langs")) for t in techs)
+            tech["atmos"] = any(t.get("atmos") for t in techs)
             size, nfiles = sum(f["size"] or 0 for f in files.get(it["id"], [])), len(files.get(it["id"], []))
             rates = [t["bitrate"] for t in techs if t.get("bitrate")]
             kbps = round(sum(rates) / len(rates) / 1000) if rates else None
@@ -172,7 +178,9 @@ def _titles(cfg: dict) -> list[dict]:
                     "platforms": [k for k in plats if k in found], "offers_read": names is not None,
                     "name": it.get("name") or "", "year": it.get("year"), "tags": a["tags"] if a else [],
                     "service": a["service"] if a else None, "arr": [a["service"], a["arr_id"]] if a else None,
-                    "added": (it.get("added") or "")[:7], "kbps": kbps, "frsub": frsub,
+                    "added": (it.get("added") or "")[:7], "added_day": (it.get("added") or "")[:10],
+                    "posted": posted.get(it["id"], []), "kbps": kbps, "frsub": frsub,
+                    "ch": tech.get("ch"), "atmos": bool(tech.get("atmos")),
                     "score": sc["score"] if sc else None, "level": str(sc["level"]) if sc else "none",
                     "reco": sorted({r["type"] for r in sc["recs"]}) if sc else [],
                     "quality": sc})
@@ -396,6 +404,10 @@ def _values(r: dict, key: str) -> set:
         return set() if r[key] is None else {r[key]}
     if key == "level":
         return set() if r[key] == "none" else {r[key]}
+    if key == "added":  # le jour ou le mois d'une barre de l'évolution
+        return {r["added_day"], r["added_day"][:7]} if r.get("added_day") else set()
+    if key == "posted":
+        return {x for d in r.get("posted") or [] for x in (d, d[:7])}
     return {r.get(key) or UNKNOWN}
 
 
@@ -418,6 +430,17 @@ def genre_bars(rows: list[dict], by: str) -> dict:
     return {"bars": sorted(c.values(), key=lambda d: (d["label"] == "none", -d[key], -d["count"], d["label"]))}
 
 
+def _added(rows: list[dict]) -> list[dict] | None:
+    """Ajouts par mois (12 derniers) : titres et taille (choix Titres / Taille de la carte, retour du 24 décembre 2026)."""
+    months = _months()
+    added = Counter(r["added"] for r in rows if r.get("added") in months)
+    added_size: Counter = Counter()
+    for r in rows:
+        if r.get("added") in months:
+            added_size[r["added"]] += r["size"] or 0
+    return [{"month": m, "n": added.get(m, 0), "size": added_size.get(m, 0)} for m in months] if added else None
+
+
 def overview(kind: str = "all", by: str = "size", filters: dict | None = None) -> dict:
     rows = titles()
     if kind in ("Movie", "Series"):
@@ -427,6 +450,12 @@ def overview(kind: str = "all", by: str = "size", filters: dict | None = None) -
         by = "count"  # aucune taille connue (ni Radarr, Sonarr, ni analyse) : en nombre
     flt = {k: [str(x) for x in v][:50] for k, v in (filters or {}).items() if k in FILTERS and isinstance(v, list) and v}
     sel = _filtered(rows, flt)
+    today = time.strftime("%Y-%m-%d")
+    if not any(p["day"] == today and "ind" in (p.get("all") or {}) for p in db.history_points()[-1:]):
+        try:  # nouveaux indicateurs : le relevé du jour sans attendre le prochain scan
+            snapshot()
+        except Exception:  # noqa: BLE001 : les Statistiques s'affichent sans
+            pass
     platform_known = sum(1 for r in sel if r["platform"] is not None)
     return {"kind": kind, "by": by, "filters": flt, "titles": len(sel), "size": sum(r["size"] or 0 for r in sel),
             "all_titles": len(rows), "all_size": sum(r["size"] or 0 for r in rows), "sized": sized,
@@ -437,8 +466,8 @@ def overview(kind: str = "all", by: str = "size", filters: dict | None = None) -
             "genres": genre_bars(_filtered(rows, flt, "genre"), by),
             "plat_keys": {v[0]: k for k, v in streaming.platforms().items()},
             "analysis": analysis.status(), "analysis_enabled": bool(config.load().get("analysis_enabled")),
-            "history": db.history_points(), "libraries": db.meta_get("libraries") or [],
-            "tags": tag_bars(_filtered(rows, flt, "tag"), by), "more": more(sel), "tiles": stat_tiles(sel),
+            "history": db.history_points(), "flows": flows(rows, flt), "libraries": db.meta_get("libraries") or [],
+            "tags": tag_bars(_filtered(rows, flt, "tag"), by), "more": {**more(sel), "added": _added(_filtered(rows, flt, "added"))}, "tiles": stat_tiles(sel),
             "notech": [{"id": r["id"], "name": r["name"], "year": r["year"], "type": r["type"]}
                        for r in sorted((r for r in sel if not r["res"]), key=lambda r: r["name"].casefold())][:200]}
 
@@ -503,12 +532,6 @@ def more(rows: list[dict]) -> dict:
     unmet = [sv["cutoff"] for sv in health.values() if sv.get("cutoff") is not None
              and any(x and "have" in x for x in (sv.get("items") or {}).values())]
     episodes = {"met": max(0, have - sum(unmet)), "below": sum(unmet)} if unmet else None
-    months = _months()
-    added = Counter(r["added"] for r in rows if r.get("added") in months)
-    added_size = Counter()  # taille ajoutée par mois (choix Titres / Taille de la carte, retour du 24 décembre 2026)
-    for r in rows:
-        if r.get("added") in months:
-            added_size[r["added"]] += r["size"] or 0
     biggest = sorted((r for r in rows if r["size"]), key=lambda r: -r["size"])[:8]
     rate: dict[str, list[int]] = {}
     for r in rows:
@@ -517,7 +540,7 @@ def more(rows: list[dict]) -> dict:
     vo = [r for r in rows if r.get("langs") == "VO" and r.get("frsub") is not None]
     return {"series": dict(series) if series else None,
             "profile": {"films": dict(films) if films else None, "episodes": episodes} if films or episodes else None,
-            "added": [{"month": m, "n": added.get(m, 0), "size": added_size.get(m, 0)} for m in months] if added else None,
+            "added": _added(rows),
             "biggest": [{"id": r["id"], "name": r["name"], "year": r["year"], "size": r["size"]} for r in biggest],
             "bitrate": [{"res": k, "kbps": round(sum(rate[k]) / len(rate[k])), "n": len(rate[k])} for k in ORDER["res"] if k in rate],
             "frsub": {"with": sum(1 for r in vo if r["frsub"]), "without": sum(1 for r in vo if not r["frsub"])} if vo else None}
@@ -584,17 +607,101 @@ def recoverable_query(cfg: dict) -> str | None:
     return urlencode([("status", "all")] + [("plat", k) for k in subs] + [("notag", t) for t in cfg.get("protected_tags") or []])
 
 
+# Évolution de la médiathèque (carte du 28 décembre 2026, décisions de Guillaume) : chaque relevé du jour garde aussi
+# ces indicateurs (« ind »), pour tout, les films et les séries ; les relevés plus anciens n'en ont pas, leurs courbes
+# commencent au premier relevé qui les a. Une part a deux mesures : titres (n) et taille (size).
+SCORE_BANDS = {"weak": ("1", "2"), "mid": ("3",), "good": ("4", "5")}
+
+
+def _part(rows: list[dict], keep) -> dict:
+    sel = [r for r in rows if keep(r)]
+    return {"n": len(sel), "size": sum(r["size"] or 0 for r in sel)}
+
+
+def _missing(health: dict, kind: str) -> int:
+    """Titres manquants d'après Radarr (film suivi, sorti, sans fichier) et Sonarr (série dont des épisodes sortis
+    n'ont pas de fichier), relus à la synchronisation des tags."""
+    n = 0
+    for service, sv in health.items():
+        radarr = str(service).startswith("radarr")
+        if (kind == "Movie" and not radarr) or (kind == "Series" and radarr):
+            continue
+        for x in (sv.get("items") or {}).values():
+            if not x:
+                continue
+            if radarr:
+                n += not x.get("file") and x.get("avail", True) and x.get("mon", True)
+            else:
+                n += int(x.get("aired") or 0) > int(x.get("have") or 0)
+    return n
+
+
+def indicators(rows: list[dict], health: dict, kind: str, todo: set[str]) -> dict:
+    """Indicateurs d'un relevé : recommandations (par type), score (moyenne, niveaux), image et son (4K, HDR, HEVC ou AV1,
+    Atmos ou multicanal), langues (VF ou MULTI, sous-titres français), place (trop gros, tailles moyennes), affiches à
+    choisir et titres manquants."""
+    known = [r for r in rows if r["res"]]
+    scored = [r for r in rows if r.get("score") is not None]
+    recs = Counter(x["type"] for r in rows if r.get("quality") for x in r["quality"]["recs"])
+    with_recs = [r for r in rows if r.get("quality") and r["quality"]["recs"]]
+    films = [r["size"] for r in rows if r["type"] == "Movie" and r["size"]]
+    eps = [(r["size"], r["files"]) for r in rows if r["type"] == "Series" and r["size"] and r["files"]]
+    return {
+        "known": _part(rows, lambda r: r["res"]),
+        "reco": {"count": sum(recs.values()), "by": dict(recs), "n": len(with_recs), "size": sum(r["size"] or 0 for r in with_recs)},
+        "score": {"avg": round(sum(r["score"] for r in scored) / len(scored), 1) if scored else None, "scored": len(scored),
+                  **{k: sum(1 for r in scored if r["level"] in v) for k, v in SCORE_BANDS.items()}},
+        "uhd": _part(known, lambda r: r["res"] == "4K"),
+        "hdr": _part(known, lambda r: r["hdr"] not in (None, "SDR")),
+        "hevc": _part(known, lambda r: r["vcodec"] in ("H.265", "AV1")),
+        "snd": _part(rows, lambda r: r.get("atmos") or r.get("ch") in ("5.1", "7.1")),
+        "sndk": _part(rows, lambda r: r.get("ch") or r.get("acodec")),
+        "vf": _part(rows, lambda r: r["langs"] in ("VF", "MULTI")),
+        "langk": _part(rows, lambda r: r["langs"]),
+        "frsub": _part(rows, lambda r: r.get("frsub")),
+        "subk": _part(rows, lambda r: r.get("frsub") is not None),
+        "over": _part(rows, lambda r: r["fit"] == "over"),
+        "avg": {"movie": round(sum(films) / len(films)) if films else None,
+                "episode": round(sum(s for s, _ in eps) / sum(f for _, f in eps)) if eps else None},
+        "todo": sum(1 for r in rows if r["id"] in todo),
+        "missing": _missing(health, kind),
+    }
+
+
+def _todo_ids() -> set[str]:
+    """Titres dont l'affiche reste à choisir (À remplacer, comme l'Accueil)."""
+    from .catalog import _by_id, _status  # import tardif : catalog importe ce module
+    by_id = _by_id()
+    applied, decided = db.applied_item_ids(), db.decisions()
+    return {i for i, it in by_id.items() if it["type"] in ("Movie", "Series")
+            and _status(it, by_id, applied, decided)[0] in ("todo", "redhead")}
+
+
+def flows(rows: list[dict], flt: dict | None = None) -> dict:
+    """Affiches posées et titres ajoutés, par jour (AAAA-MM-JJ) : barres de l'évolution, par jour sur 30 jours et par
+    mois au-delà. Chaque série suit les filtres de la page sauf le sien : la barre choisie garde ses voisines."""
+    flt = flt or {}
+    posted = Counter(d for r in _filtered(rows, flt, "posted") for d in r.get("posted") or [])
+    added = Counter(r["added_day"] for r in _filtered(rows, flt, "added") if r.get("added_day"))
+    return {"posted": dict(posted), "added": dict(added)}
+
+
 def snapshot() -> dict:
-    """Relevé du jour (un par jour, le dernier gagne) : titres, taille, fichiers et place récupérable, pour tout,
-    les films, les séries."""
+    """Relevé du jour (un par jour, le dernier gagne) : titres, taille, fichiers, place récupérable et indicateurs de
+    l'évolution, pour tout, les films, les séries."""
     cfg = config.load()
     rows = titles(cfg)
     ru = rules(cfg)
+    health = db.meta_get("arr_health") or {}
+    try:
+        todo = _todo_ids()
+    except Exception:  # noqa: BLE001 : le relevé garde le reste
+        todo = set()
     data = {}
     for kind in ("all", "Movie", "Series"):
         part = [r for r in rows if kind == "all" or r["type"] == kind]
         data[kind] = {"n": len(part), "size": sum(r["size"] or 0 for r in part), "files": sum(r["files"] or 0 for r in part),
-                      "rec": recoverable(part, ru)}
+                      "rec": recoverable(part, ru), "ind": indicators(part, health, kind, todo)}
     now = time.time()
     before = _titles_key(cfg)
     db.history_put(time.strftime("%Y-%m-%d", time.localtime(now)), now, data)

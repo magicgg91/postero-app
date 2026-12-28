@@ -56,6 +56,15 @@ def _library() -> dict:
     return out
 
 
+def _known() -> dict:
+    """Titres déjà dans Radarr (films) ou Sonarr (séries), par (movie|tv, numéro TMDB) : déjà demandés."""
+    out: dict = {}
+    for m in db.arr_media():
+        if m.get("tmdb"):
+            out[("movie" if str(m["service"]).startswith("radarr") else "tv", int(m["tmdb"]))] = 2
+    return out
+
+
 def _row(r: dict, kind: str) -> dict:
     return {"kind": kind, "tmdb": int(r["id"]), "title": r.get("title") or r.get("name") or "",
             "original": r.get("original_title") or r.get("original_name") or r.get("originalTitle") or r.get("originalName") or "",
@@ -78,10 +87,13 @@ def titles(q: str, kind: str = "all", cfg: dict | None = None) -> dict:
         kinds = ("movie", "tv") if kind == "all" else (kind,)
         found = [(r, k) for k in kinds for r in t.search(k, q)]
         found.sort(key=lambda x: -float(x[0].get("popularity") or 0))
+        # Déjà demandé (retour du 28 décembre 2026 : « Demander » restait sur un titre déjà demandé) : une demande de
+        # Seerr encore valable (en attente, acceptée, terminée), ou le titre déjà dans Radarr ou Sonarr.
+        status.update(_known())
         try:
-            for r in s.requests(100):
-                if r["tmdb"] and r["status"] in ("pending", "approved"):
-                    status[(r["kind"], int(r["tmdb"]))] = 2
+            for r in s.requests(200):
+                if r["tmdb"] and r["status"] in ("pending", "approved", "completed"):
+                    status.setdefault((r["kind"], int(r["tmdb"])), 2)
         except (UserError, httpx.HTTPError):
             pass
     else:
@@ -194,23 +206,26 @@ def destinations(kind: str, cfg: dict | None = None) -> dict:
 
 
 def request(kind: str, tmdb: int, seasons: list[int] | None = None, title: str = "", cfg: dict | None = None,
-            server: int | None = None, folder: str = "") -> dict:
-    """« Demander » : Seerr transmet à Radarr ou Sonarr, qui cherchent et téléchargent selon leurs profils, dans le
-    dossier choisi (server, folder), sinon celui que Seerr prend par défaut."""
+            server: int | None = None, folder: str = "", profile: int | None = None) -> dict:
+    """« Demander » : Seerr transmet à Radarr ou Sonarr, qui cherchent et téléchargent selon le profil choisi
+    (profile, carte du 28 décembre 2026), dans le dossier choisi (server, folder) ; sinon ceux que Seerr prend par défaut."""
     if kind not in ("movie", "tv"):
         raise UserError(tr("Type inconnu"))
     cfg = _cfg(cfg)
-    if folder:
-        known = destinations(kind, cfg)["items"]
-        if not any(d["server"] == server and d["folder"] == folder for d in known):
+    if folder or profile is not None:
+        known = [d for d in destinations(kind, cfg)["items"] if d["server"] == server]
+        if folder and not any(d["folder"] == folder for d in known):
             raise UserError(tr("Dossier inconnu"))
+        if profile is not None and not any(p["id"] == profile for d in known for p in d.get("profiles") or []):
+            raise UserError(tr("Profil inconnu"))
     try:
-        r = _seerr(cfg).request(kind, int(tmdb), seasons, server if folder else None, folder)
+        r = _seerr(cfg).request(kind, int(tmdb), seasons, server if folder or profile is not None else None, folder, profile)
     except httpx.HTTPStatusError as e:
         e.what = title[:200]  # pour le Journal : le titre refusé
         raise
     journal.log("activity", "ask", {"title": title[:200], "kind": kind, "tmdb": int(tmdb),
-                                    "seasons": (seasons or "all") if kind == "tv" else None, **({"folder": folder} if folder else {})})
+                                    "seasons": (seasons or "all") if kind == "tv" else None, **({"folder": folder} if folder else {}),
+                                    **({"profile": profile} if profile is not None else {})})
     return {"ok": True, "status": int(r.get("status") or 0)}
 
 
