@@ -6364,6 +6364,7 @@ function strokeIcon(d, circle) {
 const ICO_STREAM = () => strokeIcon("M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5", [12, 12, 2]);
 const ICO_EDIT = () => strokeIcon("M17 3a2.85 2.85 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z");
 const ICO_DEL = () => strokeIcon("M18 6 6 18M6 6l12 12");
+const ICO_LIB = () => strokeIcon("M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z");
 // Puce d'un tag : marquée s'il est protégé (Réglages › Suppression).
 function tagChip(label, o) {
   const cls = o.protected?.includes(label) ? " t-exc" : "";
@@ -6419,7 +6420,8 @@ function renderTags(o) {
       el("td", { class: "num" }, fmt(t.count)),
       el("td", { class: "num" }, t.count ? size(t.size) : "—"),
       el("td", { class: "tg-act" }, el("div", { class: "tg-acts" },
-        t.count ? el("button", { type: "button", class: "link", onclick: () => goList("", "all", false, { tag: t.label }) }, L("Voir dans la Médiathèque")) : "",
+        t.count ? el("button", { type: "button", class: "tg-btn", title: L("Voir dans la Médiathèque"), "aria-label": L`Voir ${t.label} dans la Médiathèque`,
+          onclick: () => goList("", "all", false, { tag: t.label }) }, ICO_LIB()) : "",
         el("button", { type: "button", class: "tg-btn", title: L("Renommer"), "aria-label": L`Renommer ${t.label}`,
           onclick: () => { TG.edit = t.label; renderTags(o); $("#tags-body .tg-ren input")?.focus(); } }, ICO_EDIT()),
         el("button", { type: "button", class: "tg-btn danger", title: L("Supprimer"), "aria-label": L`Supprimer ${t.label}`, onclick: remove(t) }, ICO_DEL()))));
@@ -6428,9 +6430,7 @@ function renderTags(o) {
     el("thead", {}, el("tr", {}, el("th", { scope: "col" }, L("Tag")), el("th", { scope: "col", class: "num" }, L("Titres")),
       el("th", { scope: "col", class: "num" }, L("Taille")), el("th", { scope: "col" }, el("span", { class: "sr-only" }, L("Actions"))))),
     el("tbody", {}, ...o.tags.map(row)));
-  const note = el("p", { class: "muted tags-note" }, L("Poser un tag : sélection de la Médiathèque ou fiche d'un titre."),
-    o.tags.some((t) => t.auto) ? el("span", {}, " ", ICO_STREAM(), " ", L("posé et retiré par le scan.")) : "",
-    s.error ? el("span", { class: "err" }, " ", s.error) : "");
+  const note = s.error ? el("p", { class: "tags-note err" }, s.error) : "";
   $("#tags-body").replaceChildren(o.tags.length ? el("div", { class: "tags-wrap" }, table) : el("p", { class: "muted" }, L("Aucun tag.")), note);
   if (o.running) setTimeout(() => { if ($("#tab-settings").dataset.sub === "set-tags") guard(loadTags)(); }, 3000);
 }
@@ -9586,12 +9586,13 @@ async function loadBlocklist() {
   const b = await api("/api/activity/blocklist");
   $("#sum-blocklist").textContent = b.items.length ? nt(b.items.length, "{n} sortie", "{n} sorties") : "";
   $("#bl-body").replaceChildren(b.items.length ? el("ul", { class: "ac-rows" }, ...b.items.map((x) => el("li", { class: "ac-row" },
-    el("span", { class: "ac-rt" }, el("b", {}, x.title), el("small", { class: "muted" }, [x.release, x.reason, x.by, acAgo(x.date)].filter(Boolean).join(" · "))),
-    el("button", { type: "button", class: "small", onclick: guard(async () => {
+    el("span", { class: "ac-rt" }, el("b", {}, x.title), x.release ? el("small", { class: "bl-rel", title: x.release }, x.release) : "",
+      el("small", { class: "muted bl-why" }, [x.reason, x.by, acAgo(x.date)].filter(Boolean).join(" · "))),
+    el("button", { type: "button", class: "tg-btn danger", title: L("Retirer"), "aria-label": L`Retirer ${x.release || x.title} de la liste noire`, onclick: guard(async () => {
       if (!await acConfirm(L`Retirer ${x.release || x.title} de la liste noire ?`, L("Cette sortie pourra être récupérée à nouveau."), L("Retirer"))) return;
       await api(`/api/activity/blocklist/${encodeURIComponent(x.id)}`, { method: "DELETE" });
       toast(L("Retirée de la liste noire"), true); await loadBlocklist();
-    }) }, L("Retirer")))))
+    }) }, ICO_DEL()))))
     : el("p", { class: "muted" }, L("Liste noire vide.")));
 }
 guard(loadAcServices)();
