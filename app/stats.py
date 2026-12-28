@@ -13,7 +13,7 @@ from . import analysis, config, db, genre_names, score, streaming, tags
 # Anneaux de la page Statistiques ; avec genre et tag (des barres : un titre en a plusieurs), ce sont aussi ses
 # filtres croisés (maquette statx du 22 décembre 2026).
 RINGS = ("library", "res", "hdr", "vcodec", "acodec", "langs", "platform", "gb", "fit", "decade", "note", "level")
-FILTERS = RINGS + ("genre", "tag")
+FILTERS = RINGS + ("genre", "tag", "added", "posted")  # added, posted : une barre de l'évolution (jour ou mois)
 ORDER = {"res": ["4K", "1080p", "720p", "SD"], "langs": ["MULTI", "VF", "VO"], "level": ["5", "4", "3", "2", "1"],
          "hdr": ["Dolby Vision", "HDR10+", "HDR10", "HLG", "HDR", "SDR"], "gb": ["lt5", "5-20", "20-50", "50-100", "gt100"],
          "fit": ["over", "ok"], "note": ["8", "7", "6", "lt6", "none"],
@@ -137,6 +137,11 @@ def _titles(cfg: dict) -> list[dict]:
     points, rules = score.settings(cfg)
     scoring = bool(cfg.get("score_enabled", True))
     ignored = reco_ignored()
+    # Affiches posées par titre (saisons comprises), un jour par affiche : barres et filtre de l'évolution
+    parent = {i["id"]: i.get("parent_id") for i in every if i["type"] == "Season"}
+    posted: dict[str, list[str]] = {}
+    for h in db.all_history():
+        posted.setdefault(parent.get(h["item_id"]) or h["item_id"], []).append(time.strftime("%Y-%m-%d", time.localtime(h["ts"])))
     out = []
     for it in items:
         a = arr.get(it["id"])
@@ -173,7 +178,8 @@ def _titles(cfg: dict) -> list[dict]:
                     "platforms": [k for k in plats if k in found], "offers_read": names is not None,
                     "name": it.get("name") or "", "year": it.get("year"), "tags": a["tags"] if a else [],
                     "service": a["service"] if a else None, "arr": [a["service"], a["arr_id"]] if a else None,
-                    "added": (it.get("added") or "")[:7], "added_day": (it.get("added") or "")[:10], "kbps": kbps, "frsub": frsub,
+                    "added": (it.get("added") or "")[:7], "added_day": (it.get("added") or "")[:10],
+                    "posted": posted.get(it["id"], []), "kbps": kbps, "frsub": frsub,
                     "ch": tech.get("ch"), "atmos": bool(tech.get("atmos")),
                     "score": sc["score"] if sc else None, "level": str(sc["level"]) if sc else "none",
                     "reco": sorted({r["type"] for r in sc["recs"]}) if sc else [],
@@ -398,6 +404,10 @@ def _values(r: dict, key: str) -> set:
         return set() if r[key] is None else {r[key]}
     if key == "level":
         return set() if r[key] == "none" else {r[key]}
+    if key == "added":  # le jour ou le mois d'une barre de l'évolution
+        return {r["added_day"], r["added_day"][:7]} if r.get("added_day") else set()
+    if key == "posted":
+        return {x for d in r.get("posted") or [] for x in (d, d[:7])}
     return {r.get(key) or UNKNOWN}
 
 
@@ -420,6 +430,17 @@ def genre_bars(rows: list[dict], by: str) -> dict:
     return {"bars": sorted(c.values(), key=lambda d: (d["label"] == "none", -d[key], -d["count"], d["label"]))}
 
 
+def _added(rows: list[dict]) -> list[dict] | None:
+    """Ajouts par mois (12 derniers) : titres et taille (choix Titres / Taille de la carte, retour du 24 décembre 2026)."""
+    months = _months()
+    added = Counter(r["added"] for r in rows if r.get("added") in months)
+    added_size: Counter = Counter()
+    for r in rows:
+        if r.get("added") in months:
+            added_size[r["added"]] += r["size"] or 0
+    return [{"month": m, "n": added.get(m, 0), "size": added_size.get(m, 0)} for m in months] if added else None
+
+
 def overview(kind: str = "all", by: str = "size", filters: dict | None = None) -> dict:
     rows = titles()
     if kind in ("Movie", "Series"):
@@ -429,6 +450,12 @@ def overview(kind: str = "all", by: str = "size", filters: dict | None = None) -
         by = "count"  # aucune taille connue (ni Radarr, Sonarr, ni analyse) : en nombre
     flt = {k: [str(x) for x in v][:50] for k, v in (filters or {}).items() if k in FILTERS and isinstance(v, list) and v}
     sel = _filtered(rows, flt)
+    today = time.strftime("%Y-%m-%d")
+    if not any(p["day"] == today and "ind" in (p.get("all") or {}) for p in db.history_points()[-1:]):
+        try:  # nouveaux indicateurs : le relevé du jour sans attendre le prochain scan
+            snapshot()
+        except Exception:  # noqa: BLE001 : les Statistiques s'affichent sans
+            pass
     platform_known = sum(1 for r in sel if r["platform"] is not None)
     return {"kind": kind, "by": by, "filters": flt, "titles": len(sel), "size": sum(r["size"] or 0 for r in sel),
             "all_titles": len(rows), "all_size": sum(r["size"] or 0 for r in rows), "sized": sized,
@@ -439,8 +466,8 @@ def overview(kind: str = "all", by: str = "size", filters: dict | None = None) -
             "genres": genre_bars(_filtered(rows, flt, "genre"), by),
             "plat_keys": {v[0]: k for k, v in streaming.platforms().items()},
             "analysis": analysis.status(), "analysis_enabled": bool(config.load().get("analysis_enabled")),
-            "history": db.history_points(), "flows": flows(kind), "libraries": db.meta_get("libraries") or [],
-            "tags": tag_bars(_filtered(rows, flt, "tag"), by), "more": more(sel), "tiles": stat_tiles(sel),
+            "history": db.history_points(), "flows": flows(rows, flt), "libraries": db.meta_get("libraries") or [],
+            "tags": tag_bars(_filtered(rows, flt, "tag"), by), "more": {**more(sel), "added": _added(_filtered(rows, flt, "added"))}, "tiles": stat_tiles(sel),
             "notech": [{"id": r["id"], "name": r["name"], "year": r["year"], "type": r["type"]}
                        for r in sorted((r for r in sel if not r["res"]), key=lambda r: r["name"].casefold())][:200]}
 
@@ -505,12 +532,6 @@ def more(rows: list[dict]) -> dict:
     unmet = [sv["cutoff"] for sv in health.values() if sv.get("cutoff") is not None
              and any(x and "have" in x for x in (sv.get("items") or {}).values())]
     episodes = {"met": max(0, have - sum(unmet)), "below": sum(unmet)} if unmet else None
-    months = _months()
-    added = Counter(r["added"] for r in rows if r.get("added") in months)
-    added_size = Counter()  # taille ajoutée par mois (choix Titres / Taille de la carte, retour du 24 décembre 2026)
-    for r in rows:
-        if r.get("added") in months:
-            added_size[r["added"]] += r["size"] or 0
     biggest = sorted((r for r in rows if r["size"]), key=lambda r: -r["size"])[:8]
     rate: dict[str, list[int]] = {}
     for r in rows:
@@ -519,7 +540,7 @@ def more(rows: list[dict]) -> dict:
     vo = [r for r in rows if r.get("langs") == "VO" and r.get("frsub") is not None]
     return {"series": dict(series) if series else None,
             "profile": {"films": dict(films) if films else None, "episodes": episodes} if films or episodes else None,
-            "added": [{"month": m, "n": added.get(m, 0), "size": added_size.get(m, 0)} for m in months] if added else None,
+            "added": _added(rows),
             "biggest": [{"id": r["id"], "name": r["name"], "year": r["year"], "size": r["size"]} for r in biggest],
             "bitrate": [{"res": k, "kbps": round(sum(rate[k]) / len(rate[k])), "n": len(rate[k])} for k in ORDER["res"] if k in rate],
             "frsub": {"with": sum(1 for r in vo if r["frsub"]), "without": sum(1 for r in vo if not r["frsub"])} if vo else None}
@@ -656,21 +677,12 @@ def _todo_ids() -> set[str]:
             and _status(it, by_id, applied, decided)[0] in ("todo", "redhead")}
 
 
-def flows(kind: str = "all") -> dict:
+def flows(rows: list[dict], flt: dict | None = None) -> dict:
     """Affiches posées et titres ajoutés, par jour (AAAA-MM-JJ) : barres de l'évolution, par jour sur 30 jours et par
-    mois au-delà."""
-    from .catalog import _by_id  # import tardif : catalog importe ce module
-    by_id = _by_id()
-    keep = (lambda t: t in ("Movie", "Series")) if kind == "all" else (lambda t: t == kind)
-    posted: Counter = Counter()
-    for h in db.all_history():
-        it = by_id.get(h["item_id"])
-        t = it["type"] if it else None
-        if t == "Season":
-            t = "Series"
-        if t and keep(t):
-            posted[time.strftime("%Y-%m-%d", time.localtime(h["ts"]))] += 1
-    added = Counter(r["added_day"] for r in titles() if r.get("added_day") and keep(r["type"]))
+    mois au-delà. Chaque série suit les filtres de la page sauf le sien : la barre choisie garde ses voisines."""
+    flt = flt or {}
+    posted = Counter(d for r in _filtered(rows, flt, "posted") for d in r.get("posted") or [])
+    added = Counter(r["added_day"] for r in _filtered(rows, flt, "added") if r.get("added_day"))
     return {"posted": dict(posted), "added": dict(added)}
 
 

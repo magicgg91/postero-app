@@ -558,6 +558,9 @@
   "nzbget"
  ],
  "js": {
+  "Déplacement…": "Moving…",
+  "Ajouté": "Added",
+  "Affiche posée": "Poster set",
   "Total": "Total",
   "Niveaux du score": "Score levels",
   "Faibles": "Low",

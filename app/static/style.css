@@ -3308,3 +3308,15 @@ main .ac-head .ac-act > .ac-reload.spin > svg { animation:spin .8s linear infini
 .st-tip-r i { width:8px; height:8px; border-radius:50%; flex:none; }
 .st-evo-vb { height:170px; gap:2px; }
 @media (max-width:600px) { .st-evo { grid-template-columns:repeat(2, minmax(0, 1fr)); } .st-evo-vb { height:150px; gap:1px; } }
+/* Message en bas d'écran dans la couche du dessus (popover) : visible aussi devant une fenêtre ouverte. */
+#toast:popover-open { top:auto; right:auto; margin:0; color:inherit; overflow:visible; }
+/* Évolution (retour du 28 décembre 2026) : toutes les colonnes gardent la même ligne de base, les jours (10, 15…) ne sont plus coupés. */
+.st-evo-vb .st-vb-l { min-height:1.4em; overflow:visible; text-overflow:clip; }
+.st-evo-vb .st-vb-v { overflow:visible; }
+/* Téléphone : une fenêtre en bas d'écran remonte au-dessus du clavier (retour du 28 décembre 2026, Changer le chemin). */
+@media (max-width:999px) {
+  .ac-dlg { margin-bottom:var(--kb, 0px); max-height:calc(92dvh - var(--kb, 0px)); }
+  html.kb-on .ac-dlg { padding-bottom:16px; }
+}
+/* La hauteur d'une barre se mesure dans la zone du tracé : la plus haute ne passe plus sous la ligne de base (retour du 28 décembre 2026). */
+.st-vb-plot { flex:1 1 0; min-height:0; display:flex; flex-direction:column; justify-content:flex-end; }

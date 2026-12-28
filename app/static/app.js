@@ -126,15 +126,32 @@ async function apiFetch(path, opts) {
 // Messages : affichés 5 s (gardés tant que le pointeur ou le focus est dessus), et lus par les lecteurs d'écran par
 // deux régions toujours présentes : « status » pour une confirmation, « alert » pour une erreur (audit A11Y-09).
 let toastTimer;
+// Téléphone : hauteur du clavier (--kb), pour qu'une fenêtre en bas d'écran remonte au-dessus (retour du 28 décembre 2026)
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  const kb = () => {
+    const h = Math.max(0, Math.round(document.documentElement.clientHeight - vv.height - vv.offsetTop));
+    document.documentElement.style.setProperty("--kb", h > 80 ? h + "px" : "0px");
+    document.documentElement.classList.toggle("kb-on", h > 80);
+  };
+  vv.addEventListener("resize", kb);
+  vv.addEventListener("scroll", kb);
+}
 function toast(msg, ok = false) {
   const t = $("#toast"), say = $(ok ? "#toast-say" : "#toast-alert");
   t.textContent = msg;
   t.className = ok ? "ok" : "";
   t.hidden = false;
+  // Au-dessus d'une fenêtre ouverte (retour du 28 décembre 2026 : une erreur de « Déplacer » restait cachée derrière)
+  if (t.showPopover) { try { if (t.matches(":popover-open")) t.hidePopover(); t.showPopover(); } catch (_) { /* rien */ } }
   say.textContent = "";
   setTimeout(() => { say.textContent = msg; }, 50);  // vidée puis remplie : le même message est relu
   clearTimeout(toastTimer);
-  const hide = () => { if (t.matches(":hover, :focus-within")) toastTimer = setTimeout(hide, 1000); else t.hidden = true; };
+  const hide = () => {
+    if (t.matches(":hover, :focus-within")) { toastTimer = setTimeout(hide, 1000); return; }
+    t.hidden = true;
+    if (t.hidePopover && t.matches(":popover-open")) t.hidePopover();
+  };
   toastTimer = setTimeout(hide, 5000);
 }
 // Icône SVG d'un tracé, construite élément par élément (jamais par innerHTML avec un gabarit, audit SEC-33)
@@ -296,9 +313,14 @@ function markMenu() {
 // Téléphone et tablette (retour du 23 décembre 2026) : la recherche de la page en cours est dans la barre du haut, à
 // côté du thème ; elle écrit dans le champ de la page, caché, qui garde sa logique. Ouverte tant qu'il y a un texte ;
 // « Annuler » vide la recherche et remet la barre.
-const HQ_FIELDS = { items: "#f-q", history: "#jg-q", reco: "#rc-q", collections: "#cl-q" };
+// File, Demandes et Manquants (retour du 28 décembre 2026) : le champ de l'Activité, seulement sur ces vues (pas le Calendrier).
+const HQ_FIELDS = { items: "#f-q", history: "#jg-q", reco: "#rc-q", collections: "#cl-q", activity: "#ac-q-in", missing: "#ac-q-in" };
 const hqIn = /** @type {HTMLInputElement} */ ($("#hq-in"));
-const hqTarget = () => /** @type {HTMLInputElement | null} */ (HQ_FIELDS[document.body.dataset.tab || ""] ? $(HQ_FIELDS[document.body.dataset.tab || ""]) : null);
+const hqTarget = () => {
+  const sel = HQ_FIELDS[document.body.dataset.tab || ""];
+  if (!sel || (sel === "#ac-q-in" && $("#ac-q").hidden)) return null;
+  return /** @type {HTMLInputElement} */ ($(sel));
+};
 /** @param {boolean} [open] */
 function hqSync(open = false) {
   const t = hqTarget(), typing = document.activeElement === hqIn;
@@ -6894,12 +6916,16 @@ const ST_ORDINAL = new Set(["res", "gb", "fit", "decade", "note", "level"]);
 const ST_OPTIONAL = new Set(["hdr", "gb", "fit", "decade", "note", "level"]);  // carte cachée sans donnée
 const ST_FNAMES = /** @type {Record<string, string>} */ ({ library: "Médiathèque", res: "Résolution", hdr: "HDR", vcodec: "Codec vidéo",
   acodec: "Codec audio", langs: "Langues audio", platform: "Plateforme", gb: "Taille", fit: "Taille attendue", decade: "Décennie",
-  note: "Note", genre: "Genre", tag: "Tag", level: "Score" });
+  note: "Note", genre: "Genre", tag: "Tag", level: "Score", added: "Ajouté", posted: "Affiche posée" });
 // Valeurs d'un graphique vers les filtres de la Médiathèque (« Voir dans la Médiathèque »).
 const ST_TO_LIST = { res: "res", hdr: "hdr", vcodec: "vcodec", acodec: "acodec", langs: "version", gb: "gb", fit: "fit", decade: "year",
   note: "note", genre: "genre", tag: "tag", platform: "plat", level: "score" };
 function stLabel(k, key = "") {
   if (k === "?") return L("Inconnu");
+  if (key === "added" || key === "posted") {  // une barre de l'évolution : un jour ou un mois
+    const d = new Date(`${k.length === 7 ? k + "-15" : k}T12:00:00`);
+    return isNaN(+d) ? k : d.toLocaleDateString(LOCALE, k.length === 7 ? { month: "long", year: "numeric" } : { day: "numeric", month: "short", year: "numeric" });
+  }
   if (key === "decade") return /^\d+$/.test(k) ? k : fileValue("year", k);
   if (key === "gb") return ({ lt5: L("< 5 Go"), "5-20": L("5 – 20 Go"), "20-50": L("20 – 50 Go"), "50-100": L("50 – 100 Go"), gt100: L("> 100 Go") })[k] ?? k;
   if (["fit", "note"].includes(key)) return fileValue(key, k);
@@ -7045,7 +7071,7 @@ function stGenres(o) {
   return stBars("genre", "Genres", bars, (t) => el("span", { class: "tb-lab" }, genreName(t.label)));
 }
 // Une valeur se retrouve dans la Médiathèque ? Toutes, « Inconnu » compris, sauf « Autres » des plateformes.
-const stMappable = () => Object.entries(ST.f).every(([k, vals]) => vals.every((x) => !(k === "platform" && x !== "none" && !ST.data.plat_keys[x])));
+const stMappable = () => Object.entries(ST.f).every(([k, vals]) => k in ST_TO_LIST && vals.every((x) => !(k === "platform" && x !== "none" && !ST.data.plat_keys[x])));
 function stGoList(status = "all", missing = false, extra = /** @type {Record<string, any>} */ ({})) {
   const more = /** @type {Record<string, any>} */ ({ type: ST.kind === "all" ? "" : ST.kind });
   for (const [k, vals] of Object.entries(ST.f)) {
@@ -7127,7 +7153,7 @@ function stEvoBuckets(o, ev, range = ST.range) {
   if (range === 30) {
     for (let i = 29; i >= 0; i--) {
       const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i), k = stYmd(d);
-      out.push({ label: String(d.getDate()), full: d.toLocaleDateString(LOCALE, { day: "numeric", month: "short" }), value: fl[k] || 0, tick: i % 5 === 0 });
+      out.push({ key: k, label: String(d.getDate()), full: d.toLocaleDateString(LOCALE, { day: "numeric", month: "short" }), value: fl[k] || 0, tick: i % 5 === 0 });
     }
     return out;
   }
@@ -7137,17 +7163,22 @@ function stEvoBuckets(o, ev, range = ST.range) {
   const start = range ? cur - 11 : ks.length ? Math.max(cur - 119, Number(ks[0].slice(0, 4)) * 12 + Number(ks[0].slice(5, 7)) - 1) : cur;
   for (let i = start; i <= cur; i++) {
     const d = new Date(Math.floor(i / 12), i % 12, 1), k = stYmd(d).slice(0, 7), n = cur - start + 1;
-    out.push({ label: d.toLocaleDateString(LOCALE, { month: "short" }).replace(".", ""), full: d.toLocaleDateString(LOCALE, { month: "long", year: "numeric" }),
+    out.push({ key: k, label: d.toLocaleDateString(LOCALE, { month: "short" }).replace(".", ""), full: d.toLocaleDateString(LOCALE, { month: "long", year: "numeric" }),
       value: per[k] || 0, tick: n <= 12 || (cur - i) % Math.ceil(n / 12) === 0 });
   }
   return out;
 }
-function stEvoBars(bk, title) {
-  const max = Math.max(1, ...bk.map((b) => b.value));
-  return el("div", { class: "st-vb st-evo-vb", role: "group", "aria-label": title }, ...bk.map((b) => el("div", { class: "st-vb-c", title: `${b.full} : ${fmt(b.value)}` },
-    el("span", { class: "st-vb-v", "aria-hidden": "true" }, b.value && b.value === max ? fmt(b.value) : ""),
-    el("span", { class: "st-vb-bar", style: `height:${(b.value / max * 100).toFixed(1)}%;background:var(--s3)` }),
-    el("span", { class: "st-vb-l", "aria-hidden": "true" }, b.tick ? b.label : ""), el("span", { class: "sr-only" }, `${b.full} : ${fmt(b.value)}`))));
+// Retour du 28 décembre 2026 (iPhone) : une barre touchée montre son chiffre et filtre les autres graphiques de la
+// page sur ce jour ou ce mois (titres ajoutés, ou affiches posées) ; touchée de nouveau, le filtre part.
+function stEvoBars(bk, title, key) {
+  const max = Math.max(1, ...bk.map((b) => b.value)), sel = ST.f[key] || [], filtered = bk.some((b) => sel.includes(b.key));
+  return el("div", { class: "st-vb st-evo-vb", role: "group", "aria-label": title }, ...bk.map((b) => {
+    const on = sel.includes(b.key), show = filtered ? on : b.value && b.value === max;
+    return el("button", { type: "button", class: "st-vb-c", "aria-pressed": String(on), title: `${b.full} : ${fmt(b.value)}\n${stHint()}`, onclick: () => stToggle(key, b.key) },
+      el("span", { class: "st-vb-v", "aria-hidden": "true" }, show ? fmt(b.value) : ""),
+      el("span", { class: "st-vb-plot" }, el("span", { class: "st-vb-bar" + (filtered && !on ? " off" : ""), style: `height:${(b.value / max * 100).toFixed(1)}%;background:var(--s3)` })),
+      el("span", { class: "st-vb-l", "aria-hidden": "true" }, b.tick || on ? b.label : "\u00a0"), el("span", { class: "sr-only" }, `${b.full} : ${fmt(b.value)}`));
+  }));
 }
 function stHistory(o) {
   const body = $("#st-hist-body"), by = stBy("hist"), metric = by === "size" ? "size" : "n";
@@ -7158,7 +7189,7 @@ function stHistory(o) {
   stEvoGrid(o, metric, since);
   if (ev.bars) {
     const bk = stEvoBuckets(o, ev), total = bk.reduce((a, b) => a + b.value, 0);
-    body.replaceChildren(el("p", { class: "muted st-trend" }, L`${fmt(total)} sur la période`), stEvoBars(bk, L(ev.label)),
+    body.replaceChildren(el("p", { class: "muted st-trend" }, L`${fmt(total)} sur la période`), stEvoBars(bk, L(ev.label), ev.bars),
       el("details", { class: "st-table" }, el("summary", {}, L("Valeurs")), el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, L("Période")),
         el("th", { scope: "col", class: "num" }, L(ev.label)))), el("tbody", {}, ...bk.slice().reverse().map((b) => el("tr", {}, el("td", {}, b.full), el("td", { class: "num" }, fmt(b.value))))))));
     return;
@@ -7248,7 +7279,7 @@ function stVBars(bars, title) {
   const filtered = bars.some((b) => b.on);
   return el("div", { class: "st-vb", role: "group", "aria-label": title }, ...bars.map((b, i) => {
     const body = [el("span", { class: "st-vb-v", "aria-hidden": "true" }, b.value ? b.short ?? b.text.split(" (")[0] : ""),
-      el("span", { class: "st-vb-bar" + (filtered && !b.on ? " off" : ""), style: `height:${(b.value / max * 100).toFixed(1)}%;background:${b.color}` }),
+      el("span", { class: "st-vb-plot" }, el("span", { class: "st-vb-bar" + (filtered && !b.on ? " off" : ""), style: `height:${(b.value / max * 100).toFixed(1)}%;background:${b.color}` })),
       el("span", { class: "st-vb-l", "aria-hidden": b.full ? "true" : null }, b.label), el("span", { class: "sr-only" }, `${b.full ?? ""} : ${b.text}`)];
     return b.pick ? el("button", { type: "button", class: "st-vb-c", "aria-pressed": String(!!b.on), title: `${b.label} : ${b.text}\n${stHint()}`, onclick: b.pick }, ...body)
       : el("div", { class: "st-vb-c", title: `${b.label} : ${b.text}` }, ...body);
@@ -7307,7 +7338,8 @@ function stMore(o) {
         const txt = sz ? (v ? size(v) : "—") : nt(a.n, "{n} titre", "{n} titres");
         return { label: lab(a.month), full: new Date(`${a.month}-15T12:00:00`).toLocaleDateString(LOCALE, { month: "long", year: "numeric" }), value: v,
           text: sz ? `${txt} (${nt(a.n, "{n} titre", "{n} titres")})` : txt,
-          short: sz ? (v ? (narrow ? num(v) : size(v)) : "") : narrow && a.n >= 1000 ? a.n.toLocaleString(LOCALE, { notation: "compact", maximumFractionDigits: 1 }) : fmt(a.n), color: "var(--s1)" };
+          short: sz ? (v ? (narrow ? num(v) : size(v)) : "") : narrow && a.n >= 1000 ? a.n.toLocaleString(LOCALE, { notation: "compact", maximumFractionDigits: 1 }) : fmt(a.n), color: "var(--s1)",
+          on: stOn("added", a.month), pick: () => stToggle("added", a.month) };
       }), L("Ajouts par mois")));
     card.querySelector(".st-card-head")?.append(stBySw("added", L("Ajouts par mois")));
     out.push(card);
@@ -7612,12 +7644,13 @@ function acDeskPlace() {
   q.hidden = !sub;
   const inp = /** @type {HTMLInputElement} */ ($("#ac-q-in"));
   if (sub && inp.value !== AC.find[sub]) inp.value = AC.find[sub];
+  hqSync();  // loupe du téléphone : montrée sur la File, les Demandes et les Manquants
 }
 /** Affichage de Manquants : le choix gardé, sinon la grille. */
 const acMView = () => AC.mview === "table" ? "table" : "cards";
-/** Vrai si un des noms contient le texte cherché (ordinateur), sans casse ni accents. @param {...string} names */
+/** Vrai si un des noms contient le texte cherché (champ de la page ou loupe du téléphone), sans casse ni accents. @param {...string} names */
 function acFound(...names) {
-  const sub = AC.sub === "requests" ? "requests" : "file", q = acDesk.matches ? fold(AC.find[sub].trim()) : "";
+  const sub = AC.sub === "requests" ? "requests" : "file", q = fold(AC.find[sub].trim());
   return !q || names.some((n) => n && fold(n).includes(q));
 }
 function acBar(filters, view = null, kind = null) {
@@ -8020,8 +8053,8 @@ async function acMove(it) {
     "aria-label": L("Nouveau dossier") });
   const go = el("button", { type: "button", class: "primary" }, L("Déplacer"));
   go.addEventListener("click", guard(async () => {
-    go.disabled = true;
-    try { await api("/api/activity/queue/move", { json: { id: it.id, path: inp.value.trim() } }); } finally { go.disabled = false; }
+    go.disabled = true; go.textContent = L("Déplacement…");  // retour du 28 décembre 2026 : l'appui se voit
+    try { await api("/api/activity/queue/move", { json: { id: it.id, path: inp.value.trim() } }); } finally { go.disabled = false; go.textContent = L("Déplacer"); }
     acClose(); toast(L`${it.title} : déplacement demandé à ${it.by}`, true);
     await loadQueue();
   }));
@@ -8221,7 +8254,7 @@ function acMSortSave() { try { localStorage.setItem("postero.acmsort", AC.miss.s
 const acMKey = (g) => `${g.instance}:${g.media}:${g.arr_id}`;
 async function loadMissing() {
   const m = AC.miss;
-  const q = acDesk.matches ? AC.find.missing.trim() : "";
+  const q = AC.find.missing.trim();
   const d = await api(`/api/activity/missing?kind=${AC.kind}&when=${m.when}&sort=${m.sort}&page=${m.page}&per=50${q ? "&q=" + encodeURIComponent(q) : ""}`);
   if (AC.sub !== "missing") return;
   AC.missData = d;
