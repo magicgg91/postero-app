@@ -52,7 +52,7 @@ def test_robots_txt_and_font_type(env, anonymous):
     r = anon.get("/robots.txt")
     assert r.status_code == 200 and r.text == "User-agent: *\nDisallow: /\n"
     assert anon.head("/robots.txt").status_code == 200
-    r = anon.get("/static/fonts/inter-latin.woff2", headers={"Accept-Encoding": "gzip"})
+    r = anon.get("/static/fonts/geist-latin.woff2", headers={"Accept-Encoding": "gzip"})
     assert r.status_code == 200 and r.headers["content-type"] == "font/woff2"
     assert "content-encoding" not in r.headers
 
@@ -66,7 +66,7 @@ def test_pages_have_no_inline_script_and_no_third_party_font():
         html = (static / page).read_text()
         assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", html), page
         assert "googleapis" not in html and "gstatic" not in html, page
-        assert "/static/fonts/inter-latin.woff2" in html
+        assert "/static/fonts/geist-latin.woff2" in html
     css = (static / "style.css").read_text()
     assert "googleapis" not in css and "font-display:swap" in css
     for f in re.findall(r"url\(/static/fonts/([^)]+)\)", css):
@@ -188,7 +188,7 @@ def test_versioned_assets_cached_for_long(env):
     assert {u.split("?")[0] for u in urls} >= {"/static/app.js", "/static/style.css", "/static/boot.js"}
     assert "immutable" in client.get(urls[0]).headers["cache-control"]
     assert client.get("/static/app.js").headers["cache-control"] == "no-cache"
-    assert "immutable" in client.get("/static/fonts/inter-latin.woff2").headers["cache-control"]
+    assert "immutable" in client.get("/static/fonts/geist-latin.woff2").headers["cache-control"]
 
 
 def test_never_indexed(env):

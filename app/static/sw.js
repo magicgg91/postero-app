@@ -6,7 +6,7 @@ const VERSION = "dev";
 const CACHE = "postero-offline-" + VERSION;
 const OFFLINE = "/static/offline.html";
 const FILES = [OFFLINE, "/static/style.css", "/static/boot.js", "/static/icons/icon-192.png",
-  "/static/icons/favicon-64.png", "/static/fonts/inter-latin.woff2", "/static/fonts/space-grotesk-latin.woff2"];
+  "/static/icons/favicon-64.png", "/static/fonts/geist-latin.woff2"];
 
 self.addEventListener("install", (e) => {
   // cache: "reload" : depuis le serveur, jamais une copie gardée par le navigateur.
