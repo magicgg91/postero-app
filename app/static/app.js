@@ -143,6 +143,19 @@ function svgPath(d) {
   v.setAttribute("viewBox", "0 0 24 24"); v.setAttribute("aria-hidden", "true"); p.setAttribute("d", d); v.append(p);
   return v;
 }
+/** Icône SVG de plusieurs formes ([balise, attributs]), construite élément par élément, sans innerHTML (carte du
+ * 28 décembre 2026, suite de l'audit SEC-33). @param {[string, Record<string, string|number>][]} shapes */
+function svgShapes(shapes) {
+  const NS = "http://www.w3.org/2000/svg", v = document.createElementNS(NS, "svg");
+  v.setAttribute("viewBox", "0 0 24 24"); v.setAttribute("aria-hidden", "true");
+  for (const [tag, attrs] of shapes) {
+    const x = document.createElementNS(NS, tag);
+    for (const [k, val] of Object.entries(attrs)) x.setAttribute(k, String(val));
+    v.append(x);
+  }
+  return v;
+}
+const SVG_SEARCH = () => svgShapes([["circle", { cx: 11, cy: 11, r: 7 }], ["path", { d: "m20 20-3.5-3.5" }]]);
 const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message); } };
 // Page qui n'arrive pas à charger (audit UX-02, maquette m74 B du 27 décembre 2026) : un bandeau « Impossible de
 // charger… [Réessayer] » sous l'en-tête de la page ; ce qui était déjà affiché reste. Il s'en va au chargement suivant réussi.
@@ -720,7 +733,7 @@ function savedGroup() {
     el("button", { type: "button", class: "fx-opt fx-pick", "aria-current": sameQuery(f.query, cur) ? "true" : false, onclick: () => applySaved(f) },
       el("span", { class: "lbl" }, f.name)),
     el("button", { type: "button", class: "icon-btn fx-del", "aria-label": L`Supprimer le filtre ${f.name}`, title: L`Supprimer le filtre ${f.name}`, onclick: del(f) })));
-  for (const r of rows) r.querySelector(".fx-del").innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>';
+  for (const r of rows) r.querySelector(".fx-del").replaceChildren(svgPath("M6 6l12 12M18 6L6 18"));
   const form = activeFilters() ? el("form", { class: "fx-save", onsubmit: guard(async (e) => {
     e.preventDefault();
     const name = $("#fx-save-name").value.trim();
@@ -5071,7 +5084,7 @@ function stTilesCols(/** @type {HTMLElement} */ g) {
 function homeEdTile(d, t, gi, ti, node, rows) {
   const handle = el("button", { type: "button", class: "h-handle", "aria-label": L`Déplacer ${d.label}`, title: L`Déplacer ${d.label}`,
     onpointerdown: (e) => homeDrag(e), onkeydown: (e) => homeKey(e, gi, ti) });
-  handle.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
+  handle.append(svgShapes([6, 12, 18].flatMap((cy) => [9, 15].map((cx) => /** @type {[string, Record<string, number>]} */ (["circle", { cx, cy, r: 1.6 }])))));
   const sizes = el("span", { class: "seg h-size", role: "group", "aria-label": L`Taille de ${d.label}` },
     ...[["n", "N", L("normale")], ["l", "L", L("large")]].map(([v, txt, name]) => el("button", { type: "button", "aria-pressed": String(t.size === v),
       "aria-label": name, title: name, onclick: () => { t.size = v; renderHome(); } }, txt)));
@@ -8447,9 +8460,7 @@ async function rcShow() {
         ...RC_SORTS.map(([v, t]) => el("option", { value: v, selected: v === RC.sort }, L(t)))),
       el("span", { id: "rc-count", class: "muted" })),
     el("div", { id: "rc-list" }));
-  const ico = document.createElement("template");
-  ico.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>';
-  $("#rc-body .rc-ico").replaceWith(ico.content.firstChild);
+  $("#rc-body .rc-ico").replaceWith(SVG_SEARCH());
   rcDraw();
 }
 // --- Collections (maquette 8 validée le 23 décembre 2026) ---------------------------------------------------------
@@ -8556,7 +8567,6 @@ async function clList() {
       onclick: (e) => { const g = e.currentTarget.parentElement;
         g.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget))); set(v); clDraw(); } },
     icon ? icon() : "", icon ? el("span", { class: "lbl" }, t) : t)));
-  const ico = (html) => () => { const t = document.createElement("template"); t.innerHTML = html; return t.content.firstChild; };
   const inp = el("input", { id: "cl-q", type: "search", placeholder: L("Rechercher une collection"), "aria-label": L("Rechercher une collection"), value: CL.q,
     oninput: (e) => { CL.q = e.target.value; clDraw(); } });
   const sort = el("select", { id: "cl-sort", "aria-label": L("Trier"), onchange: (e) => { CL.sort = e.target.value; clDraw(); } },
@@ -8571,9 +8581,9 @@ async function clList() {
   } });
   const top = el("div", { class: "cl-top" },
     el("h2", { "data-sub": nt(CL.data.total, "{n} collection", "{n} collections") }, L("Collections"), " ", el("span", { class: "n" }, fmt(CL.data.total))),
-    el("label", { class: "search" }, ico('<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>')(), inp));
-  top.append(seg("cl-view", L("Vue"), CL.view, [["grid", L("Grille"), ico('<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"></rect></svg>')],
-    ["table", L("Tableau"), ico('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>')]],
+    el("label", { class: "search" }, SVG_SEARCH(), inp));
+  top.append(seg("cl-view", L("Vue"), CL.view, [["grid", L("Grille"), () => svgShapes([[4, 4], [13.5, 4], [4, 13.5], [13.5, 13.5]].map(([x, y]) => /** @type {[string, Record<string, number>]} */ (["rect", { x, y, width: 6.5, height: 6.5, rx: 1.5 }])))],
+    ["table", L("Tableau"), () => svgPath("M4 6h16M4 12h16M4 18h10")]],
   (v) => { CL.view = v; localStorage.setItem("postero.cl-view", v); }));
   const bar = el("div", { class: "cl-bar hscroll" },
     clKindIcons(seg("cl-kind", L("Type"), CL.kind, [["all", L("Tout")], ["Movie", L("Films")], ["Series", L("Séries")], ["mixed", L("Films et séries")]], (v) => { CL.kind = v; })),
