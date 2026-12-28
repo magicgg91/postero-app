@@ -4904,7 +4904,15 @@ const homeDefault = () => ({ groups: /** @type {[string, string[]][]} */ ([
   [L("Tags"), ["notag", "delete", "arr"]],
   [L("Qualité"), ["score:avg"]],
   [L("Détails"), ["score:types", "score:reco", "score:low", "score:high", "status", "libs", "recent"]],
-]).map(([name, ids]) => ({ name, tiles: ids.map((id) => ({ id, size: id === "recent" ? "l" : "n" })) })) });
+]).map(([name, ids]) => ({ name, tiles: ids.map((id) => (id === "recent" ? { id, w: 4 } : { id })) })) });
+// Largeur d'une tuile en colonnes, sur une grille de 4 (retour du 28 décembre 2026 : « je veux pouvoir définir en
+// largeur de 1/2/3/4 tuiles ») ; sans choix : 1 pour un chiffre, 2 pour une liste. Anciennes tailles : « l » large
+// (2, toute la ligne pour une liste), « n » normale.
+function hW(t, d) {
+  if (t.w >= 1 && t.w <= 4) return t.w;
+  const list = d?.kind === "list";
+  return t.size === "l" ? (list ? 4 : 2) : (list ? 2 : 1);
+}
 const homeLayout = () => HOME.edit ? HOME.draft : (HOME.h?.layout || homeDefault());
 // Catalogue : kind (num : chiffres, chart : graphiques, filter : mes filtres, list : listes), libellé, rendu
 // (null : indisponible ; zero : nombre nul, caché hors modification).
@@ -5099,7 +5107,7 @@ function renderHome() {
         if (d.zero) return [];
         const node = d.render(t);
         if (!node) return [];
-        node.classList.add(t.size === "l" ? "h-l" : "h-n1");
+        node.classList.add("h-w" + hW(t, d));
         return [node];
       }
       const node = d.render(t);
@@ -5110,14 +5118,10 @@ function renderHome() {
     const head = edit ? homeGroupHead(g, gi) : g.name ? el("h3", {}, g.name) : "";
     const sec = (h, list, cls = "") => el("section", { class: "h-group" + cls, "data-g": String(gi), "aria-label": g.name || L("Sans titre") }, h,
       el("div", { class: "h-tiles" + (rows ? " h-rows" : "") }, ...list));
-    // Accueil B (maquette 6 validée le 23 décembre 2026) : un groupe qui mêle chiffres et cartes montre ses chiffres
-    // avec les autres groupes de chiffres, puis ses cartes dans la grille des cartes.
-    if (edit) return sec(head, tiles);
-    const cards = tiles.filter((t) => t.classList.contains("h-card")), nums = tiles.filter((t) => !cards.includes(t));
-    if (!cards.length) return sec(head, tiles, " h-nums");
-    if (!nums.length) return sec(head, tiles, " h-cards");
-    return [sec(head, nums, " h-nums"), sec("", cards, " h-cards")];
-  }).flat();
+    // Chaque groupe : une grille de 4 colonnes, la même en modification et à l'affichage (retour du 28 décembre 2026 :
+    // « les tailles ne sont pas claires et pas respectées »).
+    return sec(head, tiles);
+  });
   $("#home-groups").replaceChildren(...groups, edit ? el("div", { class: "h-ed-foot" },
     el("button", { type: "button", class: "h-add-tile", onclick: () => homeAddPanel(true) }, "+ " + L("Ajouter une tuile")),
     el("button", { type: "button", onclick: () => { HOME.draft.groups.push({ name: L("Nouveau groupe"), tiles: [] }); renderHome(); } }, L("Ajouter un groupe")),
@@ -5167,9 +5171,11 @@ function homeEdTile(d, t, gi, ti, node, rows) {
   const handle = el("button", { type: "button", class: "h-handle", "aria-label": L`Déplacer ${d.label}`, title: L`Déplacer ${d.label}`,
     onpointerdown: (e) => homeDrag(e), onkeydown: (e) => homeKey(e, gi, ti) });
   handle.append(svgShapes([6, 12, 18].flatMap((cy) => [9, 15].map((cx) => /** @type {[string, Record<string, number>]} */ (["circle", { cx, cy, r: 1.6 }])))));
-  const sizes = el("span", { class: "seg h-size", role: "group", "aria-label": L`Taille de ${d.label}` },
-    ...[["n", "N", L("normale")], ["l", "L", L("large")]].map(([v, txt, name]) => el("button", { type: "button", "aria-pressed": String(t.size === v),
-      "aria-label": name, title: name, onclick: () => { t.size = v; renderHome(); } }, txt)));
+  const w = hW(t, d);
+  const sizes = el("span", { class: "seg h-size", role: "group", "aria-label": L`Largeur de ${d.label}` },
+    ...[1, 2, 3, 4].map((v) => { const name = nt(v, "{n} tuile de large", "{n} tuiles de large");
+      return el("button", { type: "button", "aria-pressed": String(w === v), "aria-label": name, title: name,
+        onclick: () => { t.w = v; delete t.size; renderHome(); } }, String(v)); }));
   // Période de l'évolution, pour les tuiles qui en ont une (7 jours sans choix : rien n'est gardé)
   const per = d.period ? el("select", { class: "h-per", "aria-label": L`Période de ${d.label}`, title: L`Période de ${d.label}`,
     onchange: (e) => { const v = Number(e.target.value); if (v === 7) delete t.days; else t.days = v; renderHome(); } },
@@ -5179,7 +5185,7 @@ function homeEdTile(d, t, gi, ti, node, rows) {
   node.setAttribute("inert", "");
   node.classList.add("h-inner");
   const value = node.querySelector(".h-n")?.textContent || "";
-  return el("div", { class: "h-ed " + (t.size === "l" ? "h-l" : "h-n1") + (rows ? " h-row" : ""), "data-id": t.id },
+  return el("div", { class: "h-ed h-w" + w + (rows ? " h-row" : ""), "data-id": t.id },
     ...(rows ? [handle, el("span", { class: "h-row-l" }, d.label), per || el("span", { class: "h-row-v" }, value), sizes, rm]
       : [node, el("span", { class: "h-ed-bar" }, handle, per, sizes, rm)]));
 }
@@ -5192,8 +5198,10 @@ function homeGroupHead(g, gi) {
     e.currentTarget.replaceWith(input);
     input.focus(); input.select();
   } }, g.name || L("Sans titre"), el("span", { class: "h-pen", "aria-hidden": "true" }, " ✎"));
-  return el("div", { class: "h-ghead" }, name, !g.tiles.length ? el("button", { type: "button", class: "link", onclick: () => { HOME.draft.groups.splice(gi, 1); renderHome(); } },
-    L("Retirer le groupe")) : "");
+  // Tout groupe se retire, avec ses tuiles (retour du 28 décembre 2026 : « je dois pouvoir tous les supprimer ») ;
+  // elles reviennent dans « Ajouter une tuile ».
+  return el("div", { class: "h-ghead" }, name, el("button", { type: "button", class: "link", onclick: () => { HOME.draft.groups.splice(gi, 1); renderHome(); } },
+    L("Retirer le groupe")));
 }
 // Ordre lu dans la page après un glisser : les tuiles absentes de la page (indisponibles) restent en fin de groupe.
 function homeFromDom() {
@@ -5284,7 +5292,7 @@ function homeAddPanel(open, focus = true) {
   const kinds = [["num", L("Chiffres")], ["chart", L("Graphiques")], ["evo", L("Évolution")], ["filter", L("Mes filtres")], ["list", L("Listes")]];
   const add = (id) => {
     if (!HOME.draft.groups.length) HOME.draft.groups.push({ name: "", tiles: [] });
-    HOME.draft.groups[HOME.draft.groups.length - 1].tiles.push({ id, size: id === "recent" ? "l" : "n" });
+    HOME.draft.groups[HOME.draft.groups.length - 1].tiles.push(id === "recent" ? { id, w: 4 } : { id });
     renderHome();
     $("#home-add-q").focus();
   };

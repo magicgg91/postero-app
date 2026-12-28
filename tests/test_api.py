@@ -2197,13 +2197,15 @@ def test_home_tiles_and_history_of_one_title(env):
     # Accueil personnalisable : disposition enregistrée, nettoyée (forme d'identifiant, doublons, taille, nom)
     r = client.put("/api/home/layout", json={"groups": [
         {"name": "  Mes   chiffres ", "tiles": [{"id": "movies", "size": "l", "days": 30}, {"id": "filter:3"}, {"id": "movies"}, {"id": "Bad id!"}]},
-        {"name": "", "tiles": [{"id": "ring:res", "size": "x", "days": 12}, {"id": "series", "days": 7}]}]})
+        {"name": "", "tiles": [{"id": "ring:res", "size": "x", "days": 12}, {"id": "series", "days": 7}, {"id": "boxsets", "w": 3}, {"id": "new", "w": 5}]}]})
     # période gardée si c'est 30, 90 ou 365 jours ; 7 jours (le défaut) ou une valeur inconnue : rien
     want = {"groups": [{"name": "Mes chiffres", "tiles": [{"id": "movies", "size": "l", "days": 30}, {"id": "filter:3", "size": "n"}]},
-                       {"name": "", "tiles": [{"id": "ring:res", "size": "n"}, {"id": "series", "size": "n"}]}]}
+                       {"name": "", "tiles": [{"id": "ring:res", "size": "n"}, {"id": "series", "size": "n"}, {"id": "boxsets", "w": 3},
+                                              {"id": "new", "size": "n"}]}]}
     assert r.status_code == 200 and r.json()["layout"] == want
     assert client.get("/api/home").json()["layout"] == want
     assert client.put("/api/home/layout", json={"groups": [{"name": "x" * 61}]}).status_code == 422
+    assert client.put("/api/home/layout", json={"groups": []}).json()["layout"] == {"groups": []}  # tous les groupes retirés
     assert client.delete("/api/home/layout").json() == {"layout": None}
     assert client.get("/api/home").json()["layout"] is None
     # Disposition enregistrée avant les tuiles du score : le groupe « Qualité » est ajouté une fois, à la fin.

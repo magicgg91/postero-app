@@ -151,6 +151,7 @@ TILE_ID = re.compile(r"[a-z0-9][a-z0-9:_-]{0,40}")
 class TileIn(BaseModel):
     id: str
     size: str = "n"
+    w: int | None = None  # largeur en colonnes (1 à 4, retour du 28 décembre 2026) ; remplace size
     days: int | None = None  # période de l'évolution (7, 30, 90 ou 365 jours) ; absente : 7 jours
 
 
@@ -166,7 +167,7 @@ class LayoutIn(BaseModel):
 @router.put("/api/home/layout")
 def home_layout_put(body: LayoutIn):
     """Enregistre la disposition de l'accueil : identifiants de tuile inconnus de forme écartés, doublons retirés
-    (la première place gagne), taille « n » ou « l », période de l'évolution (gardée seulement si ce n'est pas 7 jours)."""
+    (la première place gagne), largeur de 1 à 4 colonnes (sinon l'ancienne taille « n » ou « l »), période de l'évolution (gardée seulement si ce n'est pas 7 jours)."""
     seen: set[str] = set()
     groups = []
     for g in body.groups:
@@ -174,7 +175,7 @@ def home_layout_put(body: LayoutIn):
         for t in g.tiles:
             if TILE_ID.fullmatch(t.id) and t.id not in seen:
                 seen.add(t.id)
-                tile = {"id": t.id, "size": "l" if t.size == "l" else "n"}
+                tile = {"id": t.id, "w": t.w} if t.w in (1, 2, 3, 4) else {"id": t.id, "size": "l" if t.size == "l" else "n"}
                 if t.days in PERIODS and t.days != PERIODS[0]:
                     tile["days"] = t.days
                 tiles.append(tile)
