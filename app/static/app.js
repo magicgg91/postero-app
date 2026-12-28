@@ -5109,7 +5109,6 @@ function renderHome() {
     el("button", { type: "button", class: "primary", onclick: guard(homeSave) }, L("Terminer")),
   ] : [el("button", { type: "button", onclick: () => homeEdit(true) }, L("Modifier"))]));
   $("#home-sub").hidden = edit;
-  $("#home-hint").hidden = !edit;
   const groups = layout.groups.map((g, gi) => {
     const tiles = g.tiles.flatMap((t, ti) => {
       const d = T[t.id];

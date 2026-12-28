@@ -1295,7 +1295,6 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
 .h-recent button:hover .t { color:var(--accent); }
 /* Accueil personnalisable (maquette edit du 22 décembre 2026) : tuiles larges, mode « Modifier », panneau « Ajouter ». */
 .home-act { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
-#home-hint { max-width:640px; }
 .h-ring .h-ring-b { display:flex; align-items:center; gap:14px; }
 .h-ring .st-donut { width:84px; height:84px; flex:none; }
 .h-ring-l { list-style:none; margin:0; padding:0; display:grid; gap:3px; font-size:12.5px; min-width:0; }
