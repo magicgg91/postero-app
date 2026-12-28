@@ -2,7 +2,7 @@
 # Sans dossier .git (archive téléchargée), le fichier reste vide : version « non précisée ».
 # Image de base : toujours la dernière Python 3.13 slim, sans empreinte, pour recevoir ses correctifs à chaque
 # construction (choix de Guillaume du 27 décembre 2026, audit SEC-30 ; l'image est reconstruite chaque semaine).
-FROM python:3.13-slim AS commit
+FROM python:3.15-slim AS commit
 WORKDIR /src
 COPY app/gitversion.py ./
 COPY . ./ctx
@@ -19,7 +19,7 @@ COPY tools/minify/split.mjs tools/minify/build.sh ./
 COPY app/static/app.js app/static/login.js app/static/boot.js app/static/sw.js app/static/style.css ./src/
 RUN sh build.sh src out
 
-FROM python:3.13-slim
+FROM python:3.15-slim
 
 # MALLOC_ARENA_MAX=1 : une seule réserve de mémoire pour tous les fils (le GIL les fait déjà passer un par un) ;
 # mémoire après charge 363 -> 243 Mo, temps de réponse inchangés pour une personne (audit de performance du
