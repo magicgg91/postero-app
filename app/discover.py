@@ -206,23 +206,26 @@ def destinations(kind: str, cfg: dict | None = None) -> dict:
 
 
 def request(kind: str, tmdb: int, seasons: list[int] | None = None, title: str = "", cfg: dict | None = None,
-            server: int | None = None, folder: str = "") -> dict:
-    """« Demander » : Seerr transmet à Radarr ou Sonarr, qui cherchent et téléchargent selon leurs profils, dans le
-    dossier choisi (server, folder), sinon celui que Seerr prend par défaut."""
+            server: int | None = None, folder: str = "", profile: int | None = None) -> dict:
+    """« Demander » : Seerr transmet à Radarr ou Sonarr, qui cherchent et téléchargent selon le profil choisi
+    (profile, carte du 28 décembre 2026), dans le dossier choisi (server, folder) ; sinon ceux que Seerr prend par défaut."""
     if kind not in ("movie", "tv"):
         raise UserError(tr("Type inconnu"))
     cfg = _cfg(cfg)
-    if folder:
-        known = destinations(kind, cfg)["items"]
-        if not any(d["server"] == server and d["folder"] == folder for d in known):
+    if folder or profile is not None:
+        known = [d for d in destinations(kind, cfg)["items"] if d["server"] == server]
+        if folder and not any(d["folder"] == folder for d in known):
             raise UserError(tr("Dossier inconnu"))
+        if profile is not None and not any(p["id"] == profile for d in known for p in d.get("profiles") or []):
+            raise UserError(tr("Profil inconnu"))
     try:
-        r = _seerr(cfg).request(kind, int(tmdb), seasons, server if folder else None, folder)
+        r = _seerr(cfg).request(kind, int(tmdb), seasons, server if folder or profile is not None else None, folder, profile)
     except httpx.HTTPStatusError as e:
         e.what = title[:200]  # pour le Journal : le titre refusé
         raise
     journal.log("activity", "ask", {"title": title[:200], "kind": kind, "tmdb": int(tmdb),
-                                    "seasons": (seasons or "all") if kind == "tv" else None, **({"folder": folder} if folder else {})})
+                                    "seasons": (seasons or "all") if kind == "tv" else None, **({"folder": folder} if folder else {}),
+                                    **({"profile": profile} if profile is not None else {})})
     return {"ok": True, "status": int(r.get("status") or 0)}
 
 

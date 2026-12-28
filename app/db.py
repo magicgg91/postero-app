@@ -81,7 +81,7 @@ def init() -> None:
 # ThePosterDB, et l'état des tâches de fond. Une table ajoutée plus tard compte d'office.
 GEN_SKIP_TABLES = ("events", "scans", "stats_history", "tpdb_cache", "gen")
 GEN_SKIP_META = ("arr_journal", "arr_health", "auto_scan_error", "auto_scan_try", "conn_tests", "lang_seen",
-                 "news_seen", "news_dismissed", "col_parts", "tags_sync", "analysis")
+                 "news_seen", "news_dismissed", "col_parts", "tags_sync", "analysis", "arrivals")
 
 
 def _gen_triggers(c) -> None:
@@ -274,6 +274,21 @@ def replace_items(rows: list[dict]) -> None:
         c.execute("DELETE FROM items")
         c.executemany(
             f"INSERT OR REPLACE INTO items({','.join(COLS)}) VALUES({','.join(':' + k for k in COLS)})", rows)
+
+
+def add_items(rows: list[dict]) -> list[str]:
+    """Ajoute des titres arrivés entre deux scans (arrivals.py) ; un titre déjà là n'est pas touché. Rend les
+    identifiants ajoutés. Le scan suivant les relit comme les autres."""
+    if not rows:
+        return []
+    now = time.time()
+    with conn() as c:
+        ids = [r["id"] for r in rows]
+        known = {r[0] for r in c.execute(f"SELECT id FROM items WHERE id IN ({','.join('?' * len(ids))})", ids)}
+        out = [{"added": "", "quality": "", "tvdb": None, "qkey": "", "qdone": "", "ptag": "", "tech": "", "genres": "", "rating": None,
+                **r, "first_seen": now} for r in rows if r["id"] not in known]
+        c.executemany(f"INSERT INTO items({','.join(COLS)}) VALUES({','.join(':' + k for k in COLS)})", out)
+    return [r["id"] for r in out]
 
 
 def set_quality(item_id: str, quality: str, qdone: str) -> None:

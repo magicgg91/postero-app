@@ -154,3 +154,31 @@ def test_mediatheque_de_destination(stack):  # noqa: F811
     r = client.post("/api/discover/request", json={"kind": "tv", "tmdb": 93405, "server": 0, "folder": "/ailleurs"})
     assert r.status_code == 400
     discover._DEST.clear()
+
+
+def test_profil_de_qualite_au_choix(stack):  # noqa: F811
+    """Carte du 28 décembre 2026 : les profils du Sonarr choisi, celui de Seerr par défaut ; la demande part avec le
+    profil choisi (profileId) ; un profil d'un autre service est refusé."""
+    client, s = stack
+    discover._DEST.clear()
+    s.state["seerr"]["servers"]["sonarr"][0]["activeProfileId"] = 4
+    s.state["seerr"]["profiles"] = {"sonarr/0": [{"id": 4, "name": "HD-1080p"}, {"id": 7, "name": "Ultra-HD"}]}
+    try:
+        d = client.get("/api/discover/destinations", params={"kind": "tv"}).json()["items"]
+        assert [(x["profile"], [p["name"] for p in x["profiles"]]) for x in d] == [(4, ["HD-1080p", "Ultra-HD"])] * 2
+        r = client.post("/api/discover/request", json={"kind": "tv", "tmdb": 93405, "server": 0, "folder": "/media/series", "profile": 7})
+        assert r.json()["ok"] and s.state["seerr"]["asked"][-1] == {
+            "mediaType": "tv", "mediaId": 93405, "seasons": "all", "serverId": 0, "rootFolder": "/media/series", "profileId": 7}
+        ask = next(e for e in journal.feed(1) if e["kind"] == "activity" and e["action"] == "ask")
+        assert ask["detail"]["profile"] == 7
+        r = client.post("/api/discover/request", json={"kind": "tv", "tmdb": 93405, "server": 0, "profile": 99})
+        assert r.status_code == 400 and r.json()["detail"] == "Profil inconnu"
+        # profils illisibles : celui de Seerr seul, la question ne se pose pas
+        s.state["seerr"]["profiles"] = {}
+        discover._DEST.clear()
+        d = client.get("/api/discover/destinations", params={"kind": "tv"}).json()["items"]
+        assert d[0]["profiles"] == [{"id": 4, "name": "HD-1080p"}]
+    finally:
+        s.state["seerr"]["servers"]["sonarr"][0].pop("activeProfileId", None)
+        s.state["seerr"].pop("profiles", None)
+        discover._DEST.clear()

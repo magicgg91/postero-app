@@ -3295,3 +3295,4 @@ main .ac-head .ac-act > .ac-reload.spin > svg { animation:spin .8s linear infini
 .ac-mv { display:grid; gap:6px; }
 .ac-mv > span { font-size:14px; color:var(--muted); }
 .ac-mv input { width:100%; font-family:var(--mono, ui-monospace, monospace); font-size:14px; }
+.rq-dlg .dest-row > span:first-child { min-width:7.5em; }

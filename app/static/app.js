@@ -8611,14 +8611,11 @@ async function clOne(id) {
     await clOne(id);
     /** @type {HTMLElement | null} */ ($("#cl-body .cl-acts button"))?.focus();
   });
-  const dests = d.seerr && d.missing.some((m) => !m.state) ? await destList("movie") : [];
-  if (CL.cur !== id) return;
-  const sel = /** @type {HTMLSelectElement | null} */ (destSelect("movie", dests));
+  // Demander : comme partout, en un clic s'il n'y a rien à choisir, sinon la fenêtre (retour du 28 décembre 2026)
   const ask = (m, b) => guard(async () => {
     b.disabled = true;
-    await api("/api/discover/request", { json: { kind: "movie", tmdb: m.tmdb, seasons: null, title: m.title, ...destBody("movie", dests, sel) } }).finally(() => (b.disabled = false));
-    b.replaceWith(el("small", { class: "cl-asked" }, L("Demandé")));
-    toast(L`${m.title} demandé : Seerr le transmet à Radarr`, true);
+    await askTitle({ kind: "movie", tmdb: m.tmdb, title: m.title }, () => b.replaceWith(el("small", { class: "cl-asked" }, L("Demandé"))))
+      .finally(() => (b.disabled = false));
   });
   $("#cl-body").replaceChildren(
     el("div", { class: "cl-hero" }, el("span", { class: "cl-bg", style: `background-image:url(/api/emby-image/${encodeURIComponent(id)}?w=400)` }),
@@ -8629,8 +8626,7 @@ async function clOne(id) {
           el("div", { class: "cl-acts" },
             d.editable ? el("button", { type: "button", class: "primary", onclick: () => guard(clAdd)(d) }, L("Ajouter un titre")) : "",
             // l'éditeur d'affiche tout de suite, sans passer par la fiche (carte du 28 décembre 2026)
-            el("button", { type: "button", onclick: () => guard(openDrawer)(id) }, L("Changer l'affiche")),
-            sel ? el("label", { class: "dest-row" }, el("span", {}, L("Médiathèque des demandes")), sel) : "")))),
+            el("button", { type: "button", onclick: () => guard(openDrawer)(id) }, L("Changer l'affiche")))))),
     el("div", { class: "grid cl-grid" },
       ...d.items.map((it) => el("div", { class: "cl-t" },
         el("button", { type: "button", class: "cl-open", onclick: () => openMedia(it.id) }, clPoster(`/api/emby-image/${it.id}?w=300`, it.title), el("b", {}, it.title)),
@@ -8810,7 +8806,7 @@ function rqTitles(d) {
     const open = guard(() => rqDetail(r));
     const act = r.state === "in" && r.item ? el("button", { type: "button", class: "small", onclick: () => openMedia(r.item) }, L("Voir la fiche"))
       : r.state === "in" || r.state === "requested" ? el("button", { type: "button", class: "small", disabled: true }, L(RQ_STATE[r.state][0]))
-        : el("button", { type: "button", class: "small primary", onclick: open, "aria-label": L`Demander ${r.title}` }, L("Demander"));
+        : el("button", { type: "button", class: "small primary", onclick: guard(() => askTitle(r, () => { r.state = "requested"; rqDraw(); })), "aria-label": L`Demander ${r.title}` }, L("Demander"));
     return el("div", { class: "rq-c" },
       el("button", { type: "button", class: "rq-open", onclick: open }, rqPoster(r), el("b", {}, r.title)),
       el("small", {}, rqWhat(r), RQ_STATE[r.state] ? [" · ", el("span", { class: "rq-s " + RQ_STATE[r.state][1] }, L(RQ_STATE[r.state][0]))] : ""), act);
@@ -8834,15 +8830,42 @@ function destSelect(kind, list) {
   return el("select", { class: "dest-sel", "aria-label": L("Médiathèque"), title: L("Médiathèque") },
     ...list.map((x, i) => el("option", { value: String(i), selected: x === pick, title: x.folder }, x.label)));
 }
-/** Dossier choisi, pour la demande ; gardé pour la prochaine. @param {string} kind @param {any[]} list @param {HTMLSelectElement | null} sel */
-function destBody(kind, list, sel) {
-  if (!sel) return {};
-  const x = list[Number(sel.value)];
-  if (!x) return {};
-  localStorage.setItem("postero.dest." + kind, JSON.stringify({ server: x.server, folder: x.folder }));
-  return { server: x.server, folder: x.folder };
+// Profil de qualité (carte du 28 décembre 2026) : ceux du Radarr ou du Sonarr de la médiathèque choisie, le dernier
+// choisi pour ce service d'abord, sinon celui de Seerr ; un seul, rien n'est demandé.
+/** @param {string} kind @param {any} x médiathèque @returns {HTMLSelectElement | null} */
+function profSelect(kind, x) {
+  const list = (x && x.profiles) || [];
+  if (list.length < 2) return null;
+  const last = Number(localStorage.getItem(`postero.prof.${kind}.${x.server}`));
+  const pick = list.find((p) => p.id === last) || list.find((p) => p.id === x.profile) || list[0];
+  return /** @type {HTMLSelectElement} */ (el("select", { class: "dest-sel", "aria-label": L("Profil"), title: L("Profil") },
+    ...list.map((p) => el("option", { value: String(p.id), selected: p === pick }, p.name))));
 }
-async function rqDetail(r) {
+/** Une question à poser avant de demander : plusieurs médiathèques, ou plusieurs profils. @param {any[]} list */
+function destAsk(list) {
+  return list.length > 1 || ((list[0] && list[0].profiles) || []).length > 1;
+}
+/** Dossier et profil choisis, pour la demande ; gardés pour la prochaine. @param {string} kind @param {any[]} list
+ * @param {HTMLSelectElement | null} sel @param {HTMLSelectElement | null} [psel] */
+function destBody(kind, list, sel, psel = null) {
+  const x = sel ? list[Number(sel.value)] : psel ? list[0] : null;
+  if (!x) return {};
+  if (sel) localStorage.setItem("postero.dest." + kind, JSON.stringify({ server: x.server, folder: x.folder }));
+  const out = /** @type {Record<string, any>} */ ({ server: x.server, folder: x.folder });
+  if (psel) { out.profile = Number(psel.value); localStorage.setItem(`postero.prof.${kind}.${x.server}`, psel.value); }
+  return out;
+}
+/** « Demander », partout pareil (retour du 28 décembre 2026) : un film part en un clic quand il n'y a rien à choisir
+ * (une médiathèque, un profil) ; sinon, et pour une série (saisons), la même fenêtre. done : après la demande.
+ * @param {{kind: string, tmdb: number, title: string, state?: string}} r @param {() => void} [done] */
+async function askTitle(r, done) {
+  const dests = await destList(r.kind);
+  if (r.kind === "tv" || destAsk(dests)) { await rqDetail(r, done); return; }
+  await api("/api/discover/request", { json: { kind: "movie", tmdb: r.tmdb, seasons: null, title: r.title } });
+  toast(L`${r.title} demandé : Seerr le transmet à Radarr`, true);
+  done?.();
+}
+async function rqDetail(r, done = () => { r.state = "requested"; rqDraw(); }) {
   const [f, dests] = await Promise.all([api(`/api/discover/title/${r.kind}/${r.tmdb}`), destList(r.kind)]), tv = f.kind === "tv";
   const boxes = (f.seasons || []).map((x) => el("label", { class: "rq-se-i" + (x.state ? " off" : "") },
     el("input", { type: "checkbox", value: String(x.n), checked: !x.state || x.state === "in", disabled: !!x.state }), " ", L`Saison ${x.n}`,
@@ -8857,23 +8880,34 @@ async function rqDetail(r) {
   };
   go.addEventListener("click", guard(async () => {
     go.disabled = true;
-    try { await api("/api/discover/request", { json: { kind: f.kind, tmdb: f.tmdb, seasons: tv ? picked() : null, title: f.title, ...destBody(f.kind, dests, sel) } }); }
+    try { await api("/api/discover/request", { json: { kind: f.kind, tmdb: f.tmdb, seasons: tv ? picked() : null, title: f.title, ...destBody(f.kind, dests, sel, psel) } }); }
     finally { go.disabled = false; }
     acClose(); toast(L`${f.title} demandé : Seerr le transmet à ${f.server.name || (tv ? "Sonarr" : "Radarr")}`, true);
-    r.state = "requested"; rqDraw();
+    done();
   }));
   boxes.forEach((b) => b.addEventListener("change", label));
   label();
   const meta = [f.genres.join(" · "), f.rating ? L`TMDB ${f.rating.toLocaleString(LOCALE)}` : "", f.runtime ? L`${f.runtime} min` : ""].filter(Boolean).join(" · ");
   const sel = can ? /** @type {HTMLSelectElement | null} */ (destSelect(f.kind, dests)) : null;
-  const srv = f.server && f.server.name ? [f.server.name, f.server.profile ? L`profil « ${f.server.profile} »` : "", f.server.folder && !sel ? L`dossier ${f.server.folder}` : ""].filter(Boolean).join(" · ") : "";
+  // Profil : la liste suit la médiathèque choisie (son Radarr ou son Sonarr)
+  const prow = el("label", { class: "dest-row" }, el("span", {}, L("Profil")));
+  let psel = /** @type {HTMLSelectElement | null} */ (null);
+  const prof = () => {
+    psel = can ? profSelect(f.kind, sel ? dests[Number(sel.value)] : dests[0]) : null;
+    prow.replaceChildren(prow.firstChild || "", psel || "");
+    prow.hidden = !psel;
+  };
+  prof();
+  sel?.addEventListener("change", prof);
+  const srv = f.server && f.server.name ? [f.server.name, f.server.profile && !destAsk(dests) ? L`profil « ${f.server.profile} »` : "",
+    f.server.folder && !sel ? L`dossier ${f.server.folder}` : ""].filter(Boolean).join(" · ") : "";
   const st = RQ_STATE[f.state];
   acOpen(f.title, [rqWhat(f), f.network, tv ? nt(f.seasons.length, "{n} saison", "{n} saisons") : ""].filter(Boolean).join(" · "),
     el("div", { class: "rq-dlg" }, rqPoster(f, tv), el("div", {},
       f.overview ? el("p", { class: "rq-ov" }, f.overview) : "", meta ? el("p", { class: "muted" }, meta) : "",
       boxes.length ? el("div", { class: "rq-se", role: "group", "aria-label": L("Saisons à demander") }, ...boxes) : "",
       st && !tv ? el("p", {}, el("span", { class: "rq-s " + st[1] }, L(st[0]))) : "",
-      sel ? el("label", { class: "dest-row" }, el("span", {}, L("Médiathèque")), sel) : "",
+      sel ? el("label", { class: "dest-row" }, el("span", {}, L("Médiathèque")), sel) : "", prow,
       can && srv ? el("p", { class: "muted" }, srv) : "")),
     [el("button", { type: "button", onclick: acClose }, can ? L("Annuler") : L("Fermer")),
       f.item ? el("button", { type: "button", class: can ? "" : "primary", onclick: () => { acClose(); openMedia(f.item); } }, L("Voir la fiche")) : "",
@@ -8999,7 +9033,8 @@ async function openTitle(ref, push = true) {
   const state = dl ? [dl.status === "paused" ? L("Dans la File · en pause") : L("Dans la File"), `${pct} %`].join(" · ")
     : f.source === "seerr" ? (f.state === "requested" ? L("Demandé") : f.state === "partial" ? L("En partie là") : "")
       : !f.available ? L("Pas encore sorti") : f.missing ? (series ? nt(f.missing, "{n} épisode manquant", "{n} épisodes manquants") : L("Manquant")) : "";
-  $("#mf-tags").replaceChildren(el("span", { class: "chip" }, L("Pas encore dans la médiathèque")),
+  // Fichier là, titre pas encore sur le serveur (carte du 27 décembre 2026) : « Téléchargé », pas « Pas encore dans la médiathèque »
+  $("#mf-tags").replaceChildren(el("span", { class: "chip" }, f.source === "arr" && f.files ? L("Téléchargé") : L("Pas encore dans la médiathèque")),
     state ? el("span", { class: "chip mf-st-w" }, state) : "", f.source === "arr" && !f.monitored ? el("span", { class: "chip" }, L("Non suivi")) : "");
   const d = { type: series ? "Series" : "Movie", display: f.title, arr: f.source === "arr" ? { all: [[f.instance, f.arr_id]] } : null };
   if (f.source === "arr") {
@@ -9028,22 +9063,18 @@ async function openTitle(ref, push = true) {
       el("button", { ...extra, onclick: guard(check) }, svgIcon(IC.pulse), L("Vérifier")), more);
   } else {
     $("#mf-dl").hidden = false;
-    // Film : demandé en un clic, dans la médiathèque choisie à côté (carte du 28 décembre 2026) ; série : les saisons d'abord
-    const dests = !series && f.tmdb && !f.state ? await destList("movie") : [];
-    if (seq !== MF.seq) return;
-    const sel = /** @type {HTMLSelectElement | null} */ (destSelect("movie", dests));
+    // Demander : comme partout, un film en un clic s'il n'y a rien à choisir ; sinon, et pour une série, la fenêtre
+    // (médiathèque, profil, saisons ; retour du 28 décembre 2026)
     const ask = el("button", { type: "button", class: "primary" }, L("Demander"));
-    ask.addEventListener("click", series || !f.tmdb ? () => {
-      closeMedia(); guard(rqDetail)({ kind: series ? "tv" : "movie", tmdb: f.tmdb, title: f.title, state: f.state });
-    } : guard(async () => {
+    const r = { kind: series ? "tv" : "movie", tmdb: f.tmdb, title: f.title, state: f.state };
+    const asked = () => ask.replaceWith(el("span", { class: "chip mf-st-w" }, L("Demandé")));
+    ask.addEventListener("click", !f.tmdb ? () => { closeMedia(); guard(rqDetail)(r); } : guard(async () => {
       ask.disabled = true;
-      try { await api("/api/discover/request", { json: { kind: "movie", tmdb: f.tmdb, seasons: null, title: f.title, ...destBody("movie", dests, sel) } }); }
-      catch (e) { ask.disabled = false; throw e; }
-      toast(L`${f.title} demandé : Seerr le transmet à Radarr`, true);
-      ask.replaceWith(el("span", { class: "chip mf-st-w" }, L("Demandé")));
-      sel?.remove();
+      const dests = await destList(r.kind).finally(() => (ask.disabled = false));
+      if (series || destAsk(dests)) { closeMedia(); await rqDetail(r, () => {}); return; }
+      await askTitle(r, asked);
     }));
-    $("#mf-dl").replaceChildren(...(!series && f.state ? [] : [ask]), ...(sel ? [sel] : []));
+    $("#mf-dl").replaceChildren(...(!series && f.state ? [] : [ask]));
     $("#mf-dl").hidden = !series && !!f.state;
   }
   document.querySelectorAll(".mf-arr-x").forEach((x) => x.remove());

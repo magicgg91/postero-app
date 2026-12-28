@@ -599,9 +599,10 @@ class Seerr(Arr):
         return self._req("GET", f"/{'movie' if kind == 'movie' else 'tv'}/{int(tmdb_id)}", params={"language": "fr"}) or {}
 
     def request(self, kind: str, tmdb_id: int, seasons: list[int] | None = None, server: int | None = None,
-                folder: str = "") -> dict:
+                folder: str = "", profile: int | None = None) -> dict:
         """Demande d'un film, ou de saisons d'une série (seasons None : toutes). Seerr la transmet à Radarr ou Sonarr
-        selon ses réglages (accord automatique, profil, dossier) ; server et folder : le service et le dossier choisis."""
+        selon ses réglages (accord automatique, profil, dossier) ; server, folder et profile : le service, le dossier et
+        le profil de qualité choisis."""
         body: dict = {"mediaType": "movie" if kind == "movie" else "tv", "mediaId": int(tmdb_id)}
         if kind != "movie":
             body["seasons"] = [int(n) for n in seasons] if seasons else "all"
@@ -609,24 +610,32 @@ class Seerr(Arr):
             body["serverId"] = int(server)
         if folder:
             body["rootFolder"] = folder
+        if profile is not None:
+            body["profileId"] = int(profile)
         return self._req("POST", "/request", json=body) or {}
 
     def destinations(self, kind: str) -> list[dict]:
         """Dossiers où Seerr peut envoyer un titre (kind : movie ou tv), hors 4K : pour chaque Radarr ou Sonarr branché,
-        ses dossiers racines ; default : le dossier par défaut du service par défaut."""
+        ses dossiers racines et ses profils de qualité ; default : le dossier par défaut du service par défaut ;
+        profile : le profil que Seerr prend pour ce service."""
         svc = "radarr" if kind == "movie" else "sonarr"
         out: list[dict] = []
         for r in self._req("GET", f"/settings/{svc}") or []:
             if r.get("is4k") or r.get("id") is None:
                 continue
             try:
-                roots = [x.get("path") or "" for x in (self._req("GET", f"/service/{svc}/{int(r['id'])}") or {}).get("rootFolders") or []]
+                d = self._req("GET", f"/service/{svc}/{int(r['id'])}") or {}
             except httpx.HTTPError:
-                roots = []
+                d = {}
+            roots = [x.get("path") or "" for x in d.get("rootFolders") or []]
+            profiles = [{"id": int(x["id"]), "name": x.get("name") or ""} for x in d.get("profiles") or [] if x.get("id") is not None]
+            if not profiles and r.get("activeProfileId") is not None:
+                profiles = [{"id": int(r["activeProfileId"]), "name": r.get("activeProfileName") or ""}]
             active = r.get("activeDirectory") or ""
             for path in [p for p in roots if p] or ([active] if active else []):
                 out.append({"server": int(r["id"]), "service": r.get("name") or "", "folder": path,
-                            "default": bool(r.get("isDefault")) and path == active})
+                            "default": bool(r.get("isDefault")) and path == active, "profiles": profiles,
+                            "profile": int(r["activeProfileId"]) if r.get("activeProfileId") is not None else None})
         return out
 
     def default_server(self, kind: str) -> dict:
