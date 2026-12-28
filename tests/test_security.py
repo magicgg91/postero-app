@@ -39,6 +39,10 @@ def test_security_headers_everywhere(env):
         assert h["referrer-policy"] == "same-origin" and "camera=()" in h["permissions-policy"]
         assert "strict-transport-security" not in h
     assert "strict-transport-security" not in client.get("/", headers={"X-Forwarded-Proto": "https"}).headers
+    # Images : Postero, et les vignettes ThePosterDB chargées par le navigateur (28 décembre 2026) ; TMDB et Fanart.tv
+    # passent par le relais, jamais directement
+    img = next(d for d in client.get("/").headers["content-security-policy"].split("; ") if d.startswith("img-src"))
+    assert img == "img-src 'self' data: blob: https://images.theposterdb.com"
 
 
 def test_robots_txt_and_font_type(env, anonymous):
