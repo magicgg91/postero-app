@@ -1,8 +1,10 @@
 {
   "name": "postero-minify",
   "private": true,
-  "description": "Minification de l'interface au build de l'image Docker (audit PERF-05) ; le code source ne change pas.",
+  "description": "Interface de l'image Docker : app.js découpé par page (split.mjs) puis tout réduit (audit PERF-05) ; le code source ne change pas.",
   "devDependencies": {
+    "acorn": "8.15.0",
+    "acorn-walk": "8.3.4",
     "esbuild": "0.28.2"
   }
 }
