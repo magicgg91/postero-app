@@ -9384,7 +9384,8 @@ async function acReleases(iid, aid, d, scope = {}) {
   // un clic sur un filtre le choisit, un second l'enlève
   const chip = (label, on, set, n) => el("button", { type: "button", class: "ac-fb", "aria-pressed": String(on), onclick: () => { set(); draw(); } }, label,
     n != null ? el("span", { class: "ac-n" }, fmtN(n)) : "");
-  const pickSel = (label, all, val, opts, set) => opts.length > 1 ? el("select", { "aria-label": label, onchange: (e) => { set(e.target.value); draw(); } },
+  // min : nombre de choix à partir duquel la liste s'affiche ; cls : classe de la liste
+  const pickSel = (label, all, val, opts, set, min = 2, cls = "") => opts.length >= min ? el("select", { "aria-label": label, class: cls, onchange: (e) => { set(e.target.value); draw(); } },
     el("option", { value: "" }, all), ...opts.map(([v, t]) => el("option", { value: v, selected: val === v }, t))) : "";
   const draw = () => {
     const where = !series ? "" : st.episode != null ? `${mfSeason(st.season)} · ${L`épisode ${st.episode}`}` : st.season != null ? mfSeason(st.season) : "";
@@ -9416,9 +9417,11 @@ async function acReleases(iid, aid, d, scope = {}) {
       packs && packs < r.items.length ? chip(L("Épisodes"), st.pack === "ep", () => { st.pack = st.pack === "ep" ? "" : "ep"; }, r.items.length - packs) : "");
     picks.replaceChildren(
       // Résolution plutôt que qualité (retour du 24 décembre 2026 : « plus facile à utiliser ») : 2160p, 1080p…
+      // Toujours là, même avec une seule résolution ; sur téléphone, elle remplace la Langue (retour du 28 décembre
+      // 2026 : « J'ai plus le choix de la résolution sur mobile. Ça peut remplacer la langue »).
       pickSel(L("Résolution"), L("Résolution"), st.q, [...new Set(r.items.map(relRes))].sort((a, b) => relResN(b) - relResN(a))
-        .map((v) => [v, v === "?" ? L("Autre") : v]), (v) => { st.q = v; }),
-      pickSel(L("Langue"), L("Langue"), st.lang, uniq((x) => x.languages).map((v) => [v, lname(v)]), (v) => { st.lang = v; }),
+        .map((v) => [v, v === "?" ? L("Autre") : v]), (v) => { st.q = v; }, 1),
+      pickSel(L("Langue"), L("Langue"), st.lang, uniq((x) => x.languages).map((v) => [v, lname(v)]), (v) => { st.lang = v; }, 2, "rel-lang"),
       pickSel(L("Indexeur"), L("Indexeur"), st.ix, uniq((x) => [x.indexer]).map((v) => [v, v]), (v) => { st.ix = v; }),
       el("select", { class: "rel-sort", "aria-label": L("Trier"), onchange: (e) => { st.sort = e.target.value; st.desc = !["quality", "indexer"].includes(st.sort); draw(); } },
         ...REL_SORT.map(([v, t]) => el("option", { value: v, selected: st.sort === v }, L(t)))));
