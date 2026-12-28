@@ -1,6 +1,6 @@
 # Lint lancé par la CI : erreurs de syntaxe, pyflakes, bugbear, et complexité plafonnée.
 line-length = 120
-target-version = "py312"
+target-version = "py315"
 
 [lint]
 select = ["E9", "F", "B", "E741", "C901"]
