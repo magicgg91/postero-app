@@ -8,15 +8,16 @@ COPY app/gitversion.py ./
 COPY . ./ctx
 RUN python gitversion.py ctx/.git > /COMMIT
 
-# Interface minifiée au build (audit PERF-05 du 27 décembre 2026) : mêmes fichiers, sans commentaires ni espaces ;
-# le code source du dépôt ne change pas. esbuild est figé par tools/minify/package-lock.json (empreintes vérifiées).
+# Interface minifiée au build (audit PERF-05 du 27 décembre 2026) : sans commentaires ni espaces, et app.js découpé
+# par page (audit de performance du 27 décembre 2026, tools/minify/split.mjs) ; le code source du dépôt ne change pas.
+# esbuild et acorn sont figés par tools/minify/package-lock.json (empreintes vérifiées).
 FROM node:lts-slim AS assets
 WORKDIR /min
 COPY tools/minify/package.json tools/minify/package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY tools/minify/split.mjs tools/minify/build.sh ./
 COPY app/static/app.js app/static/login.js app/static/boot.js app/static/sw.js app/static/style.css ./src/
-RUN ./node_modules/.bin/esbuild src/app.js src/login.js src/boot.js src/sw.js src/style.css \
-      --minify --charset=utf8 --target=es2022,safari16 --outdir=out --log-level=warning
+RUN sh build.sh src out
 
 FROM python:3.13-slim
 

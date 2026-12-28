@@ -85,5 +85,9 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps chromium
+      - name: Interface telle que l'image la sert (découpée et réduite)
+        run: |
+          (cd tools/minify && npm ci --ignore-scripts --no-audit --no-fund)
+          sh tools/minify/build.sh app/static app/static
       - name: Parcours grille, fiche, Lot, Réglages (ordinateur et iPhone 16, clair et sombre)
         run: tests/e2e/run.sh
