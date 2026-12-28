@@ -31,3 +31,16 @@ def test_indicateurs_du_releve():
     assert stats.indicators(rows, health, "Series", set())["missing"] == 1
     empty = stats.indicators([], {}, "all", set())
     assert empty["score"]["avg"] is None and empty["avg"] == {"movie": None, "episode": None}
+
+
+def test_barre_de_l_evolution_filtre():
+    """Retour du 28 décembre 2026 : une barre touchée (jour ou mois) filtre les autres graphiques ; sa série garde ses voisines."""
+    rows = [_r(1, added_day="2026-12-02", posted=["2026-12-05"]), _r(2, added_day="2026-12-02", posted=[]),
+            _r(3, added_day="2026-11-20", posted=["2026-12-05", "2026-11-21"]), _r(4, added_day="", posted=[])]
+    assert [r["id"] for r in stats._filtered(rows, {"added": ["2026-12-02"]})] == ["1", "2"]
+    assert [r["id"] for r in stats._filtered(rows, {"added": ["2026-11"]})] == ["3"]
+    assert [r["id"] for r in stats._filtered(rows, {"posted": ["2026-12-05"]})] == ["1", "3"]
+    f = stats.flows(rows, {"added": ["2026-12-02"]})
+    assert f["added"] == {"2026-12-02": 2, "2026-11-20": 1}  # la série filtrée garde toutes ses barres
+    assert f["posted"] == {"2026-12-05": 1}  # l'autre suit le filtre
+    assert stats.flows(rows)["posted"] == {"2026-12-05": 2, "2026-11-21": 1}
