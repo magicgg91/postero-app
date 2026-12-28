@@ -13,6 +13,11 @@ from .i18n import tr
 
 
 NAMES = {"emby": "Emby", "jellyfin": "Jellyfin"}
+
+
+def _folder(path: str) -> str:
+    """Dossier comparable : barres obliques, sans la dernière, en minuscules."""
+    return str(path or "").replace("\\", "/").rstrip("/").casefold()
 OF = {"emby": "d'Emby", "jellyfin": "de Jellyfin"}  # « URL d'Emby », « URL de Jellyfin »
 
 
@@ -151,6 +156,27 @@ class Emby:
             start += len(batch)
             if not batch or start >= page.get("TotalRecordCount", start):
                 break
+
+    def recent(self, kind: str, n: int = 100) -> list[tuple[dict, str]]:
+        """Derniers titres ajoutés (kind : Movie ou Series), du plus récent au plus ancien, chacun avec le nom de sa
+        médiathèque (d'après son dossier) : un titre qui vient d'arriver, sans relire toute la bibliothèque."""
+        page = self._items_page({"Recursive": "true", "IncludeItemTypes": kind, "SortBy": "DateCreated",
+                                 "SortOrder": "Descending", "Limit": int(n), "Fields": self.FIELDS + ",MediaStreams"})
+        libs = [(lib.get("Name") or "", _folder(loc)) for lib in self.libraries() for loc in lib.get("Locations") or []]
+        out = []
+        for it in page.get("Items") or []:
+            p = _folder(it.get("Path") or "") + "/"
+            hit = max(((name, loc) for name, loc in libs if loc and p.startswith(loc + "/")), key=lambda x: len(x[1]), default=("", ""))
+            out.append((it, hit[0]))
+        return out
+
+    def seasons(self, series_id: str) -> list[dict]:
+        return list(self.items("Season", parent_id=series_id))
+
+    def notify_path(self, path: str) -> None:
+        """Prévient le serveur qu'un dossier vient de changer, comme Radarr et Sonarr après un import : il le relit."""
+        r = self.c.post(self.prefix + "/Library/Media/Updated", json={"Updates": [{"Path": path, "UpdateType": "Created"}]})
+        r.raise_for_status()
 
     def children(self, parent_id: str) -> list[str]:
         """Titres d'une collection (identifiants), dans l'ordre d'Emby ou de Jellyfin."""

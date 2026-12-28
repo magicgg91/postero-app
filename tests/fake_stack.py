@@ -386,7 +386,8 @@ class Stack:
             return httpx.Response(200, json=s["servers"][m[1]])
         m = re.fullmatch(r"/service/(radarr|sonarr)/(\d+)", path)
         if m:
-            return httpx.Response(200, json={"server": {}, "profiles": [], "rootFolders": s["roots"].get(f"{m[1]}/{m[2]}", [])})
+            return httpx.Response(200, json={"server": {}, "profiles": s.get("profiles", {}).get(f"{m[1]}/{m[2]}", []),
+                                             "rootFolders": s["roots"].get(f"{m[1]}/{m[2]}", [])})
         m = re.fullmatch(r"/request/(\d+)(?:/(approve|decline))?", path)
         if m:
             r = next((x for x in s["requests"] if x["id"] == int(m[1])), None)

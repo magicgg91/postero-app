@@ -4908,12 +4908,21 @@ function homeTiles() {
   for (const [key, title, vocab] of ST_RINGS) {
     T["ring:" + key] = { kind: "chart", label: L(title), render: () => homeRing(key, title, vocab) };
   }
+  for (const ev of ST_EVO) T["evo:" + ev.id] = { kind: "evo", label: L(ev.label), render: () => homeEvo(ev) };
   for (const f of SAVED.list) {
     const c = HOME.filters[f.id];
     T["filter:" + f.id] = { kind: "filter", label: f.name, render: () => homeTile({ label: f.name, n: c ? c.n : 0, text: c ? "" : "…",
       detail: c?.size ? size(c.size) : "", go: () => applySaved(f) }) };
   }
   return T;
+}
+// Évolution (carte du 28 décembre 2026) : dernière valeur et courbe sur 12 mois, tous les titres ; ouvre l'indicateur
+// dans les Statistiques. Proposées dans « Ajouter », jamais dans la disposition par défaut.
+function homeEvo(ev) {
+  const go = () => { ST.evo = ev.id; localStorage.setItem("postero.st-evo", ev.id); setTab("stats"); };
+  if (!HOME.stats) return homeTile({ label: L(ev.label), n: 0, text: "…", go });
+  const s = stEvoSum(HOME.stats, ev, "n", Date.now() / 1000 - 365 * 86400, 365);
+  return homeTile({ label: L(ev.label), n: 0, text: s.text, values: s.values, go });
 }
 // Tuiles du score de qualité : chaque ligne ouvre la Médiathèque filtrée ou la fiche du titre.
 function homeScoreTypes(sc) {
@@ -4984,7 +4993,7 @@ async function loadHome() {
 async function homeData() {
   const ids = homeLayout().groups.flatMap((g) => g.tiles.map((t) => t.id));
   const jobs = [];
-  if (ids.some((id) => id.startsWith("ring:")) || (HOME.edit && HOME.addOpen)) {
+  if (ids.some((id) => id.startsWith("ring:") || id.startsWith("evo:")) || (HOME.edit && HOME.addOpen)) {
     jobs.push(api("/api/stats?kind=all&by=count&filters=%7B%7D").then((o) => { HOME.stats = o; }));
   }
   for (const f of SAVED.list) {
@@ -5195,7 +5204,7 @@ function homeAddPanel(open, focus = true) {
   if (first) homeData();
   const T = homeTiles(), have = new Set(HOME.draft.groups.flatMap((g) => g.tiles.map((t) => t.id)));
   const q = HOME.q.trim().toLocaleLowerCase(LOCALE);
-  const kinds = [["num", L("Chiffres")], ["chart", L("Graphiques")], ["filter", L("Mes filtres")], ["list", L("Listes")]];
+  const kinds = [["num", L("Chiffres")], ["chart", L("Graphiques")], ["evo", L("Évolution")], ["filter", L("Mes filtres")], ["list", L("Listes")]];
   const add = (id) => {
     if (!HOME.draft.groups.length) HOME.draft.groups.push({ name: "", tiles: [] });
     HOME.draft.groups[HOME.draft.groups.length - 1].tiles.push({ id, size: id === "recent" ? "l" : "n" });
@@ -6863,7 +6872,7 @@ $("#cx-forget").addEventListener("click", () => { if (cxSvc) guard(cxForget)(cxS
 // Mesure choisie graphique par graphique (retour du 23/12) : en nombre de titres par défaut, gardée sur l'appareil.
 const ST_BY = (() => { try { return JSON.parse(localStorage.getItem("postero.st-by") || "{}") || {}; } catch { return {}; } })();
 const stBy = (key) => ST_BY[key] === "size" && ST.data?.sized ? "size" : "count";
-const ST = { kind: "all", range: 365, data: /** @type {any} */ (null), timer: 0, f: /** @type {Record<string, string[]>} */ ({}),
+const ST = { kind: "all", range: 365, evo: localStorage.getItem("postero.st-evo") || "lib", data: /** @type {any} */ (null), timer: 0, f: /** @type {Record<string, string[]>} */ ({}),
   more: /** @type {Set<string>} */ (new Set()) };
 const ST_BARS_MAX = 6;  // lignes d'une carte en barres avant « Voir plus » (demande de Guillaume du 23 décembre 2026)
 const ST_LEVELS = ["5", "4", "3", "2", "1"];  // niveaux du score : couleurs du vert au rouge (--lv), pas la palette des séries
@@ -7059,29 +7068,117 @@ function stFilterBar(o) {
       el("span", { class: "st-go-l" }, nt(o.titles, "Voir ce titre dans la Médiathèque", "Voir ces {n} titres dans la Médiathèque")),
       el("span", { class: "st-go-s" }, L("Voir les titres")), " ›") : "");
 }
+// --- Statistiques : évolution de la médiathèque (carte du 28 décembre 2026, décisions de Guillaume) -------------------
+// Chaque relevé du jour garde des indicateurs (« ind ») : la grande courbe montre celui choisi, une petite courbe par
+// indicateur dessous (un clic le choisit). Les relevés plus anciens n'en ont pas : leur courbe commence au premier qui
+// les a. Titres/Taille et Films/Séries comme le reste de la page ; affiches posées et titres ajoutés en barres.
+const stShare = (part, base, m) => part && base && base[m] ? part[m] / base[m] : null;
+const stLine = (key, label, v, color, dash = false) => ({ key, label, v: v ?? null, color, dash });
+const stShareOf = (k, base, label) => (d, m) => [stLine(k, L(label), stShare(d.ind?.[k], d.ind?.[base], m), "var(--s3)")];
+const ST_RECO_COL = { quality: "var(--s1)", space: "var(--s2)", languages: "var(--s4)", data: "var(--s5)", series: "var(--s7)" };
+/** @type {{id: string, label: string, unit: string, bars?: string, by?: boolean, sparse?: boolean, get?: (d: any, m: string, kind: string) => any[]}[]} */
+const ST_EVO = [
+  { id: "lib", label: "Médiathèque", unit: "m", by: true, get: (d, m) => [stLine("lib", L("Médiathèque"), d[m], "var(--s3)"),
+    stLine("rec", L("Récupérable"), d.rec ? d.rec[m] : null, "var(--s1)", true)] },
+  { id: "reco", label: "Recommandations", unit: "mc", by: true, sparse: true, get: (d, m) => {
+    const r = d.ind?.reco;
+    if (m === "size") return [stLine("t", L("Recommandations"), r?.size, "var(--s3)")];
+    return [stLine("t", L("Total"), r?.count, "var(--s3)"), ...Object.entries(ST_RECO_COL).map(([k, c]) => stLine(k, RECO_NAMES[k] || k, r ? r.by?.[k] || 0 : null, c))];
+  } },
+  { id: "score", label: "Score moyen", unit: "score", get: (d) => [stLine("avg", L("Score moyen"), d.ind?.score?.avg, "var(--s3)")] },
+  { id: "levels", label: "Niveaux du score", unit: "pct", get: (d) => {
+    const s = d.ind?.score, n = s?.scored;
+    return [["good", "Bons", "var(--lv5)"], ["mid", "Moyens", "var(--lv3)"], ["weak", "Faibles", "var(--lv1)"]].map(([k, l, c]) => stLine(k, L(l), n ? s[k] / n : null, c));
+  } },
+  { id: "uhd", label: "4K", unit: "pct", by: true, get: stShareOf("uhd", "known", "4K") },
+  { id: "hdr", label: "HDR et Dolby Vision", unit: "pct", by: true, get: stShareOf("hdr", "known", "HDR et Dolby Vision") },
+  { id: "hevc", label: "HEVC et AV1", unit: "pct", by: true, get: stShareOf("hevc", "known", "HEVC et AV1") },
+  { id: "snd", label: "Atmos et multicanal", unit: "pct", by: true, get: stShareOf("snd", "sndk", "Atmos et multicanal") },
+  { id: "vf", label: "VF et MULTI", unit: "pct", by: true, get: stShareOf("vf", "langk", "VF et MULTI") },
+  { id: "frsub", label: "Sous-titres français", unit: "pct", by: true, get: stShareOf("frsub", "subk", "Sous-titres français") },
+  { id: "over", label: "Trop gros", unit: "m", by: true, get: (d, m) => [stLine("over", L("Trop gros"), d.ind?.over?.[m], "var(--s3)")] },
+  { id: "avg", label: "Taille moyenne", unit: "size", get: (d, m, kind) => [
+    ...(kind !== "Series" ? [stLine("movie", L("Film"), d.ind?.avg?.movie, "var(--s1)")] : []),
+    ...(kind !== "Movie" ? [stLine("episode", L("Épisode"), d.ind?.avg?.episode, "var(--s2)")] : [])] },
+  { id: "todo", label: "Sans affiche choisie", unit: "n", get: (d) => [stLine("todo", L("Sans affiche choisie"), d.ind?.todo, "var(--s3)")] },
+  { id: "missing", label: "Manquants", unit: "n", get: (d) => [stLine("missing", L("Manquants"), d.ind?.missing, "var(--s3)")] },
+  { id: "posted", label: "Affiches posées", unit: "n", bars: "posted" },
+  { id: "added", label: "Titres ajoutés", unit: "n", bars: "added" },
+];
+function stEvoFmt(unit, v, m) {
+  if (v == null) return "—";
+  if (unit === "pct") return pctTxt(v);
+  if (unit === "score") return L`${fmt(v)} / 100`;
+  if (unit === "size" || (m === "size" && (unit === "m" || unit === "mc"))) return size(v);
+  return unit === "m" ? nt(v, "{n} titre", "{n} titres") : fmt(v);
+}
+// Courbes d'un indicateur : une par série qui a au moins une valeur sur la période (un type de recommandation toujours
+// à zéro n'est pas tracé), dans l'ordre fixe de l'indicateur.
+function stEvoSeries(o, ev, m, since) {
+  const days = (o.history || []).filter((p) => p.ts >= since).map((p) => ({ ts: p.ts, s: ev.get(p[o.kind] || {}, m, o.kind) }))
+    .filter((p) => p.s.some((x) => x.v != null));
+  const first = days[0]?.s || [];
+  return { ts: days.map((p) => p.ts), lines: first.map((x, i) => ({ ...x, vs: days.map((p) => p.s[i]?.v ?? null) })).filter((x, i) => x.vs.some((v) => v != null && (v !== 0 || !i || !ev.sparse))) };
+}
+const stYmd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+// Barres : par jour sur 30 jours, par mois au-delà (12 mois, ou depuis la première valeur pour « Tout »).
+function stEvoBuckets(o, ev, range = ST.range) {
+  const fl = o.flows?.[ev.bars] || {}, now = new Date(), out = [];
+  if (range === 30) {
+    for (let i = 29; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i), k = stYmd(d);
+      out.push({ label: String(d.getDate()), full: d.toLocaleDateString(LOCALE, { day: "numeric", month: "short" }), value: fl[k] || 0, tick: i % 5 === 0 });
+    }
+    return out;
+  }
+  const per = {};
+  for (const [k, v] of Object.entries(fl)) per[k.slice(0, 7)] = (per[k.slice(0, 7)] || 0) + v;
+  const ks = Object.keys(per).sort(), cur = now.getFullYear() * 12 + now.getMonth();
+  const start = range ? cur - 11 : ks.length ? Math.max(cur - 119, Number(ks[0].slice(0, 4)) * 12 + Number(ks[0].slice(5, 7)) - 1) : cur;
+  for (let i = start; i <= cur; i++) {
+    const d = new Date(Math.floor(i / 12), i % 12, 1), k = stYmd(d).slice(0, 7), n = cur - start + 1;
+    out.push({ label: d.toLocaleDateString(LOCALE, { month: "short" }).replace(".", ""), full: d.toLocaleDateString(LOCALE, { month: "long", year: "numeric" }),
+      value: per[k] || 0, tick: n <= 12 || (cur - i) % Math.ceil(n / 12) === 0 });
+  }
+  return out;
+}
+function stEvoBars(bk, title) {
+  const max = Math.max(1, ...bk.map((b) => b.value));
+  return el("div", { class: "st-vb st-evo-vb", role: "group", "aria-label": title }, ...bk.map((b) => el("div", { class: "st-vb-c", title: `${b.full} : ${fmt(b.value)}` },
+    el("span", { class: "st-vb-v", "aria-hidden": "true" }, b.value && b.value === max ? fmt(b.value) : ""),
+    el("span", { class: "st-vb-bar", style: `height:${(b.value / max * 100).toFixed(1)}%;background:var(--s3)` }),
+    el("span", { class: "st-vb-l", "aria-hidden": "true" }, b.tick ? b.label : ""), el("span", { class: "sr-only" }, `${b.full} : ${fmt(b.value)}`))));
+}
 function stHistory(o) {
   const body = $("#st-hist-body"), by = stBy("hist"), metric = by === "size" ? "size" : "n";
-  $("#st-hist-by").replaceChildren(stBySw("hist", L("Historique")));
+  const ev = ST_EVO.find((x) => x.id === ST.evo) || ST_EVO[0];
+  $("#st-hist-h").textContent = ev.id === "lib" ? L("Historique") : L(ev.label);
+  $("#st-hist-by").replaceChildren(ev.by ? stBySw("hist", L("Historique")) : "");
   const since = ST.range ? Date.now() / 1000 - ST.range * 86400 : 0;
-  // Seconde courbe « Récupérable » (même unité, même axe) : relevée depuis l'étape 3b, absente des relevés plus anciens.
-  const pts = (o.history || []).filter((p) => p.ts >= since).map((p) => {
-    const d = p[o.kind] || {};
-    return { ts: p.ts, day: p.day, v: d[metric] || 0, r: d.rec ? d.rec[metric] || 0 : null };
-  });
-  const hasRec = pts.some((p) => p.r);
-  const fmtDay = (ts) => new Date(ts * 1000).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: ST.range === 30 ? undefined : "2-digit" });
-  const val = (v) => metric === "size" ? size(v) : nt(v, "{n} titre", "{n} titres");
-  if (pts.length < 2) {
-    body.replaceChildren(el("p", { class: "muted st-empty" }, pts.length ? L`${val(pts[0].v)} le ${fmtDay(pts[0].ts)}. La courbe se remplit à chaque scan (un relevé par jour).`
+  stEvoGrid(o, metric, since);
+  if (ev.bars) {
+    const bk = stEvoBuckets(o, ev), total = bk.reduce((a, b) => a + b.value, 0);
+    body.replaceChildren(el("p", { class: "muted st-trend" }, L`${fmt(total)} sur la période`), stEvoBars(bk, L(ev.label)),
+      el("details", { class: "st-table" }, el("summary", {}, L("Valeurs")), el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, L("Période")),
+        el("th", { scope: "col", class: "num" }, L(ev.label)))), el("tbody", {}, ...bk.slice().reverse().map((b) => el("tr", {}, el("td", {}, b.full), el("td", { class: "num" }, fmt(b.value))))))));
+    return;
+  }
+  const { ts, lines } = stEvoSeries(o, ev, metric, since);
+  const fmtDay = (t) => new Date(t * 1000).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: ST.range === 30 ? undefined : "2-digit" });
+  const val = (v) => stEvoFmt(ev.unit, v, metric);
+  const main = lines[0];
+  if (ts.length < 2 || !main) {
+    body.replaceChildren(el("p", { class: "muted st-empty" }, ts.length && main ? L`${val(main.vs[0])} le ${fmtDay(ts[0])}. La courbe se remplit à chaque scan (un relevé par jour).`
       : L("La courbe se remplit à chaque scan (un relevé par jour).")));
     return;
   }
   const NS = "http://www.w3.org/2000/svg", W = 600, H = 150;
-  const t0 = pts[0].ts, t1 = pts[pts.length - 1].ts, vs = [...pts.map((p) => p.v), ...(hasRec ? pts.filter((p) => p.r != null).map((p) => p.r) : [])];
+  const t0 = ts[0], t1 = ts[ts.length - 1], vs = lines.flatMap((l) => l.vs.filter((v) => v != null));
   let lo = Math.min(...vs), hi = Math.max(...vs);
   const pad = (hi - lo) * 0.15 || hi * 0.05 || 1;
   lo = Math.max(0, lo - pad); hi += pad;
-  const x = (t) => (t - t0) / (t1 - t0 || 1) * W, y = (v) => H - (v - lo) / (hi - lo) * H;
+  if (ev.unit === "pct") hi = Math.min(hi, 1);
+  const x = (t) => (t - t0) / (t1 - t0 || 1) * W, y = (v) => H - (v - lo) / (hi - lo || 1) * H;
   const svg = document.createElementNS(NS, "svg");
   for (const [k, v] of Object.entries({ viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", class: "st-line", "aria-hidden": "true" })) svg.setAttribute(k, v);
   for (const g of [0.25, 0.5, 0.75]) {
@@ -7089,41 +7186,60 @@ function stHistory(o) {
     for (const [k, v] of Object.entries({ x1: 0, x2: W, y1: H * g, y2: H * g, class: "st-grid" })) l.setAttribute(k, String(v));
     svg.append(l);
   }
-  const path = document.createElementNS(NS, "path");
-  path.setAttribute("d", pts.map((p, i) => `${i ? "L" : "M"}${x(p.ts).toFixed(1)},${y(p.v).toFixed(1)}`).join(""));
-  path.setAttribute("class", "st-path");
-  svg.append(path);
-  if (hasRec) {
-    const rp = document.createElementNS(NS, "path"), rpts = pts.filter((p) => p.r != null);
-    rp.setAttribute("d", rpts.map((p, i) => `${i ? "L" : "M"}${x(p.ts).toFixed(1)},${y(p.r).toFixed(1)}`).join(""));
-    rp.setAttribute("class", "st-path st-path-rec");
-    svg.append(rp);
+  for (const ln of lines) {
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("d", ln.vs.map((v, i) => v == null ? "" : `${ln.vs.slice(0, i).some((u) => u != null) ? "L" : "M"}${x(ts[i]).toFixed(1)},${y(v).toFixed(1)}`).join(""));
+    path.setAttribute("class", "st-path" + (ln.dash ? " st-path-rec" : ""));
+    path.style.stroke = ln.color;
+    svg.append(path);
   }
-  const cross = el("div", { class: "st-cross", hidden: true }), dot = el("div", { class: "st-dot", hidden: true });
-  const tip = el("div", { class: "st-tip", hidden: true });
-  const plot = el("div", { class: "st-plot" }, svg, cross, dot, tip);
+  const cross = el("div", { class: "st-cross", hidden: true }), tip = el("div", { class: "st-tip", hidden: true });
+  const dots = lines.map((ln) => el("div", { class: "st-dot", hidden: true, style: `background:${ln.color}` }));
+  const plot = el("div", { class: "st-plot" }, svg, cross, ...dots, tip);
+  const hide = () => { cross.hidden = tip.hidden = true; dots.forEach((d) => { d.hidden = true; }); };
   const show = (e) => {
     const r = plot.getBoundingClientRect(), t = t0 + (e.clientX - r.left) / r.width * (t1 - t0);
-    const p = pts.reduce((a, b) => Math.abs(b.ts - t) < Math.abs(a.ts - t) ? b : a);
-    const px = x(p.ts) / W * 100, py = y(p.v) / H * 100;
-    cross.style.left = dot.style.left = px + "%";
-    dot.style.top = py + "%";
-    tip.textContent = `${fmtDay(p.ts)} · ${val(p.v)}` + (hasRec && p.r != null ? L` · récupérable ${val(p.r)}` : "");
-    tip.style.left = Math.min(Math.max(px, 12), 88) + "%";
-    cross.hidden = dot.hidden = tip.hidden = false;
+    const i = ts.reduce((a, b, j) => Math.abs(b - t) < Math.abs(ts[a] - t) ? j : a, 0), px = x(ts[i]) / W * 100;
+    cross.style.left = px + "%";
+    lines.forEach((ln, j) => {
+      const v = ln.vs[i];
+      dots[j].hidden = v == null;
+      if (v != null) { dots[j].style.left = px + "%"; dots[j].style.top = y(v) / H * 100 + "%"; }
+    });
+    tip.replaceChildren(el("div", {}, fmtDay(ts[i]) + (lines.length === 1 ? ` · ${val(lines[0].vs[i])}` : "")),
+      ...(lines.length > 1 ? lines.map((ln) => el("div", { class: "st-tip-r" }, el("i", { style: `background:${ln.color}`, "aria-hidden": "true" }), `${ln.label} ${val(ln.vs[i])}`)) : []));
+    tip.style.left = Math.min(Math.max(px, 15), 85) + "%";
+    cross.hidden = tip.hidden = false;
   };
   plot.addEventListener("pointermove", show);
   plot.addEventListener("pointerdown", show);
-  plot.addEventListener("pointerleave", () => { cross.hidden = dot.hidden = tip.hidden = true; });
+  plot.addEventListener("pointerleave", hide);
   const axis = el("div", { class: "st-axis", "aria-hidden": "true" }, el("span", {}, fmtDay(t0)), el("span", {}, fmtDay(t1)));
-  const first = pts[0].v, last = pts[pts.length - 1].v;
+  const firstI = main.vs.findIndex((v) => v != null), lastI = main.vs.length - 1 - main.vs.slice().reverse().findIndex((v) => v != null);
   const table = el("details", { class: "st-table" }, el("summary", {}, L("Valeurs")),
-    el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, L("Jour")), el("th", { scope: "col", class: "num" }, by === "size" ? L("Taille") : L("Titres")),
-      ...(hasRec ? [el("th", { scope: "col", class: "num" }, L("Récupérable"))] : []))),
-      el("tbody", {}, ...pts.slice().reverse().map((p) => el("tr", {}, el("td", {}, fmtDay(p.ts)), el("td", { class: "num" }, val(p.v)),
-        ...(hasRec ? [el("td", { class: "num" }, p.r == null ? "—" : val(p.r))] : []))))));
-  const legend = hasRec ? el("p", { class: "st-legend" }, el("span", { class: "st-key" }), L("Médiathèque"), el("span", { class: "st-key rec" }), L("Récupérable")) : "";
-  body.replaceChildren(el("p", { class: "muted st-trend" }, L`${val(first)} le ${fmtDay(t0)} → ${val(last)} le ${fmtDay(t1)}`), legend, plot, axis, table);
+    el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, L("Jour")), ...lines.map((ln) => el("th", { scope: "col", class: "num" }, ln.label)))),
+      el("tbody", {}, ...ts.map((t, i) => el("tr", {}, el("td", {}, fmtDay(t)), ...lines.map((ln) => el("td", { class: "num" }, val(ln.vs[i]))))).reverse())));
+  const legend = lines.length > 1 ? el("p", { class: "st-legend" }, ...lines.flatMap((ln) => [el("span", { class: "st-key" + (ln.dash ? " rec" : ""), style: `border-top-color:${ln.color}` }), ln.label])) : "";
+  body.replaceChildren(el("p", { class: "muted st-trend" }, L`${val(main.vs[firstI])} le ${fmtDay(ts[firstI])} → ${val(main.vs[lastI])} le ${fmtDay(ts[lastI])}`), legend, plot, axis, table);
+}
+// Dernière valeur et petite courbe d'un indicateur (grille des Statistiques, tuiles de l'Accueil).
+function stEvoSum(o, ev, m, since, range = ST.range) {
+  if (ev.bars) {
+    const bk = stEvoBuckets(o, ev, range);
+    return { text: fmt(bk.reduce((a, b) => a + b.value, 0)), values: bk.map((b) => b.value) };
+  }
+  const main = stEvoSeries(o, ev, m, since).lines[0], vs = main ? main.vs.filter((v) => v != null) : [];
+  return { text: vs.length ? stEvoFmt(ev.unit, vs[vs.length - 1], m) : "—", values: vs.length > 1 ? vs : null };
+}
+function stEvoGrid(o, metric, since) {
+  $("#st-evo").replaceChildren(...ST_EVO.map((ev) => {
+    const s = stEvoSum(o, ev, ev.by ? metric : "n", since), on = ev.id === (ST_EVO.find((x) => x.id === ST.evo) || ST_EVO[0]).id;
+    return el("button", { type: "button", class: "st-evo-t", "aria-pressed": String(on), onclick: () => {
+      ST.evo = ev.id; localStorage.setItem("postero.st-evo", ev.id); stHistory(o);
+      $("#st-hist-h").scrollIntoView({ block: "nearest", behavior: "smooth" });
+    } }, el("span", { class: "st-evo-l" }, L(ev.label)), el("b", { class: "st-evo-n" }, s.text),
+      s.values && s.values.some((v) => v !== s.values[0]) ? spark(s.values) : el("span", { class: "st-evo-sp", "aria-hidden": "true" }));
+  }));
 }
 // --- Statistiques, maquette 7 (validée le 23 décembre 2026) ----------------------------------------------------------
 // Barres verticales (décennie, ajouts par mois) : valeur sur la plus haute, chaque barre lisible (title, texte caché).
@@ -7818,6 +7934,10 @@ function acQueueRow(it) {
       it.state === "blocked" && it.tracked ? el("button", { type: "button", class: "icon-btn ac-imp-b", "aria-label": L`Importer ${it.title}`, title: L("Importer…"),
         onclick: guard(() => acImport(it)) }, svgIcon("M12 4v11M7 10l5 5 5-5M5 20h14")) : "",
       pause,
+      // Changer le chemin : une icône dans la ligne du tableau sur ordinateur, où « ⋯ » n'est pas affiché (retour du
+      // 28 décembre 2026) ; téléphone et vue Grille : dans « ⋯ ».
+      it.movable ? el("button", { type: "button", class: "icon-btn ac-mv-b", "aria-label": L`Changer le chemin de ${it.title}`, title: L("Changer le chemin…"),
+        onclick: guard(() => acMove(it)) }, svgIcon(IC_MOVE)) : "",
       el("button", { type: "button", class: "icon-btn", "aria-label": L`Retirer ${it.title}`, title: L("Retirer"), onclick: guard(() => acRemove(it)) }, svgIcon("M6 6l12 12M18 6L6 18")),
       el("button", { type: "button", class: "icon-btn ac-more", "aria-label": L`Actions pour ${it.title}`, title: L("Actions"),
         "aria-haspopup": "menu", "aria-expanded": "false", onclick: (e) => acActions(/** @type {HTMLElement} */ (e.currentTarget), it) },
@@ -7826,6 +7946,7 @@ function acQueueRow(it) {
 }
 // Téléphone et vue en cartes : « ⋯ » ouvre les actions d'un téléchargement sous le bouton (retour du 25 décembre
 // 2026 : plus de fenêtre qui monte du bas). Le nom du titre ouvre déjà sa fiche.
+const IC_MOVE = "M3 7h6l2 2h10v10H3zM13 14h6M16 11l3 3-3 3";
 function acActions(btn, it) {
   const paused = it.state === "paused";
   popMenu(btn, [
@@ -7833,7 +7954,7 @@ function acActions(btn, it) {
     it.delayed ? { label: L("Forcer le téléchargement"), icon: IC_FORCE, fn: () => acForce(it) } : null,
     it.client && it.state !== "done" ? { label: paused ? L("Reprendre") : L("Mettre en pause"), icon: paused ? "M7 4l13 8-13 8z" : "M8 5v14M16 5v14",
       fn: () => acPause(it) } : null,
-    it.movable ? { label: L("Changer le chemin…"), icon: "M3 7h6l2 2h10v10H3zM13 14h6M16 11l3 3-3 3", fn: () => acMove(it) } : null,
+    it.movable ? { label: L("Changer le chemin…"), icon: IC_MOVE, fn: () => acMove(it) } : null,
     { label: L("Retirer…"), icon: "M6 6l12 12M18 6L6 18", fn: () => acRemove(it), danger: true }]);
 }
 function closePopMenu(focus = false) {
@@ -8606,14 +8727,11 @@ async function clOne(id) {
     await clOne(id);
     /** @type {HTMLElement | null} */ ($("#cl-body .cl-acts button"))?.focus();
   });
-  const dests = d.seerr && d.missing.some((m) => !m.state) ? await destList("movie") : [];
-  if (CL.cur !== id) return;
-  const sel = /** @type {HTMLSelectElement | null} */ (destSelect("movie", dests));
+  // Demander : comme partout, en un clic s'il n'y a rien à choisir, sinon la fenêtre (retour du 28 décembre 2026)
   const ask = (m, b) => guard(async () => {
     b.disabled = true;
-    await api("/api/discover/request", { json: { kind: "movie", tmdb: m.tmdb, seasons: null, title: m.title, ...destBody("movie", dests, sel) } }).finally(() => (b.disabled = false));
-    b.replaceWith(el("small", { class: "cl-asked" }, L("Demandé")));
-    toast(L`${m.title} demandé : Seerr le transmet à Radarr`, true);
+    await askTitle({ kind: "movie", tmdb: m.tmdb, title: m.title }, () => b.replaceWith(el("small", { class: "cl-asked" }, L("Demandé"))))
+      .finally(() => (b.disabled = false));
   });
   $("#cl-body").replaceChildren(
     el("div", { class: "cl-hero" }, el("span", { class: "cl-bg", style: `background-image:url(/api/emby-image/${encodeURIComponent(id)}?w=400)` }),
@@ -8624,8 +8742,7 @@ async function clOne(id) {
           el("div", { class: "cl-acts" },
             d.editable ? el("button", { type: "button", class: "primary", onclick: () => guard(clAdd)(d) }, L("Ajouter un titre")) : "",
             // l'éditeur d'affiche tout de suite, sans passer par la fiche (carte du 28 décembre 2026)
-            el("button", { type: "button", onclick: () => guard(openDrawer)(id) }, L("Changer l'affiche")),
-            sel ? el("label", { class: "dest-row" }, el("span", {}, L("Médiathèque des demandes")), sel) : "")))),
+            el("button", { type: "button", onclick: () => guard(openDrawer)(id) }, L("Changer l'affiche")))))),
     el("div", { class: "grid cl-grid" },
       ...d.items.map((it) => el("div", { class: "cl-t" },
         el("button", { type: "button", class: "cl-open", onclick: () => openMedia(it.id) }, clPoster(`/api/emby-image/${it.id}?w=300`, it.title), el("b", {}, it.title)),
@@ -8805,7 +8922,7 @@ function rqTitles(d) {
     const open = guard(() => rqDetail(r));
     const act = r.state === "in" && r.item ? el("button", { type: "button", class: "small", onclick: () => openMedia(r.item) }, L("Voir la fiche"))
       : r.state === "in" || r.state === "requested" ? el("button", { type: "button", class: "small", disabled: true }, L(RQ_STATE[r.state][0]))
-        : el("button", { type: "button", class: "small primary", onclick: open, "aria-label": L`Demander ${r.title}` }, L("Demander"));
+        : el("button", { type: "button", class: "small primary", onclick: guard(() => askTitle(r, () => { r.state = "requested"; rqDraw(); })), "aria-label": L`Demander ${r.title}` }, L("Demander"));
     return el("div", { class: "rq-c" },
       el("button", { type: "button", class: "rq-open", onclick: open }, rqPoster(r), el("b", {}, r.title)),
       el("small", {}, rqWhat(r), RQ_STATE[r.state] ? [" · ", el("span", { class: "rq-s " + RQ_STATE[r.state][1] }, L(RQ_STATE[r.state][0]))] : ""), act);
@@ -8829,15 +8946,42 @@ function destSelect(kind, list) {
   return el("select", { class: "dest-sel", "aria-label": L("Médiathèque"), title: L("Médiathèque") },
     ...list.map((x, i) => el("option", { value: String(i), selected: x === pick, title: x.folder }, x.label)));
 }
-/** Dossier choisi, pour la demande ; gardé pour la prochaine. @param {string} kind @param {any[]} list @param {HTMLSelectElement | null} sel */
-function destBody(kind, list, sel) {
-  if (!sel) return {};
-  const x = list[Number(sel.value)];
-  if (!x) return {};
-  localStorage.setItem("postero.dest." + kind, JSON.stringify({ server: x.server, folder: x.folder }));
-  return { server: x.server, folder: x.folder };
+// Profil de qualité (carte du 28 décembre 2026) : ceux du Radarr ou du Sonarr de la médiathèque choisie, le dernier
+// choisi pour ce service d'abord, sinon celui de Seerr ; un seul, rien n'est demandé.
+/** @param {string} kind @param {any} x médiathèque @returns {HTMLSelectElement | null} */
+function profSelect(kind, x) {
+  const list = (x && x.profiles) || [];
+  if (list.length < 2) return null;
+  const last = Number(localStorage.getItem(`postero.prof.${kind}.${x.server}`));
+  const pick = list.find((p) => p.id === last) || list.find((p) => p.id === x.profile) || list[0];
+  return /** @type {HTMLSelectElement} */ (el("select", { class: "dest-sel", "aria-label": L("Profil"), title: L("Profil") },
+    ...list.map((p) => el("option", { value: String(p.id), selected: p === pick }, p.name))));
 }
-async function rqDetail(r) {
+/** Une question à poser avant de demander : plusieurs médiathèques, ou plusieurs profils. @param {any[]} list */
+function destAsk(list) {
+  return list.length > 1 || ((list[0] && list[0].profiles) || []).length > 1;
+}
+/** Dossier et profil choisis, pour la demande ; gardés pour la prochaine. @param {string} kind @param {any[]} list
+ * @param {HTMLSelectElement | null} sel @param {HTMLSelectElement | null} [psel] */
+function destBody(kind, list, sel, psel = null) {
+  const x = sel ? list[Number(sel.value)] : psel ? list[0] : null;
+  if (!x) return {};
+  if (sel) localStorage.setItem("postero.dest." + kind, JSON.stringify({ server: x.server, folder: x.folder }));
+  const out = /** @type {Record<string, any>} */ ({ server: x.server, folder: x.folder });
+  if (psel) { out.profile = Number(psel.value); localStorage.setItem(`postero.prof.${kind}.${x.server}`, psel.value); }
+  return out;
+}
+/** « Demander », partout pareil (retour du 28 décembre 2026) : un film part en un clic quand il n'y a rien à choisir
+ * (une médiathèque, un profil) ; sinon, et pour une série (saisons), la même fenêtre. done : après la demande.
+ * @param {{kind: string, tmdb: number, title: string, state?: string}} r @param {() => void} [done] */
+async function askTitle(r, done) {
+  const dests = await destList(r.kind);
+  if (r.kind === "tv" || destAsk(dests)) { await rqDetail(r, done); return; }
+  await api("/api/discover/request", { json: { kind: "movie", tmdb: r.tmdb, seasons: null, title: r.title } });
+  toast(L`${r.title} demandé : Seerr le transmet à Radarr`, true);
+  done?.();
+}
+async function rqDetail(r, done = () => { r.state = "requested"; rqDraw(); }) {
   const [f, dests] = await Promise.all([api(`/api/discover/title/${r.kind}/${r.tmdb}`), destList(r.kind)]), tv = f.kind === "tv";
   const boxes = (f.seasons || []).map((x) => el("label", { class: "rq-se-i" + (x.state ? " off" : "") },
     el("input", { type: "checkbox", value: String(x.n), checked: !x.state || x.state === "in", disabled: !!x.state }), " ", L`Saison ${x.n}`,
@@ -8852,23 +8996,34 @@ async function rqDetail(r) {
   };
   go.addEventListener("click", guard(async () => {
     go.disabled = true;
-    try { await api("/api/discover/request", { json: { kind: f.kind, tmdb: f.tmdb, seasons: tv ? picked() : null, title: f.title, ...destBody(f.kind, dests, sel) } }); }
+    try { await api("/api/discover/request", { json: { kind: f.kind, tmdb: f.tmdb, seasons: tv ? picked() : null, title: f.title, ...destBody(f.kind, dests, sel, psel) } }); }
     finally { go.disabled = false; }
     acClose(); toast(L`${f.title} demandé : Seerr le transmet à ${f.server.name || (tv ? "Sonarr" : "Radarr")}`, true);
-    r.state = "requested"; rqDraw();
+    done();
   }));
   boxes.forEach((b) => b.addEventListener("change", label));
   label();
   const meta = [f.genres.join(" · "), f.rating ? L`TMDB ${f.rating.toLocaleString(LOCALE)}` : "", f.runtime ? L`${f.runtime} min` : ""].filter(Boolean).join(" · ");
   const sel = can ? /** @type {HTMLSelectElement | null} */ (destSelect(f.kind, dests)) : null;
-  const srv = f.server && f.server.name ? [f.server.name, f.server.profile ? L`profil « ${f.server.profile} »` : "", f.server.folder && !sel ? L`dossier ${f.server.folder}` : ""].filter(Boolean).join(" · ") : "";
+  // Profil : la liste suit la médiathèque choisie (son Radarr ou son Sonarr)
+  const prow = el("label", { class: "dest-row" }, el("span", {}, L("Profil")));
+  let psel = /** @type {HTMLSelectElement | null} */ (null);
+  const prof = () => {
+    psel = can ? profSelect(f.kind, sel ? dests[Number(sel.value)] : dests[0]) : null;
+    prow.replaceChildren(prow.firstChild || "", psel || "");
+    prow.hidden = !psel;
+  };
+  prof();
+  sel?.addEventListener("change", prof);
+  const srv = f.server && f.server.name ? [f.server.name, f.server.profile && !destAsk(dests) ? L`profil « ${f.server.profile} »` : "",
+    f.server.folder && !sel ? L`dossier ${f.server.folder}` : ""].filter(Boolean).join(" · ") : "";
   const st = RQ_STATE[f.state];
   acOpen(f.title, [rqWhat(f), f.network, tv ? nt(f.seasons.length, "{n} saison", "{n} saisons") : ""].filter(Boolean).join(" · "),
     el("div", { class: "rq-dlg" }, rqPoster(f, tv), el("div", {},
       f.overview ? el("p", { class: "rq-ov" }, f.overview) : "", meta ? el("p", { class: "muted" }, meta) : "",
       boxes.length ? el("div", { class: "rq-se", role: "group", "aria-label": L("Saisons à demander") }, ...boxes) : "",
       st && !tv ? el("p", {}, el("span", { class: "rq-s " + st[1] }, L(st[0]))) : "",
-      sel ? el("label", { class: "dest-row" }, el("span", {}, L("Médiathèque")), sel) : "",
+      sel ? el("label", { class: "dest-row" }, el("span", {}, L("Médiathèque")), sel) : "", prow,
       can && srv ? el("p", { class: "muted" }, srv) : "")),
     [el("button", { type: "button", onclick: acClose }, can ? L("Annuler") : L("Fermer")),
       f.item ? el("button", { type: "button", class: can ? "" : "primary", onclick: () => { acClose(); openMedia(f.item); } }, L("Voir la fiche")) : "",
@@ -8994,7 +9149,8 @@ async function openTitle(ref, push = true) {
   const state = dl ? [dl.status === "paused" ? L("Dans la File · en pause") : L("Dans la File"), `${pct} %`].join(" · ")
     : f.source === "seerr" ? (f.state === "requested" ? L("Demandé") : f.state === "partial" ? L("En partie là") : "")
       : !f.available ? L("Pas encore sorti") : f.missing ? (series ? nt(f.missing, "{n} épisode manquant", "{n} épisodes manquants") : L("Manquant")) : "";
-  $("#mf-tags").replaceChildren(el("span", { class: "chip" }, L("Pas encore dans la médiathèque")),
+  // Fichier là, titre pas encore sur le serveur (carte du 27 décembre 2026) : « Téléchargé », pas « Pas encore dans la médiathèque »
+  $("#mf-tags").replaceChildren(el("span", { class: "chip" }, f.source === "arr" && f.files ? L("Téléchargé") : L("Pas encore dans la médiathèque")),
     state ? el("span", { class: "chip mf-st-w" }, state) : "", f.source === "arr" && !f.monitored ? el("span", { class: "chip" }, L("Non suivi")) : "");
   const d = { type: series ? "Series" : "Movie", display: f.title, arr: f.source === "arr" ? { all: [[f.instance, f.arr_id]] } : null };
   if (f.source === "arr") {
@@ -9023,22 +9179,18 @@ async function openTitle(ref, push = true) {
       el("button", { ...extra, onclick: guard(check) }, svgIcon(IC.pulse), L("Vérifier")), more);
   } else {
     $("#mf-dl").hidden = false;
-    // Film : demandé en un clic, dans la médiathèque choisie à côté (carte du 28 décembre 2026) ; série : les saisons d'abord
-    const dests = !series && f.tmdb && !f.state ? await destList("movie") : [];
-    if (seq !== MF.seq) return;
-    const sel = /** @type {HTMLSelectElement | null} */ (destSelect("movie", dests));
+    // Demander : comme partout, un film en un clic s'il n'y a rien à choisir ; sinon, et pour une série, la fenêtre
+    // (médiathèque, profil, saisons ; retour du 28 décembre 2026)
     const ask = el("button", { type: "button", class: "primary" }, L("Demander"));
-    ask.addEventListener("click", series || !f.tmdb ? () => {
-      closeMedia(); guard(rqDetail)({ kind: series ? "tv" : "movie", tmdb: f.tmdb, title: f.title, state: f.state });
-    } : guard(async () => {
+    const r = { kind: series ? "tv" : "movie", tmdb: f.tmdb, title: f.title, state: f.state };
+    const asked = () => ask.replaceWith(el("span", { class: "chip mf-st-w" }, L("Demandé")));
+    ask.addEventListener("click", !f.tmdb ? () => { closeMedia(); guard(rqDetail)(r); } : guard(async () => {
       ask.disabled = true;
-      try { await api("/api/discover/request", { json: { kind: "movie", tmdb: f.tmdb, seasons: null, title: f.title, ...destBody("movie", dests, sel) } }); }
-      catch (e) { ask.disabled = false; throw e; }
-      toast(L`${f.title} demandé : Seerr le transmet à Radarr`, true);
-      ask.replaceWith(el("span", { class: "chip mf-st-w" }, L("Demandé")));
-      sel?.remove();
+      const dests = await destList(r.kind).finally(() => (ask.disabled = false));
+      if (series || destAsk(dests)) { closeMedia(); await rqDetail(r, () => {}); return; }
+      await askTitle(r, asked);
     }));
-    $("#mf-dl").replaceChildren(...(!series && f.state ? [] : [ask]), ...(sel ? [sel] : []));
+    $("#mf-dl").replaceChildren(...(!series && f.state ? [] : [ask]));
     $("#mf-dl").hidden = !series && !!f.state;
   }
   document.querySelectorAll(".mf-arr-x").forEach((x) => x.remove());

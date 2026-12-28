@@ -26,11 +26,12 @@ class Ask(BaseModel):
     title: str = Field(default="", max_length=300)
     server: int | None = Field(default=None, ge=0)
     folder: str = Field(default="", max_length=1000)
+    profile: int | None = Field(default=None, ge=0)
 
 
 @router.post("/api/discover/request")
 def ask(body: Ask):
-    return discover.request(body.kind, body.tmdb, body.seasons, body.title, server=body.server, folder=body.folder)
+    return discover.request(body.kind, body.tmdb, body.seasons, body.title, server=body.server, folder=body.folder, profile=body.profile)
 
 
 @router.get("/api/discover/destinations")

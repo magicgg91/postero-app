@@ -184,6 +184,28 @@ class Plex:
                        "ProviderIds": _ids(c), "ImageTags": {"Primary": c["thumb"]} if c.get("thumb") else {},
                        "DateCreated": _date(c.get("addedAt"))}
 
+    def recent(self, kind: str, n: int = 100) -> list[tuple[dict, str]]:
+        """Derniers films (Movie) ou séries (Series) ajoutés, médiathèque par médiathèque, avec le nom de celle-ci."""
+        movie, out = kind == "Movie", []
+        for lib in self.libraries():
+            if self._sections.get(lib["ItemId"]) != ("movie" if movie else "show"):
+                continue
+            mc = self._mc(f"/library/sections/{lib['ItemId']}/all", {"type": 1 if movie else 2, "includeGuids": 1, "sort": "addedAt:desc",
+                                                                       "X-Plex-Container-Start": 0, "X-Plex-Container-Size": int(n)})
+            out += [(self._movie(m) if movie else self._series(m), lib["Name"]) for m in mc.get("Metadata") or []]
+        return out
+
+    def seasons(self, series_id: str) -> list[dict]:
+        return []  # Plex : les saisons d'une série arrivée viennent au scan suivant
+
+    def notify_path(self, path: str) -> None:
+        """Fait relire à Plex le dossier qui vient de changer, dans la médiathèque qui le contient."""
+        p = path.replace("\\", "/").rstrip("/").casefold() + "/"
+        best = max(((lib["ItemId"], loc.replace("\\", "/").rstrip("/").casefold()) for lib in self.libraries() for loc in lib["Locations"]
+                    if loc and p.startswith(loc.replace("\\", "/").rstrip("/").casefold() + "/")), key=lambda x: len(x[1]), default=None)
+        if best:
+            self._get(f"/library/sections/{best[0]}/refresh", {"path": path})
+
     def children(self, parent_id: str) -> list[str]:
         """Titres d'une collection de Plex (lecture seule : l'ajout et le retrait passent par Plex)."""
         mc = self._mc(f"/library/collections/{parent_id}/children")

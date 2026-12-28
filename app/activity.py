@@ -14,7 +14,7 @@ import unicodedata
 
 import httpx
 
-from . import config, conns, db, deps, discover, journal
+from . import arrivals, config, conns, db, deps, discover, journal
 from .catalog import _by_id, _why
 from .errors import UserError
 from .i18n import tr
@@ -441,6 +441,12 @@ def journal_sync(cfg: dict | None = None, now: float | None = None) -> int:
                  "arr_id": h.get("arr_id")}  # fiche minimale depuis le Journal (26 décembre 2026)
             if (item := _link({**h, "instance": i["id"]}, idx)["item"]):
                 d["item"] = item
+            elif ev == "imported" and ts >= now - 86400:  # pas encore dans la Médiathèque : suivi jusqu'à son arrivée
+                try:
+                    arrivals.note(i["id"], "movie" if i["kind"] == "radarr" else "series", h.get("arr_id"), h["title"],
+                                  h.get("tmdb"), h.get("tvdb"), ts)
+                except Exception:  # noqa: BLE001 : le Journal est noté quoi qu'il arrive
+                    log.exception("Suivi de l'import de %s", h["title"])
             rows.append((ts, "activity", "arr", i["kind"], d))
         seen[i["id"]] = max([h["id"] for h in hist], default=last or 0)
     rows.sort(key=lambda r: r[0])
@@ -450,13 +456,20 @@ def journal_sync(cfg: dict | None = None, now: float | None = None) -> int:
 
 
 def journal_loop(stop: threading.Event) -> None:
-    wait = 60  # premier relevé une minute après le démarrage
-    while not stop.wait(wait):
-        wait = JOURNAL_EVERY
+    """Chaque minute : titres importés attendus sur le serveur (arrivals.py) ; toutes les 5 minutes : le Journal.
+    Premier relevé une minute après le démarrage."""
+    last = 0.0
+    while not stop.wait(60):
+        if time.monotonic() - last >= JOURNAL_EVERY - 1:
+            last = time.monotonic()
+            try:
+                journal_sync()
+            except Exception:  # la boucle ne doit jamais s'arrêter
+                log.exception("Relevé de l'historique de Radarr et Sonarr")
         try:
-            journal_sync()
+            arrivals.check()
         except Exception:  # la boucle ne doit jamais s'arrêter
-            log.exception("Relevé de l'historique de Radarr et Sonarr")
+            log.exception("Titres importés attendus sur le serveur")
 
 
 def seed(cfg: dict | None = None) -> dict:
@@ -726,6 +739,10 @@ def health(cfg: dict | None = None) -> dict:
         h.one("seerr", "Seerr", lambda: deps.make_seerr(cfg))
     for cid in _clients(cfg):
         h.one(cid, CLIENTS[cid], lambda cid=cid: deps.make_client(cid, cfg), h.client(cid))
+    server = config.server_name(cfg)
+    for a in arrivals.late():  # importé depuis plus d'une heure, toujours absent du serveur (carte du 27 décembre 2026)
+        h.alerts.append({"level": "warning", "source": a["title"], "service": server, "url": "", "instance": a["instance"], "arr_id": a["arr_id"],
+                         "message": tr("{title} importé il y a plus d'une heure, toujours absent de {server}", title=a["title"], server=server)})
     levels = {"error": 0, "warning": 1, "notice": 2}
     h.alerts.sort(key=lambda a: levels.get(a["level"], 3))
     return {"services": h.svcs, "alerts": h.alerts, "disks": sorted(h.disks.values(), key=lambda d: d["path"]),
@@ -933,6 +950,10 @@ def title(instance: str | None = None, arr_id: int | None = None, kind: str | No
         max(0, int(stats.get("episodeCount") or 0) - int(stats.get("episodeFileCount") or 0))
     row = _link({"instance": instance, "arr_id": int(arr_id), "tmdb": m.get("tmdbId") or None,
                  "tvdb": None if movie else m.get("tvdbId") or None}, _index())
+    if not row["item"] and (has_file or (not movie and int(stats.get("episodeFileCount") or 0))):
+        # Fichier là, titre absent de la Médiathèque : cherché tout de suite sur le serveur (fiche complète s'il y est)
+        row["item"] = arrivals.now_for(instance, int(arr_id), "movie" if movie else "series", m.get("title") or "",
+                                       row["tmdb"], row["tvdb"])
     overview = m.get("overview") or ""
     tm = m.get("tmdbId")
     if tm and cfg.get("tmdb_key"):  # résumé en français quand TMDB est configuré, comme dans Rechercher
@@ -956,7 +977,8 @@ def title(instance: str | None = None, arr_id: int | None = None, kind: str | No
             "genres": [str(g) for g in m.get("genres") or []][:4], "runtime": m.get("runtime") or None, "rating": _rating(m),
             "network": m.get("network") or m.get("studio") or "", "tmdb": tm or None, "tvdb": row["tvdb"],
             "imdb": m.get("imdbId") or None, "monitored": bool(m.get("monitored")), "available": bool(m.get("isAvailable", True)),
-            "has_file": has_file, "missing": missing, "item": row["item"],
+            "has_file": has_file, "files": int(stats.get("episodeFileCount") or 0) if not movie else int(has_file),
+            "missing": missing, "item": row["item"],
             "poster": f"/api/activity/poster/{instance}/{int(arr_id)}", "page": a.page(m.get("titleSlug") or ""),
             "tmdb_url": f"https://www.themoviedb.org/{'movie' if movie else 'tv'}/{int(tm)}" if tm else "",
             "seasons": seasons, "queue": q, "history": hist}
