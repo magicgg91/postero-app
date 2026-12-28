@@ -133,6 +133,8 @@ if (window.visualViewport) {
     const h = Math.max(0, Math.round(document.documentElement.clientHeight - vv.height - vv.offsetTop));
     document.documentElement.style.setProperty("--kb", h > 80 ? h + "px" : "0px");
     document.documentElement.classList.toggle("kb-on", h > 80);
+    // iPhone et iPad : la barre du clavier (flèches et ✓) passe par-dessus la page sans compter dans sa hauteur
+    document.documentElement.classList.toggle("kb-bar", h > 80 && navigator.maxTouchPoints > 1 && /iPhone|iPad|Macintosh/.test(navigator.userAgent));
   };
   vv.addEventListener("resize", kb);
   vv.addEventListener("scroll", kb);
@@ -8075,8 +8077,11 @@ async function acRemove(it) {
 async function acMove(it) {
   const dirs = [...new Set([...(AC.q?.items || []).filter((x) => x.client === it.client).map((x) => x.dir),
     ...(AC.q?.clients || []).filter((c) => c.id === it.client).map((c) => c.dir)].filter(Boolean))].sort();
-  const inp = el("input", { type: "text", value: it.dir || "", autocomplete: "off", spellcheck: "false", list: "ac-mv-dirs",
-    "aria-label": L("Nouveau dossier") });
+  // Sans liste de suggestions (retour du 28 décembre 2026 : sur iPhone, elle s'affichait en bulle au-dessus du texte
+  // sélectionné) : les dossiers connus sont des pastilles sous le champ.
+  const inp = el("input", { type: "text", value: it.dir || "", autocomplete: "off", autocorrect: "off", autocapitalize: "off",
+    spellcheck: "false", "aria-label": L("Nouveau dossier") });
+  const others = dirs.filter((d) => d !== it.dir);
   const go = el("button", { type: "button", class: "primary" }, L("Déplacer"));
   go.addEventListener("click", guard(async () => {
     go.disabled = true; go.textContent = L("Déplacement…");  // retour du 28 décembre 2026 : l'appui se voit
@@ -8086,7 +8091,9 @@ async function acMove(it) {
   }));
   inp.addEventListener("keydown", (e) => { if (e.key === "Enter") go.click(); });
   acOpen(L`Changer le chemin : ${it.title}`, it.dir ? L`Actuel : ${it.dir}` : "",
-    [el("label", { class: "ac-mv" }, el("span", {}, L("Nouveau dossier")), inp), el("datalist", { id: "ac-mv-dirs" }, ...dirs.map((d) => el("option", { value: d })))],
+    [el("label", { class: "ac-mv" }, el("span", {}, L("Nouveau dossier")), inp),
+      others.length ? el("div", { class: "ac-mv-dirs", role: "group", "aria-label": L("Dossiers connus") },
+        ...others.map((d) => el("button", { type: "button", class: "chip", onclick: () => { inp.value = d; inp.focus(); } }, d))) : ""],
     [el("button", { type: "button", onclick: acClose }, L("Annuler")), go]);
   inp.focus(); inp.select();
 }
