@@ -7,10 +7,13 @@ pourrait un jour s'en passer (Guillaume, 23 décembre 2026) ; il suffira de remp
 Trackers : recherche libre sur les indexeurs de Prowlarr ; « Télécharger » envoie la sortie au client de
 téléchargement par défaut de Prowlarr. Chaque envoi est noté au journal."""
 import datetime as dt
+import re
+import time
+import unicodedata
 
 import httpx
 
-from . import config, deps, journal
+from . import config, db, deps, journal
 from .catalog import _by_id, _why
 from .errors import UserError
 from .i18n import tr
@@ -139,17 +142,75 @@ def detail(kind: str, tmdb: int, cfg: dict | None = None) -> dict:
             "seasons": seasons, "server": server}
 
 
-def request(kind: str, tmdb: int, seasons: list[int] | None = None, title: str = "", cfg: dict | None = None) -> dict:
-    """« Demander » : Seerr transmet à Radarr ou Sonarr, qui cherchent et téléchargent selon leurs profils."""
+# --- médiathèque de destination (carte du 28 décembre 2026) ---------------------------------------------------------
+# Les dossiers racines de Radarr et Sonarr, vus par Seerr, chacun nommé d'après la médiathèque du serveur multimédia qui
+# a un dossier du même nom (les chemins diffèrent d'un conteneur à l'autre : seul le dernier dossier est comparé).
+_DEST: dict[str, tuple[float, list]] = {}
+DEST_TTL = 300
+
+
+def _fold(t: str) -> str:
+    t = unicodedata.normalize("NFD", t or "")
+    return re.sub(r"[^a-z0-9]+", "", "".join(c for c in t if not unicodedata.combining(c)).lower())
+
+
+def _leaf(path: str) -> str:
+    return re.split(r"[\\/]", (path or "").rstrip("/\\"))[-1]
+
+
+def _label(folder: str, libs: dict) -> str:
+    leaf = _fold(_leaf(folder))
+    for name, paths in libs.items():
+        if leaf and any(_fold(_leaf(p)) == leaf for p in paths):
+            return name
+    for name in libs:
+        if leaf and _fold(name) == leaf:
+            return name
+    return _leaf(folder) or folder
+
+
+def destinations(kind: str, cfg: dict | None = None) -> dict:
+    """Médiathèques où envoyer une demande : une seule, la question ne se pose pas."""
     if kind not in ("movie", "tv"):
         raise UserError(tr("Type inconnu"))
+    cfg = _cfg(cfg)
+    if not (cfg.get("seerr_url") and cfg.get("seerr_key")):
+        return {"items": []}
+    hit = _DEST.get(kind)
+    if hit and time.monotonic() - hit[0] < DEST_TTL:
+        rows = hit[1]
+    else:
+        try:
+            rows = _seerr(cfg).destinations(kind)
+        except (UserError, httpx.HTTPError):
+            rows = []
+        _DEST[kind] = (time.monotonic(), rows)
+    libs = db.meta_get("library_paths") or {}
+    out = [{**r, "label": _label(r["folder"], libs)} for r in rows]
+    for r in out:  # même nom deux fois (deux services) : le service en plus
+        if sum(1 for x in out if x["label"] == r["label"]) > 1:
+            r["label"] = f"{r['label']} · {r['service']}" if r["service"] else f"{r['label']} · {r['folder']}"
+    return {"items": out}
+
+
+def request(kind: str, tmdb: int, seasons: list[int] | None = None, title: str = "", cfg: dict | None = None,
+            server: int | None = None, folder: str = "") -> dict:
+    """« Demander » : Seerr transmet à Radarr ou Sonarr, qui cherchent et téléchargent selon leurs profils, dans le
+    dossier choisi (server, folder), sinon celui que Seerr prend par défaut."""
+    if kind not in ("movie", "tv"):
+        raise UserError(tr("Type inconnu"))
+    cfg = _cfg(cfg)
+    if folder:
+        known = destinations(kind, cfg)["items"]
+        if not any(d["server"] == server and d["folder"] == folder for d in known):
+            raise UserError(tr("Dossier inconnu"))
     try:
-        r = _seerr(_cfg(cfg)).request(kind, int(tmdb), seasons)
+        r = _seerr(cfg).request(kind, int(tmdb), seasons, server if folder else None, folder)
     except httpx.HTTPStatusError as e:
         e.what = title[:200]  # pour le Journal : le titre refusé
         raise
     journal.log("activity", "ask", {"title": title[:200], "kind": kind, "tmdb": int(tmdb),
-                                    "seasons": (seasons or "all") if kind == "tv" else None})
+                                    "seasons": (seasons or "all") if kind == "tv" else None, **({"folder": folder} if folder else {})})
     return {"ok": True, "status": int(r.get("status") or 0)}
 
 

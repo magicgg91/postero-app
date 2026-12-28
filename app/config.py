@@ -166,6 +166,7 @@ def defaults() -> dict:
         # dispo sur chaque plateforme abonnée ({"netflix": "netflix"} ; plateforme absente : pas d'abonnement).
         "streaming_country": "FR",
         "streaming_tags": {},
+        "streaming_extra": {},
         # Seerr : seconde source de la dispo en streaming, après TMDB (Réglages › Connexions)
         "seerr_url": os.environ.get("SEERR_URL", ""),
         "seerr_key": os.environ.get("SEERR_API_KEY", ""),
@@ -346,9 +347,16 @@ def _country(v) -> str:
 
 
 def _streaming_tags(v) -> dict:
-    from .streaming import PLATFORMS  # import tardif : streaming importe config
-    pairs = ((k, tag_label(t)) for k, t in (v if isinstance(v, dict) else {}).items())
-    return {k: t for k, t in pairs if k in PLATFORMS and t}
+    from .streaming import EXTRA_KEY, PLATFORMS  # import tardif : streaming importe config
+    pairs = ((str(k), tag_label(t)) for k, t in (v if isinstance(v, dict) else {}).items())
+    return dict(list({k: t for k, t in pairs if (k in PLATFORMS or EXTRA_KEY.fullmatch(k)) and t}.items())[:100])
+
+
+def _streaming_extra(v) -> dict:
+    """Plateformes ajoutées (Réglages › Streaming) : clé « p » et numéro TMDB -> nom de l'offre, 100 au plus."""
+    from .streaming import EXTRA_KEY
+    pairs = ((str(k), re.sub(r"\s+", " ", str(n or "")).strip()[:60]) for k, n in (v if isinstance(v, dict) else {}).items())
+    return dict(list({k: n for k, n in pairs if EXTRA_KEY.fullmatch(k) and n}.items())[:100])
 
 
 def _exclude_dirs(v) -> list:
@@ -400,6 +408,7 @@ _CLEAN = {
     "protected_tags": _protected_tags,
     "streaming_country": _country,
     "streaming_tags": _streaming_tags,
+    "streaming_extra": _streaming_extra,
     "scan_every": lambda v: _int_in(SCAN_EVERY, 0)(v),
     "tmdb_languages": lambda v: tmdb_languages(v),
     "tmdb_min_width": lambda v: _int_in(TMDB_MIN_WIDTH, 1000)(v),

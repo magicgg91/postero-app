@@ -42,6 +42,17 @@ class Tmdb:
         """Offres de streaming d'un film ou d'une série, par pays (données JustWatch)."""
         return self._get(f"/{kind}/{int(tmdb_id)}/watch/providers")
 
+    def provider_list(self, country: str) -> list[dict]:
+        """Plateformes connues de TMDB dans un pays, films et séries : numéro, nom, logo, rang d'affichage."""
+        out: dict[int, dict] = {}
+        for kind in ("movie", "tv"):
+            for r in self._get(f"/watch/providers/{kind}", watch_region=country, language="fr-FR").get("results") or []:
+                if r.get("provider_id") and r.get("provider_name"):
+                    prio = (r.get("display_priorities") or {}).get(country, r.get("display_priority"))
+                    out.setdefault(int(r["provider_id"]), {"id": int(r["provider_id"]), "name": r["provider_name"],
+                                                           "logo": r.get("logo_path") or "", "prio": prio})
+        return list(out.values())
+
     def details(self, kind: str, tmdb_id: int) -> dict:
         """Nom et année d'un numéro TMDB (film, série ou saga), en français."""
         return brief(self._get(f"/{kind}/{int(tmdb_id)}", language="fr-FR"))

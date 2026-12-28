@@ -155,8 +155,8 @@ class Plex:
     def libraries(self) -> list[dict]:
         dirs = self._mc("/library/sections").get("Directory") or []
         self._sections = {str(d.get("key")): d.get("type") or "" for d in dirs}
-        return [{"Name": d.get("title") or "", "ItemId": str(d.get("key")), "CollectionType": KIND.get(d.get("type"), d.get("type") or "")}
-                for d in dirs]
+        return [{"Name": d.get("title") or "", "ItemId": str(d.get("key")), "CollectionType": KIND.get(d.get("type"), d.get("type") or ""),
+                 "Locations": [x.get("path") or "" for x in d.get("Location") or [] if isinstance(x, dict)]} for d in dirs]
 
     def items(self, types: str, parent_id: str | None = None, streams: bool = False):
         """Titres d'une médiathèque (parent_id : sa clé), décrits comme ceux d'Emby. La liste ne donne que le 4K

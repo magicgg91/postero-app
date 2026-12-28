@@ -112,10 +112,10 @@ def overview() -> dict:
             rows.setdefault(label, {"label": label, "count": 0, "size": 0, "services": []})
     for label in auto:
         rows.setdefault(label, {"label": label, "count": 0, "size": 0, "services": []})
-    out = []
+    out, plats = [], streaming.platforms(cfg)
     for r in rows.values():
         p = auto.get(r["label"])
-        out.append({**r, "auto": streaming.PLATFORMS[p][0] if p in streaming.PLATFORMS else None})
+        out.append({**r, "auto": plats[p][0] if p in plats else None})
     out.sort(key=lambda r: (r["auto"] is None, -r["count"], r["label"]))
     on = {conns.kind_of(i) for i in configured(cfg)}
     return {"services": {k: k in on for k in SERVICES}, "tags": out, "none": none, "total": total,
@@ -132,6 +132,7 @@ def _platform_tags(cfg: dict, service: str, arr: Arr, media: list[dict], sources
     country = cfg.get("streaming_country") or "FR"
     want: dict[str, set[int]] = {label: set() for label in mapping.values()}
     known: set[int] = set()  # titres dont l'offre est connue (sans réponse de TMDB, on ne retire rien)
+    plats = streaming.platforms(cfg)
     for m in media:
         if deps.BgJob.STOP.is_set():
             return []
@@ -141,7 +142,7 @@ def _platform_tags(cfg: dict, service: str, arr: Arr, media: list[dict], sources
         if names is None:
             continue
         known.add(m["id"])
-        for p in streaming.platforms_of(names):
+        for p in streaming.platforms_of(names, plats):
             if p in mapping:
                 want[mapping[p]].add(m["id"])
     if media and not known:

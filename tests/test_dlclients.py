@@ -74,6 +74,11 @@ def test_file_reunit_les_deux_clients(stack):
     client.post("/api/activity/queue/remove", json={"id": old["id"]})
     assert s.state["qbittorrent"]["posts"][-1] == ("torrents/delete", {"hashes": "ffff6666", "deleteFiles": "true"})
 
+    # Changer le chemin (carte du 28 décembre 2026) : qBittorrent oui (setLocation), ruTorrent non
+    assert dune["movable"] and not alien["movable"]
+    assert client.post("/api/activity/queue/move", json={"id": dune["id"], "path": "/data/films"}).json()["ok"]
+    assert s.state["qbittorrent"]["posts"][-1] == ("torrents/setLocation", {"hashes": "aaaa1111", "location": "/data/films"})
+
 
 def test_partage_et_sante(stack):
     client, s = stack

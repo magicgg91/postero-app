@@ -143,8 +143,8 @@ def list_items(type: str = "", library: list[str] = Query([]), q: str = "", stat
             "last_scan": db.meta_get("last_scan"),
             "tags": sorted({n for tn in tags.labels().values() for n in tn.values()}) if tags.configured() else [],
             "score_on": bool(config.load().get("score_enabled", True)),
-            "arr": bool(tags.configured()), "platforms": {k: v[0] for k, v in streaming.PLATFORMS.items()},
-            "subs": [k for k in streaming.PLATFORMS if k in (config.load().get("streaming_tags") or {})]}
+            "arr": bool(tags.configured()), "platforms": {k: v[0] for k, v in streaming.platforms().items()},
+            "subs": [k for k in streaming.platforms() if k in (config.load().get("streaming_tags") or {})]}
 
 
 # Liste filtrée de la Médiathèque gardée par filtres et par version des données (titres, fichiers, réglages, index des

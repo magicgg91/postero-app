@@ -558,6 +558,16 @@ class Seerr(Arr):
                 out[country] = {"flatrate": [{"provider_name": p.get("name") or ""} for p in w.get("flatrate") or []]}
         return {"results": out}
 
+    def provider_list(self, country: str) -> list[dict]:
+        """Plateformes connues de TMDB dans un pays, lues par Seerr (films et séries), comme Tmdb.provider_list."""
+        out: dict[int, dict] = {}
+        for kind in ("movies", "tv"):
+            for r in self._req("GET", f"/watchproviders/{kind}", params={"watchRegion": country}) or []:
+                if r.get("id") and r.get("name"):
+                    out.setdefault(int(r["id"]), {"id": int(r["id"]), "name": r["name"], "logo": r.get("logoPath") or "",
+                                                  "prio": r.get("displayPriority")})
+        return list(out.values())
+
     REQ_STATUS = {1: "pending", 2: "approved", 3: "declined", 4: "failed", 5: "completed"}
 
     def requests(self, n: int = 50) -> list[dict]:
@@ -588,13 +598,36 @@ class Seerr(Arr):
         """Fiche d'un titre (kind : movie ou tv) : résumé, genres, saisons, et mediaInfo (état, saisons là ou demandées)."""
         return self._req("GET", f"/{'movie' if kind == 'movie' else 'tv'}/{int(tmdb_id)}", params={"language": "fr"}) or {}
 
-    def request(self, kind: str, tmdb_id: int, seasons: list[int] | None = None) -> dict:
+    def request(self, kind: str, tmdb_id: int, seasons: list[int] | None = None, server: int | None = None,
+                folder: str = "") -> dict:
         """Demande d'un film, ou de saisons d'une série (seasons None : toutes). Seerr la transmet à Radarr ou Sonarr
-        selon ses réglages (accord automatique, profil, dossier)."""
+        selon ses réglages (accord automatique, profil, dossier) ; server et folder : le service et le dossier choisis."""
         body: dict = {"mediaType": "movie" if kind == "movie" else "tv", "mediaId": int(tmdb_id)}
         if kind != "movie":
             body["seasons"] = [int(n) for n in seasons] if seasons else "all"
+        if server is not None:
+            body["serverId"] = int(server)
+        if folder:
+            body["rootFolder"] = folder
         return self._req("POST", "/request", json=body) or {}
+
+    def destinations(self, kind: str) -> list[dict]:
+        """Dossiers où Seerr peut envoyer un titre (kind : movie ou tv), hors 4K : pour chaque Radarr ou Sonarr branché,
+        ses dossiers racines ; default : le dossier par défaut du service par défaut."""
+        svc = "radarr" if kind == "movie" else "sonarr"
+        out: list[dict] = []
+        for r in self._req("GET", f"/settings/{svc}") or []:
+            if r.get("is4k") or r.get("id") is None:
+                continue
+            try:
+                roots = [x.get("path") or "" for x in (self._req("GET", f"/service/{svc}/{int(r['id'])}") or {}).get("rootFolders") or []]
+            except httpx.HTTPError:
+                roots = []
+            active = r.get("activeDirectory") or ""
+            for path in [p for p in roots if p] or ([active] if active else []):
+                out.append({"server": int(r["id"]), "service": r.get("name") or "", "folder": path,
+                            "default": bool(r.get("isDefault")) and path == active})
+        return out
 
     def default_server(self, kind: str) -> dict:
         """Radarr ou Sonarr par défaut de Seerr (hors 4K) : nom, profil, dossier. {} si Seerr n'en a pas."""

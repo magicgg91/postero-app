@@ -61,7 +61,7 @@ def put_settings(patch: dict):
         INDEX.build(cfg["import_dir"])
     # Radarr, Sonarr ou les plateformes changés : titres et tags relus tout de suite, sans attendre le scan
     keys = ("radarr_url", "radarr_key", "sonarr_url", "sonarr_key", "streaming_tags", "streaming_country",
-            "seerr_url", "seerr_key")
+            "streaming_extra", "seerr_url", "seerr_key")
     if any(before.get(k) != cfg.get(k) for k in keys):
         tags.start()
     return _public(cfg)

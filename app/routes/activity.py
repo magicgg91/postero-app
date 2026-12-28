@@ -41,6 +41,16 @@ def queue_remove(body: QueueAct):
     return activity.remove(body.id or "", body.blocklist)
 
 
+class QueueMove(BaseModel):
+    id: str = Field(pattern=ID)
+    path: str = Field(min_length=1, max_length=1000)
+
+
+@router.post("/api/activity/queue/move")
+def queue_move(body: QueueMove):
+    return activity.move(body.id, body.path)
+
+
 @router.post("/api/activity/queue/force")
 def queue_force(body: QueueAct):
     return activity.force(body.id or "")

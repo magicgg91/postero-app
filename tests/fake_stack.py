@@ -131,8 +131,9 @@ def initial() -> dict:
                         "mediaInfo": {"status": 4}},
                        {"mediaType": "movie", "id": 974576, "title": "Conclave", "releaseDate": "2024-10-25", "mediaInfo": {"status": 2}},
                        {"mediaType": "person", "id": 5, "name": "Lee Jung-jae"}],
-            "servers": {"sonarr": [{"name": "Sonarr", "isDefault": True, "is4k": False, "activeProfileName": "HD-1080p",
+            "servers": {"sonarr": [{"id": 0, "name": "Sonarr", "isDefault": True, "is4k": False, "activeProfileName": "HD-1080p",
                                     "activeDirectory": "/media/series"}], "radarr": []},
+            "roots": {"sonarr/0": [{"id": 1, "path": "/media/series"}, {"id": 2, "path": "/media/Séries enfants"}]},
             "asked": []},
         "prowlarr": {"indexers": [
             {"id": 1, "name": "Tracker A", "enable": True, "protocol": "torrent", "privacy": "private"},
@@ -383,6 +384,9 @@ class Stack:
         m = re.fullmatch(r"/settings/(radarr|sonarr)", path)
         if m:
             return httpx.Response(200, json=s["servers"][m[1]])
+        m = re.fullmatch(r"/service/(radarr|sonarr)/(\d+)", path)
+        if m:
+            return httpx.Response(200, json={"server": {}, "profiles": [], "rootFolders": s["roots"].get(f"{m[1]}/{m[2]}", [])})
         m = re.fullmatch(r"/request/(\d+)(?:/(approve|decline))?", path)
         if m:
             r = next((x for x in s["requests"] if x["id"] == int(m[1])), None)
@@ -453,6 +457,9 @@ class Stack:
                 t["status"] = 4 if t["percentDone"] < 1 else 6
         elif m == "torrent-remove":
             s["torrents"] = [t for t in s["torrents"] if t not in sel]
+        elif m == "torrent-set-location":
+            for t in sel:
+                t["downloadDir"] = a["location"]
         elif m == "free-space":
             out = {"path": a["path"], "size-bytes": s["free"]}
         else:
@@ -496,6 +503,10 @@ class Stack:
             return httpx.Response(200)
         if path == "torrents/delete":
             s["torrents"] = [t for t in s["torrents"] if t not in sel]
+            return httpx.Response(200)
+        if path == "torrents/setLocation":
+            for t in sel:
+                t["save_path"] = form["location"]
             return httpx.Response(200)
         return httpx.Response(404)
 

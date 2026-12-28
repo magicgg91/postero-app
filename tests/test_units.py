@@ -114,3 +114,37 @@ def test_nzbget_setup_and_errors():
         c = nzbget.NZBGet("http://nzb:6789", "u", "p", transport=httpx.MockTransport(lambda req, r=resp: r))
         with pytest.raises(UserError, match=msg):
             c.ping()
+
+
+def test_plateformes_du_pays_et_plateformes_ajoutees(fresh):
+    """Carte du 28 décembre 2026 : toutes les plateformes que TMDB connaît pour un pays, les 7 de départ sous leur clé ;
+    une plateforme ajoutée est gardée avec son nom et reconnue dans les offres ; une source en panne passe à la suivante."""
+    from app import streaming
+
+    class Down:
+        def provider_list(self, country):
+            raise httpx.ConnectError("panne")
+
+    class Fake:
+        asked: list = []
+
+        def provider_list(self, country):
+            self.asked.append(country)
+            return [{"id": 8, "name": "Netflix", "prio": 1}, {"id": 1796, "name": "Netflix basic with Ads", "prio": 2},
+                    {"id": 283, "name": "Crunchyroll", "prio": 5, "logo": "/c.png"}, {"id": 0, "name": "Sans numéro"}]
+
+    with db.conn() as c:
+        c.execute("DELETE FROM streaming_cache")
+    d = streaming.catalog([("TMDB", Down()), ("Seerr", Fake())], "BE")
+    keys = [x["key"] for x in d["items"]]
+    assert d["read"] and d["source"] == "Seerr" and keys[:2] == ["netflix", "p283"] and keys.count("netflix") == 1
+    assert set(streaming.PLATFORMS) <= set(keys) and Fake.asked == ["BE"]
+    assert streaming.catalog([("Seerr", Fake())], "BE")["source"] == "" and Fake.asked == ["BE"]  # gardée 7 jours
+    cfg = config.save({"streaming_extra": {"p283": "  Crunchyroll ", "x9": "Pirate", "p1": ""},
+                       "streaming_tags": {"p283": "Crunchy Roll", "netflix": "netflix", "inconnu": "x"}})
+    assert cfg["streaming_extra"] == {"p283": "Crunchyroll"}
+    assert cfg["streaming_tags"] == {"p283": "crunchy-roll", "netflix": "netflix"}
+    plats = streaming.platforms(cfg)
+    assert list(plats)[:7] == list(streaming.PLATFORMS) and plats["p283"][0] == "Crunchyroll"
+    assert streaming.platforms_of(["Crunchyroll Amazon Channel", "Crunchyrolls", "Netflix"], plats) == {"p283", "netflix"}
+    config.save({"streaming_extra": {}, "streaming_tags": {}})

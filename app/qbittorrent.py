@@ -116,6 +116,10 @@ class QBittorrent:
     def remove(self, hashes: list[str], delete_data: bool = True) -> None:
         self._post("torrents/delete", {"hashes": "|".join(hashes), "deleteFiles": "true" if delete_data else "false"})
 
+    def move(self, hashes: list[str], location: str) -> None:
+        """Change le dossier des torrents ; leurs fichiers y sont déplacés par qBittorrent."""
+        self._post("torrents/setLocation", {"hashes": "|".join(hashes), "location": location})
+
     def limits(self) -> dict:
         """Limites de partage : ratio et inactivité (minutes, qBittorrent 4.6 et après), avec leur état, et le dossier
         de téléchargement."""
