@@ -341,6 +341,32 @@ const hqPush = () => {
   $("#hq-clear").hidden = !hqIn.value;
   if (t && t.value !== hqIn.value) { t.value = hqIn.value; t.dispatchEvent(new Event("input", { bubbles: true })); }
 };
+// Une croix pour effacer dans chaque champ de recherche (retour du 28 décembre 2026), ceux de la page comme ceux créés
+// ensuite (Recommandations, Collections, Sorties…). Montrée par le CSS seulement quand le champ contient du texte.
+function searchClear(inp) {
+  if (inp.dataset.sx || inp.nextElementSibling?.classList.contains("clear")) return;
+  inp.dataset.sx = "1";
+  if (!inp.hasAttribute("placeholder")) inp.placeholder = " ";  // :placeholder-shown dit si le champ est vide
+  let box = inp.parentElement;
+  if (!box?.classList.contains("search")) {  // champ seul : un cadre qui prend sa place et ses classes de taille
+    box = el("span", { class: ["sx", inp.className].filter(Boolean).join(" ") });
+    inp.className = "";
+    inp.replaceWith(box);
+    box.append(inp);
+  }
+  const x = el("button", { type: "button", class: "clear sxc", "aria-label": L("Vider la recherche"), title: L("Vider la recherche") }, svgPath("M6 6l12 12M18 6L6 18"));
+  x.addEventListener("click", () => { inp.value = ""; inp.dispatchEvent(new Event("input", { bubbles: true })); inp.focus(); });
+  inp.after(x);
+}
+const searchClearIn = (root) => root.querySelectorAll?.('input[type="search"]').forEach((i) => searchClear(/** @type {HTMLInputElement} */ (i)));
+searchClearIn(document);
+new MutationObserver((ms) => {
+  for (const m of ms) for (const n of m.addedNodes) {
+    if (n.nodeType !== 1) continue;
+    if (/** @type {Element} */ (n).matches('input[type="search"]')) searchClear(/** @type {HTMLInputElement} */ (n));
+    else if (/** @type {Element} */ (n).firstElementChild) searchClearIn(/** @type {Element} */ (n));
+  }
+}).observe(document.body, { childList: true, subtree: true });
 $("#hq-open").addEventListener("click", () => { hqSync(true); hqIn.focus(); });
 hqIn.addEventListener("input", hqPush);
 $("#hq-clear").addEventListener("click", () => { hqIn.value = ""; hqPush(); hqIn.focus(); });
