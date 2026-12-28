@@ -290,11 +290,14 @@ app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6,
                        "image/jpeg", "image/png", "image/webp", "font/woff2"))
 
 
-# En-têtes de sécurité sur toutes les réponses. Scripts : seulement ceux de Postero ; images : Postero, et les
-# vignettes TMDB et Fanart.tv que le navigateur charge directement ; jamais dans un cadre d'un autre site.
+# En-têtes de sécurité sur toutes les réponses. Scripts : seulement ceux de Postero ; images : Postero (TMDB et
+# Fanart.tv relayées, RGPD-04), et les vignettes ThePosterDB que le navigateur charge lui-même, sans référent, comme
+# depuis le début (oubliées par la CSP du 13 décembre 2026, retour du 28 décembre 2026 : « les images theposterdb ne
+# se chargent plus ») ; jamais dans un cadre d'un autre site.
+TPDB_IMAGES = "https://images.theposterdb.com"
 CSP = "; ".join([
     "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:", "font-src 'self'",
+    f"img-src 'self' data: blob: {TPDB_IMAGES}", "font-src 'self'",
     "connect-src 'self'", "manifest-src 'self'", "worker-src 'self'", "object-src 'none'",
     "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'",
 ])

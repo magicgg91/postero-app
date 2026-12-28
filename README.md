@@ -135,7 +135,7 @@ server {
 
 ## Données personnelles
 
-Le Journal garde un an qui a fait quoi ; l'adresse IP des connexions en est effacée au bout de 30 jours. Les images de TMDB et de Fanart.tv passent par Postero : ces sites ne voient pas l'adresse de votre navigateur, seulement celle du serveur. Le serveur, lui, n'interroge que les services que vous avez réglés, et GitHub pour la recherche de nouvelle version (`POSTERO_UPDATE_CHECK`).
+Le Journal garde un an qui a fait quoi ; l'adresse IP des connexions en est effacée au bout de 30 jours. Les images de TMDB et de Fanart.tv passent par Postero : ces sites ne voient pas l'adresse de votre navigateur, seulement celle du serveur. Les vignettes de ThePosterDB, elles, sont chargées par votre navigateur depuis images.theposterdb.com, sans indiquer de quelle page elles sont demandées. Le serveur, lui, n'interroge que les services que vous avez réglés, et GitHub pour la recherche de nouvelle version (`POSTERO_UPDATE_CHECK`).
 
 ## Connexion
 
