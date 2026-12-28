@@ -517,6 +517,7 @@
   "Rechercher une plateforme": "Search for a platform"
  },
  "same": [
+  "4K",
   "1500 px",
   "2000 px",
   "500 px",
@@ -557,6 +558,22 @@
   "nzbget"
  ],
  "js": {
+  "Total": "Total",
+  "Niveaux du score": "Score levels",
+  "Faibles": "Low",
+  "Moyens": "Medium",
+  "Bons": "Good",
+  "HDR et Dolby Vision": "HDR and Dolby Vision",
+  "HEVC et AV1": "HEVC and AV1",
+  "Atmos et multicanal": "Atmos and multichannel",
+  "VF et MULTI": "French and MULTI",
+  "Taille moyenne": "Average size",
+  "Épisode": "Episode",
+  "Sans affiche choisie": "No poster chosen",
+  "Titres ajoutés": "Titles added",
+  "Période": "Period",
+  "Évolution": "Trends",
+  "{0} sur la période": "{0} over the period",
   "Téléchargé": "Downloaded",
   " (dossier introuvable pour l'outil)": " (folder not found by Postero)",
   " (image construite soi-même : ": " (self-built image: ",

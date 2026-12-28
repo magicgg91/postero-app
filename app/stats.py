@@ -143,8 +143,9 @@ def _titles(cfg: dict) -> list[dict]:
         fs = [f for f in files.get(it["id"], []) if f["tech"] and "error" not in f["tech"]]
         if fs:
             techs = [f["tech"] for f in fs]
-            tech = {k: analysis.dominant(t.get(k) for t in techs) for k in ("res", "vcodec", "acodec", "hdr")}
+            tech = {k: analysis.dominant(t.get(k) for t in techs) for k in ("res", "vcodec", "acodec", "hdr", "ch")}
             tech["langs"] = analysis.dominant(analysis.langs_simple(t.get("langs")) for t in techs)
+            tech["atmos"] = any(t.get("atmos") for t in techs)
             size, nfiles = sum(f["size"] or 0 for f in files.get(it["id"], [])), len(files.get(it["id"], []))
             rates = [t["bitrate"] for t in techs if t.get("bitrate")]
             kbps = round(sum(rates) / len(rates) / 1000) if rates else None
@@ -172,7 +173,8 @@ def _titles(cfg: dict) -> list[dict]:
                     "platforms": [k for k in plats if k in found], "offers_read": names is not None,
                     "name": it.get("name") or "", "year": it.get("year"), "tags": a["tags"] if a else [],
                     "service": a["service"] if a else None, "arr": [a["service"], a["arr_id"]] if a else None,
-                    "added": (it.get("added") or "")[:7], "kbps": kbps, "frsub": frsub,
+                    "added": (it.get("added") or "")[:7], "added_day": (it.get("added") or "")[:10], "kbps": kbps, "frsub": frsub,
+                    "ch": tech.get("ch"), "atmos": bool(tech.get("atmos")),
                     "score": sc["score"] if sc else None, "level": str(sc["level"]) if sc else "none",
                     "reco": sorted({r["type"] for r in sc["recs"]}) if sc else [],
                     "quality": sc})
@@ -437,7 +439,7 @@ def overview(kind: str = "all", by: str = "size", filters: dict | None = None) -
             "genres": genre_bars(_filtered(rows, flt, "genre"), by),
             "plat_keys": {v[0]: k for k, v in streaming.platforms().items()},
             "analysis": analysis.status(), "analysis_enabled": bool(config.load().get("analysis_enabled")),
-            "history": db.history_points(), "libraries": db.meta_get("libraries") or [],
+            "history": db.history_points(), "flows": flows(kind), "libraries": db.meta_get("libraries") or [],
             "tags": tag_bars(_filtered(rows, flt, "tag"), by), "more": more(sel), "tiles": stat_tiles(sel),
             "notech": [{"id": r["id"], "name": r["name"], "year": r["year"], "type": r["type"]}
                        for r in sorted((r for r in sel if not r["res"]), key=lambda r: r["name"].casefold())][:200]}
@@ -584,17 +586,110 @@ def recoverable_query(cfg: dict) -> str | None:
     return urlencode([("status", "all")] + [("plat", k) for k in subs] + [("notag", t) for t in cfg.get("protected_tags") or []])
 
 
+# Évolution de la médiathèque (carte du 28 décembre 2026, décisions de Guillaume) : chaque relevé du jour garde aussi
+# ces indicateurs (« ind »), pour tout, les films et les séries ; les relevés plus anciens n'en ont pas, leurs courbes
+# commencent au premier relevé qui les a. Une part a deux mesures : titres (n) et taille (size).
+SCORE_BANDS = {"weak": ("1", "2"), "mid": ("3",), "good": ("4", "5")}
+
+
+def _part(rows: list[dict], keep) -> dict:
+    sel = [r for r in rows if keep(r)]
+    return {"n": len(sel), "size": sum(r["size"] or 0 for r in sel)}
+
+
+def _missing(health: dict, kind: str) -> int:
+    """Titres manquants d'après Radarr (film suivi, sorti, sans fichier) et Sonarr (série dont des épisodes sortis
+    n'ont pas de fichier), relus à la synchronisation des tags."""
+    n = 0
+    for service, sv in health.items():
+        radarr = str(service).startswith("radarr")
+        if (kind == "Movie" and not radarr) or (kind == "Series" and radarr):
+            continue
+        for x in (sv.get("items") or {}).values():
+            if not x:
+                continue
+            if radarr:
+                n += not x.get("file") and x.get("avail", True) and x.get("mon", True)
+            else:
+                n += int(x.get("aired") or 0) > int(x.get("have") or 0)
+    return n
+
+
+def indicators(rows: list[dict], health: dict, kind: str, todo: set[str]) -> dict:
+    """Indicateurs d'un relevé : recommandations (par type), score (moyenne, niveaux), image et son (4K, HDR, HEVC ou AV1,
+    Atmos ou multicanal), langues (VF ou MULTI, sous-titres français), place (trop gros, tailles moyennes), affiches à
+    choisir et titres manquants."""
+    known = [r for r in rows if r["res"]]
+    scored = [r for r in rows if r.get("score") is not None]
+    recs = Counter(x["type"] for r in rows if r.get("quality") for x in r["quality"]["recs"])
+    with_recs = [r for r in rows if r.get("quality") and r["quality"]["recs"]]
+    films = [r["size"] for r in rows if r["type"] == "Movie" and r["size"]]
+    eps = [(r["size"], r["files"]) for r in rows if r["type"] == "Series" and r["size"] and r["files"]]
+    return {
+        "known": _part(rows, lambda r: r["res"]),
+        "reco": {"count": sum(recs.values()), "by": dict(recs), "n": len(with_recs), "size": sum(r["size"] or 0 for r in with_recs)},
+        "score": {"avg": round(sum(r["score"] for r in scored) / len(scored), 1) if scored else None, "scored": len(scored),
+                  **{k: sum(1 for r in scored if r["level"] in v) for k, v in SCORE_BANDS.items()}},
+        "uhd": _part(known, lambda r: r["res"] == "4K"),
+        "hdr": _part(known, lambda r: r["hdr"] not in (None, "SDR")),
+        "hevc": _part(known, lambda r: r["vcodec"] in ("H.265", "AV1")),
+        "snd": _part(rows, lambda r: r.get("atmos") or r.get("ch") in ("5.1", "7.1")),
+        "sndk": _part(rows, lambda r: r.get("ch") or r.get("acodec")),
+        "vf": _part(rows, lambda r: r["langs"] in ("VF", "MULTI")),
+        "langk": _part(rows, lambda r: r["langs"]),
+        "frsub": _part(rows, lambda r: r.get("frsub")),
+        "subk": _part(rows, lambda r: r.get("frsub") is not None),
+        "over": _part(rows, lambda r: r["fit"] == "over"),
+        "avg": {"movie": round(sum(films) / len(films)) if films else None,
+                "episode": round(sum(s for s, _ in eps) / sum(f for _, f in eps)) if eps else None},
+        "todo": sum(1 for r in rows if r["id"] in todo),
+        "missing": _missing(health, kind),
+    }
+
+
+def _todo_ids() -> set[str]:
+    """Titres dont l'affiche reste à choisir (À remplacer, comme l'Accueil)."""
+    from .catalog import _by_id, _status  # import tardif : catalog importe ce module
+    by_id = _by_id()
+    applied, decided = db.applied_item_ids(), db.decisions()
+    return {i for i, it in by_id.items() if it["type"] in ("Movie", "Series")
+            and _status(it, by_id, applied, decided)[0] in ("todo", "redhead")}
+
+
+def flows(kind: str = "all") -> dict:
+    """Affiches posées et titres ajoutés, par jour (AAAA-MM-JJ) : barres de l'évolution, par jour sur 30 jours et par
+    mois au-delà."""
+    from .catalog import _by_id  # import tardif : catalog importe ce module
+    by_id = _by_id()
+    keep = (lambda t: t in ("Movie", "Series")) if kind == "all" else (lambda t: t == kind)
+    posted: Counter = Counter()
+    for h in db.all_history():
+        it = by_id.get(h["item_id"])
+        t = it["type"] if it else None
+        if t == "Season":
+            t = "Series"
+        if t and keep(t):
+            posted[time.strftime("%Y-%m-%d", time.localtime(h["ts"]))] += 1
+    added = Counter(r["added_day"] for r in titles() if r.get("added_day") and keep(r["type"]))
+    return {"posted": dict(posted), "added": dict(added)}
+
+
 def snapshot() -> dict:
-    """Relevé du jour (un par jour, le dernier gagne) : titres, taille, fichiers et place récupérable, pour tout,
-    les films, les séries."""
+    """Relevé du jour (un par jour, le dernier gagne) : titres, taille, fichiers, place récupérable et indicateurs de
+    l'évolution, pour tout, les films, les séries."""
     cfg = config.load()
     rows = titles(cfg)
     ru = rules(cfg)
+    health = db.meta_get("arr_health") or {}
+    try:
+        todo = _todo_ids()
+    except Exception:  # noqa: BLE001 : le relevé garde le reste
+        todo = set()
     data = {}
     for kind in ("all", "Movie", "Series"):
         part = [r for r in rows if kind == "all" or r["type"] == kind]
         data[kind] = {"n": len(part), "size": sum(r["size"] or 0 for r in part), "files": sum(r["files"] or 0 for r in part),
-                      "rec": recoverable(part, ru)}
+                      "rec": recoverable(part, ru), "ind": indicators(part, health, kind, todo)}
     now = time.time()
     before = _titles_key(cfg)
     db.history_put(time.strftime("%Y-%m-%d", time.localtime(now)), now, data)

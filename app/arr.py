@@ -26,7 +26,8 @@ def _health(kind: str, m: dict) -> dict:
     saisons entières absentes (Sonarr)."""
     if kind == "radarr":
         f = m.get("movieFile") or {}
-        return {"file": bool(m.get("hasFile")), "cutoff": bool(f.get("qualityCutoffNotMet"))}
+        return {"file": bool(m.get("hasFile")), "cutoff": bool(f.get("qualityCutoffNotMet")),
+                "avail": bool(m.get("isAvailable", True)), "mon": bool(m.get("monitored", True))}  # manquants (évolution)
     st = m.get("statistics") or {}
     gone = sum(1 for x in m.get("seasons") or [] if int(x.get("seasonNumber") or 0) > 0
                and int((x.get("statistics") or {}).get("episodeCount") or 0) > 0
