@@ -2175,6 +2175,18 @@ def test_home_tiles_and_history_of_one_title(env):
     h0, h = h, client.get("/api/home").json()
     assert h["status"]["done"] == 1 and h["posted"]["recent"] == h0["posted"]["recent"] + 1
     assert h["posted"]["spark"][-1] == h0["posted"]["spark"][-1] + 1
+    # Évolutions au choix par tuile : un compte par jour sur 365 jours, aujourd'hui en dernier
+    d0, d = h0["daily"], h["daily"]
+    assert all(len(d[k]) == 365 for k in ("Movie", "Series", "episodes", "posted"))
+    assert d["posted"][-1] == d0["posted"][-1] + 1 and d["posted_total"] == d0["posted_total"] + 1
+    # Épisodes : fichiers des séries, datés de leur fichier ; ceux des films ne comptent pas
+    now = time.time()
+    with db.conn() as c:
+        c.executemany("INSERT INTO media_files(path, item_id, size, mtime) VALUES(?,?,?,?)",
+                      [("/s/e1.mkv", "20", 1, now), ("/s/e2.mkv", "20", 1, now - 3 * 86400), ("/s/e0.mkv", "20", 1, now - 400 * 86400),
+                       ("/m/f.mkv", "10", 1, now)])
+    d = client.get("/api/home").json()["daily"]
+    assert d["episodes_total"] == 3 and sum(d["episodes"]) == 2 and d["episodes"][-1] == 1 and d["episodes"][-4] == 1
     assert h["recent"][0]["item_id"] == "10" and h["recent"][0]["name"] == "Dune"
     # journal d'un seul titre (fiche du média)
     assert {r["item_id"] for r in client.get("/api/history?item=10").json()} == {"10"}
@@ -2184,10 +2196,11 @@ def test_home_tiles_and_history_of_one_title(env):
     assert h["size"]["total"] == 2 and h["rec"] is None and h["layout"] is None
     # Accueil personnalisable : disposition enregistrée, nettoyée (forme d'identifiant, doublons, taille, nom)
     r = client.put("/api/home/layout", json={"groups": [
-        {"name": "  Mes   chiffres ", "tiles": [{"id": "movies", "size": "l"}, {"id": "filter:3"}, {"id": "movies"}, {"id": "Bad id!"}]},
-        {"name": "", "tiles": [{"id": "ring:res", "size": "x"}]}]})
-    want = {"groups": [{"name": "Mes chiffres", "tiles": [{"id": "movies", "size": "l"}, {"id": "filter:3", "size": "n"}]},
-                       {"name": "", "tiles": [{"id": "ring:res", "size": "n"}]}]}
+        {"name": "  Mes   chiffres ", "tiles": [{"id": "movies", "size": "l", "days": 30}, {"id": "filter:3"}, {"id": "movies"}, {"id": "Bad id!"}]},
+        {"name": "", "tiles": [{"id": "ring:res", "size": "x", "days": 12}, {"id": "series", "days": 7}]}]})
+    # période gardée si c'est 30, 90 ou 365 jours ; 7 jours (le défaut) ou une valeur inconnue : rien
+    want = {"groups": [{"name": "Mes chiffres", "tiles": [{"id": "movies", "size": "l", "days": 30}, {"id": "filter:3", "size": "n"}]},
+                       {"name": "", "tiles": [{"id": "ring:res", "size": "n"}, {"id": "series", "size": "n"}]}]}
     assert r.status_code == 200 and r.json()["layout"] == want
     assert client.get("/api/home").json()["layout"] == want
     assert client.put("/api/home/layout", json={"groups": [{"name": "x" * 61}]}).status_code == 422

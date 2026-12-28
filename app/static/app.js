@@ -4908,16 +4908,31 @@ const homeDefault = () => ({ groups: /** @type {[string, string[]][]} */ ([
 const homeLayout = () => HOME.edit ? HOME.draft : (HOME.h?.layout || homeDefault());
 // Catalogue : kind (num : chiffres, chart : graphiques, filter : mes filtres, list : listes), libellé, rendu
 // (null : indisponible ; zero : nombre nul, caché hors modification).
+// Évolutions des tuiles (retour du 28 décembre 2026 : « 7 j par défaut, et laisser le choix dans la personnalisation
+// pour les tuiles qui en ont besoin ») : période gardée dans la disposition (days), 7 jours sans choix.
+const H_PERIODS = /** @type {[number, string][]} */ ([[7, "7 jours"], [30, "30 jours"], [90, "3 mois"], [365, "12 mois"]]);
+const hDays = (t) => (t && t.days) || 7;
+const hPer = (days) => L((H_PERIODS.find(([v]) => v === days) || H_PERIODS[0])[1]);
+/** Ajouts par jour (365 jours, aujourd'hui en dernier) et total actuel : nombre ajouté sur la période et courbe du total. */
+function hEvo(daily, total, days) {
+  const last = (daily || []).slice(-days), recent = last.reduce((a, b) => a + b, 0);
+  let n = total - recent;
+  return { recent, values: [n, ...last.map((x) => (n += x))] };
+}
 function homeTiles() {
-  const h = HOME.h, st = h.status, posters = st.todo + st.redhead + st.done + st.ignored;
-  const month = (n) => nt(n, "+{n} en 30 jours", "+{n} en 30 jours");
+  const h = HOME.h, st = h.status, posters = st.todo + st.redhead + st.done + st.ignored, dy = h.daily || {};
+  const plus = (n, days) => nt(n, "+{n} en {p}", "+{n} en {p}", { p: hPer(days) });
   const cover = pct(st.done, posters - st.ignored);
-  /** @type {Record<string, {kind: string, label: string, render: () => any, zero?: boolean}>} */
+  const evoTitles = (type, days) => hEvo(dy[type], h.types[type] || 0, days);
+  /** @type {Record<string, {kind: string, label: string, render: (t?: any) => any, zero?: boolean, period?: boolean}>} */
   const T = {
-    movies: { kind: "num", label: L("Films"), render: () => homeTile({ label: L("Films"), n: h.types.Movie, detail: month(h.added.Movie.recent), values: h.added.Movie.spark,
-      go: () => goList("", "all", false, { type: "Movie" }) }) },
-    series: { kind: "num", label: L("Séries"), render: () => homeTile({ label: L("Séries"), n: h.types.Series, detail: nt(h.types.Season, "{n} saison", "{n} saisons"),
-      values: h.added.Series.spark, go: () => goList("", "all", false, { type: "Series" }) }) },
+    movies: { kind: "num", label: L("Films"), period: true, render: (t) => { const e = evoTitles("Movie", hDays(t));
+      return homeTile({ label: L("Films"), n: h.types.Movie, detail: plus(e.recent, hDays(t)), values: e.values, go: () => goList("", "all", false, { type: "Movie" }) }); } },
+    // Séries : épisodes ajoutés sur la période (fichiers vus par l'analyse), sinon le nombre de saisons
+    series: { kind: "num", label: L("Séries"), period: true, render: (t) => {
+      const days = hDays(t), eps = dy.episodes_total ? hEvo(dy.episodes, dy.episodes_total, days) : null, e = eps || evoTitles("Series", days);
+      return homeTile({ label: L("Séries"), n: h.types.Series, values: e.values, go: () => goList("", "all", false, { type: "Series" }),
+        detail: eps ? nt(eps.recent, "+{n} épisode en {p}", "+{n} épisodes en {p}", { p: hPer(days) }) : nt(h.types.Season, "{n} saison", "{n} saisons") }); } },
     boxsets: { kind: "num", label: L("Collections"), zero: !h.types.BoxSet, render: () => homeTile({ label: L("Collections"), n: h.types.BoxSet,
       go: () => setTab("collections") }) },
     new: { kind: "num", label: L("Nouveaux"), zero: !h.new, render: () => homeTile({ label: L("Nouveaux"), n: h.new,
@@ -4935,8 +4950,8 @@ function homeTiles() {
       detail: L("La qualité du film a changé"), go: () => goList("", "all", false, { badges: true }) }) },
     missing: { kind: "num", label: L("Sans affiche"), zero: !h.missing, render: () => homeTile({ label: L("Sans affiche"), n: h.missing,
       detail: L`Aucune affiche dans ${SRV}`, go: () => goList("", "all", true) }) },
-    posted: { kind: "num", label: L("Affiches posées"), render: () => homeTile({ label: L("Affiches posées"), n: st.done, detail: month(h.posted.recent),
-      values: h.posted.spark, go: () => goList("", "done") }) },
+    posted: { kind: "num", label: L("Affiches posées"), period: true, render: (t) => { const e = hEvo(dy.posted, dy.posted_total || 0, hDays(t));
+      return homeTile({ label: L("Affiches posées"), n: st.done, detail: plus(e.recent, hDays(t)), values: e.values, go: () => goList("", "done") }); } },
     cover: { kind: "num", label: L("Couverture"), render: () => homeTile({ label: L("Couverture"), n: cover, text: L`${cover} %`,
       detail: L("des titres à traiter ont leur affiche"), go: () => setTab("stats") }) },
     ignored: { kind: "num", label: L("Ignorés"), zero: !st.ignored, render: () => homeTile({ label: L("Ignorés"), n: st.ignored, go: () => goList("", "ignored") }) },
@@ -4952,8 +4967,7 @@ function homeTiles() {
         el("button", { type: "button", class: "link", onclick: () => goList(x.name, "all") }, x.name), el("span", { class: "muted" }, fmt(x.count)))))) },
     recent: { kind: "list", label: L("Dernières affiches posées"), render: () => homeRecent(h) },
     "score:avg": { kind: "num", label: L("Score moyen"), render: () => h.score?.scored ? homeTile({ label: L("Score moyen"), n: h.score.avg,
-      text: L`${h.score.avg} / 100`, detail: h.score.scored < h.score.total ? L`${fmt(h.score.scored)} titres notés sur ${fmt(h.score.total)}`
-        : nt(h.score.scored, "{n} titre noté", "{n} titres notés"), go: () => setTab("stats") }) : null },
+      text: L`${h.score.avg} / 100`, go: () => setTab("stats") }) : null },  // sans le nombre de titres notés (retour du 28 décembre 2026)
     "score:types": { kind: "list", label: L("Score moyen par type"), render: () => h.score?.scored ? homeScoreTypes(h.score) : null },
     "score:reco": { kind: "list", label: L("À améliorer"), render: () => h.score?.scored ? homeScoreReco(h.score) : null },
     "score:low": { kind: "list", label: L("Plus bas scores"), render: () => h.score?.scored ? homeScoreList(L("Plus bas scores"), h.score.lowest, "low") : null },
@@ -4962,7 +4976,7 @@ function homeTiles() {
   for (const [key, title, vocab] of ST_RINGS) {
     T["ring:" + key] = { kind: "chart", label: L(title), render: () => homeRing(key, title, vocab) };
   }
-  for (const ev of ST_EVO) T["evo:" + ev.id] = { kind: "evo", label: L(ev.label), render: () => homeEvo(ev) };
+  for (const ev of ST_EVO) T["evo:" + ev.id] = { kind: "evo", label: L(ev.label), period: true, render: (t) => homeEvo(ev, hDays(t)) };
   for (const f of SAVED.list) {
     const c = HOME.filters[f.id];
     T["filter:" + f.id] = { kind: "filter", label: f.name, render: () => homeTile({ label: f.name, n: c ? c.n : 0, text: c ? "" : "…",
@@ -4970,12 +4984,17 @@ function homeTiles() {
   }
   return T;
 }
-// Évolution (carte du 28 décembre 2026) : dernière valeur et courbe sur 12 mois, tous les titres ; ouvre l'indicateur
-// dans les Statistiques. Proposées dans « Ajouter », jamais dans la disposition par défaut.
-function homeEvo(ev) {
+// Évolution (carte du 28 décembre 2026) : dernière valeur et courbe sur la période de la tuile (7 jours sans choix),
+// tous les titres ; ouvre l'indicateur dans les Statistiques. Proposées dans « Ajouter », jamais par défaut.
+function homeEvo(ev, days = 7) {
   const go = () => { ST.evo = ev.id; localStorage.setItem("postero.st-evo", ev.id); setTab("stats"); };
   if (!HOME.stats) return homeTile({ label: L(ev.label), n: 0, text: "…", go });
-  const s = stEvoSum(HOME.stats, ev, "n", Date.now() / 1000 - 365 * 86400, 365);
+  if (ev.bars) {  // flux par jour (affiches posées) : somme et courbe des jours de la période
+    const fl = HOME.stats.flows?.[ev.bars] || {}, now = new Date();
+    const vals = Array.from({ length: days }, (_, i) => fl[stYmd(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1 - i)))] || 0);
+    return homeTile({ label: L(ev.label), n: vals.reduce((a, b) => a + b, 0), values: vals, go });
+  }
+  const s = stEvoSum(HOME.stats, ev, "n", Date.now() / 1000 - days * 86400, days);
   return homeTile({ label: L(ev.label), n: 0, text: s.text, values: s.values, go });
 }
 // Tuiles du score de qualité : chaque ligne ouvre la Médiathèque filtrée ou la fiche du titre.
@@ -5078,12 +5097,12 @@ function renderHome() {
       if (!d) return [];
       if (!edit) {
         if (d.zero) return [];
-        const node = d.render();
+        const node = d.render(t);
         if (!node) return [];
         node.classList.add(t.size === "l" ? "h-l" : "h-n1");
         return [node];
       }
-      const node = d.render();
+      const node = d.render(t);
       if (!node) return [];
       return [homeEdTile(d, t, gi, ti, node, rows)];
     });
@@ -5151,14 +5170,18 @@ function homeEdTile(d, t, gi, ti, node, rows) {
   const sizes = el("span", { class: "seg h-size", role: "group", "aria-label": L`Taille de ${d.label}` },
     ...[["n", "N", L("normale")], ["l", "L", L("large")]].map(([v, txt, name]) => el("button", { type: "button", "aria-pressed": String(t.size === v),
       "aria-label": name, title: name, onclick: () => { t.size = v; renderHome(); } }, txt)));
+  // Période de l'évolution, pour les tuiles qui en ont une (7 jours sans choix : rien n'est gardé)
+  const per = d.period ? el("select", { class: "h-per", "aria-label": L`Période de ${d.label}`, title: L`Période de ${d.label}`,
+    onchange: (e) => { const v = Number(e.target.value); if (v === 7) delete t.days; else t.days = v; renderHome(); } },
+    ...H_PERIODS.map(([v, txt]) => el("option", { value: String(v), selected: hDays(t) === v }, L(txt)))) : "";
   const rm = el("button", { type: "button", class: "h-rm", "aria-label": L`Retirer ${d.label}`, title: L`Retirer ${d.label}`,
     onclick: () => { HOME.draft.groups[gi].tiles.splice(ti, 1); renderHome(); $("#home-groups .h-handle")?.focus(); } }, "×");
   node.setAttribute("inert", "");
   node.classList.add("h-inner");
   const value = node.querySelector(".h-n")?.textContent || "";
   return el("div", { class: "h-ed " + (t.size === "l" ? "h-l" : "h-n1") + (rows ? " h-row" : ""), "data-id": t.id },
-    ...(rows ? [handle, el("span", { class: "h-row-l" }, d.label), el("span", { class: "h-row-v" }, value), sizes, rm]
-      : [node, el("span", { class: "h-ed-bar" }, handle, sizes, rm)]));
+    ...(rows ? [handle, el("span", { class: "h-row-l" }, d.label), per || el("span", { class: "h-row-v" }, value), sizes, rm]
+      : [node, el("span", { class: "h-ed-bar" }, handle, per, sizes, rm)]));
 }
 function homeGroupHead(g, gi) {
   const name = el("button", { type: "button", class: "h-gname", title: L("Renommer le groupe"), onclick: (e) => {

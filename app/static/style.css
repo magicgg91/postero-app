@@ -1274,6 +1274,12 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
 .home-edit .h-ed > .h-inner { pointer-events:none; min-height:100%; }
 .h-ed-bar { display:flex; align-items:center; gap:4px; padding:0 2px 1px; }
 .h-ed-bar .h-size { margin-left:auto; }
+/* période de l'évolution (retour du 28 décembre 2026) */
+.h-per { width:auto; height:28px; min-height:0; padding:0 22px 0 8px; font-size:12px; border-radius:8px; }
+.h-ed-bar { min-width:0; }
+.h-ed-bar .h-per { flex:0 1 96px; min-width:0; max-width:96px; padding:0 16px 0 6px; background-position:right 3px center; }
+.h-ed-bar .h-per { margin-left:auto; }
+.h-ed-bar .h-per + .h-size { margin-left:0; }
 .h-ed.dragging { opacity:.55; outline:2px solid var(--accent); }
 .h-handle { width:30px; height:30px; padding:0; display:grid; place-items:center; border:0; border-radius:8px; background:none; color:var(--muted); cursor:grab; touch-action:none; }
 .h-handle svg { width:18px; height:18px; fill:currentColor; }
