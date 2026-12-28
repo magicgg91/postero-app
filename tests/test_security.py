@@ -418,22 +418,44 @@ def test_tmdb_and_fanart_images_are_relayed(env, monkeypatch):
         def iter_bytes(self):
             yield b"\xff\xd8\xff\xe0" + b"0" * 100
 
-    @contextlib.contextmanager
-    def stream(method, url, **kw):
-        asked.append(url)
-        yield R()
-    monkeypatch.setattr(relay.httpx, "stream", stream)
+    class C:
+        @contextlib.contextmanager
+        def stream(self, method, url, **kw):
+            asked.append(url)
+            yield R()
+    monkeypatch.setattr(relay, "client", lambda: C())
+    monkeypatch.setattr(relay, "_cache", relay.OrderedDict())
+    monkeypatch.setattr(relay, "_cached", 0)
     client = env[0]
     ok = "https://image.tmdb.org/t/p/w342/abc123.jpg"
     r = client.get("/api/ext-image", params={"u": ok})
     assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and asked == [ok]
     assert r.headers["cache-control"].startswith("private")
+    # Redemandée : servie de la mémoire, sans nouvelle requête vers TMDB
+    again = client.get("/api/ext-image", params={"u": ok})
+    assert again.status_code == 200 and again.content == r.content and asked == [ok]
     assert client.get("/api/ext-image", params={"u": "https://assets.fanart.tv/preview/movies/1/movieposter/a-b.jpg"}).status_code == 200
     for bad in ("https://evil.example/x.jpg", "https://image.tmdb.org/t/p/w342/../../x.jpg", "http://image.tmdb.org/t/p/w92/a.jpg",
                 "https://image.tmdb.org.evil.example/t/p/w92/a.jpg"):
         assert client.get("/api/ext-image", params={"u": bad}).status_code in (400, 422), bad
     assert len(asked) == 2
     assert "tmdb" not in client.get("/").headers.get("content-security-policy", "")
+
+
+def test_relay_memory_is_bounded(monkeypatch):
+    """Mémoire des images relayées : 32 Mo au plus, les plus anciennes sortent ; une grande image n'est pas gardée."""
+    from app.routes import relay
+    monkeypatch.setattr(relay, "_cache", relay.OrderedDict())
+    monkeypatch.setattr(relay, "_cached", 0)
+    monkeypatch.setattr(relay, "CACHE_BYTES", 100)
+    for i in range(5):
+        relay._remember(f"u{i}", b"x" * 30, "image/jpeg")
+    assert list(relay._cache) == ["u2", "u3", "u4"] and relay._cached == 90
+    relay._recall("u2")  # relue : passe en dernier
+    relay._remember("u5", b"x" * 30, "image/jpeg")
+    assert list(relay._cache) == ["u4", "u2", "u5"]
+    relay._remember("big", b"x" * (relay.CACHE_ITEM + 1), "image/jpeg")
+    assert "big" not in relay._cache
 
 
 def test_session_key_from_a_docker_secret(env, tmp_path, monkeypatch):
