@@ -180,6 +180,9 @@ def test_calendrier_manquants_recherche(stack):
     assert [(i["title"], i["available"]) for i in up["items"]] == [("Nosferatu", False)]
     films = client.get("/api/activity/missing?kind=movie&sort=title").json()
     assert [i["title"] for i in films["items"]] == ["Dune : Deuxième partie", "The Brutalist"] and films["groups"] == 2
+    # Ce qui est montré après le type, pour le nombre du titre (28 décembre 2026) ; counts reste entier pour les filtres
+    assert films["shown"] == {"movie": 2, "episodes": 0, "series": 0} and films["counts"]["episodes"] == 3
+    assert m["shown"] == {"movie": 2, "episodes": 3, "series": 2}
     assert client.get("/api/activity/missing?kind=series&per=1&page=2").json()["items"][0]["media"] == "series"
     q = client.get("/api/activity/missing?q=deuxieme").json()  # champ de recherche (26 décembre 2026) : sans accents
     assert [i["title"] for i in q["items"]] == ["Dune : Deuxième partie"] and q["groups"] == 1

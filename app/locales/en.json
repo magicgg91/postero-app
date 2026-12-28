@@ -558,6 +558,8 @@
   "nzbget"
  ],
  "js": {
+  "{n} demande": "{n} request",
+  "{n} demandes": "{n} requests",
   "Dossiers connus": "Known folders",
   "Vider la recherche": "Clear search",
   "Déplacement…": "Moving…",
