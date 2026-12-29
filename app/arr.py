@@ -35,6 +35,15 @@ def _health(kind: str, m: dict) -> dict:
     return {"aired": int(st.get("episodeCount") or 0), "have": int(st.get("episodeFileCount") or 0), "gone": gone}
 
 
+
+def _epoch(iso) -> int:
+    """Date ISO de Radarr ou Sonarr en secondes depuis 1970 ; 0 si absente ou illisible."""
+    try:
+        d = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+    except ValueError:
+        return 0
+    return int((d if d.tzinfo else d.replace(tzinfo=timezone.utc)).timestamp())
+
 class Arr:
     def __init__(self, kind: str, url: str, key: str, transport=None, name: str = ""):
         if kind not in NAMES:
@@ -288,7 +297,8 @@ class Arr:
                         "state": str(r.get("trackedDownloadState") or "").lower(), "messages": msgs[:5],
                         "error": r.get("errorMessage") or "", "client": r.get("downloadClient") or "",
                         "download_id": str(r.get("downloadId") or ""), "protocol": r.get("protocol") or "",
-                        "episode_ids": [int(r["episodeId"])] if r.get("episodeId") else [], **self._ref(r)})
+                        "episode_ids": [int(r["episodeId"])] if r.get("episodeId") else [], "added": _epoch(r.get("added")),
+                        **self._ref(r)})
         return out
 
     def queue_grab(self, qid: int) -> None:

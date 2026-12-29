@@ -8063,10 +8063,11 @@ async function loadQueue() {
 }
 // Tri de la file (demande du 26 décembre 2026) : en-têtes du tableau sur ordinateur, liste « Trier » dans les filtres
 // sur téléphone et en cartes. Valeur de chaque colonne ; desc : sens du premier clic. Sans tri : l'ordre des clients.
+// Date d'ajout (retour du 29 décembre 2026) : colonne et tri, le plus récent d'abord.
 const AC_STO = ["downloading", "importing", "blocked", "failed", "queued", "paused", "seeding", "done"];
 /** @type {[string, string, (x: any) => string|number, boolean][]} */
 const AC_QSORT = [["media", "Type", (x) => x.media || "", false], ["title", "Titre", (x) => x.title || "", false],
-  ["size", "Taille", (x) => x.size || 0, true], ["progress", "Avancement", (x) => x.progress || 0, true],
+  ["size", "Taille", (x) => x.size || 0, true], ["added", "Ajouté", (x) => x.added || 0, true], ["progress", "Avancement", (x) => x.progress || 0, true],
   ["rate", "Vitesse", (x) => x.rate || 0, true], ["eta", "Reste", (x) => x.eta ?? 1e12, false],
   ["state", "État", (x) => { const i = AC_STO.indexOf(x.state); return i < 0 ? 99 : i; }, false]];
 function acSorted(items) {
@@ -8122,9 +8123,9 @@ function acDrawQueue() {
   const body = !q.items.length ? el("p", { class: "ac-empty muted" }, L("Aucun téléchargement."))
     : !items.length ? el("p", { class: "ac-empty muted" }, L("Aucun téléchargement pour ce filtre."))
       : el("div", { class: "ac-q" + (cards ? " cards" : ""), role: "table", "aria-label": L("File de téléchargement") },
-        el("div", { class: "ac-qh", role: "row" }, ...[L("Type"), "", L("Titre"), L("Taille"), L("Avancement"), L("Vitesse"), L("Reste"), L("État"), ""].map(th)), ...items.map(acQueueRow));
+        el("div", { class: "ac-qh", role: "row" }, ...[L("Type"), "", L("Titre"), L("Taille"), L("Ajouté"), L("Avancement"), L("Vitesse"), L("Reste"), L("État"), ""].map(th)), ...items.map(acQueueRow));
   // En-têtes sans texte visible (affiche, actions) : nommés pour les lecteurs d'écran (audit A11Y-13)
-  body.querySelectorAll(".ac-qh > span:nth-child(2), .ac-qh > span:nth-child(9)").forEach((h, i) => h.append(el("span", { class: "sr-only" }, i ? L("Actions") : L("Affiche"))));
+  body.querySelectorAll(".ac-qh > span:nth-child(2), .ac-qh > span:nth-child(10)").forEach((h, i) => h.append(el("span", { class: "sr-only" }, i ? L("Actions") : L("Affiche"))));
   $("#ac-body").replaceChildren(body);
 }
 const IC_FORCE = "M4 5l8 7-8 7zM12 5l8 7-8 7z";
@@ -8160,6 +8161,7 @@ function acQueueRow(it) {
       el("span", { class: "ac-mc" }, [it.state === "seeding" && it.ratio != null ? `${L("ratio")} ${it.ratio.toLocaleString(LOCALE, { maximumFractionDigits: 1 })}` : "", ...parts].filter(Boolean).join(" · "))),
     el("small", { class: "ac-m2 muted" }, [it.by, it.quality, it.size ? size(it.size) : ""].filter(Boolean).join(" · "))),
     el("span", { role: "cell", class: "ac-c-sz" }, it.size ? size(it.size) : "—"),
+    el("span", { role: "cell", class: "ac-c-ad muted", title: it.added ? new Date(it.added * 1000).toLocaleString(LOCALE) : "" }, it.added ? ago(it.added) : "—"),
     el("span", { role: "cell", class: "ac-c-p" }, el("span", { class: "ac-bar " + tone, role: "progressbar", "aria-label": L`Avancement de ${it.title}`,
       "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(pct) }, el("i", { style: `width:${Math.min(100, (it.progress || 0) * 100)}%` })),
     el("small", { class: "ac-pct muted" }, pct + " %")),
@@ -8606,8 +8608,10 @@ function acDrawMissing() {
           done ? epBar(done[0], done[1]) : "",
           chip ? el("span", { class: "tl" }, sep(), el("span", { class: "tb" + (g.media === "series" ? " warn" : "") }, chip)) : ""),
         el("span", { class: "over" }, el("span", { class: "t" }, g.title), sep(),
-          el("span", { class: "m" }, [g.media === "series" ? L("Série") : L("Film"), year].filter(Boolean).join(" · "),
-            done ? [" · ", el("span", { class: "ep-n lacks" }, L`${done[0]} / ${done[1]} ép.`)] : "")));
+          // Retour du 29 décembre 2026 : l'icône du type au lieu du mot, les épisodes en chiffres seuls (plus de coupure)
+          el("span", { class: "m" }, el("span", { class: "ac-mk", title: g.media === "series" ? L("Série") : L("Film") }, svgIcon(KIND_IC[g.media === "series" ? "series" : "movie"]),
+            el("span", { class: "sr-only" }, g.media === "series" ? L("Série") : L("Film"))), year ? " " + year : "",
+            done ? [" · ", el("span", { class: "ep-n lacks" }, `${done[0]} / ${done[1]}`, el("span", { class: "sr-only" }, " " + L("ép.")))] : "")));
       return el("li", { class: "ac-mtile" },
         el("span", { class: "ac-mtp" }, t, box(key, acMWhat(g), L`Choisir ${g.title}`)),
         el("span", { class: "ac-mtb" }, srch(acMWhat(g), g.title), g.arr_id ? pick(g, g.title, scopeOf(g)) : ""));

@@ -263,7 +263,8 @@ def queue(cfg: dict | None = None) -> dict:
               "delayed": not t and q["status"] == "delay",
               "messages": q["messages"] or ([q["error"]] if q["error"] else []) or ([t["error"]] if t and t["error"] else []),
               "arr_id": q["arr_id"], "tmdb": q["tmdb"], "tvdb": q["tvdb"], "download_id": q["download_id"],
-              "episode_ids": q["episode_ids"], "tracked": True}
+              "episode_ids": q["episode_ids"], "tracked": True,
+              "added": (t.get("added") if t else 0) or q.get("added") or None}
         out.append(_link(it, idx))
     for h, t in torrents.items():
         if h in seen:
@@ -278,7 +279,8 @@ def queue(cfg: dict | None = None) -> dict:
                     "eta": t["eta"] if t["eta"] >= 0 else None, "timeleft": "", "ratio": t["ratio"], "hash": h,
                     "state": _state(None, t), "messages": [t["error"]] if t["error"] else [], "arr_id": None,
                     "dir": t["dir"], "movable": t["client"] in MOVABLE,
-                    "tmdb": None, "tvdb": None, "item": item, "download_id": "", "episode_ids": [], "tracked": False})
+                    "tmdb": None, "tvdb": None, "item": item, "download_id": "", "episode_ids": [], "tracked": False,
+                    "added": t.get("added") or None})
         if not item and ref:
             out[-1] = _link({**out[-1], **ref}, idx)
     order = {"blocked": 0, "failed": 1, "importing": 2, "downloading": 3, "queued": 4, "paused": 5, "seeding": 6, "done": 7}
