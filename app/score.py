@@ -53,6 +53,7 @@ RULES: dict[str, dict] = {
     "high_bitrate_4k": {"type": "space", "prio": 2, "sev": 2, "params": {"mbps": 60}},
     "no_french_audio": {"type": "languages", "prio": 3, "sev": 2},
     "vo_without_french_subs": {"type": "languages", "prio": 2, "sev": 2},
+    "lang_check": {"type": "languages", "prio": 2, "sev": 1},
     "season_res": {"type": "series", "prio": 2, "sev": 2},
     "season_vcodec": {"type": "series", "prio": 2, "sev": 2},
     "season_ch": {"type": "series", "prio": 2, "sev": 2},
@@ -234,6 +235,7 @@ MSG = {
     "high_bitrate": "Débit de {mbps} Mb/s, élevé pour du {res} : une version plus optimisée peut suffire.",
     "no_french_audio": "Aucune piste audio française : chercher une version avec audio français.",
     "vo_without_french_subs": "VO sans sous-titres français : en ajouter ou chercher une autre version.",
+    "lang_check": "Langue à vérifier : piste audio étiquetée {langs}, le nom du fichier annonce {name}.",
     "season_low_score": "Saison {season} : score de {score}, bien plus bas que la moyenne des autres ({avg}).",
     "season_low_score+": "Saisons {seasons} : score bien plus bas que le reste de la série.",
     "season_large": "Saison {season} : {gb} Go, environ {ratio} fois la moyenne des autres saisons.",
@@ -241,6 +243,8 @@ MSG = {
     "season_value": "Saison {season} en {value} alors que la plupart de la série est en {dominant}.",
     "season_value+": "Saisons {seasons} différentes du reste de la série {what} ({dominant} pour la plupart).",
 }
+LANG_NAMES = {"en": "anglais", "de": "allemand", "es": "espagnol", "it": "italien", "ja": "japonais", "ko": "coréen",
+              "zh": "chinois", "pt": "portugais", "ru": "russe", "nl": "néerlandais"}
 WHAT = {"season_res": "en résolution", "season_vcodec": "en codec vidéo", "season_ch": "en canaux audio",
         "season_langs": "en langues audio"}
 
@@ -265,6 +269,8 @@ def text(rec: dict) -> str:
     args = dict(rec.get("args") or {})
     if rec.get("msg") == "custom":
         return str(args.get("text") or "")
+    if "langs" in args:
+        args["langs"] = ", ".join(tr(LANG_NAMES[c]) if c in LANG_NAMES else c.upper() for c in args["langs"].split(","))
     if "what" in args:
         args["what"] = tr(WHAT[args["what"]])
     return tr(MSG[rec["msg"]], **args)
@@ -322,6 +328,10 @@ def _recs_bitrate(t: dict, on, p) -> list[dict]:
 
 def _recs_language(t: dict, on) -> list[dict]:
     langs, subs, version, out = t.get("langs") or set(), t.get("subs"), t.get("version"), []
+    if t.get("name_fr") and langs and "fr" not in langs:  # le nom et l'étiquette des pistes se contredisent
+        if on("lang_check"):
+            out.append(_rec("lang_check", langs=",".join(sorted(langs)), name=t["name_fr"]))
+        return out
     if on("no_french_audio") and langs and "fr" not in langs:
         out.append(_rec("no_french_audio"))
     if on("vo_without_french_subs") and version == "VO" and subs and "none" not in subs and "fr" not in subs:
@@ -511,6 +521,7 @@ def for_title(it: dict, files: list[dict], raw: dict | None, arr_size, points: d
         t["langs"] = set().union(*(analysis.lang_codes(x.get("langs")) for x in techs))
         t["subs"] = set().union(*(analysis.lang_codes(x.get("subs")) for x in techs)) or {"none"}
         t["bitrate"] = max((x.get("bitrate") or 0 for x in techs), default=0)
+        t["name_fr"] = next((n for f in done if (n := analysis.name_french(f.get("path") or ""))), "")
         t["size"] = max((f.get("size") or 0 for f in done), default=0) if kind == "movie" else None
         t["analysed"], t["total"] = True, sum(f.get("size") or 0 for f in files)
         seasons = []
@@ -530,6 +541,7 @@ def for_title(it: dict, files: list[dict], raw: dict | None, arr_size, points: d
         t = {k: raw.get(k) for k in ("res", "vcodec", "acodec", "ch", "hdr", "atmos")}
         t["version"] = analysis.langs_simple(raw.get("langs"))
         t["langs"], t["subs"], t["bitrate"] = analysis.lang_codes(raw.get("langs")), None, 0
+        t["name_fr"] = analysis.name_french(it.get("path") or "")
         t["size"] = arr_size if kind == "movie" else None
         seasons = []
     else:
@@ -539,7 +551,7 @@ def for_title(it: dict, files: list[dict], raw: dict | None, arr_size, points: d
     for r in recs:  # gravité réglée dans Réglages › Recommandations
         r["sev"] = rules.get(r["id"], {}).get("sev", r["sev"])
     recs += custom_recs(t, it["type"], custom or [])
-    facts = {k: v for k, v in t.items() if k not in ("langs", "subs")} | {
+    facts = {k: v for k, v in t.items() if k not in ("langs", "subs", "name_fr")} | {
         "langs": sorted(t.get("langs") or []), "subs": None if t.get("subs") is None else sorted(t["subs"])}
     return {"score": total["score"], "level": level(total["score"]), "parts": total["parts"], "detail": total["detail"],
             "size_status": total.get("size_status"), "seasons": seasons, "recs": pick(recs), "facts": facts,

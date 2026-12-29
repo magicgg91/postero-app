@@ -6527,7 +6527,7 @@ const SC_RULES = /** @type {Record<string, [string, string?]>} */ ({
   large_4k: ["Film 4K lourd, au-delà de", "Go"], very_large_4k: ["Film 4K excessivement lourd, au-delà de", "Go"],
   old_codec_large: ["Film avec un ancien codec, au-delà de", "Go"], high_bitrate_1080p: ["Débit élevé en 1080p, au-delà de", "Mb/s"],
   high_bitrate_4k: ["Débit élevé en 4K, au-delà de", "Mb/s"], no_french_audio: ["Aucune piste audio française"],
-  vo_without_french_subs: ["VO sans sous-titres français"],
+  vo_without_french_subs: ["VO sans sous-titres français"], lang_check: ["Langue à vérifier : le nom du fichier annonce du français, la piste non"],
   season_res: ["Saison dans une autre résolution que la série"], season_vcodec: ["Saison dans un autre codec vidéo que la série"],
   season_ch: ["Saison avec d'autres canaux audio que la série"], season_langs: ["Saison dans d'autres langues audio que la série"],
   season_low_score: ["Saison au score plus bas que les autres, d'au moins", "points"],

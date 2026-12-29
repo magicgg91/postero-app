@@ -1965,7 +1965,7 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-list { list-style:none; margin:0; padding:0; }
 .ac-list li { display:flex; gap:8px; align-items:baseline; padding:9px 0; }
 .ac-list li + li { border-top:1px solid var(--line); }
-.ac-ht { flex:1; min-width:0; }
+.ac-ht { flex:1; min-width:0; overflow-wrap:anywhere; }
 .ac-when { white-space:nowrap; }
 .ac-ev { font-weight:600; white-space:nowrap; } .ac-ev.muted { color:var(--muted); }
 /* Lignes simples : manquants, demandes, santé */
