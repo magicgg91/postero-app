@@ -1388,7 +1388,7 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
 .mf-close svg, .mf-nav svg, .mf-actions svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
 .mf-head { position:relative; display:grid; grid-template-columns:170px minmax(0, 1fr); grid-template-areas:"poster id" "poster act"; gap:0 24px;
   align-items:end; padding:90px 28px 8px; }
-.mf-poster { grid-area:poster; } .mf-id { grid-area:id; } .mf-actions { grid-area:act; align-self:start; }
+.mf-poster { grid-area:poster; } .mf-pcol { display:contents; } .mf-id { grid-area:id; } .mf-actions { grid-area:act; align-self:start; }
 .mf-head { grid-template-areas:"poster id" "poster act" "poster chips"; }
 .mf-chips { grid-area:chips; display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; align-self:start; }
 .mf-chips .chip { border-radius:8px; padding:2px 9px; }
@@ -2932,9 +2932,16 @@ button.st-hb-l { min-height:32px; border:0; background:none; padding:0; border-r
 }
 @media (max-width:600px) { .ac-sum { gap:0 6px; font-size:12.5px; } }
 @media (hover:none) and (pointer:coarse) { input, select, textarea { font-size:16px !important; } }  /* pas de zoom à la saisie sur iPhone */
-@media (max-width:759px) {  /* fiche (retour du 24 décembre 2026) : « Changer l'affiche » sous le titre ; Relire et Copier à droite de l'ID */
-  .mf-id #mf-edit { display:inline-flex; align-items:center; gap:8px; height:36px; padding:0 14px; margin-top:10px; border-radius:10px; font-weight:600; font-size:14.5px; }
-  .mf-id #mf-edit svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+@media (max-width:759px) {  /* fiche (retour du 29 décembre 2026) : « Changer » sous l'affiche, les tags sous le titre ; Relire et Copier à droite de l'ID */
+  .mf-head { padding-top:calc(16px + env(safe-area-inset-top)); align-items:start; grid-template-areas:"poster id" "act act" "chips chips"; }
+  #media:has(#mf-nav:not([hidden])) .mf-head { padding-top:calc(62px + env(safe-area-inset-top)); }
+  .mf-id h2 { padding-right:46px; }
+  .mf-pcol { grid-area:poster; display:flex; flex-direction:column; gap:8px; }
+  .mf-pcol #mf-edit { display:inline-flex; align-items:center; justify-content:center; gap:6px; width:110px; height:36px; padding:0 8px; border-radius:10px; font-weight:600; font-size:14px;
+    background:var(--card2); color:var(--text); border:1px solid var(--line); }
+  .mf-id .mf-tagbox { margin-top:2px; }
+  .mf-id .mf-tags { margin-bottom:10px; }
+  .mf-pcol #mf-edit svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   .mf-pathbar .mf-ids { order:4; flex:1 1 auto; }
   .mf-pathbar .mf-copy { order:5; }
   #mf-reread:not([hidden]) { margin-left:auto; }
