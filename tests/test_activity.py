@@ -77,10 +77,13 @@ def test_forcer_un_telechargement_temporise(stack):
     client, s = stack
     s.state["radarr"]["queue"].append({"id": 7001, "movieId": 4, "title": "Ebenezer.2026.MULTi.1080p.WEB.H265-SUPPLY", "size": 3 << 30,
                                        "sizeleft": 3 << 30, "timeleft": "", "status": "delay", "statusMessages": [],
-                                       "downloadClient": "", "downloadId": "", "protocol": "torrent"})
+                                       "downloadClient": "", "downloadId": "", "protocol": "torrent",
+                                       "added": "2026-12-28T10:00:00Z"})
     by = {i["title"]: i for i in client.get("/api/activity/queue").json()["items"]}
     eb = next(i for i in by.values() if i["id"] == "radarr:7001")
     assert eb["delayed"] and eb["state"] == "queued" and not by["Dune : Deuxième partie"]["delayed"]
+    # Date d'ajout (retour du 29 décembre 2026) : celle du client s'il a le téléchargement, sinon celle de Radarr
+    assert eb["added"] == 1798452000 and by["Heat (1995)"]["added"] in (None, *[t.get("addedDate") for t in s.state["transmission"]["torrents"]])
     assert client.post("/api/activity/queue/force", json={"id": by["Dune : Deuxième partie"]["id"]}).status_code == 400
     assert client.post("/api/activity/queue/force", json={"id": eb["id"]}).json()["ok"]
     assert s.state["queue_grabbed"] == [("radarr", 7001)]
