@@ -3396,8 +3396,11 @@ def test_suppression_des_fichiers_seuls(env, monkeypatch):
     r = client.post("/api/delete/files", json={"item": "20", "seasons": [2]}).json()
     assert r["bytes"] == 300 and [f["id"] for f in st["sonarr"]["files"]] == [31] and len(st["sonarr"]["monitor"]) == 1
     assert client.post("/api/delete/files", json={"item": "20", "seasons": [2]}).status_code == 400
-    # Le film : fichier effacé, Dune reste dans Radarr et suivi
-    r = client.post("/api/delete/files", json={"item": "10"}).json()
+    # « Remplacer » (Recommandations) : le film, non suivi, voit son fichier effacé et repasse en suivi ; Dune reste dans Radarr
+    st["radarr"]["items"][0]["monitored"] = False
+    rp = client.get("/api/delete/replace/10").json()
+    assert rp["ok"] and (rp["kind"], rp["service"]) == ("radarr", "Radarr") and "path" in rp
+    r = client.post("/api/delete/files", json={"item": "10", "monitor": True}).json()
     assert r["bytes"] == 1000 and st["radarr"]["mfiles"] == [] and st["radarr"]["items"][0]["monitored"] is True
     assert st["radarr"].get("deleted") is None and "10" in {i["id"] for i in client.get("/api/items?status=all").json()["items"]}
     ev = [e["detail"] for e in db.events(0) if e["action"] == "delete_files"]
@@ -3408,6 +3411,7 @@ def test_suppression_des_fichiers_seuls(env, monkeypatch):
     st["radarr"]["items"][0]["tags"] = [1]
     tags.sync()
     assert client.post("/api/delete/files", json={"item": "10"}).status_code == 400
+    assert client.get("/api/delete/replace/10").json() == {"ok": False, "why": "Titre protégé par le tag keep"}
     # Suivi d'une saison (avec ses épisodes) et d'un épisode
     client.post("/api/activity/monitor", json={"instance": "sonarr", "arr_id": 5, "on": False, "season": 1, "label": "saison 1"})
     assert st["sonarr"]["items"][0]["seasons"][0]["monitored"] is False and st["sonarr"]["monitor"][-1] == ([101], False)
@@ -3485,12 +3489,20 @@ def test_score_filtres_fiche_accueil_statistiques(env):
     with pytest.raises(UserError):
         mcp.call("get_title", {"id": "nope"}, False)
     s = client.get("/api/score/settings").json()
-    assert s["points"]["res"]["4K"] == 25 and s["rules"]["vo_only"] == {"on": True} and s["meta"]["low_score"]["params"] == ["score"]
-    assert client.put("/api/settings", json={"score_rules": {"vo_only": {"on": False}, "no_french_audio": {"on": False}}}).status_code == 200
+    assert s["points"]["res"]["4K"] == 25 and s["rules"]["no_french_audio"] == {"on": True, "sev": 2} and s["meta"]["low_score"]["params"] == ["score"]
+    pv = client.post("/api/score/preview", json={"text": "4K", "crit": [{"f": "res", "op": "is", "v": "4K"}]}).json()
+    assert pv["count"] == 1 and len(pv["names"]) == 1
+    assert client.post("/api/score/preview", json={"text": "x", "crit": [{"f": "nope"}]}).json() == {"count": 0, "names": []}
+    assert client.put("/api/settings", json={"score_rules": {"no_french_audio": {"on": False}}}).status_code == 200
     assert client.get("/api/items?status=all").json()["file_counts"]["reco"] == {"quality": 1, "none": 1}
+    assert client.get("/api/recommendations").json()["unanalysed"] >= 0
+    assert client.put("/api/settings", json={"reco_enabled": False}).status_code == 200  # « Proposer des recommandations » coupé
+    rc = client.get("/api/recommendations").json()
+    assert (rc["enabled"], rc["score"]) == (False, True) and client.get("/api/items/20").json()["score"]["recs"] == []
+    client.put("/api/settings", json={"reco_enabled": True})
     assert client.put("/api/settings", json={"score_enabled": False}).status_code == 200
     assert client.get("/api/items/20").json()["score"] is None and client.get("/api/home").json()["score"] is None
-    assert client.get("/api/recommendations").json() == {"enabled": False, "items": [], "counts": {}, "total": 0, "ignored": 0}
+    assert client.get("/api/recommendations").json() == {"enabled": False, "score": False, "items": [], "counts": {}, "total": 0, "ignored": 0}
     assert client.get("/api/items?status=all").json()["file_counts"]["score"] == {}
 
 

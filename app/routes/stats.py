@@ -2,7 +2,7 @@
 import json
 from typing import Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Body, Query
 from pydantic import BaseModel, Field
 
 from .. import analysis, config, deps, genre_names, score, stats, streaming
@@ -72,4 +72,11 @@ def score_settings():
     points, rules = score.settings(config.load())
     return {"points": points, "rules": rules, "default_points": score.defaults(), "default_rules": score.rule_defaults(),
             "meta": {k: {"type": r["type"], "params": list(r.get("params", {}))} for k, r in score.RULES.items()},
-            "limits": score.LIMITS}
+            "limits": score.LIMITS, "custom": score.custom(), "counts": stats.rule_counts(),
+            "crit": {k: {"ops": list(o), "values": list(v)} for k, (o, v) in score.CRIT.items()}}
+
+
+@router.post("/api/score/preview")
+def score_preview(body: dict = Body(...)):
+    """« Créer une règle » : titres que la règle toucherait aujourd'hui (nombre et premiers noms)."""
+    return stats.rule_preview(body)

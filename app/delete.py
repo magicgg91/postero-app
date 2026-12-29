@@ -147,11 +147,13 @@ def run(item_ids: list[str], seasons: dict, by_id: dict) -> dict:
     return {"done": len(done), "bytes": freed, "failed": failed}
 
 
-def run_files(item_id: str, seasons: list[int] | None, episodes: list[list[int]] | None, search: bool, by_id: dict) -> dict:
+def run_files(item_id: str, seasons: list[int] | None, episodes: list[list[int]] | None, search: bool, by_id: dict,
+              monitor: bool = False) -> dict:
     """Efface les fichiers d'un titre sans le retirer de Radarr ni de Sonarr (retour du 26 décembre 2026), dans chaque
     instance qui l'a et où la suppression est autorisée : le film ; pour une série, tout, des saisons ou des épisodes.
     Pas de sauvegarde ici : la corbeille de Radarr et de Sonarr les garde (choix de Guillaume). search : chercher une
-    autre sortie ensuite. Un titre protégé n'est jamais touché."""
+    autre version ensuite. monitor : remettre le titre en suivi (« Remplacer » des Recommandations, choix du 28
+    décembre 2026). Un titre protégé n'est jamais touché."""
     cfg = config.load()
     p = plan([item_id], {}, by_id, cfg, live=False)
     if not p["rows"]:
@@ -170,6 +172,10 @@ def run_files(item_id: str, seasons: list[int] | None, episodes: list[list[int]]
             size, ids = arr.delete_files(aid, nums, eps)
             freed += size
             found = found or bool(size or ids)
+            if monitor and (size or ids):
+                arr.set_monitored(aid, True)
+                if ids:
+                    arr.set_episodes_monitored(ids, True)
             if search and (ids or arr.kind == "radarr"):
                 arr.search(aid) if arr.kind == "radarr" else arr.search(episode_ids=ids)
         except Exception as e:  # noqa: BLE001 : l'instance suivante est tentée, l'erreur est dite
@@ -179,8 +185,28 @@ def run_files(item_id: str, seasons: list[int] | None, episodes: list[list[int]]
     what = "film" if r["type"] == "Movie" else "episodes" if eps else "seasons" if nums else "series"
     db.add_event("action", "delete_files", {"name": r["name"], "what": what, "seasons": nums,
                                             "episodes": [f"S{a:02d}E{b:02d}" for a, b in eps][:ITEMS_KEPT], "bytes": freed,
-                                            "services": ", ".join(r["names"]), "search": bool(search), "failed": failed})
+                                            "services": ", ".join(r["names"]), "search": bool(search), "failed": failed,
+                                            "monitor": bool(monitor)})
     return {"bytes": freed, "failed": failed, "search": bool(search)}
+
+
+def replace_info(item_id: str, by_id: dict) -> dict:
+    """Fenêtre « Remplacer » : instance, profil de qualité, ou la raison qui l'empêche (suppression coupée, titre
+    protégé, hors de Radarr et Sonarr)."""
+    cfg = config.load()
+    p = plan([item_id], {}, by_id, cfg, live=False)
+    if not p["rows"]:
+        why = (tr("Titre protégé par le tag {tags}", tags=", ".join(p["protected"][0]["tags"])) if p["protected"]
+               else tr("Suppression coupée pour {svc}", svc=", ".join(p["blocked"][0]["services"])) if p["blocked"]
+               else tr("Titre hors de Radarr et Sonarr"))
+        return {"ok": False, "why": why}
+    s, aid = p["rows"][0]["arr"][0]
+    try:
+        profile = deps.make_arr(s, cfg).profile_name(aid)
+    except Exception:  # noqa: BLE001 : le profil n'est qu'une indication
+        profile = ""
+    return {"ok": True, "service": conns.name_of(s, cfg), "kind": "radarr" if s.startswith("radarr") else "sonarr",
+            "profile": profile, "path": (by_id.get(item_id) or {}).get("path") or ""}
 
 
 def forget_instance(iid: str) -> None:

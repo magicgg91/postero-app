@@ -344,7 +344,7 @@ const hqPush = () => {
   if (t && t.value !== hqIn.value) { t.value = hqIn.value; t.dispatchEvent(new Event("input", { bubbles: true })); }
 };
 // Une croix pour effacer dans chaque champ de recherche (retour du 28 décembre 2026), ceux de la page comme ceux créés
-// ensuite (Recommandations, Collections, Sorties…). Montrée par le CSS seulement quand le champ contient du texte.
+// ensuite (Recommandations, Collections, Recherche manuelle…). Montrée par le CSS seulement quand le champ contient du texte.
 function searchClear(inp) {
   if (inp.dataset.sx || inp.nextElementSibling?.classList.contains("clear")) return;
   inp.dataset.sx = "1";
@@ -856,7 +856,7 @@ const FILE_NAMES = { res: L("Résolution"), hdr: L("HDR"), vcodec: L("Codec vid�
   plat: L("Plateforme"), fit: L("Taille attendue"), score: L("Score"), reco: L("Recommandations") };
 // Score de qualité (règles de MyMediaLibrary) : niveaux 1 à 5 par tranches de 20 ; types de recommandation.
 const SCORE_NAMES = { 5: L("81 à 100"), 4: L("61 à 80"), 3: L("41 à 60"), 2: L("21 à 40"), 1: L("0 à 20") };
-const RECO_NAMES = { quality: L("Qualité"), space: L("Place"), languages: L("Langues"), data: L("Données"), series: L("Séries"), none: L("Aucune") };
+const RECO_NAMES = { quality: L("Qualité"), space: L("Place"), languages: L("Langues"), series: L("Séries"), none: L("Aucune") };
 const scoreLevel = (n) => (n <= 20 ? 1 : n <= 40 ? 2 : n <= 60 ? 3 : n <= 80 ? 4 : 5);
 // Pastille du score : le nombre, la couleur de son niveau en repère (jamais seule).
 /** Anneau du score sur une affiche (en verre), caché aux lecteurs d'écran : le score est lu dans la légende. */
@@ -3056,7 +3056,7 @@ function jgText(e) {
       // action refusée par un service (retour du 26 décembre 2026) : ce qu'elle visait, le service, son code et son message
       failed: () => ({ title: d.what ? L`Refusé : **${d.what}**` : L`Action refusée par ${d.service}`,
         sub: [`${d.service} ${d.code}`, d.message].filter(Boolean).join(" · ") }),
-      grab: () => ({ title: L("Sortie envoyée au téléchargement"), sub: [jgSvc(d.instance), d.release].filter(Boolean).join(" · ") }),
+      grab: () => ({ title: L("Version envoyée au téléchargement"), sub: [jgSvc(d.instance), d.release].filter(Boolean).join(" · ") }),
       monitor: () => ({ title: d.on ? L("Suivi activé") : L("Suivi désactivé"), sub: [d.part, jgSvc(d.instance)].filter(Boolean).join(" · ") }),
       import: () => ({ title: L`**${d.title}** importé à la main`, sub: [d.by, nt(d.files || 0, "{n} fichier", "{n} fichiers")].filter(Boolean).join(" · ") }),
       // ce que Radarr et Sonarr font eux-mêmes (relevé de leur historique) ; « Par » : Radarr ou Sonarr
@@ -3909,7 +3909,7 @@ document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".view-w
 // Sur ordinateur, la même mécanique : le sommaire à gauche ouvre une partie à la fois (choix P1 du 8 décembre 2026),
 // avec son titre, Tester et Enregistrer en haut.
 const tocBtns = [...document.querySelectorAll(".set-toc button")];
-const FORM_SECS = ["set-conn", "set-emby", "set-score", "set-stream", "set-delete", "set-files", "set-write", "set-notify"];
+const FORM_SECS = ["set-conn", "set-emby", "set-score", "set-reco", "set-stream", "set-delete", "set-files", "set-write", "set-notify"];
 const wide = matchMedia("(min-width:1000px)");
 const SET_TEST = { "set-conn": [L("Tout tester"), "#cx-all"], "set-notify": [L("Envoyer un test"), "#notify-test"] };
 let pcPart = "set-conn";
@@ -5376,9 +5376,8 @@ function mfTiles(d) {
 }
 // Score de qualité (règles de MyMediaLibrary) : le total, une barre par partie (vidéo, audio, langues, taille),
 // les saisons d'une série et les recommandations du titre.
-const SCORE_PARTS = /** @type {[string, string, [string, string][]][]} */ ([
-  ["video", "Vidéo", [["res", "résolution"], ["vcodec", "codec"], ["hdr", "HDR"]]], ["audio", "Audio", [["acodec", "codec"], ["ch", "canaux"]]],
-  ["languages", "Langues", []], ["size", "Taille", []]]);
+const SCORE_PARTS = /** @type {[string, string, string[]][]} */ ([["video", "Vidéo", ["res", "vcodec", "hdr"]], ["audio", "Audio", ["acodec", "ch"]],
+  ["languages", "Langues", ["langs"]], ["size", "Taille", ["size"]]]);
 const pts = (v) => (Math.round(v * 10) / 10).toLocaleString(LOCALE);
 function mfScore(d) {
   const sc = d.score, box = $("#mf-score");
@@ -5391,9 +5390,10 @@ function mfScore(d) {
     svgRing(sc.score), ...inner);
   const part = ([k, name, subs]) => {
     const [v, max] = sc.parts[k], r = max ? v / max : 0;
-    const det = subs.map(([s, w]) => `${L(w)} ${pts(sc.detail[s])}`).join(" · ");
+    // Détail avec les valeurs (retour du 28 décembre 2026) : « 1080p 20 · H.264 10 · SDR 0 », téléphone compris
+    const det = subs.flatMap((s, j) => [j ? " · " : "", el("b", {}, scVal(sc.keys?.[s] ?? "unknown")), " " + pts(sc.detail[s])]);
     return el("li", { class: r >= 0.999 ? "full" : r < 0.55 ? "low" : "" }, el("span", { class: "qt-n" }, L(name)),
-      el("b", { class: "qt-v" }, pts(v), el("span", {}, L` / ${max}`)), det ? el("small", { class: "qt-d" }, det) : "",
+      el("b", { class: "qt-v" }, pts(v), el("span", {}, L` / ${max}`)), el("small", { class: "qt-d" }, ...det),
       el("span", { class: "qt-bar", "aria-hidden": "true" }, el("i", { style: `width:${Math.round(r * 100)}%` })));
   };
   $("#mf-score-b").replaceChildren(
@@ -5496,7 +5496,7 @@ function mfFiles(d) {
   if (!show) return $("#mf-files-body").replaceChildren();
   $("#mf-files-h").textContent = series ? L("Saisons et épisodes") : L("Fichiers");
   const fitCell = (f) => f.fit === "over" ? el("span", { class: "warn" }, L`+${size(f.excess)}`) : f.fit === "ok" ? el("span", { class: "ok" }, L("OK")) : "";
-  // Recherche automatique (Radarr / Sonarr) et recherche manuelle (les sorties, maquette 1 du 23 décembre 2026) pour
+  // Recherche automatique (Radarr / Sonarr) et recherche manuelle (maquette 1 du 23 décembre 2026) pour
   // chaque saison et chaque épisode, quand Sonarr a le titre (27 décembre 2026)
   const find = (label, text, json) => el("button", { type: "button", class: "small mf-find" + (text ? "" : " ic"), title: label, "aria-label": label,
     onclick: guard(async (/** @type {Event} */ ev) => {
@@ -5562,7 +5562,7 @@ function mfFiles(d) {
     return $("#mf-files-body").replaceChildren(el("ul", { class: "mf-eps" }, ...m.files.map((f) => fileRow(f))));
   }
   // Téléphone, une seule saison (maquette B du 24 décembre 2026) : ses épisodes directement, sans ligne de saison ;
-  // le titre la nomme, la recherche de sorties est en icône à côté.
+  // le titre la nomme, la recherche manuelle est en icône à côté.
   // Saisons : celles des fichiers, et celles dont tous les épisodes manquent
   const seasons = [...m.seasons];
   for (const n of new Set(missing.map((e) => e.season))) {
@@ -5644,7 +5644,7 @@ function mfBin(d, btn, /** @type {{season?: number, eps: any[]}} */ w) {
     onkeydown: (/** @type {KeyboardEvent} */ ev) => { if (ev.key === "Escape") { ev.stopPropagation(); ev.preventDefault(); close(); } } },
     el("p", { class: "delf-h", id }, one ? L`Supprimer le fichier de l'épisode ${e0.episode} ?` : L`Supprimer les fichiers de la ${mfSeason(w.season ?? 0).toLowerCase()} ?`),
     el("p", { class: "muted delf-s" }, [one ? e0.title : nt(w.eps.length, "{n} fichier", "{n} fichiers"), size(bytes)].filter(Boolean).join(" · ")),
-    el("label", { class: "check delf-again" }, search, " ", L("Chercher une autre sortie ensuite")),
+    el("label", { class: "check delf-again" }, search, " ", L("Chercher une autre version ensuite")),
     el("div", { class: "delf-bt" }, el("button", { type: "button", class: "small", onclick: close }, L("Annuler")), go));
   (btn.closest("dialog") || document.body).append(pop);
   const r = btn.getBoundingClientRect(), w0 = Math.min(300, innerWidth - 16);
@@ -6509,13 +6509,16 @@ function renderSizeTargets(map) {
         "aria-label": L`${title}, ${r} ${c} (Go)` })))))));
   $("#szt").replaceChildren(table("movie", L("Film")), table("episode", L("Épisode de série")));
 }
-// Réglages › Score de qualité : poids, barème et règles de recommandation (valeurs de MyMediaLibrary par défaut).
-const SC_TABLES = /** @type {[string, string, Record<string, string>][]} */ ([
-  ["res", "Résolution", { unknown: "Inconnue" }], ["vcodec", "Codec vidéo", { old: "Ancien (MPEG-2, MPEG-4, VC-1)", unknown: "Autre ou inconnu" }],
-  ["hdr", "HDR", { SDR: "SDR (sans HDR)", unknown: "Inconnu" }], ["acodec", "Codec audio", { atmos: "TrueHD ou Atmos", MP3: "MP3 ou MP2", unknown: "Autre ou inconnu" }],
-  ["ch", "Canaux audio", { unknown: "Inconnus" }], ["langs", "Langues audio", { VO: "VO seule", unknown: "Inconnues" }],
-  ["size", "Taille", { ok: "Cohérente", over: "Trop grande", under: "Trop petite (sous le quart de la taille attendue)", unknown: "Inconnue" }]]);
+// --- Réglages › Score de qualité et Recommandations -------------------------------------------------------------
+// Réglages › Score de qualité (retour du 28 décembre 2026) : préréglages des poids, barre des parties, barème replié par
+// partie (une ligne par critère, une pastille par valeur) ; le calcul ne change pas.
+const SC_TNAME = { res: "Résolution", vcodec: "Codec vidéo", hdr: "HDR", acodec: "Codec audio", ch: "Canaux", langs: "Langues", size: "Taille" };
+const SC_VAL = { unknown: "Inconnu", old: "Ancien", atmos: "Atmos", ok: "Cohérente", over: "Trop grande", under: "Trop petite" };
+const scVal = (k) => SC_VAL[k] ? L(SC_VAL[k]) : k;
 const SC_WEIGHTS = { video: "Vidéo", audio: "Audio", languages: "Langues", size: "Taille" };
+const SC_COL = { video: "#8b5cf6", audio: "#22c55e", languages: "#eab308", size: "#38bdf8" };
+const SC_PRESETS = /** @type {Record<string, [string, number[]?]>} */ ({ bal: ["Équilibré", [50, 20, 15, 15]], img: ["Image d'abord", [65, 15, 10, 10]],
+  snd: ["Son d'abord", [35, 40, 15, 10]], lang: ["Langues d'abord", [35, 15, 40, 10]], own: ["Personnalisé"] });
 const SC_RULES = /** @type {Record<string, [string, string?]>} */ ({
   very_low_score: ["Score très faible, sous", "points"], low_score: ["Score faible, sous", "points"],
   old_codec_hd: ["Ancien codec vidéo en 720p, 1080p ou 4K"], poor_audio_channels_hd: ["Audio mono ou stéréo en 1080p ou 4K"],
@@ -6524,51 +6527,171 @@ const SC_RULES = /** @type {Record<string, [string, string?]>} */ ({
   large_4k: ["Film 4K lourd, au-delà de", "Go"], very_large_4k: ["Film 4K excessivement lourd, au-delà de", "Go"],
   old_codec_large: ["Film avec un ancien codec, au-delà de", "Go"], high_bitrate_1080p: ["Débit élevé en 1080p, au-delà de", "Mb/s"],
   high_bitrate_4k: ["Débit élevé en 4K, au-delà de", "Mb/s"], no_french_audio: ["Aucune piste audio française"],
-  vo_only: ["Version originale seulement"], vo_without_french_subs: ["VO sans sous-titres français"],
-  missing_res: ["Résolution non détectée"], missing_vcodec: ["Codec vidéo non détecté"], missing_acodec: ["Codec audio non détecté"],
-  missing_ch: ["Canaux audio non détectés"], missing_langs: ["Langues audio non détectées"], missing_size: ["Taille non détectée"],
+  vo_without_french_subs: ["VO sans sous-titres français"],
   season_res: ["Saison dans une autre résolution que la série"], season_vcodec: ["Saison dans un autre codec vidéo que la série"],
   season_ch: ["Saison avec d'autres canaux audio que la série"], season_langs: ["Saison dans d'autres langues audio que la série"],
   season_low_score: ["Saison au score plus bas que les autres, d'au moins", "points"],
   season_large: ["Saison plus lourde que les autres, au moins", "fois la moyenne"] });
-let SC = null;  // réponse de /api/score/settings (valeurs par défaut, bornes)
-function renderScoreSettings(d, points = d.points, rules = d.rules) {
-  SC = d;
-  const num = (attrs, value, label) => el("input", { type: "number", inputmode: "decimal", step: "any", value: String(value), "aria-label": label, ...attrs });
-  const weights = el("div", { class: "sc-grid" }, ...Object.entries(SC_WEIGHTS).map(([k, name]) =>
-    el("label", {}, el("span", {}, L(name)), num({ min: "0", max: "100", "data-scw": k }, points.weights[k], L`Poids : ${L(name)}`))));
-  const tables = SC_TABLES.map(([t, title, names]) => el("fieldset", { class: "sc-t" }, el("legend", {}, L(title)),
-    el("div", { class: "sc-grid" }, ...Object.keys(d.default_points[t]).map((k) =>
-      el("label", {}, el("span", {}, names[k] ? L(names[k]) : k), num({ min: "0", max: "100", "data-scp": `${t}|${k}` }, points[t][k],
-        L`${L(title)}, ${names[k] ? L(names[k]) : k} (points)`))))));
-  const groups = Object.entries(RECO_NAMES).filter(([t]) => t !== "none").map(([t, tname]) => el("fieldset", { class: "sc-t" }, el("legend", {}, tname),
-    ...Object.keys(d.meta).filter((id) => d.meta[id].type === t).map((id) => {
-      const [label, unit] = SC_RULES[id] || [id], p = d.meta[id].params[0];
-      return el("div", { class: "sc-rule" }, el("label", { class: "check" },
-        el("input", { type: "checkbox", class: "sw", role: "switch", "data-scr": id, checked: !!rules[id].on }), el("span", {}, L(label))),
-        p ? el("span", { class: "sc-v" }, num({ min: String(d.limits[p][0]), max: String(d.limits[p][1]), "data-scr-p": `${id}|${p}` }, rules[id][p],
-          L`${L(label)} (${L(unit || "")})`), el("span", { class: "muted" }, L(unit || ""))) : "");
-    })));
+let SC = null;  // réponse de /api/score/settings (valeurs par défaut, bornes, règles créées, titres touchés)
+const scNum = (attrs, value, label) => el("input", { type: "number", inputmode: "decimal", step: "any", value: String(value), "aria-label": label, ...attrs });
+function renderScoreSettings(d) {
+  SC = d; RR.custom = structuredClone(d.custom);
+  scRender(d.points); rrRender(d.rules);
+}
+function scRender(points) {
+  const d = SC, bar = el("div", { class: "sc-bar", "aria-hidden": "true" });
+  const preset = el("div", { class: "seg sc-pre", role: "group", "aria-label": L("Préréglage") });
+  const w = (k) => /** @type {HTMLInputElement} */ ($(`#sc-set [data-scw=${k}]`));
+  const sync = () => {
+    const v = Object.keys(SC_WEIGHTS).map((k) => Number(w(k).value) || 0);
+    bar.replaceChildren(...Object.keys(SC_WEIGHTS).map((k, i) => el("i", { style: `flex:${v[i]};background:${SC_COL[k]}` })));
+    rqPress(preset, Object.keys(SC_PRESETS).find((p) => SC_PRESETS[p][1]?.every((x, i) => x === v[i])) || "own");
+  };
+  preset.append(...Object.entries(SC_PRESETS).map(([k, [name, v]]) => el("button", { type: "button", "data-v": k, onclick: () => {
+    if (v) Object.keys(SC_WEIGHTS).forEach((p, i) => { w(p).value = String(v[i]); }); else w("video").focus();
+    sync();
+  } }, L(name))));
+  const weights = el("div", { class: "sc-w" }, ...Object.entries(SC_WEIGHTS).map(([k, name]) => el("label", {},
+    el("b", {}, el("i", { style: `background:${SC_COL[k]}` }), L(name)), scNum({ min: "0", max: "100", "data-scw": k, oninput: sync }, points.weights[k], L`Poids : ${L(name)}`))));
+  const parts = SCORE_PARTS.map(([k, name, tables]) => el("details", { class: "sc-det" },
+    el("summary", {}, el("i", { style: `background:${SC_COL[k]}` }), L(name), el("span", { class: "muted" }, tables.length > 1 ? tables.map((t) => L(SC_TNAME[t])).join(" · ")
+      : nt(Object.keys(d.default_points[tables[0]]).length, "{n} valeur", "{n} valeurs"))),
+    ...tables.map((t) => el("div", { class: "sc-row" }, el("span", { class: "muted" }, L(SC_TNAME[t])), el("div", { class: "sc-ch" },
+      ...Object.keys(d.default_points[t]).map((v) => el("label", {}, scVal(v),
+        scNum({ min: "0", max: "100", "data-scp": `${t}|${v}` }, points[t][v], L`${L(SC_TNAME[t])}, ${scVal(v)} (points)`))))))));
   $("#sc-set").replaceChildren(
-    el("h4", { class: "sub-h" }, L("Poids des parties")), weights,
-    el("h4", { class: "sub-h" }, L("Barème (points)")), ...tables,
-    el("h4", { class: "sub-h" }, L("Recommandations")), ...groups,
-    el("div", { class: "row-acts" }, el("button", { type: "button", onclick: () => renderScoreSettings(SC, SC.default_points, SC.default_rules) },
-      L("Valeurs par défaut"))));
+    el("h4", { class: "sub-h" }, L("Préréglage")), preset,
+    el("h4", { class: "sub-h" }, L("Poids des parties")), bar, weights,
+    el("h4", { class: "sub-h" }, L("Barème (points par valeur)")), ...parts,
+    el("div", { class: "row-acts" }, el("button", { type: "button", onclick: () => scRender(SC.default_points) }, L("Valeurs par défaut"))));
+  sync();
+}
+// Réglages › Recommandations (retour du 28 décembre 2026) : les règles prédéfinies (activer, seuil, gravité) et celles
+// créées ici, à un ou plusieurs critères ; un tableau groupé par type sur ordinateur, des cartes sur téléphone. Créer,
+// modifier ou supprimer une règle l'enregistre tout de suite ; le reste, avec « Enregistrer ».
+const RR = { f: "", custom: /** @type {any[]} */ ([]) };
+const RR_SEV = ["Faible", "Moyenne", "Forte"];
+const RR_F = { res: "Résolution", vcodec: "Codec vidéo", hdr: "HDR", acodec: "Codec audio", ch: "Canaux audio", version: "Version",
+  lang: "Langues audio", sub: "Sous-titres", size: "Taille", bitrate: "Débit", score: "Score" };
+const RR_OP = { is: "est", not: "n'est pas", has: "avec", lacks: "sans", gt: "plus de", lt: "moins de", gte: "au moins" };
+const RR_UNIT = { size: "Go", bitrate: "Mb/s", score: "points" }, RR_DEF = { size: 20, bitrate: 25, score: 50 };
+const rrVal = (f, v) => f === "lang" || f === "sub" ? audioLang(v) : scVal(v);
+const rrCrit = (r) => r.crit.map((c) => `${L(RR_F[c.f])} ${L(RR_OP[c.op])} ${RR_UNIT[c.f] ? `${c.v} ${L(RR_UNIT[c.f])}` : rrVal(c.f, c.v)}`).join(r.mode === "any" ? L(" ou ") : " · ");
+const rrName = (id) => SC_RULES[id] ? L(SC_RULES[id][0]) : SC?.custom.find((r) => r.id === id)?.text || id;
+const rrSev = (v, label, on) => el("label", { class: "rr-sev lv" + v }, el("i"), el("select", { "aria-label": L`Gravité : ${label}`,
+  onchange: (e) => { e.target.parentElement.className = "rr-sev lv" + e.target.value; on(Number(e.target.value)); } },
+...RR_SEV.map((n, i) => el("option", { value: String(i + 1), selected: i + 1 === v }, L(n)))));
+function rrRender(rules) {
+  const d = SC, rows = [], types = Object.keys(RECO_NAMES).filter((t) => t !== "none");
+  const link = (id) => el("button", { type: "button", class: "link rr-n", onclick: () => { RC.rule = id; RC.ign = false; rcOpen(); } }, nt(d.counts[id] || 0, "{n} titre", "{n} titres"));
+  const sw = (attrs, on, label, set = (_) => {}) => el("input", { type: "checkbox", class: "sw", role: "switch", checked: on, "aria-label": label, ...attrs,
+    onchange: (e) => { e.target.closest(".rr-row").classList.toggle("off", !e.target.checked); set(e.target.checked); } });
+  const row = (t, on, ...cells) => el("div", { class: "rr-row" + (on ? "" : " off"), "data-t": t }, ...cells);
+  const ib = (title, label, d, onclick) => el("button", { type: "button", class: "rr-ib", title, "aria-label": label, onclick }, svgPath(d));
+  for (const t of types) {
+    rows.push(el("div", { class: "rr-g", "data-t": t }, RECO_NAMES[t]));
+    for (const id of Object.keys(d.meta).filter((x) => d.meta[x].type === t)) {
+      const [label, unit] = SC_RULES[id] || [id], p = d.meta[id].params[0], r = rules[id];
+      rows.push(row(t, r.on, sw({ "data-scr": id }, r.on, L(label)),
+        el("span", { class: "rr-tx" }, L(label), p ? scNum({ min: String(d.limits[p][0]), max: String(d.limits[p][1]), "data-scr-p": `${id}|${p}` }, r[p], L`${L(label)} (${L(unit || "")})`) : "",
+          unit ? el("span", { class: "muted" }, L(unit)) : ""),
+        el("span", { "data-scr-s": id, "data-v": r.sev }, rrSev(r.sev, L(label), (v) => { /** @type {HTMLElement} */ ($(`#rr-set [data-scr-s=${id}]`)).dataset.v = String(v); })),
+        link(id), el("span")));
+    }
+  }
+  if (RR.custom.length) rows.push(el("div", { class: "rr-g", "data-t": "mine" }, L("Mes règles")));
+  for (const r of RR.custom) {
+    rows.push(row("mine", r.on, sw({}, r.on, r.text, (on) => { r.on = on; }),
+      el("span", { class: "rr-tx" }, el("span", {}, r.text, " ", el("span", { class: "rr-mine" }, L("Ma règle"))), el("small", { class: "muted" }, rrCrit(r))),
+      rrSev(r.sev, r.text, (v) => { r.sev = v; }), link(r.id),
+      el("span", { class: "rr-ac" }, ib(L("Modifier"), L`Modifier : ${r.text}`, "M4 20h4L19 9l-4-4L4 16zM14 6l4 4", () => rrDlg(r)),
+        ib(L("Supprimer"), L`Supprimer : ${r.text}`, IC.trash, guard(async () => {
+          if (await acConfirm(L`Supprimer la règle « ${r.text} » ?`, "", L("Supprimer"))) await rrSave(RR.custom.filter((x) => x !== r));
+        })))));
+  }
+  const count = (t) => rows.filter((x) => x.classList.contains("rr-row") && (!t || x.dataset.t === t)).length;
+  const flt = el("div", { class: "rr-flt", role: "group", "aria-label": L("Type") }, ...[["", L("Toutes")], ...types.map((t) => [t, RECO_NAMES[t]]), ["mine", L("Mes règles")]]
+    .filter(([t]) => t !== "mine" || RR.custom.length).map(([t, name]) => el("button", { type: "button", class: "ac-fb", "data-v": t, onclick: () => { RR.f = t; filter(); } },
+      name, " ", el("span", { class: "n" }, fmt(count(t))))));
+  const filter = () => { for (const x of rows) x.hidden = !!RR.f && x.dataset.t !== RR.f; rqPress(flt, RR.f); };
+  $("#rr-set").replaceChildren(el("div", { class: "rr-top" }, flt, el("button", { type: "button", class: "primary", onclick: () => rrDlg() }, svgPath(IC.add), L("Créer une règle"))),
+    el("div", { class: "rr-list" }, el("div", { class: "rr-row rr-hd", "aria-hidden": "true" }, el("span"), el("span", {}, L("Règle")), el("span", {}, L("Gravité")), el("span", {}, L("Touche")), el("span")), ...rows),
+    el("div", { class: "row-acts" }, el("button", { type: "button", onclick: () => rrRender(SC.default_rules) }, L("Valeurs par défaut"))));
+  if (RR.f === "mine" && !RR.custom.length) RR.f = "";
+  filter();
+}
+// Règles prédéfinies telles qu'elles sont à l'écran (pas encore enregistrées) : gardées quand une règle créée est enregistrée.
+function rrRules() {
+  const rules = {};
+  for (const i of document.querySelectorAll("#rr-set [data-scr]")) rules[i.dataset.scr] = { on: i.checked };
+  for (const i of document.querySelectorAll("#rr-set [data-scr-p]")) { const [id, p] = i.dataset.scrP.split("|"); rules[id][p] = i.value; }
+  for (const i of document.querySelectorAll("#rr-set [data-scr-s]")) rules[i.dataset.scrS].sev = Number(i.dataset.v);
+  return rules;
+}
+async function rrSave(list) {
+  const rules = rrRules();
+  await api("/api/settings", { method: "PUT", json: { score_custom: list } });
+  const d = await api("/api/score/settings");
+  Object.assign(SC, { custom: d.custom, counts: d.counts });
+  RR.custom = structuredClone(d.custom);
+  rrRender(rules);
+  toast(L("Règle enregistrée"), true);
+}
+// « Créer une règle » : texte, critères (tous ou au moins un), type, gravité, films ou séries ; l'aperçu compte les titres
+// touchés aujourd'hui.
+function rrDlg(r0 = null) {
+  const r = r0 ? structuredClone(r0) : { text: "", mode: "all", crit: [{ f: "res", op: "is", v: "1080p" }], type: "quality", sev: 2, kind: "all", on: true };
+  let tm = 0, seq = 0;
+  const pv = el("p", { class: "rr-prev", role: "status" });
+  const prev = () => { clearTimeout(tm); tm = setTimeout(async () => {
+    const s = ++seq, p = await api("/api/score/preview", { json: { ...r, text: r.text.trim() || "-" } }).catch(() => null);
+    if (s === seq && p) pv.replaceChildren(nt(p.count, "Touche {n} titre aujourd'hui", "Touche {n} titres aujourd'hui"),
+      p.names.length ? el("small", { class: "muted" }, p.names.join(", ") + (p.count > p.names.length ? `, +${p.count - p.names.length}` : "")) : "");
+  }, 250); };
+  const seg = (vals, cur, set, label) => { const box = el("div", { class: "seg", role: "group", "aria-label": label }, ...vals.map(([v, t]) =>
+    el("button", { type: "button", "data-v": v, "aria-pressed": String(v === cur), onclick: () => { rqPress(box, v); set(v); } }, t))); return box; };
+  const opt = (v, t, cur) => el("option", { value: String(v), selected: String(v) === String(cur) }, t);
+  const list = el("div", { class: "rr-cr" });
+  const draw = () => { list.replaceChildren(...r.crit.flatMap((c, i) => {
+    const { ops, values } = SC.crit[c.f];
+    const val = typeof values[0] === "number" ? el("span", { class: "rr-num" }, scNum({ min: String(values[0]), max: String(values[1]),
+      oninput: (e) => { c.v = Number(e.target.value); prev(); } }, c.v, L("Valeur")), el("span", { class: "muted" }, L(RR_UNIT[c.f])))
+      : el("select", { "aria-label": L("Valeur"), onchange: (e) => { c.v = e.target.value; prev(); } }, ...values.map((v) => opt(v, rrVal(c.f, v), c.v)));
+    return [i ? el("span", { class: "rr-and" }, r.mode === "any" ? L("ou") : L("et")) : "", el("div", {},
+      el("select", { "aria-label": L("Critère"), onchange: (e) => {
+        const f = e.target.value, x = SC.crit[f];
+        r.crit[i] = { f, op: x.ops[0], v: typeof x.values[0] === "number" ? RR_DEF[f] : x.values[0] }; draw(); prev();
+      } }, ...Object.keys(SC.crit).map((f) => opt(f, L(RR_F[f]), c.f))),
+      el("select", { "aria-label": L("Condition"), onchange: (e) => { c.op = e.target.value; prev(); } }, ...ops.map((o) => opt(o, L(RR_OP[o]), c.op))),
+      val, el("button", { type: "button", class: "icon-btn", "aria-label": L("Retirer ce critère"), title: L("Retirer ce critère"), disabled: r.crit.length < 2,
+        onclick: () => { r.crit.splice(i, 1); draw(); prev(); } }, svgPath("M6 6l12 12M18 6L6 18")))];
+  })); };
+  draw(); prev();
+  acOpen(r0 ? L("Modifier la règle") : L("Créer une règle"), "", [
+    el("label", { class: "rr-f" }, L("Texte affiché"), el("input", { value: r.text, maxlength: "140", oninput: (e) => { r.text = e.target.value; } })),
+    el("div", { class: "rr-mode" }, el("span", {}, L("Le titre remplit")), seg([["all", L("tous les critères")], ["any", L("au moins un")]], r.mode, (v) => { r.mode = v; draw(); prev(); }, L("Le titre remplit"))),
+    list,
+    el("button", { type: "button", class: "small rr-add", onclick: () => { r.crit.push({ f: "size", op: "gt", v: 20 }); draw(); prev(); } }, svgPath(IC.add), L("Ajouter un critère")),
+    el("div", { class: "rr-two" },
+      el("label", { class: "rr-f" }, L("Type"), el("select", { onchange: (e) => { r.type = e.target.value; } },
+        ...Object.keys(RECO_NAMES).filter((t) => t !== "none").map((t) => opt(t, RECO_NAMES[t], r.type)))),
+      el("div", { class: "rr-f" }, L("Gravité"), seg(RR_SEV.map((n, i) => [String(i + 1), L(n)]), String(r.sev), (v) => { r.sev = Number(v); }, L("Gravité"))),
+      el("div", { class: "rr-f" }, L("S'applique à"), seg([["all", L("Tout")], ["Movie", L("Films")], ["Series", L("Séries")]], r.kind, (v) => { r.kind = v; prev(); }, L("S'applique à")))),
+    pv], [el("button", { type: "button", onclick: acClose }, L("Annuler")),
+    el("button", { type: "button", class: "primary", onclick: guard(async () => {
+      if (!r.text.trim()) throw new Error(L("Texte affiché : à remplir"));
+      await rrSave(r0 ? RR.custom.map((x) => x === r0 ? r : x) : [...RR.custom, r]);
+      acClose();
+    }) }, r0 ? L("Enregistrer") : L("Créer la règle"))]);
 }
 function scorePatch() {
-  const points = { weights: {} }, rules = {};
+  const points = { weights: {} };
   for (const i of document.querySelectorAll("#sc-set [data-scw]")) points.weights[i.dataset.scw] = i.value;
   for (const i of document.querySelectorAll("#sc-set [data-scp]")) {
     const [t, k] = i.dataset.scp.split("|");
     (points[t] ??= {})[k] = i.value;
   }
-  for (const i of document.querySelectorAll("#sc-set [data-scr]")) rules[i.dataset.scr] = { on: i.checked };
-  for (const i of document.querySelectorAll("#sc-set [data-scr-p]")) {
-    const [id, p] = i.dataset.scrP.split("|");
-    rules[id][p] = i.value;
-  }
-  return { score_points: points, score_rules: rules };
+  return { score_points: points, score_rules: rrRules(), score_custom: RR.custom };
 }
 function sizeTargetsPatch() {
   const out = { movie: {}, episode: {} };
@@ -7174,7 +7297,7 @@ function stFilterBar(o) {
 const stShare = (part, base, m) => part && base && base[m] ? part[m] / base[m] : null;
 const stLine = (key, label, v, color, dash = false) => ({ key, label, v: v ?? null, color, dash });
 const stShareOf = (k, base, label) => (d, m) => [stLine(k, L(label), stShare(d.ind?.[k], d.ind?.[base], m), "var(--s3)")];
-const ST_RECO_COL = { quality: "var(--s1)", space: "var(--s2)", languages: "var(--s4)", data: "var(--s5)", series: "var(--s7)" };
+const ST_RECO_COL = { quality: "var(--s1)", space: "var(--s2)", languages: "var(--s4)", series: "var(--s7)" };
 /** @type {{id: string, label: string, unit: string, bars?: string, by?: boolean, sparse?: boolean, get?: (d: any, m: string, kind: string) => any[]}[]} */
 const ST_EVO = [
   { id: "lib", label: "Médiathèque", unit: "m", by: true, get: (d, m) => [stLine("lib", L("Médiathèque"), d[m], "var(--s3)"),
@@ -7561,7 +7684,7 @@ document.addEventListener("click", (e) => {
 
 // --- Activité et Santé (reprise d'arr-mcp, décisions de Guillaume du 22 décembre 2026) -----------------------------
 // Même fonctions que le serveur MCP (activity.py) : file de téléchargement, calendrier, manquants, demandes Seerr,
-// santé ; et, depuis la fiche, recherche, sorties, suivi, diagnostic. Une action qui efface demande confirmation.
+// santé ; et, depuis la fiche, recherche, recherche manuelle, suivi, diagnostic. Une action qui efface demande confirmation.
 const AC_STATE = {
   downloading: ["téléchargement", "ok"], queued: ["en attente", "muted"], paused: ["en pause", "muted"],
   blocked: ["import bloqué", "warn"], failed: ["échec", "err"], importing: ["import en cours", "info"],
@@ -8116,7 +8239,7 @@ async function acPause(it) {
 }
 async function acRemove(it) {
   const bl = el("input", { type: "checkbox", id: "ac-bl", checked: it.state === "failed" || it.state === "blocked" });
-  const extra = it.tracked ? el("label", { class: "check", for: "ac-bl" }, bl, " ", L("Liste noire : chercher une autre sortie")) : null;
+  const extra = it.tracked ? el("label", { class: "check", for: "ac-bl" }, bl, " ", L("Liste noire : chercher une autre version")) : null;
   if (!await acConfirm(L`Retirer ${it.title} ?`, L("Les fichiers téléchargés sont effacés ; la médiathèque n'est pas touchée."), L("Retirer"), extra)) return;
   await api("/api/activity/queue/remove", { json: { id: it.id, blocklist: !!it.tracked && /** @type {HTMLInputElement} */ (bl).checked } });
   toast(L`${it.title} retiré`, true);
@@ -8151,7 +8274,7 @@ async function acClean() {
   const p = (await api("/api/activity/queue/clean")).items;
   if (!p.length) { toast(L("Rien à nettoyer : aucun échec, aucun partage terminé"), true); return; }
   const list = el("ul", { class: "ac-list" }, ...p.map((x) => el("li", {}, el("b", {}, x.title), " ",
-    el("small", { class: "muted" }, x.state === "failed" ? L("échec : une autre sortie sera cherchée") : L("partage terminé")))));
+    el("small", { class: "muted" }, x.state === "failed" ? L("échec : une autre version sera cherchée") : L("partage terminé")))));
   if (!await acConfirm(L("Nettoyer la file"), nt(p.length, "{n} téléchargement retiré, fichiers téléchargés compris", "{n} téléchargements retirés, fichiers téléchargés compris"), L("Nettoyer"), list)) return;
   const r = await api("/api/activity/queue/clean", { method: "POST" });
   toast(r.errors.length ? L`${r.removed.length} retirés, ${r.errors.length} en échec` : nt(r.removed.length, "{n} téléchargement retiré", "{n} téléchargements retirés"), !r.errors.length);
@@ -8398,7 +8521,7 @@ function acDrawMissing() {
   const srch = (what, title, small = false) => el("button", { type: "button", class: "small ac-srch" + (small ? " sm" : ""), "aria-label": L`Chercher ${title}`,
     onclick: guard(async (e) => { await acMSearch([what], L`Recherche lancée : ${title}`); /** @type {HTMLButtonElement} */ (e.currentTarget).disabled = true; }) },
   svgIcon("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4"), el("span", {}, L("Chercher")));
-  // Recherche manuelle (demande du 23 décembre 2026) : la fenêtre « Sorties » pour ce film, cette saison ou cet épisode
+  // Recherche manuelle (demande du 23 décembre 2026) : la fenêtre « Recherche manuelle » pour ce film, cette saison ou cet épisode
   const pick = (g, title, scope, small = false) => el("button", { type: "button", class: "small ac-srch" + (small ? " sm" : ""), "aria-label": L`Recherche manuelle : ${title}`,
     title: L("Recherche manuelle"),
     onclick: () => guard(acReleases)(g.instance, g.arr_id, { type: g.media === "movie" ? "Movie" : "Series", display: g.title, id: g.item }, scope) },
@@ -8605,7 +8728,7 @@ const acReqDate = (iso) => {
 
 // --- Rechercher (maquette 2 validée le 23 décembre 2026) ------------------------------------------------------------
 // Titres : TMDB (par Seerr sans clé TMDB) ; « Demander » passe par Seerr, puis Radarr ou Sonarr selon leurs profils.
-// Trackers : recherche libre de Prowlarr ; « Télécharger » envoie la sortie au client par défaut de Prowlarr.
+// Trackers : recherche libre de Prowlarr ; « Télécharger » envoie la version au client par défaut de Prowlarr.
 const RQ = { tab: "titles", kind: "all", sort: "seeders", desc: true, seq: 0, idx: false,
   q: { titles: "", trackers: "" }, res: { titles: null, trackers: null } };
 const rqWhat = (r) => [r.kind === "movie" ? L("Film") : L("Série"), r.year].filter(Boolean).join(" · ");
@@ -8619,7 +8742,7 @@ function rqPress(box, v) {
 // --- Recommandations (retour du 23/12 : « il manque une page dédiée ») --------------------------------------------
 // Page Recommandations (premier niveau du menu depuis le 23/12) : chaque titre à améliorer, son score et ses recommandations, la plus urgente d'abord ;
 // recherche, type de recommandation, films ou séries, tri. Une ligne ouvre la fiche du titre.
-const RC = { q: "", type: "", kind: "all", sort: "prio", data: null, ign: false };
+const RC = { q: "", type: "", kind: "all", sort: "prio", data: null, ign: false, rule: "" };
 const RC_SORTS = [["prio", "Priorité"], ["score", "Score (bas d'abord)"], ["size", "Taille"], ["alpha", "Titre (A → Z)"]];
 function rcOpen(type = "") { RC.type = type; setTab("reco"); }
 function rcRows() {
@@ -8627,7 +8750,8 @@ function rcRows() {
   // « Ignorées » (retour du 23/12) : les titres dont on a ignoré une recommandation, pour la reprendre
   const list = (i) => RC.ign ? i.ignored : i.recs;
   const rows = RC.data.items.filter((i) => list(i).length && (!q || fold(i.name).includes(q))
-    && (RC.kind === "all" || i.type === RC.kind) && (!RC.type || list(i).some((r) => r.type === RC.type)));
+    && (RC.kind === "all" || i.type === RC.kind) && (!RC.type || list(i).some((r) => r.type === RC.type))
+    && (!RC.rule || list(i).some((r) => r.rule === RC.rule)));
   const by = { score: (a, b) => (a.score ?? 101) - (b.score ?? 101), size: (a, b) => (b.size || 0) - (a.size || 0),
     alpha: (a, b) => a.name.localeCompare(b.name, LOCALE) }[RC.sort];
   return by ? rows.sort(by) : rows;
@@ -8652,6 +8776,20 @@ function rcDraw() {
     const [v, max] = p[k], pc = max ? Math.round(v / max * 100) : 0;
     return el("li", {}, L(name), el("i", { "aria-hidden": "true" }, el("b", { class: pc < 40 ? "low" : pc < 70 ? "mid" : "", style: `width:${pc}%` })), el("em", {}, `${pc} %`));
   })) : "";
+  // Sous chaque titre (variante A du 28 décembre 2026) : chercher mieux, recherche manuelle, remplacer ; en icônes sur téléphone
+  const act = (label, d, onclick, cls = "") => el("button", { type: "button", class: "small " + cls, title: label, onclick }, svgPath(d), el("span", {}, label));
+  const acts = (i) => {
+    if (RC.ign || !i.arr) return "";
+    const [iid, aid] = i.arr;
+    return el("div", { class: "rc-acts", role: "group", "aria-label": i.name },
+      act(L("Chercher mieux"), IC.search, guard(async (e) => {
+        const b = e.currentTarget;
+        await api("/api/activity/search", { json: { instance: iid, arr_id: aid } });
+        toast(L`Recherche lancée pour ${i.name}`, true); b.disabled = true;
+      })),
+      act(L("Recherche manuelle"), IC.list, guard(() => acReleases(iid, aid, { id: i.id, type: i.type, display: i.name }))),
+      act(L("Remplacer"), "M4 8h13l-3-3M20 16H7l3 3", guard(() => rcReplace(i)), "danger"));
+  };
   box.replaceChildren(el("ul", { class: "rc-list" }, ...shown.map((i) => {
     const recs = RC.ign ? i.ignored : i.recs;
     return el("li", { class: "rc-row" },
@@ -8667,7 +8805,8 @@ function rcDraw() {
         el("ul", { class: "rc-recs" }, ...recs.map((r) => el("li", { class: r.sev > 1 && !RC.ign ? "hi" : "" },
           el("span", { class: "rc-k" }, RECO_NAMES[r.type] || r.type), el("span", { class: "rc-tx" }, r.text),
           RC.ign ? icAct(L("Reprendre"), IC.eye, set(i, r.rule, false), { cls: "rc-x rc-back", attrs: { "aria-label": L("Reprendre") + " : " + r.text, title: L("Reprendre") } })
-            : icAct(L("Ignorer"), IC.eyeOff, set(i, r.rule, true), { cls: "rc-x", attrs: { "aria-label": L("Ignorer") + " : " + r.text, title: L("Ignorer") } }))))));
+            : icAct(L("Ignorer"), IC.eyeOff, set(i, r.rule, true), { cls: "rc-x", attrs: { "aria-label": L("Ignorer") + " : " + r.text, title: L("Ignorer") } })))),
+      acts(i)));
   })),
     rows.length > shown.length ? el("p", { class: "muted rc-more" }, L`${fmt(shown.length)} premiers titres sur ${fmt(rows.length)} : affinez avec la recherche ou les filtres.`) : "");
 }
@@ -8679,7 +8818,7 @@ async function rcShow() {
   if (!d.ignored) RC.ign = false;
   if (!d.enabled) {
     body.replaceChildren(el("div", { class: "cl-top" }, el("h2", {}, L("Recommandations"))),
-      el("p", { class: "muted" }, L("Le score de qualité est coupé (Réglages › Score).")));
+      el("p", { class: "muted" }, d.score ? L("Les recommandations sont coupées (Réglages › Recommandations).") : L("Le score de qualité est coupé (Réglages › Score).")));
     return;
   }
   const kinds = el("div", { id: "rc-kind", class: "seg kseg", role: "group", "aria-label": L("Type") },
@@ -8692,19 +8831,57 @@ async function rcShow() {
       "aria-pressed": String(RC.type === k), onclick: () => { RC.type = RC.type === k ? "" : k; rcDraw(); } },
     RECO_NAMES[k] || k, " ", el("span", { class: "n" }, fmt(n)))),
     el("button", { id: "rc-ign", type: "button", class: "ac-fb", "aria-pressed": String(RC.ign), hidden: !d.ignored && !RC.ign,
-      onclick: () => { RC.ign = !RC.ign; RC.type = ""; rcDraw(); } }, L("Ignorées"), " ", el("span", { class: "n" }, fmt(d.ignored))));
+      onclick: () => { RC.ign = !RC.ign; RC.type = ""; rcDraw(); } }, L("Ignorées"), " ", el("span", { class: "n" }, fmt(d.ignored))),
+    // Une règle choisie dans Réglages › Recommandations (« N titres ») : ses titres seulement, « × » pour tout revoir
+    RC.rule ? el("button", { type: "button", class: "ac-fb", "aria-pressed": "true", "aria-label": L`Retirer le filtre : ${rrName(RC.rule)}`,
+      onclick: (e) => { RC.rule = ""; e.currentTarget.remove(); rcDraw(); } }, rrName(RC.rule), " ×") : "");
   const q = /** @type {HTMLInputElement} */ (el("input", { id: "rc-q", type: "search", placeholder: L("Rechercher un titre"), "aria-label": L("Rechercher un titre"), value: RC.q,
     oninput: (e) => { RC.q = e.target.value; rcDraw(); } }));
   const top = el("div", { class: "cl-top" },
     el("h2", { id: "rc-h", "data-sub": nt(d.total, "{n} recommandation", "{n} recommandations") }, L("Recommandations"), " ", el("span", { class: "n" }, fmt(d.total))),
     el("label", { class: "search" }, el("span", { class: "rc-ico", "aria-hidden": "true" }), q));
+  // Titres pas encore analysés (choix du 28 décembre 2026, à la place du filtre « Données ») : un bandeau et « Analyser »
+  const na = d.unanalysed ? el("div", { class: "rc-na", role: "status" }, svgPath("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v6M12 7.5v.5"),
+    el("span", {}, nt(d.unanalysed, "{n} titre pas encore analysé : son score est incomplet.", "{n} titres pas encore analysés : leur score est incomplet.")),
+    el("button", { type: "button", class: "small", onclick: guard(async (e) => {
+      const b = e.currentTarget;
+      const r = await api("/api/analysis", { method: "POST" });
+      toast(r.started ? L("Analyse lancée") : L("Analyse déjà en cours"), true); b.disabled = true;
+    }) }, L("Analyser"))) : "";
   body.replaceChildren(top,
     el("div", { class: "cl-bar hscroll" }, kinds, types,
       el("select", { id: "rc-sort", "aria-label": L("Trier"), onchange: (e) => { RC.sort = e.target.value; rcDraw(); } },
         ...RC_SORTS.map(([v, t]) => el("option", { value: v, selected: v === RC.sort }, L(t))))),
-    el("div", { id: "rc-list" }));
+    na, el("div", { id: "rc-list" }));
   $("#rc-body .rc-ico").replaceWith(SVG_SEARCH());
   rcDraw();
+}
+// « Remplacer » : le fichier part dans la corbeille de Radarr ou de Sonarr, le titre repasse en suivi, une nouvelle
+// version est cherchée selon son profil ; coupé quand Réglages › Suppression ne l'autorise pas.
+async function rcReplace(i) {
+  const p = await api(`/api/delete/replace/${encodeURIComponent(i.id)}`), title = L`Remplacer ${i.name} ?`;
+  if (!p.ok) return acOpen(title, p.why, null, [el("button", { type: "button", onclick: acClose }, L("Fermer"))]);
+  const search = el("input", { type: "checkbox", class: "sw", role: "switch", checked: true }), svc = p.service;
+  const tech = [...(i.tech || []).filter(Boolean), i.size ? size(i.size) : "", i.score != null ? L`score ${i.score}` : ""].filter(Boolean).join(" · ");
+  acOpen(title, "", [
+    el("div", { class: "rc-file" }, el("code", {}, p.path), el("span", { class: "muted" }, tech)),
+    el("ol", { class: "rc-steps" },
+      el("li", {}, i.type === "Movie" ? L`Le fichier est supprimé (corbeille de ${svc}).` : L`Les fichiers sont supprimés (corbeille de ${svc}).`),
+      el("li", {}, L`${i.name} repasse en suivi dans ${svc}.`),
+      el("li", {}, p.profile ? L`${svc} cherche une nouvelle version, selon le profil « ${p.profile} ».` : L`${svc} cherche une nouvelle version.`)),
+    el("label", { class: "check" }, search, " ", el("span", {}, L("Lancer la recherche tout de suite")))],
+  [el("button", { type: "button", onclick: acClose }, L("Annuler")),
+    el("button", { type: "button", class: "danger-fill", onclick: guard(async (e) => {
+      const b = e.currentTarget;
+      b.disabled = true;
+      try {
+        const r = await api("/api/delete/files", { json: { item: i.id, search: search.checked, monitor: true } });
+        toast([r.bytes ? L`${size(r.bytes)} libérés` : L("Fichiers supprimés"), L`${i.name} remis en suivi`, r.search ? L("recherche lancée") : "",
+          r.failed.length ? nt(r.failed.length, "{n} erreur (voir le Journal)", "{n} erreurs (voir le Journal)") : ""].filter(Boolean).join(" · "), !r.failed.length);
+        acClose();
+        await rcShow();
+      } finally { b.disabled = false; }
+    }) }, L("Supprimer et remettre en suivi"))]);
 }
 // --- Collections (maquette 8 validée le 23 décembre 2026) ---------------------------------------------------------
 // Sous-menu de Médiathèque : la liste des collections, puis une collection avec ses titres par année (comme Emby ou
@@ -9004,7 +9181,7 @@ function rqShow() {
   rqPress($("#rq-kind"), RQ.kind);
   inp.value = RQ.q[RQ.tab];
   $("#rq-clear").hidden = !inp.value;
-  inp.placeholder = trk ? L("Nom d'une sortie") : L("Titre d'un film ou d'une série");
+  inp.placeholder = trk ? L("Nom d'une version") : L("Titre d'un film ou d'une série");
   inp.setAttribute("aria-label", inp.placeholder);
   $("#rq-idx").hidden = $("#rq-sort").hidden = $("#rq-kw").hidden = !trk;
   if (trk && !RQ.idx) { RQ.idx = true; rqIndexers().catch(() => (RQ.idx = false)); }
@@ -9156,10 +9333,10 @@ async function rqDetail(r, done = () => { r.state = "requested"; rqDraw(); }) {
 // Tri par un clic sur l'en-tête de n'importe quelle colonne, un second inverse (retour du 23/12) ; sur téléphone,
 // où les en-têtes sont masqués, la liste « Trier ». Valeur de chaque colonne ; desc : sens du premier clic.
 /** @type {[string, string, (x: any) => string|number, boolean][]} */
-const RQ_COLS = [["title", "Sortie", (x) => x.title || "", false], ["category", "Catégorie", (x) => x.category || "", false],
+const RQ_COLS = [["title", "Nom", (x) => x.title || "", false], ["category", "Catégorie", (x) => x.category || "", false],
   ["size", "Taille", (x) => x.size || 0, true], ["seeders", "Sources", (x) => x.seeders || 0, true],
   ["age", "Âge", (x) => -(x.age ?? 1e9), true], ["indexer", "Indexeur", (x) => x.indexer || "", false]];
-// Mot-clé (carte du 28 décembre 2026) : les sorties dont le nom contient chacun des mots, sans casse ni accents.
+// Mot-clé (carte du 28 décembre 2026) : les résultats dont le nom contient chacun des mots, sans casse ni accents.
 /** @param {string} name @param {string} kw */
 function kwHas(name, kw) {
   const t = fold(name).replace(/[._-]+/g, " ");
@@ -9167,8 +9344,8 @@ function kwHas(name, kw) {
 }
 function rqTrackers(d) {
   const kw = /** @type {HTMLInputElement} */ ($("#rq-kw")).value.trim(), found = kw ? d.items.filter((x) => kwHas(x.title, kw)) : d.items;
-  $("#rq-msg").textContent = d.items.length ? [nt(d.total, "{n} sortie trouvée", "{n} sorties trouvées"), nt(d.indexers, "sur {n} indexeur", "sur {n} indexeurs"),
-    kw ? L`${fmtN(found.length)} avec « ${kw} »` : ""].filter(Boolean).join(" · ") : L("Aucune sortie trouvée.");
+  $("#rq-msg").textContent = d.items.length ? [nt(d.total, "{n} résultat trouvé", "{n} résultats trouvés"), nt(d.indexers, "sur {n} indexeur", "sur {n} indexeurs"),
+    kw ? L`${fmtN(found.length)} avec « ${kw} »` : ""].filter(Boolean).join(" · ") : L("Aucun résultat trouvé.");
   if (!found.length) { $("#rq-body").replaceChildren(); return; }
   const col = RQ_COLS.find((c) => c[0] === RQ.sort) || RQ_COLS[3], key = col[2];
   const rows = [...found].sort((a, b) => { const va = key(a), vb = key(b);
@@ -9234,7 +9411,7 @@ $("#rq-idx").addEventListener("change", () => { if (RQ.q.trackers) rqRun(); });
 $("#rq-kw").addEventListener("input", () => { if (RQ.tab === "trackers") rqDraw(); });
 $("#rq-kw").addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });  // filtre, ne relance pas la recherche
 
-// --- Fiche d'un titre : chercher, sorties, suivi, diagnostic (dans le bandeau, avec les liens) ----------------------
+// --- Fiche d'un titre : chercher, recherche manuelle, suivi, diagnostic (dans le bandeau, avec les liens) ----------------------
 /** Instance Radarr / Sonarr branchée qui a ce titre : [instance, arr_id], ou null. */
 function acTarget(d) {
   const a = d.arr && d.arr.all && d.arr.all[0];
@@ -9326,7 +9503,7 @@ async function openTitle(ref, push = true) {
   const seasons = series && f.source === "arr" && f.seasons.length ? card(L("Saisons"), el("ul", { class: "mf-mseasons" }, ...[...f.seasons].reverse().map((x) =>
     el("li", {}, el("b", {}, L`Saison ${x.n}`),
       el("span", { class: "muted" }, !x.monitored ? L("non suivie") : x.missing ? nt(x.missing, "{n} épisode manquant", "{n} épisodes manquants") : L("à jour")),
-      el("button", { type: "button", class: "small", "aria-label": L`Sorties de la saison ${x.n}`, onclick: guard(() => acReleases(f.instance, f.arr_id, d, { season: x.n })) }, L("Sorties")),
+      el("button", { type: "button", class: "small", "aria-label": L`Recherche manuelle : saison ${x.n}`, onclick: guard(() => acReleases(f.instance, f.arr_id, d, { season: x.n })) }, L("Recherche manuelle")),
       el("button", { type: "button", class: "small", "aria-label": L`Recherche auto de la saison ${x.n}`, onclick: guard(async () => {
         await api("/api/activity/search", { json: { instance: f.instance, arr_id: f.arr_id, season: x.n } });
         toast(L`Recherche lancée pour la saison ${x.n}`, true);
@@ -9370,32 +9547,32 @@ function mfFollowBtn(d, iid, aid) {
   if (on === null) b.classList.add("mf-wait");
   return b;
 }
-// Sorties d'un film, d'une saison ou d'un épisode (maquette 1 validée le 23 décembre 2026) : la liste de Radarr / Sonarr,
+// Recherche manuelle d'un film, d'une saison ou d'un épisode (maquette 1 validée le 23 décembre 2026) : la liste de Radarr / Sonarr,
 // dans l'ordre de leur profil, les refusées à la fin avec leurs raisons ; filtre Acceptées / Refusées / Toutes,
-// qualités, tri ; « Télécharger » envoie la sortie au client par le service. Tableau sur ordinateur, cartes sur téléphone.
-// Langues des sorties : Radarr et Sonarr donnent leur nom anglais (« French ») ; on montre le nom de l'interface.
+// qualités, tri ; « Télécharger » envoie la version au client par le service. Tableau sur ordinateur, cartes sur téléphone.
+// Langues des versions : Radarr et Sonarr donnent leur nom anglais (« French ») ; on montre le nom de l'interface.
 const ARR_LANG = { French: "fr", English: "en", German: "de", Spanish: "es", Italian: "it", Portuguese: "pt", Dutch: "nl", Japanese: "ja",
   Korean: "ko", Chinese: "zh", Russian: "ru", Polish: "pl", Swedish: "sv", Danish: "da", Norwegian: "no", Finnish: "fi", Turkish: "tr",
   Czech: "cs", Hungarian: "hu" };
 const REL_SORT = [["profile", "Selon le profil"], ["size", "Taille"], ["seeders", "Sources"], ["age", "Plus récentes"], ["score", "Score"], ["quality", "Qualité"], ["indexer", "Indexeur"]];
-// Résolution d'une sortie : celle de sa qualité (« WEBDL-1080p »), sinon celle de son nom ; « ? » si aucune (BR-DISK…).
+// Résolution d'une version : celle de sa qualité (« WEBDL-1080p »), sinon celle de son nom ; « ? » si aucune (BR-DISK…).
 const relRes = (/** @type {{quality: string, title: string}} */ x) => {
   const m = /(\d{3,4})p\b/i.exec(x.quality || "") || /\b(2160|1080|720|576|480)[pi]\b/i.exec(x.title || "");
   return m ? `${m[1]}p` : /\b(4k|uhd)\b/i.test(x.title || "") ? "2160p" : "?";
 };
 const relResN = (/** @type {string} */ v) => parseInt(v, 10) || 0;
-// Fenêtre « Sorties » (recherche manuelle). Retour du 23 décembre 2026 : plus large, boutons Saison 1, Saison 2…,
+// Fenêtre « Recherche manuelle » (renommée le 28 décembre 2026, avant « Sorties »). Retour du 23 décembre 2026 : plus large, boutons Saison 1, Saison 2…,
 // filtres (acceptées, saison entière ou épisodes, qualité, langue, indexeur) et colonnes triables.
 /** @param {{season?: number|null, episode?: number|null}} [scope] */
 async function acReleases(iid, aid, d, scope = {}) {
   const series = d.type === "Series";
   const st = { show: "all", pack: "", q: "", lang: "", ix: "", kw: "", sort: "profile", desc: true, season: scope.season ?? null, episode: scope.episode ?? null };
-  acOpen(L`Sorties : ${d.display}`, "", null, [el("button", { type: "button", onclick: acClose }, L("Fermer"))]);
+  acOpen(L`Recherche manuelle : ${d.display}`, "", null, [el("button", { type: "button", onclick: acClose }, L("Fermer"))]);
   acDlg.classList.add("ac-wide");
   // Parties fixes de la fenêtre : le champ du mot-clé n'est jamais recréé (il garderait sinon le curseur perdu à chaque lettre)
   const kw = el("input", { type: "search", class: "rel-kw", autocomplete: "off", enterkeyhint: "done", placeholder: L("Mot-clé"),
-    "aria-label": L("Filtrer les sorties par mot-clé"), oninput: () => { st.kw = kw.value.trim(); draw(); } });
-  const sBox = el("div"), chips = el("div", { class: "rel-chips", role: "group", "aria-label": L("Sorties à montrer") }),
+    "aria-label": L("Filtrer les résultats par mot-clé"), oninput: () => { st.kw = kw.value.trim(); draw(); } });
+  const sBox = el("div"), chips = el("div", { class: "rel-chips", role: "group", "aria-label": L("Résultats à montrer") }),
     picks = el("div", { class: "rel-picks" }), lBox = el("div");
   const bar = el("div", { class: "rel-bar" }, chips, el("span", { class: "sp" }), kw, picks);
   let r = null, seq = 0, known = [];
@@ -9431,7 +9608,7 @@ async function acReleases(iid, aid, d, scope = {}) {
     el("option", { value: "" }, all), ...opts.map(([v, t]) => el("option", { value: v, selected: val === v }, t))) : "";
   const draw = () => {
     const where = !series ? "" : st.episode != null ? `${mfSeason(st.season)} · ${L`épisode ${st.episode}`}` : st.season != null ? mfSeason(st.season) : "";
-    $("#ac-dlg-title").textContent = L`Sorties : ${where ? `${d.display} · ${where}` : d.display}`;
+    $("#ac-dlg-title").textContent = L`Recherche manuelle : ${where ? `${d.display} · ${where}` : d.display}`;
     const seasons = known.length > 1 ? el("div", { class: "rel-seasons", role: "group", "aria-label": L("Saisons") }, ...known.map((n) =>
       el("button", { type: "button", class: "ac-fb", "aria-pressed": String(st.season === n && st.episode == null), onclick: () => {
         st.season = n; st.episode = null; st.pack = ""; guard(load)(); } }, mfSeason(n)))) : "";
@@ -9467,7 +9644,7 @@ async function acReleases(iid, aid, d, scope = {}) {
       pickSel(L("Indexeur"), L("Indexeur"), st.ix, uniq((x) => [x.indexer]).map((v) => [v, v]), (v) => { st.ix = v; }),
       el("select", { class: "rel-sort", "aria-label": L("Trier"), onchange: (e) => { st.sort = e.target.value; st.desc = !["quality", "indexer"].includes(st.sort); draw(); } },
         ...REL_SORT.map(([v, t]) => el("option", { value: v, selected: st.sort === v }, L(t)))));
-    // en-têtes triables : un clic trie, un second inverse ; « Sortie » revient à l'ordre du profil
+    // en-têtes triables : un clic trie, un second inverse ; « Nom » revient à l'ordre du profil
     const th = (label, key, cls = "") => {
       const on = st.sort === key, dir = on && key !== "profile" ? (st.desc ? "descending" : "ascending") : "none";
       return el("th", { scope: "col", class: cls, "aria-sort": on ? (key === "profile" ? "other" : dir) : "none" },
@@ -9475,9 +9652,9 @@ async function acReleases(iid, aid, d, scope = {}) {
           if (on && key !== "profile") st.desc = !st.desc; else { st.sort = key; st.desc = !["quality", "indexer"].includes(key); }
           draw(); } }, label, on && key !== "profile" ? el("span", { "aria-hidden": "true" }, st.desc ? " ↓" : " ↑") : ""));
     };
-    const list = !items.length ? el("p", { class: "muted rel-empty" }, r.items.length ? L("Aucune sortie pour ce filtre.") : L("Aucune sortie trouvée."))
+    const list = !items.length ? el("p", { class: "muted rel-empty" }, r.items.length ? L("Aucun résultat pour ce filtre.") : L("Aucun résultat trouvé."))
       : el("div", { class: "rel-wrap" }, el("table", { class: "rel-t" },
-        el("thead", {}, el("tr", {}, th(L("Sortie"), "profile"), th(L("Qualité"), "quality"), el("th", { scope: "col" }, L("Langues")),
+        el("thead", {}, el("tr", {}, th(L("Nom"), "profile"), th(L("Qualité"), "quality"), el("th", { scope: "col" }, L("Langues")),
           th(L("Taille"), "size", "r"), th(L("Sources"), "seeders", "r"), th(L("Âge"), "age", "r"), th(L("Indexeur"), "indexer"), th(L("Score"), "score", "r"),
           el("th", { scope: "col", class: "r" }, el("span", { class: "sr-only" }, L("Télécharger"))))),
         el("tbody", {}, ...items.map((x) => el("tr", { class: x.rejected ? "rej" : "" },
@@ -9487,7 +9664,7 @@ async function acReleases(iid, aid, d, scope = {}) {
           el("td", {}, x.quality), el("td", {}, langs(x)), el("td", { class: "r" }, size(x.size)),
           el("td", { class: "r" }, x.seeders != null ? fmtN(x.seeders) : "", x.leechers != null ? el("span", { class: "muted" }, ` / ${fmtN(x.leechers)}`) : ""),
           el("td", { class: "r" }, age(x)), el("td", {}, x.indexer), el("td", { class: "r rel-sc" }, score(x)), el("td", { class: "r" }, grab(x)))))));
-    $("#ac-dlg-sub").textContent = nt(r.total, "{n} sortie trouvée", "{n} sorties trouvées") + " · " + L`classées par ${r.by} selon le profil`;
+    $("#ac-dlg-sub").textContent = nt(r.total, "{n} résultat trouvé", "{n} résultats trouvés") + " · " + L`classées par ${r.by} selon le profil`;
     $("#ac-dlg-sub").hidden = false;
     lBox.replaceChildren(list);
   };
@@ -9583,12 +9760,12 @@ $("#hl-reload").addEventListener("click", pageGuard("tab-health", loadHealth));
 // Réglages › Liste noire (venue de la Santé, retour du 26 décembre 2026)
 async function loadBlocklist() {
   const b = await api("/api/activity/blocklist");
-  $("#sum-blocklist").textContent = b.items.length ? nt(b.items.length, "{n} sortie", "{n} sorties") : "";
+  $("#sum-blocklist").textContent = b.items.length ? nt(b.items.length, "{n} version", "{n} versions") : "";
   $("#bl-body").replaceChildren(b.items.length ? el("ul", { class: "ac-rows" }, ...b.items.map((x) => el("li", { class: "ac-row" },
     el("span", { class: "ac-rt" }, el("b", {}, x.title), x.release ? el("small", { class: "bl-rel", title: x.release }, x.release) : "",
       el("small", { class: "muted bl-why" }, [x.reason, x.by, acAgo(x.date)].filter(Boolean).join(" · "))),
     el("button", { type: "button", class: "tg-btn danger", title: L("Retirer"), "aria-label": L`Retirer ${x.release || x.title} de la liste noire`, onclick: guard(async () => {
-      if (!await acConfirm(L`Retirer ${x.release || x.title} de la liste noire ?`, L("Cette sortie pourra être récupérée à nouveau."), L("Retirer"))) return;
+      if (!await acConfirm(L`Retirer ${x.release || x.title} de la liste noire ?`, L("Cette version pourra être récupérée à nouveau."), L("Retirer"))) return;
       await api(`/api/activity/blocklist/${encodeURIComponent(x.id)}`, { method: "DELETE" });
       toast(L("Retirée de la liste noire"), true); await loadBlocklist();
     }) }, ICO_DEL()))))

@@ -30,12 +30,20 @@ class FilesIn(BaseModel):
     seasons: list[int] = Field(default_factory=list, max_length=500)
     episodes: list[list[int]] = Field(default_factory=list, max_length=5000)
     search: bool = False
+    monitor: bool = False
 
 
 @router.post("/api/delete/files")
 def delete_files(body: FilesIn):
-    """Efface des fichiers sans retirer le titre de Radarr ni de Sonarr (la corbeille du service les garde)."""
-    return delete.run_files(body.item, body.seasons, body.episodes, body.search, _by_id())
+    """Efface des fichiers sans retirer le titre de Radarr ni de Sonarr (la corbeille du service les garde) ; monitor :
+    le remettre en suivi (« Remplacer »)."""
+    return delete.run_files(body.item, body.seasons, body.episodes, body.search, _by_id(), body.monitor)
+
+
+@router.get("/api/delete/replace/{item_id}")
+def delete_replace(item_id: str):
+    """Fenêtre « Remplacer » des Recommandations : instance et profil de qualité, ou ce qui l'empêche."""
+    return delete.replace_info(item_id, _by_id())
 
 
 @router.get("/api/delete/seasons/{item_id}")
