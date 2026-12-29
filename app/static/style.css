@@ -2279,9 +2279,8 @@ button.ac-name:hover { text-decoration:underline; }
   main .ac-q.cards { gap:0; background:var(--card); border:1px solid var(--line-soft); border-radius:var(--r-2); overflow:hidden; }
   main .ac-q.cards .ac-qr { border:0; border-radius:0; border-top:1px solid var(--line-soft); background:none; padding:9px 8px 11px 10px; grid-template-areas:"po t x" "po r r"; }
   main .ac-q.cards .ac-qh + .ac-qr { border-top:0; }
-  main .ac-q.cards .ac-c-po .ac-po { width:32px; height:48px; } main .ac-q.cards .ac-qr { grid-template-columns:32px minmax(0, 1fr) auto; }
-  main .ac-q.cards .ac-c-b3 { display:none; } main .ac-q.cards .ac-c-b2 { display:inline; }
-  main .ac-q.cards .ac-c-x .icon-btn:not(.ac-more) { display:none; }  /* pause, retrait… dans « ⋯ » */
+  /* badge Film/Série sous la pochette, pause/lecture visible ; retrait… dans « ⋯ » (retour du 29 décembre 2026) */
+  main .ac-q.cards .ac-c-x .icon-btn:not(.ac-more, .ac-pz) { display:none; }
 }
 /* File : cartes (ordinateur ; maquette B du 26 décembre 2026 : icône d'état, % en bas à droite, type sous l'affiche, barre au bord).
    Téléphone et tablette : les mêmes cartes, toujours (maquette A du 26 décembre 2026, choix de Guillaume). */

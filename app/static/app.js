@@ -8138,10 +8138,10 @@ function acQueueRow(it) {
   const dl = it.state === "downloading";
   const pct = Math.floor((it.progress || 0) * 100);
   // Temporisé par Radarr ou Sonarr (maquette m70 A) : la double flèche l'envoie au client sans attendre
-  const pause = it.delayed ? el("button", { type: "button", class: "icon-btn", "aria-label": L`Forcer le téléchargement de ${it.title}`,
+  const pause = it.delayed ? el("button", { type: "button", class: "icon-btn ac-pz", "aria-label": L`Forcer le téléchargement de ${it.title}`,
     title: L("Forcer le téléchargement"), onclick: guard(() => acForce(it)) }, svgIcon(IC_FORCE))
     : it.client && it.state !== "done"
-    ? el("button", { type: "button", class: "icon-btn", "aria-label": (it.state === "paused" ? L`Reprendre ${it.title}` : L`Mettre en pause ${it.title}`),
+    ? el("button", { type: "button", class: "icon-btn ac-pz", "aria-label": (it.state === "paused" ? L`Reprendre ${it.title}` : L`Mettre en pause ${it.title}`),
       title: it.state === "paused" ? L("Reprendre") : L("Mettre en pause"), onclick: guard(() => acPause(it)) },
     svgIcon(it.state === "paused" ? "M7 4l13 8-13 8z" : "M8 5v14M16 5v14")) : "";
   const name = acName(it);
