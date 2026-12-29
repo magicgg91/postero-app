@@ -8183,14 +8183,14 @@ function acQueueRow(it) {
     it.release ? el("span", { role: "cell", class: "ac-c-rel muted", title: it.release }, it.release) : "");
 }
 // Téléphone et vue en cartes : « ⋯ » ouvre les actions d'un téléchargement sous le bouton (retour du 25 décembre
-// 2026 : plus de fenêtre qui monte du bas). Le nom du titre ouvre déjà sa fiche.
+// 2026 : plus de fenêtre qui monte du bas). Le nom du titre ouvre déjà sa fiche. Pause, reprise et « Forcer » sont
+// sur la carte (retour du 29 décembre 2026) : la pause n'est au menu que quand la carte montre « Forcer ».
 const IC_MOVE = "M3 7h6l2 2h10v10H3zM13 14h6M16 11l3 3-3 3";
 function acActions(btn, it) {
   const paused = it.state === "paused";
   popMenu(btn, [
     it.state === "blocked" && it.tracked ? { label: L("Import manuel…"), icon: "M12 4v11M7 10l5 5 5-5M5 20h14", fn: () => acImport(it) } : null,
-    it.delayed ? { label: L("Forcer le téléchargement"), icon: IC_FORCE, fn: () => acForce(it) } : null,
-    it.client && it.state !== "done" ? { label: paused ? L("Reprendre") : L("Mettre en pause"), icon: paused ? "M7 4l13 8-13 8z" : "M8 5v14M16 5v14",
+    it.delayed && it.client && it.state !== "done" ? { label: paused ? L("Reprendre") : L("Mettre en pause"), icon: paused ? "M7 4l13 8-13 8z" : "M8 5v14M16 5v14",
       fn: () => acPause(it) } : null,
     it.movable ? { label: L("Changer le chemin…"), icon: IC_MOVE, fn: () => acMove(it) } : null,
     { label: L("Retirer…"), icon: "M6 6l12 12M18 6L6 18", fn: () => acRemove(it), danger: true }]);
