@@ -5668,10 +5668,14 @@ async function delFiles(d, /** @type {{seasons?: number[], episodes?: number[][]
 }
 // « Relire » (retour du 23 décembre 2026) : relit les fichiers de ce seul titre, après un remplacement ou pour vérifier
 // une valeur, sans attendre l'analyse de toute la médiathèque.
-// Téléphone (retour du 24 décembre 2026) : « Changer l'affiche » sous le titre, à côté de l'affiche, plutôt qu'une
-// rangée entière pour un seul bouton.
+// Téléphone (retour du 29 décembre 2026) : « Changer » sous l'affiche, les tags à sa place sous le titre, plutôt
+// qu'une rangée entière pour chacun.
 const mfNarrow = matchMedia("(max-width:759px)");
-const mfEditPlace = () => { const b = $("#mf-edit"); if (mfNarrow.matches) $(".mf-id").append(b); else $(".mf-actions").prepend(b); };
+const mfEditPlace = () => {
+  const b = $("#mf-edit"), n = mfNarrow.matches;
+  if (n) { $("#mf-pcol").append(b); $(".mf-id").append($("#mf-tagbox")); } else { $(".mf-actions").prepend(b); $(".mf-head").append($("#mf-tagbox")); }
+  $("#mf-edit-l").textContent = n ? L("Changer") : L("Changer l'affiche");
+};
 mfNarrow.addEventListener("change", mfEditPlace);
 mfEditPlace();
 async function mfReread(b) {
@@ -6527,7 +6531,7 @@ const SC_RULES = /** @type {Record<string, [string, string?]>} */ ({
   large_4k: ["Film 4K lourd, au-delà de", "Go"], very_large_4k: ["Film 4K excessivement lourd, au-delà de", "Go"],
   old_codec_large: ["Film avec un ancien codec, au-delà de", "Go"], high_bitrate_1080p: ["Débit élevé en 1080p, au-delà de", "Mb/s"],
   high_bitrate_4k: ["Débit élevé en 4K, au-delà de", "Mb/s"], no_french_audio: ["Aucune piste audio française"],
-  vo_without_french_subs: ["VO sans sous-titres français"],
+  vo_without_french_subs: ["VO sans sous-titres français"], lang_check: ["Langue à vérifier : le nom du fichier annonce du français, la piste non"],
   season_res: ["Saison dans une autre résolution que la série"], season_vcodec: ["Saison dans un autre codec vidéo que la série"],
   season_ch: ["Saison avec d'autres canaux audio que la série"], season_langs: ["Saison dans d'autres langues audio que la série"],
   season_low_score: ["Saison au score plus bas que les autres, d'au moins", "points"],

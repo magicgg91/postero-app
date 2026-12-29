@@ -206,6 +206,12 @@ def name_hints(name: str) -> list[dict]:
     return out
 
 
+def name_french(name: str) -> str:
+    """Ce qui, dans le nom du fichier, annonce du français (« FRENCH », « TRUEFRENCH », « VFF », « MULTi »…) ; rien : "".
+    Une piste peut être mal étiquetée, le nom peut se tromper aussi : un désaccord se signale, sans trancher."""
+    return next((h["text"] for h in name_hints(os.path.basename(name or "")) if h["key"] == "version" and h["value"] in ("VF", "MULTI")), "")
+
+
 def probe(path: str) -> dict:
     cmd = ["ffprobe", "-v", "error", "-show_entries",
            "format=duration,bit_rate:stream=codec_type,codec_name,profile,width,height,color_transfer,color_primaries,"

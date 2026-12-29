@@ -122,3 +122,26 @@ def test_regles_creees():
     assert c[0]["id"] not in ids(score.for_title(MOVIE, fr, None, None, PTS, off, TG, c))
     assert c[0]["id"] not in ids(score.for_title(SERIES, big, None, None, PTS, off, TG, c))
     assert not score.custom_match(c[0], {"res": "1080p"}, "Movie")  # taille et langues inconnues
+
+
+def test_piste_mal_etiquetee_nom_en_francais():
+    """Retour du 29 décembre 2026 : le nom du fichier annonce du français (FRENCH, MULTi…) mais la piste est étiquetée
+    « eng » ; l'un ou l'autre peut se tromper : « Langue à vérifier » (gravité faible) au lieu de « Aucune piste audio
+    française » et de « VO sans sous-titres français »."""
+    from app import db
+
+    db.init()
+    keep = ("no_french_audio", "vo_without_french_subs", "lang_check")
+    rules = {**RULES, **{k: {**RULES[k], "on": False} for k in RULES if k not in keep}}
+    for name, want in (("Show.S01E01.FRENCH.720p.HDTV.x264-SHOW.mkv", ["lang_check"]), ("Show.S01E01.MULTi.1080p.mkv", ["lang_check"]),
+                       ("Show.S01E01.VOSTFR.1080p.mkv", ["no_french_audio", "vo_without_french_subs"]),
+                       ("Show.S01E01.1080p.WEB.mkv", ["no_french_audio", "vo_without_french_subs"])):
+        r = score.for_title(SERIES, [_f(f"/s/Show/Season 1/{name}", 7e8, res="720p", langs=["eng"], subs=["eng"])],
+                            None, None, PTS, rules, TG)
+        assert sorted(ids(r)) == want, name
+        if want == ["lang_check"]:
+            assert r["recs"][0]["sev"] == 1
+    r = score.for_title(SERIES, [_f("/s/Show/Season 1/Show.S01E01.FRENCH.720p.mkv", 7e8, res="720p", langs=["eng"])], None, None, PTS, rules, TG)
+    assert score.text(r["recs"][0]) == "Langue à vérifier : piste audio étiquetée anglais, le nom du fichier annonce FRENCH."
+    r = score.for_title(SERIES, [_f("/s/Show/Season 1/Show.S01E01.FRENCH.720p.mkv", 7e8, res="720p", langs=["fre"])], None, None, PTS, rules, TG)
+    assert ids(r) == []  # le nom et la piste disent la même chose

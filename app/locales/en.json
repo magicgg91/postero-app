@@ -2510,7 +2510,8 @@
   "{n} version": "{n} release",
   "{n} versions": "{n} releases",
   "Équilibré": "Balanced",
-  "échec : une autre version sera cherchée": "failed: another release will be searched"
+  "échec : une autre version sera cherchée": "failed: another release will be searched",
+  "Langue à vérifier : le nom du fichier annonce du français, la piste non": "Language to check: the file name announces French, the track does not"
  },
  "server": {
   "{title} importé il y a plus d'une heure, toujours absent de {server}": "{title} imported over an hour ago, still missing from {server}",
@@ -2843,6 +2844,17 @@
   "L'adresse de {name} a changé d'hôte ou de port : retapez sa clé ou son mot de passe": "The address of {name} moved to another host or port: type its key or password again",
   "Créez le compte administrateur. Il protège Postero, qui peut écrire dans la médiathèque.": "Create the administrator account. It protects Postero, which can write to your library.",
   "Chemin invalide : un dossier complet, depuis la racine": "Invalid path: a full folder, from the root",
-  "{name} ne sait pas déplacer ce téléchargement": "{name} cannot move this download"
+  "{name} ne sait pas déplacer ce téléchargement": "{name} cannot move this download",
+  "Langue à vérifier : piste audio étiquetée {langs}, le nom du fichier annonce {name}.": "Language to check: audio track tagged {langs}, the file name announces {name}.",
+  "anglais": "English",
+  "allemand": "German",
+  "espagnol": "Spanish",
+  "italien": "Italian",
+  "japonais": "Japanese",
+  "coréen": "Korean",
+  "chinois": "Chinese",
+  "portugais": "Portuguese",
+  "russe": "Russian",
+  "néerlandais": "Dutch"
  }
 }
