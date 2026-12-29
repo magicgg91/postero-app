@@ -8608,8 +8608,10 @@ function acDrawMissing() {
           done ? epBar(done[0], done[1]) : "",
           chip ? el("span", { class: "tl" }, sep(), el("span", { class: "tb" + (g.media === "series" ? " warn" : "") }, chip)) : ""),
         el("span", { class: "over" }, el("span", { class: "t" }, g.title), sep(),
-          el("span", { class: "m" }, [g.media === "series" ? L("Série") : L("Film"), year].filter(Boolean).join(" · "),
-            done ? [" · ", el("span", { class: "ep-n lacks" }, L`${done[0]} / ${done[1]} ép.`)] : "")));
+          // Retour du 29 décembre 2026 : l'icône du type au lieu du mot, les épisodes en chiffres seuls (plus de coupure)
+          el("span", { class: "m" }, el("span", { class: "ac-mk", title: g.media === "series" ? L("Série") : L("Film") }, svgIcon(KIND_IC[g.media === "series" ? "series" : "movie"]),
+            el("span", { class: "sr-only" }, g.media === "series" ? L("Série") : L("Film"))), year ? " " + year : "",
+            done ? [" · ", el("span", { class: "ep-n lacks" }, `${done[0]} / ${done[1]}`, el("span", { class: "sr-only" }, " " + L("ép.")))] : "")));
       return el("li", { class: "ac-mtile" },
         el("span", { class: "ac-mtp" }, t, box(key, acMWhat(g), L`Choisir ${g.title}`)),
         el("span", { class: "ac-mtb" }, srch(acMWhat(g), g.title), g.arr_id ? pick(g, g.title, scopeOf(g)) : ""));
