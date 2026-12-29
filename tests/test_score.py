@@ -27,7 +27,7 @@ def test_bareme_de_mymedialibrary():
     old = score.for_title(MOVIE, [_f("/m/x.avi", 1e6, res="SD", vcodec="MPEG-4", acodec="MP3", ch="2.0", langs=["eng"])],
                           None, None, PTS, RULES, TG)
     assert (old["score"], old["level"], old["size_status"]) == (23, 2, "under")
-    assert ids(old) == ["very_low_score", "no_french_audio", "vo_only"]  # « faible » écarté : même groupe, moins grave
+    assert ids(old) == ["very_low_score", "no_french_audio"]  # « faible » écarté : même groupe, moins grave
 
 
 def test_taille_trop_petite_et_codec_sans_taille():
@@ -58,11 +58,14 @@ def test_reglages_bornes_et_regles_coupees():
     """Barème et règles nettoyés : valeurs hors bornes refusées, règle coupée sans effet, poids changés."""
     p = score.clean_points({"weights": {"video": 100, "audio": 0, "languages": 0, "size": 0}, "res": {"4K": "x", "SD": 500}})
     assert p["res"]["4K"] == 25 and p["res"]["SD"] == 5 and p["weights"]["video"] == 100
-    rules = score.clean_rules({"vo_only": {"on": False}, "very_low_score": {"score": 1000}, "low_score": {"score": "70"}})
-    assert rules["vo_only"]["on"] is False and rules["very_low_score"]["score"] == 40 and rules["low_score"]["score"] == 70
+    rules = score.clean_rules({"no_french_audio": {"on": False}, "very_low_score": {"score": 1000, "sev": 9},
+                               "low_score": {"score": "70", "sev": 1}})
+    assert rules["no_french_audio"]["on"] is False and rules["very_low_score"]["score"] == 40 and rules["low_score"]["score"] == 70
+    assert rules["very_low_score"]["sev"] == 3 and rules["low_score"]["sev"] == 1
     f = [_f("/m/x.mkv", 1e9, res="720p", vcodec="H.264", acodec="AAC", ch="2.0", langs=["eng"])]
     r = score.for_title(MOVIE, f, None, None, p, rules, TG)
-    assert r["score"] == round((10 + 10) / 50 * 100) and "vo_only" not in ids(r)
+    assert r["score"] == round((10 + 10) / 50 * 100) and "no_french_audio" not in ids(r)
+    assert [x["sev"] for x in r["recs"] if x["id"] == "low_score"] == [1]  # gravité réglée
     assert score.clean_points({"weights": {k: 0 for k in score.PARTS}})["weights"] == score.DEFAULT["weights"]
 
 
@@ -97,3 +100,25 @@ def test_detail_valeurs_brutes_pistes_et_nom():
     assert hints == {"res": ("720p", "720p"), "vcodec": ("x265", "H.265"), "version": ("FRENCH", "VF"),
                      "acodec": ("DDP", "E-AC3"), "ch": ("5.1", "5.1"), "source": ("WEB-DL", "WEB-DL")}
     assert analysis.name_hints("Les.Dents.de.la.mer.mkv") == []  # « de », « la » : pas de faux codec ni de langue
+
+
+def test_regles_creees():
+    """Règle créée : critères tous ou au moins un, films ou séries, valeurs inconnues sans effet ; les critères refusés
+    tombent, une règle sans critère aussi."""
+    c = score.clean_custom([
+        {"text": "1080p lourd", "crit": [{"f": "res", "op": "is", "v": "1080p"}, {"f": "size", "op": "gt", "v": 20},
+                                          {"f": "lang", "op": "lacks", "v": "fr"}, {"f": "res", "op": "gt", "v": "x"}],
+         "type": "space", "sev": 3, "kind": "Movie"},
+        {"text": "vide", "crit": [{"f": "nope", "op": "is", "v": 1}]},
+        {"text": "VO ou SD", "mode": "any", "crit": [{"f": "version", "op": "is", "v": "VO"}, {"f": "res", "op": "is", "v": "SD"}]}])
+    assert len(c) == 2 and len(c[0]["crit"]) == 3 and c[0]["id"].startswith("c") and c[1]["kind"] == "all"
+    big = [_f("/m/a.mkv", 31e9, res="1080p", vcodec="H.264", acodec="DTS", ch="5.1", langs=["eng"])]
+    off = score.clean_rules({k: {"on": False} for k in score.RULES})  # règles prédéfinies coupées : trois au plus par titre
+    r = score.for_title(MOVIE, big, None, None, PTS, off, TG, c)
+    assert c[0]["id"] in ids(r) and c[1]["id"] in ids(r)
+    assert score.text(next(x for x in r["recs"] if x["id"] == c[0]["id"])) == "1080p lourd"
+    assert r["facts"]["langs"] == ["en"] and r["facts"]["analysed"] is True
+    fr = [_f("/m/b.mkv", 31e9, res="1080p", vcodec="H.264", acodec="DTS", ch="5.1", langs=["fre"])]
+    assert c[0]["id"] not in ids(score.for_title(MOVIE, fr, None, None, PTS, off, TG, c))
+    assert c[0]["id"] not in ids(score.for_title(SERIES, big, None, None, PTS, off, TG, c))
+    assert not score.custom_match(c[0], {"res": "1080p"}, "Movie")  # taille et langues inconnues

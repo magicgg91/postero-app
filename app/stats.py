@@ -59,7 +59,8 @@ def _titles_key(cfg: dict) -> tuple:
     """Clé du cache des titres : la version des données (db.data_gen : toute écriture qui compte, de ce processus ou
     d'un autre ; ni le Journal ni les relevés de fond) et les réglages qui comptent."""
     conf = json.dumps({k: cfg.get(k) for k in ("skip_libraries", "size_targets", "streaming_country",
-                                                     "streaming_extra", "score_enabled", "score_points", "score_rules")},
+                                                     "streaming_extra", "score_enabled", "score_points", "score_rules",
+                                                     "score_custom", "reco_enabled")},
                       sort_keys=True, default=str)
     return db.data_gen(), conf
 
@@ -135,7 +136,9 @@ def _titles(cfg: dict) -> list[dict]:
     plats = streaming.platforms(cfg)
     kept = db.stream_all(OFFERS_MAX_AGE)
     points, rules = score.settings(cfg)
+    custom = score.custom(cfg)
     scoring = bool(cfg.get("score_enabled", True))
+    advising = cfg.get("reco_enabled", True) is not False  # Réglages › Recommandations : « Proposer des recommandations »
     ignored = reco_ignored()
     # Affiches posées par titre (saisons comprises), un jour par affiche : barres et filtre de l'évolution
     parent = {i["id"]: i.get("parent_id") for i in every if i["type"] == "Season"}
@@ -160,7 +163,9 @@ def _titles(cfg: dict) -> list[dict]:
             raw = json.loads(it.get("tech") or "{}") if it.get("tech") else {}
             tech = {**raw, "langs": analysis.langs_simple(raw.get("langs"))} if raw else {}
             size, nfiles = (a["size"] or None) if a else None, None
-        sc = score.for_title(it, files.get(it["id"], []), None if fs else raw, size, points, rules, targets) if scoring else None
+        sc = score.for_title(it, files.get(it["id"], []), None if fs else raw, size, points, rules, targets, custom) if scoring else None
+        if sc and not advising:
+            sc = {**sc, "recs": []}
         ign = ignored.get(it["id"])
         if sc and ign:  # recommandations ignorées en connaissance de cause (retour du 23/12) : hors des comptes
             skip = lambda r, ign=ign: "*" in ign or r["id"] in ign  # noqa: E731
@@ -356,7 +361,7 @@ FILE_ORDER = {"res": ORDER["res"], "version": ORDER["langs"], "hdr": ORDER["hdr"
               "gb": ["lt5", "5-20", "20-50", "50-100", "gt100"], "note": ["8", "7", "6", "lt6"],
               "year": [str(y) for y in range(2100, 1960, -10)] + ["old"], "plat": list(streaming.PLATFORMS),
               "fit": ["over", "ok"], "score": ["5", "4", "3", "2", "1"],
-              "reco": ["quality", "space", "languages", "data", "series", "none"]}
+              "reco": ["quality", "space", "languages", "series", "none"]}
 
 
 def file_counts(counters: dict[str, Counter]) -> dict[str, dict[str, int]]:
@@ -792,7 +797,8 @@ def reco_ignore(item_id: str, rule: str | None, on: bool) -> dict:
     it = _by_id().get(item_id)
     if not it or it["type"] not in ("Movie", "Series"):
         raise UserError(tr("Titre inconnu"))
-    if rule is not None and rule not in score.RULES:
+    mine = {r["id"]: r for r in score.custom()}
+    if rule is not None and rule not in score.RULES and rule not in mine:
         raise UserError(tr("Recommandation inconnue"))
     key = rule or "*"
     d = reco_ignored()
@@ -807,7 +813,7 @@ def reco_ignore(item_id: str, rule: str | None, on: bool) -> dict:
         d.pop(item_id, None)
     db.meta_set("reco_ignored", d)
     journal.log("title", "reco_ignore" if on else "reco_restore", {"id": item_id, "title": it["name"], "rule": rule,
-                                                                   "type": score.RULES[rule]["type"] if rule else None})
+                                                                   "type": (score.RULES.get(rule) or mine.get(rule) or {}).get("type") if rule else None})
     return {"ok": True}
 
 
@@ -815,25 +821,52 @@ def recommendations(cfg: dict | None = None) -> dict:
     """Page Recommandations (retour du 23/12) : chaque film ou série qui a au moins une recommandation, avec son score
     et les textes (langue de la requête), la plus urgente d'abord ; et le nombre de titres par type."""
     cfg = cfg or config.load()
-    if not cfg.get("score_enabled", True):
-        return {"enabled": False, "items": [], "counts": {}, "total": 0, "ignored": 0}
+    if not cfg.get("score_enabled", True) or cfg.get("reco_enabled", True) is False:
+        return {"enabled": False, "score": bool(cfg.get("score_enabled", True)), "items": [], "counts": {}, "total": 0, "ignored": 0}
     rank = lambda r: (r["prio"], score.TYPE_RANK[r["type"]], r["sev"])  # noqa: E731
-    items = []
+    items, unread = [], 0
     for r in titles(cfg):
         sc = r.get("quality")
+        if not sc or not sc["facts"].get("analysed"):
+            unread += 1
         if not sc or not (sc.get("recs") or sc.get("ignored")):
             continue
         recs = sorted(sc["recs"], key=rank, reverse=True)
         one = lambda x: {"rule": x["id"], "type": x["type"], "sev": x["sev"], "text": score.text(x),  # noqa: E731
                          "seasons": x.get("seasons")}
-        items.append({"id": r["id"], "name": r["name"], "year": r["year"], "type": r["type"], "score": sc["score"],
+        items.append({"id": r["id"], "name": r["name"], "year": r["year"], "type": r["type"], "score": sc["score"], "arr": r["arr"],
+                      "tech": [r["res"], r["vcodec"], r["langs"]],
                       "level": sc["level"], "parts": sc.get("parts"), "size": r["size"], "prio": max((x["prio"] for x in recs), default=0),
                       "sev": max((x["sev"] for x in recs), default=0), "recs": [one(x) for x in recs],
                       "ignored": [one(x) for x in sorted(sc.get("ignored") or [], key=rank, reverse=True)]})
     items.sort(key=lambda i: (-i["prio"], -i["sev"], i["score"] if i["score"] is not None else 101, i["name"].casefold()))
     counts = Counter(t for i in items for t in {x["type"] for x in i["recs"]})
-    return {"enabled": True, "items": items, "total": sum(1 for i in items if i["recs"]),
+    return {"enabled": True, "items": items, "total": sum(1 for i in items if i["recs"]), "unanalysed": unread,
+            "analysis": bool(cfg.get("analysis_enabled")),
             "ignored": sum(1 for i in items if i["ignored"]), "counts": {t: counts[t] for t in score.TYPES}}
+
+
+def rule_counts(cfg: dict | None = None) -> dict[str, int]:
+    """Titres touchés par chaque règle (Réglages › Recommandations), recommandations ignorées comprises."""
+    cfg = cfg or config.load()
+    out: Counter = Counter()
+    for r in titles(cfg):
+        sc = r.get("quality")
+        if sc:
+            out.update({x["id"] for x in (sc.get("recs") or []) + (sc.get("ignored") or [])})
+    return dict(out)
+
+
+def rule_preview(rule, cfg: dict | None = None) -> dict:
+    """Titres que toucherait une règle créée, d'après les valeurs connues de chaque titre (avant le tri des trois
+    recommandations par titre)."""
+    cfg = cfg or config.load()
+    rs = score.clean_custom([{**rule, "on": True}] if isinstance(rule, dict) else [])
+    if not rs:
+        return {"count": 0, "names": []}
+    hits = sorted((r for r in titles(cfg) if r.get("quality") and score.custom_match(rs[0], r["quality"]["facts"], r["type"])),
+                  key=lambda r: (r["quality"]["score"], r["name"].casefold()))
+    return {"count": len(hits), "names": [r["name"] for r in hits[:5]]}
 
 
 def title_score(it: dict, cfg: dict) -> dict | None:
@@ -847,7 +880,7 @@ def title_score(it: dict, cfg: dict) -> dict | None:
         return None
     def one(r):
         return {"rule": r["id"], "type": r["type"], "text": score.text(r), "seasons": r.get("seasons")}
-    return {k: sc[k] for k in ("score", "level", "parts", "detail", "size_status")} | {
+    return {k: sc[k] for k in ("score", "level", "parts", "detail", "size_status", "keys")} | {
         "seasons": [{k: s.get(k) for k in ("season", "score", "level", "parts", "res", "vcodec", "ch", "version", "count")}
                     for s in sc["seasons"]], "recs": [one(r) for r in sc["recs"]],
         "ignored": [one(r) for r in sc.get("ignored") or []]}

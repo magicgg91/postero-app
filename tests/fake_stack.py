@@ -56,7 +56,7 @@ def initial() -> dict:
                        "downloadClient": "Transmission", "downloadId": "AAAA1111", "protocol": "torrent", **_q("WEBDL-2160p")}],
             "history": [
                 {"id": 1, "movieId": 9, "sourceTitle": "Heat.1995.2160p.UHD.BluRay.DV", "eventType": "downloadFolderImported",
-                 "date": _day(-1, 9), "movie": {"id": 9, "title": "Heat", "tmdbId": 949}, **_q("Bluray-2160p"), "data": {}},
+                 "date": _day(-2, 9), "movie": {"id": 9, "title": "Heat", "tmdbId": 949}, **_q("Bluray-2160p"), "data": {}},
                 {"id": 2, "movieId": 8, "sourceTitle": "Drive.2011.720p.BluRay", "eventType": "downloadFailed",
                  "date": _day(-3, 9), "movie": {"id": 8, "title": "Drive", "tmdbId": 64690}, **_q("Bluray-720p"),
                  "data": {"message": "fichier corrompu"}}],
@@ -86,7 +86,7 @@ def initial() -> dict:
                  "statusMessages": [{"title": "Andor.2x03.1080p.WEB.mkv", "messages": ["épisode non reconnu"]}],
                  "protocol": "torrent", **_q("WEBDL-1080p")}],
             "history": [{"id": 3, "seriesId": 12, "episodeId": 120, "sourceTitle": "The.Bear.S03E10.1080p",
-                         "eventType": "downloadFolderImported", "date": _day(-1, 8),
+                         "eventType": "downloadFolderImported", "date": _day(-2, 8),  # plus de 24 h, quelle que soit l'heure
                          "series": {"id": 12, "title": "The Bear", "tvdbId": 400000},
                          "episode": {"seasonNumber": 3, "episodeNumber": 10}, **_q("WEBDL-1080p"), "data": {}}],
             "blocklist": [],

@@ -156,8 +156,8 @@
         <button id="rq-clear" type="button" class="clear" aria-label="Vider la recherche" title="Vider la recherche" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
       </label>
       <select id="rq-idx" aria-label="Indexeurs" hidden><option value="">Tous les indexeurs</option></select>
-      <select id="rq-sort" aria-label="Trier" hidden><option value="seeders">Sources</option><option value="size">Taille</option><option value="age">Plus récentes</option><option value="title">Sortie</option><option value="category">Catégorie</option><option value="indexer">Indexeur</option></select>
-      <input id="rq-kw" class="rel-kw" type="search" autocomplete="off" enterkeyhint="done" placeholder="Mot-clé" aria-label="Filtrer les sorties par mot-clé" hidden>
+      <select id="rq-sort" aria-label="Trier" hidden><option value="seeders">Sources</option><option value="size">Taille</option><option value="age">Plus récentes</option><option value="title">Nom</option><option value="category">Catégorie</option><option value="indexer">Indexeur</option></select>
+      <input id="rq-kw" class="rel-kw" type="search" autocomplete="off" enterkeyhint="done" placeholder="Mot-clé" aria-label="Filtrer les résultats par mot-clé" hidden>
       <button type="submit" class="primary rq-go">Chercher</button>
     </form>
     <p id="rq-msg" class="muted rq-msg" role="status"></p>
@@ -355,6 +355,7 @@
         <button type="button" data-go="set-conn"><span class="sm-ic" style="background:#22c55e"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"></path></svg></span><span class="sm-tx"><b>Connexions</b><i id="sum-conn"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-emby"><span class="sm-ic" style="background:#3b82f6"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg></span><span class="sm-tx"><b>Scan et médiathèques</b><i id="sum-emby"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-score"><span class="sm-ic" style="background:#16a34a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path></svg></span><span class="sm-tx"><b>Score de qualité</b><i id="sum-score"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        <button type="button" data-go="set-reco"><span class="sm-ic" style="background:#8b5cf6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"></path></svg></span><span class="sm-tx"><b>Recommandations</b><i id="sum-reco"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-stream"><span class="sm-ic" style="background:#6366f1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"></circle><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"></path></svg></span><span class="sm-tx"><b>Streaming</b><i id="sum-stream"></i></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-tags"><span class="sm-ic" style="background:#d97706"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"></path><circle cx="7.5" cy="7.5" r="1.5"></circle></svg></span><span class="sm-tx"><b>Tags</b></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
         <button type="button" data-go="set-genres"><span class="sm-ic" style="background:#7c3aed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h6"></path><path d="m16 15 3 3-3 3"></path></svg></span><span class="sm-tx"><b>Genres</b></span><svg class="sm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
@@ -379,6 +380,7 @@
         <button type="button" data-go="set-conn">Connexions</button>
         <button type="button" data-go="set-emby">Scan et médiathèques</button>
         <button type="button" data-go="set-score">Score de qualité</button>
+        <button type="button" data-go="set-reco">Recommandations</button>
         <button type="button" data-go="set-stream">Streaming</button>
         <button type="button" data-go="set-tags">Tags</button>
         <button type="button" data-go="set-genres">Genres</button>
@@ -521,8 +523,14 @@
         </section>
         <section class="set-card" id="set-score">
           <h3>Score de qualité</h3>
-          <label class="check"><input type="checkbox" name="score_enabled" class="sw" role="switch"> <span>Calculer le score et les recommandations</span></label>
+          <label class="check"><input type="checkbox" name="score_enabled" class="sw" role="switch"> <span>Calculer le score de qualité</span></label>
           <div id="sc-set" class="sc-set"></div>
+        </section>
+        <!-- Règles de recommandation (retour du 28 décembre 2026) : prédéfinies (activer, seuil, gravité) et créées. -->
+        <section class="set-card" id="set-reco">
+          <h3>Recommandations</h3>
+          <label class="check"><input type="checkbox" name="reco_enabled" class="sw" role="switch"> <span>Proposer des recommandations</span></label>
+          <div id="rr-set" class="rr-set"></div>
         </section>
         <section class="set-card" id="set-files">
           <h3>Fichiers et chemins</h3>
@@ -617,7 +625,7 @@
         <div class="tags-head"><p id="tags-sub" class="muted"></p><button type="button" id="tags-sync">Relire</button></div>
         <div id="tags-body" class="tags-body"></div>
       </section>
-      <!-- Liste noire de Radarr et Sonarr (venue de la Santé, retour du 26 décembre 2026) : « Retirer » rend la sortie récupérable. -->
+      <!-- Liste noire de Radarr et Sonarr (venue de la Santé, retour du 26 décembre 2026) : « Retirer » rend la version récupérable. -->
       <section class="set-card" id="set-blocklist">
         <h3>Liste noire</h3>
         <div id="bl-body" class="bl-body"></div>
@@ -1013,10 +1021,10 @@
   <fieldset id="del-pick" class="del-pick" hidden><legend class="sr-only">Quoi supprimer</legend></fieldset>
   <div id="del-rows" class="del-rows"></div>
   <div id="del-skip" class="del-skip"></div>
-  <label id="del-again" class="check del-again" hidden><input type="checkbox" id="del-search"> Chercher une autre sortie ensuite</label>
+  <label id="del-again" class="check del-again" hidden><input type="checkbox" id="del-search"> Chercher une autre version ensuite</label>
   <div class="del-bt"><button type="button" id="del-cancel">Annuler</button><button type="button" id="del-go" class="danger-fill" disabled>Supprimer</button></div>
 </dialog>
-<!-- Activité : une fenêtre pour chaque action (retrait, import manuel, sorties, ajout, partage, diagnostic). -->
+<!-- Activité : une fenêtre pour chaque action (retrait, import manuel, recherche manuelle, ajout, partage, diagnostic). -->
 <dialog id="ac-dlg" class="del-dlg ac-dlg" aria-labelledby="ac-dlg-title">
   <div class="ac-dlg-head"><h2 id="ac-dlg-title"></h2>
     <button type="button" class="icon-btn" id="ac-dlg-close" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>

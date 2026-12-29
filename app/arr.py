@@ -452,6 +452,11 @@ class Arr:
             r = self._req("POST", "/series", json=body)
         return {"arr_id": int((r or {}).get("id") or 0), "title": (r or {}).get("title") or raw.get("title") or ""}
 
+    def profile_name(self, arr_id: int) -> str:
+        """Nom du profil de qualité d'un titre (fenêtre « Remplacer » des Recommandations)."""
+        pid = int(self.item(arr_id).get("qualityProfileId") or 0)
+        return next((p.get("name") or "" for p in self._req("GET", "/qualityprofile") or [] if int(p.get("id") or 0) == pid), "")
+
     def set_monitored(self, arr_id: int, on: bool) -> None:
         path, field = _MEDIA[self.kind]
         self._req("PUT", f"/{path}/editor", json={field: [int(arr_id)], "monitored": bool(on)})

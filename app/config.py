@@ -148,6 +148,8 @@ def defaults() -> dict:
         "score_enabled": True,
         "score_points": {},  # vide : le barème par défaut (score.DEFAULT) ; sinon les tables complètes
         "score_rules": {},  # vide : toutes les règles actives avec leurs seuils par défaut (score.RULES)
+        "score_custom": [],  # règles créées dans Réglages › Recommandations (score.clean_custom)
+        "reco_enabled": True,
         # Notifications Apprise : une adresse par ligne (secrète : elle contient souvent un jeton)
         "notify_url": os.environ.get("NOTIFY_URL", ""),
         "notify_new": True,  # nouveaux titres après un scan automatique
@@ -382,13 +384,18 @@ def _score_rules(v):
     return score.clean_rules(v)
 
 
+def _score_custom(v):
+    from . import score
+    return score.clean_custom(v)
+
+
 def _scan_cron(v):
     from .cron import clean  # import tardif, comme streaming
     return clean(v)
 
 
 _BOOLS = ("refresh_after", "plex_lock", "dry_run", "tpdb_enabled", "tmdb_enabled", "fanart_enabled", "notify_new",
-          "notify_badges", "notify_repose", "notify_errors", "analysis_enabled", "score_enabled")
+          "notify_badges", "notify_repose", "notify_errors", "analysis_enabled", "score_enabled", "reco_enabled")
 _URLS = ("radarr_url", "sonarr_url", "seerr_url", "prowlarr_url", "transmission_url", "qbittorrent_url", "rutorrent_url",
          "sabnzbd_url", "nzbget_url")
 _USERS = ("transmission_user", "qbittorrent_user", "rutorrent_user", "nzbget_user")
@@ -396,6 +403,7 @@ _CLEAN = {
     "size_targets": lambda v: size_targets(v),
     "score_points": _score_points,
     "score_rules": _score_rules,
+    "score_custom": _score_custom,
     "server_kind": lambda v: server_kind(v),
     "write_mode": _choice(("file", "api", "both"), "file"),
     "movie_naming": _choice(("auto", "poster", "name"), "auto"),

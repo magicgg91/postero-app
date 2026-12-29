@@ -14,7 +14,9 @@ from test_api import env  # noqa: F401  (fixture : faux serveur Emby, client con
 
 STATIC = Path(__file__).resolve().parent.parent / "app" / "static"
 # Octets compressés (gzip -9) des sources ; l'image les sert réduits par esbuild (app.js 132 Ko, style.css 42 Ko).
-ASSET_BUDGETS = {"app.js": 200_000, "style.css": 62_000, "index.html": 24_000, "boot.js": 2_000}
+# Relevés le 29 décembre 2026 (Réglages › Recommandations, règles créées, Remplacer) : 200 000 et 62 000 avant ; servi
+# réduit et découpé, le noyau d'app.js ne grossit que de 0,65 Ko, le reste va dans les fichiers de Réglages et d'Activité.
+ASSET_BUDGETS = {"app.js": 206_000, "style.css": 63_500, "index.html": 24_000, "boot.js": 2_000}
 TITLES = 4200
 # Temps au plus (ms) et connexions SQLite au plus, par route, liste déjà calculée (sauf « froid »).
 ROUTE_BUDGETS = {
