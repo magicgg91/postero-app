@@ -2273,13 +2273,12 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-imp-b { color:var(--warn); }
 .ac-m .ac-st.ok, .ac-pct2 { font-weight:600; }
 
-/* File sur téléphone : une seule liste groupée, une ligne par téléchargement (titre et actions, puis état et infos) ;
-   le nom de la sortie reste dans l'info-bulle et la fiche. */
+/* File sur téléphone : une seule liste groupée, une ligne par téléchargement (titre et actions, puis état et infos),
+   le nom de la sortie dessous (retour du 29 décembre 2026). */
 @media (max-width:759px) {
   main .ac-q.cards { gap:0; background:var(--card); border:1px solid var(--line-soft); border-radius:var(--r-2); overflow:hidden; }
-  main .ac-q.cards .ac-qr { border:0; border-radius:0; border-top:1px solid var(--line-soft); background:none; padding:9px 8px 11px 10px; grid-template-areas:"po t x" "po t x"; }
+  main .ac-q.cards .ac-qr { border:0; border-radius:0; border-top:1px solid var(--line-soft); background:none; padding:9px 8px 11px 10px; grid-template-areas:"po t x" "po r r"; }
   main .ac-q.cards .ac-qh + .ac-qr { border-top:0; }
-  main .ac-q.cards .ac-qr .ac-c-rel { display:none; }
   main .ac-q.cards .ac-c-po .ac-po { width:32px; height:48px; } main .ac-q.cards .ac-qr { grid-template-columns:32px minmax(0, 1fr) auto; }
   main .ac-q.cards .ac-c-b3 { display:none; } main .ac-q.cards .ac-c-b2 { display:inline; }
   main .ac-q.cards .ac-c-x .icon-btn:not(.ac-more) { display:none; }  /* pause, retrait… dans « ⋯ » */
