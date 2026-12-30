@@ -3042,6 +3042,7 @@ function jgText(e) {
       remove: () => ({ title: L`**${d.title}** retiré de la file`, sub: [d.by, d.blocklist ? L("mis en liste noire") : ""].filter(Boolean).join(" · "), more }),
       force: () => ({ title: L`**${d.title}** envoyé sans attendre`, sub: d.by || "", more }),
       move: () => ({ title: L`**${d.title}** déplacé`, sub: [d.by, d.to].filter(Boolean).join(" · "), more }),
+      tags: () => ({ title: L`Tags de **${d.title}** modifiés`, sub: [d.by, (d.to || []).join(", ") || L("aucun tag")].filter(Boolean).join(" · "), more }),
       seed: () => ({ title: L("Limites de partage modifiées"), sub: [d.client || "", d.ratio != null ? L`ratio ${d.ratio}` : L("sans limite de ratio"),
         d.idle != null ? L`${d.idle} min sans envoi` : L("sans limite de durée")].filter(Boolean).join(" · ") }),
       search: () => ({ title: L("Recherche lancée"), sub: [d.instance === "*" ? L("tous les manquants") : jgSvc(d.instance),
@@ -8129,6 +8130,44 @@ function acDrawQueue() {
   $("#ac-body").replaceChildren(body);
 }
 const IC_FORCE = "M4 5l8 7-8 7zM12 5l8 7-8 7z";
+// Tags (retour du 30 décembre 2026, maquette validée) : catégorie NZBGet ou SABnzbd, libellé ruTorrent, tags qBittorrent,
+// libellés Transmission ; en pastilles après le nom de la sortie, un clic ouvre « Tags ».
+const IC_TAG = "M3 12V4h8l10 10-8 8zM7.5 7.5h.01";
+function acTagBtn(it) {
+  if (!it.client) return "";
+  const tags = it.tags || [];
+  return el("button", { type: "button", class: "ac-tags" + (tags.length ? "" : " none"), title: L("Tags"),
+    "aria-label": tags.length ? L`Tags de ${it.title} : ${tags.join(", ")}` : L`Tags de ${it.title}`, onclick: guard(() => acTags(it)) },
+  ...(tags.length ? tags.map((t) => el("span", { class: "ac-tag" }, svgIcon(IC_TAG), t)) : [el("span", { class: "ac-tag" }, svgIcon(IC_TAG), "+")]));
+}
+async function acTags(it) {
+  const d = await api(`/api/activity/queue/tags?id=${encodeURIComponent(it.id)}`);
+  const on = new Set(d.current);
+  const list = el("div", { class: "ac-tg-opts", role: d.multi ? "group" : "radiogroup", "aria-label": L("Tags") });
+  const opt = (name, dir, label = name) => {
+    const inp = el("input", { type: d.multi ? "checkbox" : "radio", name: "ac-tg", checked: d.multi ? on.has(name) : (d.current[0] || "") === name,
+      onchange: () => { if (d.multi) { if (inp.checked) on.add(name); else on.delete(name); } else { on.clear(); if (name) on.add(name); } } });
+    return el("label", { class: "ac-tg-opt" }, inp, el("span", {}, el("b", {}, label), dir ? el("small", { class: "muted" }, dir) : ""));
+  };
+  list.append(...d.options.map((o) => opt(o.name, o.dir)), ...(d.multi ? [] : [opt("", d.none_dir, L("Aucun"))]));
+  const extra = [];
+  if (d.multi) {
+    const inp = el("input", { type: "text", maxlength: "64", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: L("Nouveau tag"), "aria-label": L("Nouveau tag") });
+    const add = () => { const v = inp.value.trim().replace(/,/g, ""); if (!v) return;
+      if (!d.options.some((o) => o.name === v)) { d.options.push({ name: v, dir: "" }); on.add(v); list.append(opt(v, "")); }
+      inp.value = ""; inp.focus(); };
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
+    extra.push(el("div", { class: "ac-tg-new" }, inp, el("button", { type: "button", onclick: add }, L("Ajouter"))));
+  }
+  const go = el("button", { type: "button", class: "primary" }, L("Enregistrer"));
+  go.addEventListener("click", guard(async () => {
+    go.disabled = true;
+    try { await api("/api/activity/queue/tags", { json: { id: it.id, tags: [...on] } }); } finally { go.disabled = false; }
+    acClose(); toast(L`${it.title} : tags enregistrés`, true);
+    await loadQueue();
+  }));
+  acOpen(L`Tags : ${it.title}`, d.client, [list, ...extra], [el("button", { type: "button", onclick: acClose }, L("Annuler")), go]);
+}
 async function acForce(it) {
   await api("/api/activity/queue/force", { json: { id: it.id } });
   toast(L`${it.title} envoyé sans attendre`, true);
@@ -8182,7 +8221,7 @@ function acQueueRow(it) {
       el("button", { type: "button", class: "icon-btn ac-more", "aria-label": L`Actions pour ${it.title}`, title: L("Actions"),
         "aria-haspopup": "menu", "aria-expanded": "false", onclick: (e) => acActions(/** @type {HTMLElement} */ (e.currentTarget), it) },
       svgIcon("M5 12h.01M12 12h.01M19 12h.01"))),
-    it.release ? el("span", { role: "cell", class: "ac-c-rel muted", title: it.release }, it.release) : "");
+    it.release ? el("span", { role: "cell", class: "ac-c-rel muted" }, el("span", { class: "ac-rel-t", title: it.release }, it.release), acTagBtn(it)) : "");
 }
 // Téléphone et vue en cartes : « ⋯ » ouvre les actions d'un téléchargement sous le bouton (retour du 25 décembre
 // 2026 : plus de fenêtre qui monte du bas). Le nom du titre ouvre déjà sa fiche. Pause, reprise et « Forcer » sont
@@ -8195,6 +8234,7 @@ function acActions(btn, it) {
     it.delayed && it.client && it.state !== "done" ? { label: paused ? L("Reprendre") : L("Mettre en pause"), icon: paused ? "M7 4l13 8-13 8z" : "M8 5v14M16 5v14",
       fn: () => acPause(it) } : null,
     it.movable ? { label: L("Changer le chemin…"), icon: IC_MOVE, fn: () => acMove(it) } : null,
+    it.client ? { label: L("Tags…"), icon: IC_TAG, fn: () => acTags(it) } : null,
     { label: L("Retirer…"), icon: "M6 6l12 12M18 6L6 18", fn: () => acRemove(it), danger: true }]);
 }
 function closePopMenu(focus = false) {

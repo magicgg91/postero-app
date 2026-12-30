@@ -137,3 +137,30 @@ def test_mcp_partage_par_client(stack):
     r = mcp.call("set_seed_limits", {"ratio": 2, "idle_minutes": None, "confirm": p["confirm"]}, True)
     assert r["applied"] is True
     assert stack[1].state["qbittorrent"]["prefs"]["max_ratio"] == 2
+
+
+def test_tags_qbittorrent_et_rutorrent(stack):
+    """Retour du 30 décembre 2026 : tags de qBittorrent (plusieurs, ajout et retrait), libellé de ruTorrent (un seul)."""
+    client, s = stack
+    s.state["qbittorrent"]["torrents"][0]["tags"] = "radarr, vf"
+    s.state["qbittorrent"]["tags"] = ["4k"]
+    by = {i["title"]: i for i in client.get("/api/activity/queue").json()["items"]}
+    dune, andor = by["Dune : Deuxième partie"], by["Andor S02E03"]
+    assert (dune["tags"], andor["tags"]) == (["radarr", "vf"], [])
+    d = client.get("/api/activity/queue/tags", params={"id": dune["id"]}).json()
+    assert (d["client"], d["multi"], d["current"]) == ("qBittorrent", True, ["radarr", "vf"])
+    assert [o["name"] for o in d["options"]] == ["4k", "radarr", "vf"]
+    client.post("/api/activity/queue/tags", json={"id": dune["id"], "tags": ["radarr", "4k", "Nouveau"]})
+    assert s.state["qbittorrent"]["posts"][-2:] == [("torrents/addTags", {"hashes": "aaaa1111", "tags": "4k,Nouveau"}),
+                                                    ("torrents/removeTags", {"hashes": "aaaa1111", "tags": "vf"})]
+    assert s.state["qbittorrent"]["torrents"][0]["tags"] == "radarr, 4k, Nouveau"
+    r = client.post("/api/activity/queue/tags", json={"id": dune["id"], "tags": ["a,b"]})
+    assert r.status_code == 400
+
+    assert client.get("/api/activity/queue/tags", params={"id": andor["id"]}).json()["multi"] is False
+    client.post("/api/activity/queue/tags", json={"id": andor["id"], "tags": ["séries tv"]})
+    assert s.state["rutorrent"]["calls"][-1] == ("d.custom1.set", ["CCCC3333", "s%C3%A9ries%20tv"])
+    andor = next(i for i in client.get("/api/activity/queue").json()["items"] if i["id"] == andor["id"])
+    assert andor["tags"] == ["séries tv"]
+    r = client.post("/api/activity/queue/tags", json={"id": andor["id"], "tags": ["a", "b"]})
+    assert r.status_code == 400 and "un tag" in r.json()["detail"]

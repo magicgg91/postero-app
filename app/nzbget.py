@@ -65,9 +65,9 @@ class NZBGet:
         want = {h.lower() for h in hashes}
         return [int(g["NZBID"]) for g in self._rpc("listgroups", 0) or [] if self._id(g) in want]
 
-    def _edit(self, command: str, hashes: list[str]) -> None:
+    def _edit(self, command: str, hashes: list[str], param: str = "") -> None:
         ids = self._nzbids(hashes)
-        if ids and not self._rpc("editqueue", command, "", ids):
+        if ids and not self._rpc("editqueue", command, param, ids):
             raise UserError(tr("{name} a refusé la demande", name=NAME))
 
     def ping(self) -> dict:
@@ -86,7 +86,8 @@ class NZBGet:
             out.append({"id": int(g.get("NZBID") or 0), "hash": self._id(g), "name": g.get("NZBName") or "", "status": s,
                         "progress": round(1 - left / size, 4) if size else 0.0, "rate": rate if live else 0, "up": 0,
                         "eta": int(left / rate) if live else -1, "ratio": 0.0,
-                        "error": "", "size": size, "left": left, "dir": g.get("DestDir") or "", "finished": False, "added": 0})
+                        "error": "", "size": size, "left": left, "dir": g.get("DestDir") or "", "finished": False, "added": 0,
+                        "tags": [str(g["Category"])] if g.get("Category") else []})
         return out
 
     def stop(self, hashes: list[str] | None = None) -> None:
@@ -104,6 +105,22 @@ class NZBGet:
 
     def remove(self, hashes: list[str], delete_data: bool = True) -> None:
         self._edit("GroupFinalDelete" if delete_data else "GroupDelete", hashes)
+
+    def tag_info(self) -> dict:
+        """Catégories de NZBGet : une seule par téléchargement ; chacune avec son dossier final (le sien, sinon celui
+        des téléchargements terminés, suivi du nom de la catégorie si AppendCategoryDir est activé)."""
+        conf = {str(c.get("Name")): str(c.get("Value") or "") for c in self._rpc("config") or []}
+        dest, append = conf.get("DestDir", "").rstrip("/"), conf.get("AppendCategoryDir", "yes").lower() != "no"
+        opts = []
+        for k, name in conf.items():
+            if k.startswith("Category") and k.endswith(".Name") and name:
+                own = conf.get(k[:-5] + ".DestDir", "")
+                opts.append({"name": name, "dir": own or (f"{dest}/{name}" if append and dest else dest)})
+        return {"multi": False, "options": opts, "none_dir": dest}
+
+    def set_tags(self, h: str, tags: list[str]) -> None:
+        """Change la catégorie et applique ses réglages (dossier final, scripts) au téléchargement."""
+        self._edit("GroupApplyCategory", [h], tags[0] if tags else "")
 
     def limits(self) -> dict:
         """Pas de partage en newsgroup ; le dossier des téléchargements terminés, pour la place libre."""

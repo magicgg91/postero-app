@@ -438,3 +438,18 @@ def test_changer_le_chemin_d_un_torrent(stack):
         assert client.post("/api/activity/queue/move", json={"id": dune["id"], "path": "/x"}).status_code == 400
     finally:
         activity.MOVABLE = saved
+
+
+def test_libelles_transmission(stack):
+    """Retour du 30 décembre 2026 : les libellés de Transmission, en tags (plusieurs), lus et remplacés ensemble."""
+    client, s = stack
+    s.state["transmission"]["torrents"][0]["labels"] = ["radarr"]
+    s.state["transmission"]["torrents"][1]["labels"] = ["sonarr", "vf"]
+    dune = next(i for i in client.get("/api/activity/queue").json()["items"] if i["title"] == "Dune : Deuxième partie")
+    assert dune["tags"] == ["radarr"]
+    d = client.get("/api/activity/queue/tags", params={"id": dune["id"]}).json()
+    assert (d["client"], d["multi"], [o["name"] for o in d["options"]]) == ("Transmission", True, ["radarr", "sonarr", "vf"])
+    client.post("/api/activity/queue/tags", json={"id": dune["id"], "tags": ["radarr", " vf ", "vf"]})
+    assert s.state["rpc"][-1] == ("torrent-set", {"ids": ["aaaa1111"], "labels": ["radarr", "vf"]})
+    e = next(e for e in journal.feed(1) if e["kind"] == "activity" and e["action"] == "tags")
+    assert (e["detail"]["from"], e["detail"]["to"]) == (["radarr"], ["radarr", "vf"])
