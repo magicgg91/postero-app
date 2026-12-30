@@ -423,7 +423,7 @@ def test_changer_le_chemin_d_un_torrent(stack):
     dune = by["Dune : Deuxième partie"]
     assert dune["movable"] and dune["dir"]
     r = client.post("/api/activity/queue/move", json={"id": dune["id"], "path": "/disque2/films"})
-    assert r.json() == {"ok": True, "title": dune["title"], "dir": "/disque2/films"}
+    assert r.json() == {"ok": True, "title": dune["title"], "dir": "/disque2/films", "done": True}
     assert s.state["rpc"][-1] == ("torrent-set-location", {"ids": ["aaaa1111"], "location": "/disque2/films", "move": True})
     assert {i["id"]: i["dir"] for i in client.get("/api/activity/queue").json()["items"]}[dune["id"]] == "/disque2/films"
     for bad in ("films", "/disque2/../etc", "C:"):
@@ -453,3 +453,21 @@ def test_libelles_transmission(stack):
     assert s.state["rpc"][-1] == ("torrent-set", {"ids": ["aaaa1111"], "labels": ["radarr", "vf"]})
     e = next(e for e in journal.feed(1) if e["kind"] == "activity" and e["action"] == "tags")
     assert (e["detail"]["from"], e["detail"]["to"]) == (["radarr"], ["radarr", "vf"])
+
+
+def test_deplacement_long_chez_transmission(stack):
+    """Retour du 30 décembre 2026 : Transmission ne répond qu'une fois les fichiers déplacés ; sans réponse à temps,
+    la demande est partie et le déplacement continue (la fenêtre se ferme, plus d'erreur au bout de 30 s)."""
+    client, s = stack
+    s.state["transmission"]["slow_move"] = True
+    dune = next(i for i in client.get("/api/activity/queue").json()["items"] if i["title"] == "Dune : Deuxième partie")
+    r = client.post("/api/activity/queue/move", json={"id": dune["id"], "path": "/disque2/lent"})
+    assert r.status_code == 200 and r.json()["done"] is False
+    e = next(e for e in journal.feed(1) if e["action"] == "move")
+    assert (e["detail"]["to"], e["detail"]["done"]) == ("/disque2/lent", False)
+    # Refus du client : la fenêtre est déjà fermée, l'échec va au Journal
+    s.state["transmission"]["move_refused"] = True
+    r = client.post("/api/activity/queue/move", json={"id": dune["id"], "path": "/interdit"})
+    assert r.status_code == 400 and r.json()["detail"] == "Permission denied"
+    e = next(e for e in journal.feed(1) if e["action"] == "move")
+    assert (e["detail"]["to"], e["detail"]["error"]) == ("/interdit", "Permission denied")

@@ -117,9 +117,11 @@ class QBittorrent:
     def remove(self, hashes: list[str], delete_data: bool = True) -> None:
         self._post("torrents/delete", {"hashes": "|".join(hashes), "deleteFiles": "true" if delete_data else "false"})
 
-    def move(self, hashes: list[str], location: str) -> None:
-        """Change le dossier des torrents ; leurs fichiers y sont déplacés par qBittorrent."""
+    def move(self, hashes: list[str], location: str) -> bool:
+        """Change le dossier des torrents ; qBittorrent déplace leurs fichiers après avoir répondu : False, le
+        déplacement est en cours."""
         self._post("torrents/setLocation", {"hashes": "|".join(hashes), "location": location})
+        return False
 
     def tag_info(self) -> dict:
         """Tags de qBittorrent : plusieurs par torrent ; tous ceux qui existent sont proposés."""
