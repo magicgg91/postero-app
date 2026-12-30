@@ -11,7 +11,7 @@ from .i18n import tr
 
 FIELDS = ["id", "hashString", "name", "status", "percentDone", "rateDownload", "rateUpload", "eta", "uploadRatio",
           "error", "errorString", "totalSize", "leftUntilDone", "downloadDir", "isFinished", "seedRatioLimit",
-          "seedRatioMode", "addedDate", "doneDate"]
+          "seedRatioMode", "addedDate", "doneDate", "labels"]
 # Codes d'état de Transmission
 STATUS = {0: "stopped", 1: "check_wait", 2: "check", 3: "download_wait", 4: "download", 5: "seed_wait", 6: "seed"}
 
@@ -62,7 +62,8 @@ class Transmission:
                         "eta": int(t.get("eta") if t.get("eta") is not None else -1), "ratio": float(t.get("uploadRatio") or 0),
                         "error": t.get("errorString") if t.get("error") else "", "size": int(t.get("totalSize") or 0),
                         "left": int(t.get("leftUntilDone") or 0), "dir": t.get("downloadDir") or "",
-                        "finished": bool(t.get("isFinished")), "added": int(t.get("addedDate") or 0)})
+                        "finished": bool(t.get("isFinished")), "added": int(t.get("addedDate") or 0),
+                        "tags": [str(x) for x in t.get("labels") or [] if str(x)]})
         return out
 
     def stop(self, hashes: list[str] | None = None) -> None:
@@ -78,6 +79,13 @@ class Transmission:
     def move(self, hashes: list[str], location: str) -> None:
         """Change le dossier des torrents ; leurs fichiers y sont déplacés par Transmission."""
         self._rpc("torrent-set-location", ids=hashes, location=location, move=True)
+
+    def tag_info(self) -> dict:
+        """Tags (libellés de Transmission 3 et suivants) : plusieurs par torrent ; ceux déjà posés sont proposés."""
+        return {"multi": True, "options": [{"name": n, "dir": ""} for n in sorted({x for t in self.torrents() for x in t["tags"]}, key=str.lower)]}
+
+    def set_tags(self, h: str, tags: list[str]) -> None:
+        self._rpc("torrent-set", ids=[h], labels=tags)
 
     def limits(self) -> dict:
         """Limites de partage : ratio et inactivité (minutes), avec leur état, et le dossier de téléchargement."""

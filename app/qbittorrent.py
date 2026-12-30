@@ -95,7 +95,8 @@ class QBittorrent:
                         "rate": int(t.get("dlspeed") or 0), "up": int(t.get("upspeed") or 0),
                         "eta": -1 if eta >= INFINITE else eta, "ratio": float(t.get("ratio") or 0), "error": err,
                         "size": int(t.get("size") or t.get("total_size") or 0), "left": int(t.get("amount_left") or 0),
-                        "dir": t.get("save_path") or "", "finished": progress >= 1, "added": int(t.get("added_on") or 0)})
+                        "dir": t.get("save_path") or "", "finished": progress >= 1, "added": int(t.get("added_on") or 0),
+                        "tags": [x.strip() for x in str(t.get("tags") or "").split(",") if x.strip()]})
         return out
 
     def _act(self, new: str, old: str, hashes: list[str] | None) -> None:
@@ -119,6 +120,20 @@ class QBittorrent:
     def move(self, hashes: list[str], location: str) -> None:
         """Change le dossier des torrents ; leurs fichiers y sont déplacés par qBittorrent."""
         self._post("torrents/setLocation", {"hashes": "|".join(hashes), "location": location})
+
+    def tag_info(self) -> dict:
+        """Tags de qBittorrent : plusieurs par torrent ; tous ceux qui existent sont proposés."""
+        return {"multi": True, "options": [{"name": str(n), "dir": ""} for n in sorted(self._json("torrents/tags") or [], key=lambda x: str(x).lower())]}
+
+    def set_tags(self, h: str, tags: list[str]) -> None:
+        """Ajoute les tags qui manquent (qBittorrent crée les nouveaux) et retire les autres."""
+        cur = next(([x.strip() for x in str(t.get("tags") or "").split(",") if x.strip()]
+                    for t in self._json("torrents/info", hashes=h) or []), [])
+        add, rem = [x for x in tags if x not in cur], [x for x in cur if x not in tags]
+        if add:
+            self._post("torrents/addTags", {"hashes": h, "tags": ",".join(add)})
+        if rem:
+            self._post("torrents/removeTags", {"hashes": h, "tags": ",".join(rem)})
 
     def limits(self) -> dict:
         """Limites de partage : ratio et inactivité (minutes, qBittorrent 4.6 et après), avec leur état, et le dossier

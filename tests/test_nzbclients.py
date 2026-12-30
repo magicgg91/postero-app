@@ -116,3 +116,37 @@ def test_connexions(stack):
     client.post("/api/connections/sabnzbd/forget")
     assert not client.get("/api/connections").json()["sabnzbd"]["set"]
     assert config.load()["sabnzbd_key"] == ""
+
+
+def test_tags_categorie(stack):
+    """Retour du 30 décembre 2026 : la catégorie de NZBGet et de SABnzbd, en tag, un seul par téléchargement, avec le
+    dossier final de chacune."""
+    client, s = stack
+    by = {i["title"]: i for i in client.get("/api/activity/queue").json()["items"]}
+    sev, dune, andor = by["Severance S02E05"], by["Dune : Deuxième partie"], by["Andor S02E03"]
+    assert (sev["tags"], dune["tags"], andor["tags"]) == (["tv"], ["movies"], [])
+    assert not sev["movable"]  # pas de « Changer le chemin » en newsgroup
+    d = client.get("/api/activity/queue/tags", params={"id": sev["id"]}).json()
+    assert (d["client"], d["multi"], d["current"], d["none_dir"]) == ("NZBGet", False, ["tv"], "/data/nzb/dst")
+    assert d["options"] == [{"name": "tv", "dir": "/data/nzb/dst/tv"}, {"name": "movies", "dir": "/data/films"}]
+    assert client.post("/api/activity/queue/tags", json={"id": sev["id"], "tags": ["movies"]}).json()["tags"] == ["movies"]
+    assert s.state["nzbget"]["calls"][-1] == ("editqueue", ["GroupApplyCategory", "movies", [7]])
+    det = journal.feed(1)[0]["detail"]
+    assert (det["by"], det["from"], det["to"]) == ("NZBGet", ["tv"], ["movies"])
+    r = client.post("/api/activity/queue/tags", json={"id": sev["id"], "tags": ["tv", "movies"]})
+    assert r.status_code == 400 and r.json()["detail"] == "NZBGet n'accepte qu'un tag par téléchargement"
+    d = client.get("/api/activity/queue/tags", params={"id": dune["id"]}).json()
+    assert d["options"] == [{"name": "movies", "dir": "/data/sab/complete/films"}, {"name": "tv", "dir": "/data/tv-done"}]
+    client.post("/api/activity/queue/tags", json={"id": dune["id"], "tags": []})
+    assert s.state["sabnzbd"]["calls"][-1] == {"mode": "change_cat", "value": "SABnzbd_nzo_Ab12cd", "value2": "*"}
+    dune = next(i for i in client.get("/api/activity/queue").json()["items"] if i["id"] == dune["id"])
+    assert dune["tags"] == []
+
+
+def test_repli_par_nom_de_sortie(stack):
+    """Retour du 30 décembre 2026 : un NZB que Sonarr suit sans l'identifiant attendu est rattaché par son nom."""
+    client, s = stack
+    s.state["sonarr"]["queue"][0].update(downloadId="ffffffffffffffffffffffffffffffff")
+    s.state["nzbget"]["groups"][0]["NZBName"] = s.state["sonarr"]["queue"][0]["title"] + ".nzb"
+    sev = next(i for i in client.get("/api/activity/queue").json()["items"] if i["title"] == "Severance S02E05")
+    assert (sev["client"], sev["tags"]) == ("nzbget", ["tv"])

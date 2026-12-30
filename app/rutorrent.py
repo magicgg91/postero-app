@@ -7,6 +7,7 @@ en Basic. Les limites de partage restent celles de rTorrent (groupes de ratio) :
 Retrait avec les fichiers : convention du plugin erasedata (d.custom5 = 1), comme ruTorrent. Comme pour Radarr et
 Sonarr, aucune redirection vers une autre machine n'est suivie."""
 import xmlrpc.client
+from urllib.parse import quote, unquote
 
 import defusedxml.xmlrpc
 import httpx
@@ -21,7 +22,7 @@ defusedxml.xmlrpc.monkey_patch()
 NAME = "ruTorrent"
 FIELDS = ["d.hash=", "d.name=", "d.state=", "d.is_active=", "d.complete=", "d.size_bytes=", "d.left_bytes=",
           "d.down.rate=", "d.up.rate=", "d.ratio=", "d.message=", "d.directory=", "d.custom=addtime",
-          "d.is_hash_checking="]
+          "d.is_hash_checking=", "d.custom1="]
 
 
 class RuTorrent:
@@ -74,7 +75,8 @@ class RuTorrent:
     def torrents(self) -> list[dict]:
         out = []
         for row in self._rpc("d.multicall2", "", "main", *FIELDS) or []:
-            (h, name, state, active, complete, size, left, down, up, ratio, msg, folder, added, checking) = row
+            (h, name, state, active, complete, size, left, down, up, ratio, msg, folder, added, checking, *rest) = row
+            label = unquote(str(rest[0] or "")).strip() if rest else ""
             size, left, down = int(size or 0), int(left or 0), int(down or 0)
             msg = str(msg or "")
             status = ("check" if int(checking or 0) else "stopped" if not int(state or 0) or not int(active or 0)
@@ -88,8 +90,15 @@ class RuTorrent:
                         "progress": (1 - left / size) if size else 0.0, "rate": down, "up": int(up or 0),
                         "eta": int(left / down) if down and left else (0 if not left else -1),
                         "ratio": int(ratio or 0) / 1000, "error": err, "size": size, "left": left, "dir": folder or "",
-                        "finished": bool(int(complete or 0)), "added": added})
+                        "finished": bool(int(complete or 0)), "added": added, "tags": [label] if label else []})
         return out
+
+    def tag_info(self) -> dict:
+        """Libellé de ruTorrent : un seul par torrent ; ceux déjà posés sont proposés."""
+        return {"multi": False, "options": [{"name": n, "dir": ""} for n in sorted({x for t in self.torrents() for x in t["tags"]}, key=str.lower)]}
+
+    def set_tags(self, h: str, tags: list[str]) -> None:
+        self._rpc("d.custom1.set", h.upper(), quote(tags[0] if tags else "", safe=""))
 
     def _hashes(self, hashes: list[str] | None) -> list[str]:
         return [h.upper() for h in hashes] if hashes else [t["id"] for t in self.torrents()]

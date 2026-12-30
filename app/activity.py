@@ -246,9 +246,14 @@ def queue(cfg: dict | None = None) -> dict:
             _fail(degraded, CLIENTS[cid], e)
     idx, names = _index(), None
     out, seen = [], set()
+    # Repli newsgroup (retour du 30 décembre 2026 : épisodes NZBGet sans client dans la file) : sans l'identifiant
+    # attendu, le nom du NZB, qui est celui de la sortie
+    nzb_names = {_norm_rel(t["name"]): t for t in torrents.values() if t["client"] in NZB and t["name"]}
     for r in rows:
         q, inst = r["q"], r["inst"]
         t = torrents.get(q["download_id"].lower())
+        if not t and q.get("protocol") == "usenet" and q["release"]:
+            t = nzb_names.get(_norm_rel(q["release"]))
         if t:
             seen.add(t["hash"])
         eta = t["eta"] if t and t["eta"] >= 0 else None
@@ -264,7 +269,7 @@ def queue(cfg: dict | None = None) -> dict:
               "messages": q["messages"] or ([q["error"]] if q["error"] else []) or ([t["error"]] if t and t["error"] else []),
               "arr_id": q["arr_id"], "tmdb": q["tmdb"], "tvdb": q["tvdb"], "download_id": q["download_id"],
               "episode_ids": q["episode_ids"], "tracked": True,
-              "added": (t.get("added") if t else 0) or q.get("added") or None}
+              "added": (t.get("added") if t else 0) or q.get("added") or None, "tags": t.get("tags", []) if t else []}
         out.append(_link(it, idx))
     for h, t in torrents.items():
         if h in seen:
@@ -280,13 +285,18 @@ def queue(cfg: dict | None = None) -> dict:
                     "state": _state(None, t), "messages": [t["error"]] if t["error"] else [], "arr_id": None,
                     "dir": t["dir"], "movable": t["client"] in MOVABLE,
                     "tmdb": None, "tvdb": None, "item": item, "download_id": "", "episode_ids": [], "tracked": False,
-                    "added": t.get("added") or None})
+                    "added": t.get("added") or None, "tags": t.get("tags", [])})
         if not item and ref:
             out[-1] = _link({**out[-1], **ref}, idx)
     order = {"blocked": 0, "failed": 1, "importing": 2, "downloading": 3, "queued": 4, "paused": 5, "seeding": 6, "done": 7}
     out.sort(key=lambda x: (order.get(x["state"], 9), -(x["rate"] or 0), x["title"].lower()))
     return {"items": out, "client": clients[0] if clients else None, "clients": clients, "degraded": degraded,
             "services": services(cfg)}
+
+
+def _norm_rel(name: str) -> str:
+    """Nom de sortie comparable : sans extension .nzb, en minuscules, lettres et chiffres seulement."""
+    return re.sub(r"[^a-z0-9]", "", re.sub(r"\.nzb$", "", name.strip().lower()))
 
 
 def _find(qid: str, cfg: dict) -> dict:
@@ -356,6 +366,41 @@ def move(qid: str, path: str, cfg: dict | None = None) -> dict:
     _client(it["client"], cfg).move([it["hash"]], path)
     journal.log("activity", "move", {"title": it["title"], "by": CLIENTS[it["client"]], "from": it.get("dir") or "", "to": path, **_ref(it)})
     return {"ok": True, "title": it["title"], "dir": path}
+
+
+# Tags d'un téléchargement (retour du 30 décembre 2026, maquette validée) : la catégorie de NZBGet et de SABnzbd, le
+# libellé de ruTorrent (un seul), les tags de qBittorrent et les libellés de Transmission (plusieurs), gérés ensemble.
+TAG_RE = re.compile(r"[^\x00-\x1f,]{1,64}")
+
+
+def tags_info(qid: str, cfg: dict | None = None) -> dict:
+    """Ce que la fenêtre « Tags » propose : un seul ou plusieurs, les tags connus du client (avec le dossier final
+    d'une catégorie newsgroup) et ceux du téléchargement."""
+    cfg = _cfg(cfg)
+    it = _find(qid, cfg)
+    if not it.get("client"):
+        raise UserError(tr("Ce téléchargement n'est plus chez le client"))
+    info = _client(it["client"], cfg).tag_info()
+    names = {o["name"] for o in info["options"]}
+    opts = info["options"] + [{"name": n, "dir": ""} for n in it.get("tags") or [] if n not in names]
+    return {"client": CLIENTS[it["client"]], "multi": info["multi"], "options": opts, "none_dir": info.get("none_dir", ""),
+            "current": it.get("tags") or [], "title": it["title"]}
+
+
+def set_tags(qid: str, tags: list[str], cfg: dict | None = None) -> dict:
+    cfg = _cfg(cfg)
+    clean = list(dict.fromkeys(t.strip() for t in tags if t and t.strip()))
+    if any(not TAG_RE.fullmatch(t) for t in clean):
+        raise UserError(tr("Tag invalide : 64 caractères au plus, sans virgule"))
+    it = _find(qid, cfg)
+    if not it.get("client"):
+        raise UserError(tr("Ce téléchargement n'est plus chez le client"))
+    c = _client(it["client"], cfg)
+    if len(clean) > 1 and not c.tag_info()["multi"]:
+        raise UserError(tr("{name} n'accepte qu'un tag par téléchargement", name=CLIENTS[it["client"]]))
+    c.set_tags(it["hash"], clean)
+    journal.log("activity", "tags", {"title": it["title"], "by": CLIENTS[it["client"]], "from": it.get("tags") or [], "to": clean, **_ref(it)})
+    return {"ok": True, "title": it["title"], "tags": clean}
 
 
 def force(qid: str, cfg: dict | None = None) -> dict:

@@ -51,6 +51,21 @@ def queue_move(body: QueueMove):
     return activity.move(body.id, body.path)
 
 
+@router.get("/api/activity/queue/tags")
+def queue_tags(id: str = Query(pattern=ID)):
+    return activity.tags_info(id)
+
+
+class QueueTags(BaseModel):
+    id: str = Field(pattern=ID)
+    tags: list[str] = Field(max_length=20)
+
+
+@router.post("/api/activity/queue/tags")
+def queue_set_tags(body: QueueTags):
+    return activity.set_tags(body.id, body.tags)
+
+
 @router.post("/api/activity/queue/force")
 def queue_force(body: QueueAct):
     return activity.force(body.id or "")

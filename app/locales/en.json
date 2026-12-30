@@ -558,7 +558,8 @@
   "http://rutorrent:8080",
   "http://nzbget:6789",
   "http://sabnzbd:8080",
-  "nzbget"
+  "nzbget",
+  "Tags"
  ],
  "js": {
   "{n} demande": "{n} request",
@@ -2512,7 +2513,15 @@
   "{n} versions": "{n} releases",
   "Équilibré": "Balanced",
   "échec : une autre version sera cherchée": "failed: another release will be searched",
-  "Langue à vérifier : le nom du fichier annonce du français, la piste non": "Language to check: the file name announces French, the track does not"
+  "Langue à vérifier : le nom du fichier annonce du français, la piste non": "Language to check: the file name announces French, the track does not",
+  "Tags de {0} : {1}": "Tags of {0}: {1}",
+  "Tags de {0}": "Tags of {0}",
+  "Nouveau tag": "New tag",
+  "{0} : tags enregistrés": "{0}: tags saved",
+  "Tags : {0}": "Tags: {0}",
+  "Tags…": "Tags…",
+  "Tags de **{0}** modifiés": "Tags of **{0}** changed",
+  "aucun tag": "no tag"
  },
  "server": {
   "{title} importé il y a plus d'une heure, toujours absent de {server}": "{title} imported over an hour ago, still missing from {server}",
@@ -2856,6 +2865,9 @@
   "chinois": "Chinese",
   "portugais": "Portuguese",
   "russe": "Russian",
-  "néerlandais": "Dutch"
+  "néerlandais": "Dutch",
+  "Ce téléchargement n'est plus chez le client": "This download is no longer in the client",
+  "Tag invalide : 64 caractères au plus, sans virgule": "Invalid tag: 64 characters at most, no comma",
+  "{name} n'accepte qu'un tag par téléchargement": "{name} only accepts one tag per download"
  }
 }

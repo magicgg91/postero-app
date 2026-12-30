@@ -200,7 +200,7 @@ def initial() -> dict:
         "sabnzbd": {"version": "4.4.1", "paused": False, "kbpersec": "43008", "diskspace2": "750.5",
                     "complete_dir": "/data/sab/complete",
                     "slots": [{"nzo_id": "SABnzbd_nzo_Ab12cd", "filename": "Dune.Part.Two.2024.2160p.WEB-DL.DV.HDR.H265-FLUX",
-                               "status": "Downloading", "mb": "20480.0", "mbleft": "5734.4", "timeleft": "0:08:00"},
+                               "status": "Downloading", "mb": "20480.0", "mbleft": "5734.4", "timeleft": "0:08:00", "cat": "movies"},
                               {"nzo_id": "SABnzbd_nzo_Zz99", "filename": "Old.Movie.2001.1080p.BluRay", "status": "Paused",
                                "mb": "4096", "mbleft": "4096", "timeleft": "0:00:00"}],
                     "calls": []},
@@ -208,7 +208,7 @@ def initial() -> dict:
                    "groups": [{"NZBID": 7, "NZBName": "Severance.S02E05.1080p.ATVP.WEB-DL", "Status": "DOWNLOADING",
                                "FileSizeLo": 3 << 30, "FileSizeHi": 0, "RemainingSizeLo": 3 << 29, "RemainingSizeHi": 0,
                                "Parameters": [{"Name": "drone", "Value": "0123456789abcdef0123456789abcdef"}],
-                               "DestDir": "/data/nzb/inter"},
+                               "DestDir": "/data/nzb/inter", "Category": "tv"},
                               {"NZBID": 8, "NZBName": "Andor.2x03.1080p.WEB", "Status": "UNPACKING", "FileSizeLo": 3 << 30,
                                "FileSizeHi": 0, "RemainingSizeLo": 0, "RemainingSizeHi": 0, "Parameters": [], "DestDir": "/data/nzb/inter"},
                               {"NZBID": 9, "NZBName": "Big.Show.S01E01.2160p.WEB", "Status": "QUEUED", "FileSizeLo": 1 << 30,
@@ -458,6 +458,9 @@ class Stack:
                 t["status"] = 4 if t["percentDone"] < 1 else 6
         elif m == "torrent-remove":
             s["torrents"] = [t for t in s["torrents"] if t not in sel]
+        elif m == "torrent-set":
+            for t in sel:
+                t["labels"] = a.get("labels", t.get("labels", []))
         elif m == "torrent-set-location":
             for t in sel:
                 t["downloadDir"] = a["location"]
@@ -486,7 +489,8 @@ class Stack:
         if path == "app/version":
             return httpx.Response(200, text=s["version"])
         if path == "torrents/info":
-            return httpx.Response(200, json=s["torrents"])
+            h = dict(req.url.params).get("hashes")
+            return httpx.Response(200, json=[t for t in s["torrents"] if not h or t["hash"] in h.split("|")])
         if path == "app/preferences":
             return httpx.Response(200, json=s["prefs"])
         if path == "app/setPreferences":
@@ -504,6 +508,15 @@ class Stack:
             return httpx.Response(200)
         if path == "torrents/delete":
             s["torrents"] = [t for t in s["torrents"] if t not in sel]
+            return httpx.Response(200)
+        if path == "torrents/tags":
+            return httpx.Response(200, json=sorted({x.strip() for t in s["torrents"] for x in t.get("tags", "").split(",") if x.strip()} | set(s.get("tags", []))))
+        if path in ("torrents/addTags", "torrents/removeTags"):
+            want = [x for x in form["tags"].split(",") if x]
+            for t in sel:
+                cur = [x.strip() for x in t.get("tags", "").split(",") if x.strip()]
+                cur = cur + [x for x in want if x not in cur] if path.endswith("addTags") else [x for x in cur if x not in want]
+                t["tags"] = ", ".join(cur)
             return httpx.Response(200)
         if path == "torrents/setLocation":
             for t in sel:
@@ -528,7 +541,8 @@ class Stack:
             if m == "directory.default":
                 return s["dir"]
             if m == "d.multicall2":
-                return [[f"__i8__{v}" if isinstance(v, int) and abs(v) >= 1 << 31 else v for v in t[:14]] for t in s["torrents"]]
+                return [[f"__i8__{v}" if isinstance(v, int) and abs(v) >= 1 << 31 else v for v in t[:14]] + [s.setdefault("labels", {}).get(t[0], "")]
+                        for t in s["torrents"]]
             t = next((x for x in s["torrents"] if x[0] == (p[0] if p else "")), None)
             if t is None:
                 raise xmlrpc.client.Fault(-501, "Could not find info-hash.")
@@ -538,6 +552,8 @@ class Stack:
                 t[2], t[3] = 1, 1
             elif m == "d.resume":
                 t[3] = 1
+            elif m == "d.custom1.set":
+                s.setdefault("labels", {})[t[0]] = p[1]
             elif m == "d.custom5.set":
                 t.append("erase")
             elif m == "d.erase":
@@ -589,7 +605,14 @@ class Stack:
             s["paused"] = mode == "pause"
             return httpx.Response(200, json={"status": True})
         if mode == "get_config":
-            return httpx.Response(200, json={"config": {"misc": {"complete_dir": s["complete_dir"]}}})
+            return httpx.Response(200, json={"config": {"misc": {"complete_dir": s["complete_dir"]},
+                                                        "categories": [{"name": "*", "dir": ""}, {"name": "movies", "dir": "films"},
+                                                                       {"name": "tv", "dir": "/data/tv-done"}]}})
+        if mode == "change_cat":
+            for sl in s["slots"]:
+                if sl["nzo_id"] == p["value"]:
+                    sl["cat"] = p["value2"]
+            return httpx.Response(200, json={"status": True})
         return httpx.Response(200, json={"status": False, "error": "not implemented"})
 
     def _nzbget(self, req: httpx.Request) -> httpx.Response:
@@ -609,12 +632,16 @@ class Stack:
         elif m == "listgroups":
             out = s["groups"]
         elif m == "config":
-            out = [{"Name": "MainDir", "Value": "/data/nzb"}, {"Name": "DestDir", "Value": s["dest"]}]
+            out = [{"Name": "MainDir", "Value": "/data/nzb"}, {"Name": "DestDir", "Value": s["dest"]},
+                   {"Name": "Category1.Name", "Value": "tv"}, {"Name": "Category1.DestDir", "Value": ""},
+                   {"Name": "Category2.Name", "Value": "movies"}, {"Name": "Category2.DestDir", "Value": "/data/films"}]
         elif m in ("pausedownload", "resumedownload"):
             s["paused"], out = m == "pausedownload", True
         elif m == "editqueue":
-            cmd, _, ids = params
+            cmd, param, ids = params
             for g in s["groups"]:
+                if g["NZBID"] in ids and cmd == "GroupApplyCategory":
+                    g["Category"] = param
                 if g["NZBID"] in ids:
                     g["Status"] = {"GroupPause": "PAUSED", "GroupResume": "QUEUED"}.get(cmd, g["Status"])
             if cmd in ("GroupFinalDelete", "GroupDelete"):

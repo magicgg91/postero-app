@@ -101,7 +101,8 @@ class SABnzbd:
                         "name": s.get("filename") or "", "status": st,
                         "progress": round(1 - left / size, 4) if size else 0.0, "rate": rate if live else 0, "up": 0,
                         "eta": _secs(s.get("timeleft")) if st == "download" else -1, "ratio": 0.0, "error": "",
-                        "size": size, "left": left, "dir": "", "finished": False, "added": 0})
+                        "size": size, "left": left, "dir": "", "finished": False, "added": 0,
+                        "tags": [str(s["cat"])] if s.get("cat") and s.get("cat") != "*" else []})
         return out
 
     def stop(self, hashes: list[str] | None = None) -> None:
@@ -121,6 +122,22 @@ class SABnzbd:
 
     def remove(self, hashes: list[str], delete_data: bool = True) -> None:
         self._api("queue", name="delete", value=",".join(self._ids(hashes)), del_files=int(bool(delete_data)))
+
+    def tag_info(self) -> dict:
+        """Catégories de SABnzbd : une seule par téléchargement ; chacune avec son dossier final (relatif au dossier
+        des téléchargements terminés s'il n'est pas complet)."""
+        conf = self._api("get_config").get("config") or {}
+        done = str((conf.get("misc") or {}).get("complete_dir") or "").rstrip("/")
+        opts = []
+        for c in conf.get("categories") or []:
+            name, d = str(c.get("name") or ""), str(c.get("dir") or "")
+            if name and name != "*":
+                opts.append({"name": name, "dir": d if d.startswith("/") else (f"{done}/{d}" if d else done)})
+        return {"multi": False, "options": opts, "none_dir": done}
+
+    def set_tags(self, h: str, tags: list[str]) -> None:
+        for i in self._ids([h]):
+            self._api("change_cat", value=i, value2=tags[0] if tags else "*")
 
     def limits(self) -> dict:
         """Pas de partage en newsgroup ; le dossier des téléchargements terminés, pour la place libre."""
