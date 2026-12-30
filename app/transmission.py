@@ -12,6 +12,7 @@ from .i18n import tr
 FIELDS = ["id", "hashString", "name", "status", "percentDone", "rateDownload", "rateUpload", "eta", "uploadRatio",
           "error", "errorString", "totalSize", "leftUntilDone", "downloadDir", "isFinished", "seedRatioLimit",
           "seedRatioMode", "addedDate", "doneDate", "labels"]
+MOVE_WAIT = 10  # secondes d'attente de la réponse à un déplacement (voir move)
 # Codes d'état de Transmission
 STATUS = {0: "stopped", 1: "check_wait", 2: "check", 3: "download_wait", 4: "download", 5: "seed_wait", 6: "seed"}
 
@@ -28,9 +29,11 @@ class Transmission:
         self.c = httpx.Client(verify=tls.CONTEXT, auth=auth, timeout=30, transport=transport, follow_redirects=False)
         self.sid = ""
 
-    def _rpc(self, method: str, **args) -> dict:
+    def _rpc(self, method: str, _timeout: float | None = None, **args) -> dict:
+        extra = {"timeout": httpx.Timeout(30, read=_timeout)} if _timeout else {}
         for _ in range(2):
-            r = self.c.post(self.url, json={"method": method, "arguments": args}, headers={"X-Transmission-Session-Id": self.sid})
+            r = self.c.post(self.url, json={"method": method, "arguments": args}, headers={"X-Transmission-Session-Id": self.sid},
+                            **extra)
             if r.status_code == 409:  # premier appel : l'identifiant de session est dans la réponse
                 self.sid = r.headers.get("X-Transmission-Session-Id", "")
                 continue
@@ -76,9 +79,15 @@ class Transmission:
     def remove(self, hashes: list[str], delete_data: bool = True) -> None:
         self._rpc("torrent-remove", ids=hashes, **{"delete-local-data": bool(delete_data)})
 
-    def move(self, hashes: list[str], location: str) -> None:
-        """Change le dossier des torrents ; leurs fichiers y sont déplacés par Transmission."""
-        self._rpc("torrent-set-location", ids=hashes, location=location, move=True)
+    def move(self, hashes: list[str], location: str) -> bool:
+        """Change le dossier des torrents ; leurs fichiers y sont déplacés par Transmission. Transmission ne répond
+        qu'une fois les fichiers déplacés (retour du 30 décembre 2026 : fenêtre restée ouverte, la demande abandonnée
+        au bout de 30 s) : sans réponse en 10 s, la demande est partie et le déplacement continue. False dans ce cas."""
+        try:
+            self._rpc("torrent-set-location", _timeout=MOVE_WAIT, ids=hashes, location=location, move=True)
+        except httpx.ReadTimeout:
+            return False
+        return True
 
     def tag_info(self) -> dict:
         """Tags (libellés de Transmission 3 et suivants) : plusieurs par torrent ; ceux déjà posés sont proposés."""

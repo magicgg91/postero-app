@@ -462,6 +462,12 @@ class Stack:
             for t in sel:
                 t["labels"] = a.get("labels", t.get("labels", []))
         elif m == "torrent-set-location":
+            if s.get("move_refused"):
+                return httpx.Response(200, json={"result": "Permission denied"})
+            if s.get("slow_move"):  # Transmission répond une fois les fichiers déplacés
+                for t in sel:
+                    t["downloadDir"] = a["location"]
+                raise httpx.ReadTimeout("lent", request=req)
             for t in sel:
                 t["downloadDir"] = a["location"]
         elif m == "free-space":

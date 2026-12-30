@@ -362,10 +362,19 @@ def move(qid: str, path: str, cfg: dict | None = None) -> dict:
     if not it.get("movable"):
         raise UserError(tr("{name} ne sait pas déplacer ce téléchargement", name=it["by"]))
     if path.rstrip("/\\") == (it.get("dir") or "").rstrip("/\\"):
-        return {"ok": True, "title": it["title"], "dir": it["dir"]}
-    _client(it["client"], cfg).move([it["hash"]], path)
-    journal.log("activity", "move", {"title": it["title"], "by": CLIENTS[it["client"]], "from": it.get("dir") or "", "to": path, **_ref(it)})
-    return {"ok": True, "title": it["title"], "dir": path}
+        return {"ok": True, "title": it["title"], "dir": it["dir"], "done": True}
+    entry = {"title": it["title"], "by": CLIENTS[it["client"]], "from": it.get("dir") or "", "to": path, **_ref(it)}
+    # La fenêtre se ferme avant la réponse (retour du 30 décembre 2026) : l'issue, échec compris, va au Journal
+    try:
+        done = bool(_client(it["client"], cfg).move([it["hash"]], path))  # False : le client déplace encore les fichiers
+    except httpx.HTTPStatusError as e:
+        e.what = it["title"]  # noté au Journal par le gestionnaire des refus
+        raise
+    except (UserError, httpx.HTTPError) as e:
+        journal.safe("activity", "move", {**entry, "error": str(e) or type(e).__name__})
+        raise
+    journal.log("activity", "move", {**entry, "done": done})
+    return {"ok": True, "title": it["title"], "dir": path, "done": done}
 
 
 # Tags d'un téléchargement (retour du 30 décembre 2026, maquette validée) : la catégorie de NZBGet et de SABnzbd, le

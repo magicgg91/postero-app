@@ -566,7 +566,6 @@
   "{n} demandes": "{n} requests",
   "Dossiers connus": "Known folders",
   "Vider la recherche": "Clear search",
-  "Déplacement…": "Moving…",
   "Ajouté": "Added",
   "Affiche posée": "Poster set",
   "Total": "Total",
@@ -2424,7 +2423,6 @@
   "Mot-clé": "Keyword",
   "Profil": "Profile",
   "Nouveau dossier": "New folder",
-  "{0} : déplacement demandé à {1}": "{0}: move sent to {1}",
   "{0} avec « {1} »": "{0} with “{1}”",
   "Voir {0} dans la Médiathèque": "View {0} in Library",
   "Retirer {0} de la liste noire": "Remove {0} from the blocklist",
@@ -2521,7 +2519,13 @@
   "Tags : {0}": "Tags: {0}",
   "Tags…": "Tags…",
   "Tags de **{0}** modifiés": "Tags of **{0}** changed",
-  "aucun tag": "no tag"
+  "aucun tag": "no tag",
+  "{0} : fichiers déplacés": "{0}: files moved",
+  "{0} : déplacement en cours chez {1}": "{0}: {1} is moving the files",
+  "{0} : déplacement demandé à {1}": "{0}: move sent to {1}",
+  "Chemin invalide : un dossier complet, depuis la racine": "Invalid path: a full folder, from the root",
+  "Déplacement de **{0}** en échec": "Moving **{0}** failed",
+  "**{0}** : déplacement en cours": "**{0}**: move in progress"
  },
  "server": {
   "{title} importé il y a plus d'une heure, toujours absent de {server}": "{title} imported over an hour ago, still missing from {server}",

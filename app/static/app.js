@@ -3041,7 +3041,8 @@ function jgText(e) {
       resume: () => ({ title: t ? L`**${t}** repris` : L("Téléchargements repris"), sub: "", more }),
       remove: () => ({ title: L`**${d.title}** retiré de la file`, sub: [d.by, d.blocklist ? L("mis en liste noire") : ""].filter(Boolean).join(" · "), more }),
       force: () => ({ title: L`**${d.title}** envoyé sans attendre`, sub: d.by || "", more }),
-      move: () => ({ title: L`**${d.title}** déplacé`, sub: [d.by, d.to].filter(Boolean).join(" · "), more }),
+      move: () => ({ title: d.error ? L`Déplacement de **${d.title}** en échec` : d.done === false ? L`**${d.title}** : déplacement en cours` : L`**${d.title}** déplacé`,
+        sub: [d.by, d.to, d.error].filter(Boolean).join(" · "), more }),
       tags: () => ({ title: L`Tags de **${d.title}** modifiés`, sub: [d.by, (d.to || []).join(", ") || L("aucun tag")].filter(Boolean).join(" · "), more }),
       seed: () => ({ title: L("Limites de partage modifiées"), sub: [d.client || "", d.ratio != null ? L`ratio ${d.ratio}` : L("sans limite de ratio"),
         d.idle != null ? L`${d.idle} min sans envoi` : L("sans limite de durée")].filter(Boolean).join(" · ") }),
@@ -8303,9 +8304,14 @@ async function acMove(it) {
   const others = dirs.filter((d) => d !== it.dir);
   const go = el("button", { type: "button", class: "primary" }, L("Déplacer"));
   go.addEventListener("click", guard(async () => {
-    go.disabled = true; go.textContent = L("Déplacement…");  // retour du 28 décembre 2026 : l'appui se voit
-    try { await api("/api/activity/queue/move", { json: { id: it.id, path: inp.value.trim() } }); } finally { go.disabled = false; go.textContent = L("Déplacer"); }
+    const path = inp.value.trim();
+    if (!/^(\/|[A-Za-z]:[\\/])/.test(path) || path.split(/[\\/]/).includes("..")) {
+      toast(L("Chemin invalide : un dossier complet, depuis la racine")); inp.focus(); return;
+    }
+    // Retour du 30 décembre 2026 : la fenêtre se ferme tout de suite ; l'issue arrive en message et au Journal
     acClose(); toast(L`${it.title} : déplacement demandé à ${it.by}`, true);
+    const r = await api("/api/activity/queue/move", { json: { id: it.id, path } });
+    toast(r.done ? L`${it.title} : fichiers déplacés` : L`${it.title} : déplacement en cours chez ${it.by}`, true);
     await loadQueue();
   }));
   inp.addEventListener("keydown", (e) => { if (e.key === "Enter") go.click(); });
