@@ -939,7 +939,6 @@ label.inline { display:flex; gap:6px; align-items:center; }
   .foot-row .theme-toggle, .side-fold { padding:8px; border-radius:var(--r-1); border-color:transparent; background:none; }
   .me { display:flex; align-items:center; gap:8px; min-width:0; }
   .me .txt { display:grid; min-width:0; } .me .txt b { font-size:var(--fs-2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .me .txt small { color:var(--muted); font-size:11.5px; overflow-wrap:anywhere; }  /* peut passer à la ligne (audit A11Y-19) */
   .avatar { width:32px; height:32px; flex:none; border-radius:50%; display:grid; place-items:center; background:var(--accent); color:var(--accent-ink); font-weight:700; font-size:13px; text-transform:uppercase; }
   .me form { margin:0; }
   /* Médiathèque (maquette lib2-pc) : en tête, le titre et la recherche ; dessous, le type et les filtres sur une ligne. */

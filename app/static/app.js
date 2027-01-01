@@ -3599,9 +3599,6 @@ async function loadAccount() {
   $("#sum-account").textContent = m.user ? `${m.user} · ${VIA[m.via] || ""}` : "";
   $("#me .avatar").textContent = (m.user || "?").trim()[0] || "?";
   $("#me-name").textContent = m.user || "";
-  // Bas du menu : la façon de se connecter, sauf pour un compte local (retour du 1er janvier 2027)
-  $("#me-via").textContent = { oidc: "OIDC", basic: L("En-tête Basic") }[m.via] || "";
-  $("#me-via").hidden = !$("#me-via").textContent;
   $("#me").dataset.tip = m.user || "";
   // Compte local : absent avec LOCAL_AUTH=off.
   const local = a.local && !!a.user;
