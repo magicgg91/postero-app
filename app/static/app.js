@@ -5368,7 +5368,7 @@ function mfTiles(d) {
     tile(L("Audio"), sm.acodec, mfOther(d, "acodec").join(" · ")),
     tile(L("Langues"), sm.version ? stLabel(sm.version) : "", mfLangs(sm.langs)),
     tile(L("Sous-titres"), sm.subs.length ? sm.subs.map((c) => c.toUpperCase()).join(", ") : sm.from_server ? "" : L("Aucun"), mfLangs(sm.subs)),
-    // « 15 / 28 » : présents sur sortis d'après Sonarr, sans les épisodes spéciaux, comme Sonarr (27 décembre 2026)
+    // « 15 / 28 » : fichiers présents sur épisodes connus de Sonarr, sans les spéciaux (retour du 1er janvier 2027)
     series ? tile(L("Épisodes"), (() => { const c = mfCount(MF.parts?.episodes && MF.id === d.id ? MF.parts : null, null); return c ? `${fmt(c[0])} / ${fmt(c[1])}` : fmt(d.media.files.length); })(),
       sm.duration ? mfDur(sm.duration) : "")
       : tile(L("Durée"), sm.duration ? mfDur(sm.duration) : ""),
@@ -5475,8 +5475,8 @@ function mfSeasonScores(d) {
 }
 // Saisons et épisodes (série) ou fichiers (film en plusieurs fichiers) : une ligne par saison, dépliable en épisodes.
 // Épisodes suivis, sortis et sans fichier d'après Sonarr (fiche, 27 décembre 2026) ; une saison (toutes sans les
-// spéciaux si n est absent) : présents sur sortis, comptés comme Sonarr (un épisode avec fichier compte même s'il n'est
-// plus suivi).
+// spéciaux si n est absent) : fichiers présents sur tous les épisodes connus, à venir et non suivis compris
+// (retour du 1er janvier 2027).
 const mfAired = (e) => !!e.date && Date.parse(e.date) <= Date.now();
 const mfMissing = (P) => P ? P.episodes.filter((e) => e.monitored && !e.file && mfAired(e)) : [];
 // Tous les épisodes pas encore sortis, suivis ou non, datés ou non ; les spéciaux seulement s'ils sont suivis
@@ -5484,7 +5484,7 @@ const mfMissing = (P) => P ? P.episodes.filter((e) => e.monitored && !e.file && 
 const mfSoon = (P) => P ? P.episodes.filter((e) => !e.file && !mfAired(e) && (e.season > 0 || e.monitored)) : [];
 const mfCount = (P, /** @type {number | null | undefined} */ n) => {
   if (!P) return null;
-  const eps = P.episodes.filter((e) => (n == null ? e.season > 0 : e.season === n) && (e.file || (e.monitored && mfAired(e))));
+  const eps = P.episodes.filter((e) => n == null ? e.season > 0 : e.season === n);
   return eps.length ? [eps.filter((e) => e.file).length, eps.length] : null;
 };
 const mfDay = (iso) => new Date(iso).toLocaleDateString(LOCALE, { day: "numeric", month: "long", year: "numeric" });
@@ -5581,13 +5581,8 @@ function mfFiles(d) {
   // Épisodes d'une saison dans l'ordre, les manquants à leur place (retour du 28 décembre 2026)
   const epRows = (files, miss, rowF, rowM) => [...files.map((f) => [f.episode ?? Infinity, rowF(f)]), ...miss.map((e) => [e.episode ?? Infinity, rowM(e)])]
     .sort((a, b) => a[0] - b[0]).map((r) => r[1]);
-  // « 15 / 20 ép. » : présents sur sortis, d'après Sonarr ; sans Sonarr, les fichiers seuls
-  // « · 1 à venir » : épisodes suivis pas encore sortis (retour du 1er janvier 2027)
-  const epCount = (x) => {
-    const c = mfCount(P, x.season), k = soon.filter((e) => e.season === x.season).length;
-    const base = c ? L`${c[0]} / ${c[1]} ép.` : x.soon ? "" : nt(x.files, "{n} ép.", "{n} ép.");
-    return [base, k ? nt(k, "{n} à venir", "{n} à venir") : ""].filter(Boolean).join(" · ");
-  };
+  // « 9 / 11 ép. » : fichiers présents sur épisodes connus de Sonarr ; sans Sonarr, les fichiers seuls
+  const epCount = (x) => { const c = mfCount(P, x.season); return c ? L`${c[0]} / ${c[1]} ép.` : nt(x.files, "{n} ép.", "{n} ép."); };
   const phoneOne = seasons.length === 1 && matchMedia("(max-width:759px)").matches;
   $("#mf-files .mf-files-head").querySelectorAll(".mf-find, .mf-ic").forEach((b) => b.remove());
   if (phoneOne) {

@@ -2528,8 +2528,7 @@
   "**{0}** : déplacement en cours": "**{0}**: move in progress",
   "À venir": "Upcoming",
   "sort le {0}": "out {0}",
-  "date inconnue": "date unknown",
-  "{n} à venir": "{n} upcoming"
+  "date inconnue": "date unknown"
  },
  "server": {
   "{title} importé il y a plus d'une heure, toujours absent de {server}": "{title} imported over an hour ago, still missing from {server}",
