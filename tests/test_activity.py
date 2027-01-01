@@ -455,6 +455,23 @@ def test_libelles_transmission(stack):
     assert (e["detail"]["from"], e["detail"]["to"]) == (["radarr"], ["radarr", "vf"])
 
 
+def test_fin_du_deplacement_au_journal(stack, monkeypatch):
+    """Retour du 1er janvier 2027 : « en cours » ne disait pas quand c'était fini ; le client est relu et chaque torrent
+    arrivé dans le nouveau dossier est noté « déplacé »."""
+    client, s = stack
+    monkeypatch.setattr(activity, "MOVE_POLL", 0.01)
+    s.state["transmission"]["slow_move"] = True
+    by = {i["title"]: i for i in client.get("/api/activity/queue").json()["items"]}
+    ids = [by["Dune : Deuxième partie"]["id"], by["Severance S02E05"]["id"]]
+    assert client.post("/api/activity/queue/bulk", json={"action": "move", "ids": ids, "path": "/disque3"}).json()["done"] == 2
+    for _ in range(200):
+        done = [e["detail"]["title"] for e in journal.feed(1) if e["action"] == "move" and e["detail"].get("to") == "/disque3" and e["detail"].get("done")]
+        if len(done) == 2:
+            break
+        time.sleep(0.02)
+    assert sorted(done) == ["Dune : Deuxième partie", "Severance S02E05"]
+
+
 def test_deplacement_long_chez_transmission(stack):
     """Retour du 30 décembre 2026 : Transmission ne répond qu'une fois les fichiers déplacés ; sans réponse à temps,
     la demande est partie et le déplacement continue (la fenêtre se ferme, plus d'erreur au bout de 30 s)."""
@@ -495,9 +512,13 @@ def test_selection_plusieurs_telechargements(stack):
     sets = [a for m, a in s.state["rpc"] if m == "torrent-set" and "labels" in a][-2:]
     assert sorted((a["ids"][0], a["labels"]) for a in sets) == [("aaaa1111", ["radarr", "4k"]), ("bbbb2222", ["sonarr", "4k"])]
     # Chemin : un dossier pour tous
-    moves = len([e for e in journal.feed(1) if e["action"] == "move"])
+    # Chemin : une seule demande au client pour tous (retour du 1er janvier 2027 : Transmission, occupé par la première
+    # demande jusqu'à la fin du déplacement, perdait les suivantes)
+    moves, n = len([e for e in journal.feed(1) if e["action"] == "move"]), len(s.state["rpc"])
     r = client.post("/api/activity/queue/bulk", json={"action": "move", "ids": [dune["id"], sev["id"]], "path": "/disque2"}).json()
     assert r["done"] == 2 and len([e for e in journal.feed(1) if e["action"] == "move"]) == moves + 2
+    assert [a for m, a in s.state["rpc"][n:] if m == "torrent-set-location"] == [
+        {"ids": ["aaaa1111", "bbbb2222"], "location": "/disque2", "move": True}]
     # Retrait : Radarr ou Sonarr pour ceux qu'ils suivent, le client pour les autres
     r = client.post("/api/activity/queue/bulk", json={"action": "remove", "ids": [dune["id"], alien["id"]], "blocklist": True}).json()
     assert r["done"] == 2 and s.state["rpc"][-1] == ("torrent-remove", {"ids": ["dddd4444"], "delete-local-data": True})

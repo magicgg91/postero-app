@@ -359,30 +359,78 @@ def remove(qid: str, blocklist: bool = False, cfg: dict | None = None, items: li
 MOVABLE = ("transmission", "qbittorrent")
 
 
+def _check_path(path: str) -> str:
+    path = (path or "").strip()
+    if not re.fullmatch(r"(/|[A-Za-z]:[\\/])[^\x00]*", path) or ".." in re.split(r"[\\/]", path) or len(path) > 1000:
+        raise UserError(tr("Chemin invalide : un dossier complet, depuis la racine"))
+    return path
+
+
+def _same_dir(a: str, b: str) -> bool:
+    return (a or "").rstrip("/\\") == (b or "").rstrip("/\\")
+
+
 def move(qid: str, path: str, cfg: dict | None = None, items: list | None = None) -> dict:
     """Déplace les fichiers d'un torrent dans un autre dossier, par son client ; Radarr et Sonarr relisent le chemin
     au client et importent depuis le nouveau dossier."""
     cfg = _cfg(cfg)
-    path = (path or "").strip()
-    if not re.fullmatch(r"(/|[A-Za-z]:[\\/])[^\x00]*", path) or ".." in re.split(r"[\\/]", path) or len(path) > 1000:
-        raise UserError(tr("Chemin invalide : un dossier complet, depuis la racine"))
+    path = _check_path(path)
     it = _find(qid, cfg, items)
     if not it.get("movable"):
         raise UserError(tr("{name} ne sait pas déplacer ce téléchargement", name=it["by"]))
-    if path.rstrip("/\\") == (it.get("dir") or "").rstrip("/\\"):
+    if _same_dir(path, it.get("dir") or ""):
         return {"ok": True, "title": it["title"], "dir": it["dir"], "done": True}
-    entry = {"title": it["title"], "by": CLIENTS[it["client"]], "from": it.get("dir") or "", "to": path, **_ref(it)}
+    done = _move_many(it["client"], [it], path, cfg)
+    return {"ok": True, "title": it["title"], "dir": path, "done": done}
+
+
+def _move_many(cid: str, its: list[dict], path: str, cfg: dict) -> bool:
+    """Une seule demande au client pour tous ces torrents (retour du 1er janvier 2027 : une demande par torrent, l'une
+    après l'autre, et Transmission, occupé par la première jusqu'à la fin du déplacement, perdait les suivantes). Une
+    entrée au Journal par torrent ; si le client déplace encore, la fin est guettée et notée à son tour."""
+    entries = {it["hash"]: {"title": it["title"], "by": CLIENTS[cid], "from": it.get("dir") or "", "to": path, **_ref(it)} for it in its}
     # La fenêtre se ferme avant la réponse (retour du 30 décembre 2026) : l'issue, échec compris, va au Journal
     try:
-        done = bool(_client(it["client"], cfg).move([it["hash"]], path))  # False : le client déplace encore les fichiers
+        done = bool(_client(cid, cfg).move(list(entries), path))  # False : le client déplace encore les fichiers
     except httpx.HTTPStatusError as e:
-        e.what = it["title"]  # noté au Journal par le gestionnaire des refus
+        e.what = its[0]["title"] if len(its) == 1 else ", ".join(it["title"] for it in its)  # noté au Journal par le gestionnaire des refus
         raise
     except (UserError, httpx.HTTPError) as e:
-        journal.safe("activity", "move", {**entry, "error": str(e) or type(e).__name__})
+        for entry in entries.values():
+            journal.safe("activity", "move", {**entry, "error": str(e) or type(e).__name__})
         raise
-    journal.log("activity", "move", {**entry, "done": done})
-    return {"ok": True, "title": it["title"], "dir": path, "done": done}
+    for entry in entries.values():
+        journal.log("activity", "move", {**entry, "done": done})
+    if not done:
+        _watch_move(cid, entries, path, cfg)
+    return done
+
+
+# Fin d'un déplacement (retour du 1er janvier 2027 : « en cours » ne disait pas quand c'était fini) : le client est
+# relu de temps en temps ; un torrent dont le dossier est le nouveau, et qui n'est plus en train de bouger, est noté
+# « déplacé » au Journal. Transmission ne change le dossier qu'une fois les fichiers arrivés.
+MOVE_POLL, MOVE_WATCH = 20.0, 6 * 3600.0
+
+
+def _watch_move(cid: str, entries: dict, path: str, cfg: dict) -> None:
+    left, actor = dict(entries), db.ACTOR.get()
+
+    def run() -> None:
+        end = time.monotonic() + MOVE_WATCH
+        while left and time.monotonic() < end:
+            time.sleep(MOVE_POLL)
+            try:
+                ts = {t["hash"]: t for t in deps.make_client(cid, cfg).torrents()}
+            except (ValueError, httpx.HTTPError):  # occupé à déplacer ou injoignable : plus tard
+                continue
+            for h in list(left):
+                t = ts.get(h)
+                if t is None:  # retiré entre-temps
+                    left.pop(h)
+                elif _same_dir(t.get("dir") or "", path) and t.get("status") != "check":
+                    journal.safe("activity", "move", {**left.pop(h), "done": True}, actor=actor)
+
+    threading.Thread(target=run, name="postero-move", daemon=True).start()
 
 
 # Tags d'un téléchargement (retour du 30 décembre 2026, maquette validée) : la catégorie de NZBGet et de SABnzbd, le
@@ -443,10 +491,25 @@ def bulk(action: str, ids: list[str], blocklist: bool = False, path: str = "", a
             raise UserError(tr("Tags : un seul client de téléchargement à la fois"))
         multi = bool(cids) and _client(next(iter(cids)), cfg).tag_info()["multi"]
     done, errors, skipped = 0, [], len(ids) - len(chosen)
+    if action == "move":
+        path = _check_path(path)
+        go = [it for it in chosen if it.get("movable") and not _same_dir(path, it.get("dir") or "")]
+        skipped += len(chosen) - len(go)
+        for cid in dict.fromkeys(it["client"] for it in go):
+            group = [it for it in go if it["client"] == cid]
+            try:
+                _move_many(cid, group, path, cfg)
+                done += len(group)
+            except (UserError, httpx.HTTPError) as e:
+                if isinstance(e, httpx.HTTPStatusError):
+                    for it in group:
+                        journal.safe("activity", "move", {"title": it["title"], "by": it["by"], "error": str(e), **_ref(it)})
+                errors += [{"title": it["title"], "error": str(e) or type(e).__name__} for it in group]
+        return {"ok": not errors, "done": done, "skipped": skipped, "errors": errors}
     for it in chosen:
         st = it["state"]
         if (action in ("pause", "resume") and (not it["client"] or st == "done" or (st == "paused") == (action == "pause"))
-                or action == "move" and not it.get("movable") or action == "tags" and not it.get("client")):
+                or action == "tags" and not it.get("client")):
             skipped += 1
             continue
         try:
@@ -454,8 +517,6 @@ def bulk(action: str, ids: list[str], blocklist: bool = False, path: str = "", a
                 pause(it["id"], action == "resume", cfg, items)
             elif action == "remove":
                 remove(it["id"], blocklist and it["tracked"], cfg, items)
-            elif action == "move":
-                move(it["id"], path, cfg, items)
             else:
                 cur = it.get("tags") or []
                 new = [t for t in cur if t not in (drop or [])] + [t for t in add or [] if t not in cur] if multi else (add or [])[:1]
