@@ -2525,7 +2525,11 @@
   "{0} : déplacement demandé à {1}": "{0}: move sent to {1}",
   "Chemin invalide : un dossier complet, depuis la racine": "Invalid path: a full folder, from the root",
   "Déplacement de **{0}** en échec": "Moving **{0}** failed",
-  "**{0}** : déplacement en cours": "**{0}**: move in progress"
+  "**{0}** : déplacement en cours": "**{0}**: move in progress",
+  "À venir": "Upcoming",
+  "sort le {0}": "out {0}",
+  "date inconnue": "date unknown",
+  "{n} à venir": "{n} upcoming"
  },
  "server": {
   "{title} importé il y a plus d'une heure, toujours absent de {server}": "{title} imported over an hour ago, still missing from {server}",

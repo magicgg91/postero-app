@@ -5519,7 +5519,8 @@ function mfFiles(d) {
   const eye = (on, label, go) => icB(on ? L`Ne plus suivre ${label}` : L`Suivre ${label}`, on ? IC.eye : IC.eyeOff, guard(go), on ? "on" : "off");
   const epEye = (f) => { const e = pEp(f); return e ? eye(e.monitored, L`l'épisode ${f.episode}`, () => mfMonitor(d, { episode: e }, !e.monitored)) : el("span", {}); };
   // Épisode manquant : son numéro, son titre et sa date de sortie, la recherche et le suivi (pas de fichier à effacer)
-  // Épisode à venir (retour du 1er janvier 2027) : même ligne, « À venir » en gris et sa date, sans recherche.
+  // Épisode à venir (retour du 1er janvier 2027) : même ligne, « À venir » en gris et sa date ; la recherche reste,
+  // un épisode sort parfois avant sa date.
   const missRow = (/** @type {any} */ e, nTech) => {
     const num = "E" + String(e.episode).padStart(2, "0"), up = !mfAired(e), when = e.date ? mfDay(e.date) : "";
     const st = () => up ? el("span", { class: "muted" }, L("À venir")) : el("span", { class: "warn" }, L("Manquant"));
@@ -5528,7 +5529,7 @@ function mfFiles(d) {
       ...Array.from({ length: nTech }, () => el("span", { class: "mf-ep-t" })),
       el("span", { class: "mf-ep-s" }), el("span", { class: "mf-ep-fit" }, st()),
       el("span", { class: "mf-ep-m" }, st(), " · " + (e.date ? new Date(e.date).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "2-digit" }) : L("date inconnue"))),
-      el("span", { class: "mf-acts" }, ...(up ? [el("span", {}), el("span", {})] : epFind(e.season, e.episode, e.id)),
+      el("span", { class: "mf-acts" }, ...epFind(e.season, e.episode, e.id),
         eye(e.monitored, L`l'épisode ${e.episode}`, () => mfMonitor(d, { episode: e }, !e.monitored)), el("span", {})));
   };
   const epBin = (f) => { const e = pEp(f); return e?.file && d.can_delete ? icB(L`Supprimer le fichier de l'épisode ${f.episode}`, IC.trash, (ev) => mfBin(d, ev.currentTarget, { eps: [e] }), "bin") : el("span", {}); };

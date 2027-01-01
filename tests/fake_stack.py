@@ -46,7 +46,6 @@ def initial() -> dict:
         {"id": 103, "seriesId": 10, "seasonNumber": 1, "episodeNumber": 4, "title": "The You You Are", "airDateUtc": _day(-900), "hasFile": False, "monitored": True},
         {"id": 111, "seriesId": 11, "seasonNumber": 2, "episodeNumber": 3, "title": "Harvest", "airDateUtc": _day(-2), "hasFile": False, "monitored": True},
         {"id": 112, "seriesId": 11, "seasonNumber": 2, "episodeNumber": 4, "title": "Ever Been to Ghorman?", "airDateUtc": _day(4), "hasFile": False, "monitored": True},
-        {"id": 113, "seriesId": 11, "seasonNumber": 2, "episodeNumber": 5, "title": "", "hasFile": False, "monitored": False},
     ]
     return {
         "radarr": {
@@ -317,7 +316,7 @@ class Stack:
         if path == "/calendar":
             a, b = p["start"], p["end"]
             if kind == "sonarr":
-                rows = [enrich({**e, "episodeId": e["id"]}) for e in s["episodes"] if a <= (e.get("airDateUtc") or "9")[:10] <= b]
+                rows = [enrich({**e, "episodeId": e["id"]}) for e in s["episodes"] if a <= e["airDateUtc"][:10] <= b]
                 for r in rows:
                     r.pop("episode", None)
                 return httpx.Response(200, json=rows)
@@ -326,7 +325,7 @@ class Stack:
         if path == "/wanted/missing":
             if kind == "sonarr":
                 now = _day(0, 23)
-                rows = [enrich(e) for e in s["episodes"] if not e["hasFile"] and (e.get("airDateUtc") or "9") < now]
+                rows = [enrich(e) for e in s["episodes"] if not e["hasFile"] and e["airDateUtc"] < now]
                 for r in rows:
                     r.pop("episode", None)
             else:
