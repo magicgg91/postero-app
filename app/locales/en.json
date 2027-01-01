@@ -726,7 +726,6 @@
   "Collections": "Collections",
   "Compte OIDC délié": "OIDC account unlinked",
   "Compte OIDC lié au compte local": "OIDC account linked to the local account",
-  "Compte local": "Local account",
   "Compte renommé : {0}": "Account renamed: {0}",
   "Connectez-vous avec le compte local pour lier un compte OIDC": "Sign in with the local account to link an OIDC account",
   "Connecté : {0} ({1}).": "Signed in: {0} ({1}).",
