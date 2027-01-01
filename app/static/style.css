@@ -935,7 +935,7 @@ label.inline { display:flex; gap:6px; align-items:center; }
   .side-foot { grid-column:1; grid-row:3; display:flex; flex-direction:row-reverse; align-items:center; justify-content:space-between; gap:8px; padding:10px 10px 12px 12px;
     border-top:1px solid var(--line-soft); }
   .foot-row { display:flex; align-items:center; gap:6px; }
-  .foot-row .theme-toggle { padding:8px; border-radius:var(--r-1); border-color:transparent; background:none; }
+  .foot-row .theme-toggle, .foot-row .side-fold { padding:8px; border-radius:var(--r-1); border-color:transparent; background:none; }
   .me { display:flex; align-items:center; gap:8px; min-width:0; }
   .me .txt { display:grid; min-width:0; } .me .txt b { font-size:var(--fs-2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .me .txt small { color:var(--muted); font-size:11.5px; overflow-wrap:anywhere; }  /* peut passer à la ligne (audit A11Y-19) */
@@ -962,6 +962,25 @@ label.inline { display:flex; gap:6px; align-items:center; }
   #fbar .fx-opt .lbl { white-space:nowrap; overflow-wrap:normal; }  /* la liste s'élargit, le texte ne passe pas à la ligne */
   .fx-pop { position:absolute; left:0; top:calc(100% + 6px); z-index:30; min-width:260px; width:max-content; max-width:min(560px, calc(100vw - 40px)); max-height:min(60vh, 520px); overflow-y:auto;
     padding:6px; border-radius:var(--r-2); background:var(--card); border:1px solid var(--line); box-shadow:var(--sh-pop); }
+  /* Menu replié en bandeau d'icônes (retour du 1er janvier 2027, maquettes A et B mêlées) : icônes centrées, nom dans
+     la bulle ; un point sur Activité et Santé quand quelque chose attend, à la place du nombre. */
+  .side-fold svg { transition:transform .15s; }
+  body.side-mini { --rail:76px; }
+  body.side-mini .side-fold svg { transform:rotate(180deg); }
+  body.side-mini #home .b-rest { display:none; }
+  body.side-mini .brand { padding-left:0; text-align:center; }
+  body.side-mini #nav button { width:44px; min-height:40px; margin:0 auto; padding:0; justify-content:center; position:relative; }
+  body.side-mini #nav .nav-sub { min-height:36px; }
+  body.side-mini #nav .lbl { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  body.side-mini #nav-saved { display:none; }
+  body.side-mini #nav .n { display:none; }
+  body.side-mini #nav :is([data-tab="activity"], [data-tab="health"]) .n:not(:empty) { display:block; position:absolute; top:7px; right:8px; width:8px; height:8px;
+    border-radius:50%; background:var(--accent); font-size:0; }
+  body.side-mini #nav .nav-dot { position:absolute; top:7px; right:8px; margin:0; width:8px; height:8px; }
+  body.side-mini #nav .nav-sep { width:calc(100% - 8px); margin:8px 4px; }
+  body.side-mini .side-foot { flex-direction:column; align-items:center; gap:10px; padding:12px 0 14px; }
+  body.side-mini .foot-row { flex-direction:column; gap:6px; }
+  body.side-mini .me .txt, body.side-mini .me form { display:none; }
   /* Bulle des boutons sans texte (thème, compte). */
   #tip { display:block; position:fixed; z-index:60; transform:translateY(-50%); pointer-events:none; padding:5px 10px; border-radius:8px; white-space:nowrap;
     background:var(--text); color:var(--bg); font-size:13px; font-weight:600; box-shadow:0 6px 20px #0005; }

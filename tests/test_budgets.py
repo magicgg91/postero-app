@@ -17,7 +17,8 @@ STATIC = Path(__file__).resolve().parent.parent / "app" / "static"
 # Relevés le 29 décembre 2026 (Réglages › Recommandations, règles créées, Remplacer) : 200 000 et 62 000 avant ; servi
 # réduit et découpé, le noyau d'app.js ne grossit que de 0,65 Ko, le reste va dans les fichiers de Réglages et d'Activité.
 # 1er janvier 2027 (sélection dans la File) : 206 000 et 63 500 avant ; le code va dans le fichier d'Activité.
-ASSET_BUDGETS = {"app.js": 208_000, "style.css": 64_000, "index.html": 24_000, "boot.js": 2_000}
+# 1er janvier 2027 (menu replié en bandeau d'icônes) : style.css 64 000 avant.
+ASSET_BUDGETS = {"app.js": 208_000, "style.css": 64_500, "index.html": 24_000, "boot.js": 2_000}
 TITLES = 4200
 # Temps au plus (ms) et connexions SQLite au plus, par route, liste déjà calculée (sauf « froid »).
 ROUTE_BUDGETS = {

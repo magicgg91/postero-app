@@ -3840,12 +3840,27 @@ $("#notify-test").addEventListener("click", guard(async () => {
 // Ordinateur : plus de panneau des filtres (refonte du 22 décembre 2026) ; ses anciens réglages sont oubliés.
 try { for (const k of ["postero.sideMini", "postero.sideW"]) localStorage.removeItem(k); } catch { /* stockage indisponible */ }
 
+// Menu replié en bandeau d'icônes (retour du 1er janvier 2027, maquettes A et B mêlées) : le choix est gardé ; replié,
+// chaque entrée a sa bulle et un point signale ce qui attend (Activité, Santé, Réglages).
+function sideFold(mini) {
+  document.body.classList.toggle("side-mini", mini);
+  const b = $("#side-fold"), label = mini ? L("Déplier le menu") : L("Réduire le menu");
+  b.setAttribute("aria-label", label); b.setAttribute("aria-expanded", String(!mini));
+}
+try { sideFold(localStorage.getItem("postero.menu") === "mini"); } catch { /* stockage indisponible */ }
+$("#side-fold").addEventListener("click", () => {
+  const mini = !document.body.classList.contains("side-mini");
+  sideFold(mini); hideTip();
+  try { localStorage.setItem("postero.menu", mini ? "mini" : "full"); } catch { /* stockage indisponible */ }
+});
+
 // Bulle au survol (ou au clavier) des boutons sans texte du menu (thème, compte).
 const tip = el("div", { id: "tip", role: "tooltip", hidden: true });
 document.body.append(tip);
 function hideTip() { tip.hidden = true; }
 function showTip(target) {
-  if (!target.classList.contains("tip-always") || !matchMedia("(min-width:1000px)").matches) return hideTip();
+  const mini = document.body.classList.contains("side-mini") && target.closest("#nav");
+  if (!(mini || target.classList.contains("tip-always")) || !matchMedia("(min-width:1000px)").matches) return hideTip();
   const label = target.dataset.tip || target.querySelector(".lbl")?.textContent || target.getAttribute("aria-label");
   if (!label) return hideTip();
   const n = target.querySelector(".n")?.textContent;
