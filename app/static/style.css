@@ -2259,9 +2259,9 @@ button.ac-name:hover { text-decoration:underline; }
 .ac-c-b2, .ac-c-b3, .ac-pct2, .ac-m, .ac-m2, .ac-mi, .ac-mc { display:none; }
 .ac-po-none { font-size:12px; }
 
-/* File : tableau */
+/* File : tableau ; la place en plus va au nom seul, l'avancement garde sa largeur (retour du 1er janvier 2027, menu replié) */
 .ac-q { background:var(--card); border:1px solid var(--line-soft); border-radius:var(--r-2); overflow:hidden; display:grid; column-gap:12px;
-  grid-template-columns:max-content 34px minmax(120px, 3fr) max-content max-content minmax(90px, 1fr) max-content max-content max-content max-content; }
+  grid-template-columns:max-content 34px minmax(120px, 1fr) max-content max-content minmax(90px, 100px) max-content max-content max-content max-content; }
 .ac-qh, .ac-qr { display:grid; grid-column:1 / -1; grid-template-columns:subgrid; align-items:center; padding:0 12px; }
 .ac-qh { min-height:36px; color:var(--muted); font-size:12.5px; border-bottom:1px solid var(--line); white-space:nowrap; }
 .ac-qr { min-height:46px; }
