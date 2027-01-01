@@ -471,3 +471,35 @@ def test_deplacement_long_chez_transmission(stack):
     assert r.status_code == 400 and r.json()["detail"] == "Permission denied"
     e = next(e for e in journal.feed(1) if e["action"] == "move")
     assert (e["detail"]["to"], e["detail"]["error"]) == ("/interdit", "Permission denied")
+
+
+def test_selection_plusieurs_telechargements(stack):
+    """Maquette du 1er janvier 2027 : une action sur plusieurs téléchargements, une entrée au Journal par téléchargement ;
+    ceux que l'action ne concerne pas sont passés (déjà en pause, terminé)."""
+    client, s = stack
+    s.state["transmission"]["torrents"][0]["labels"] = ["radarr", "vf"]
+    s.state["transmission"]["torrents"][1]["labels"] = ["sonarr", "vf"]
+    by = {i["title"]: i for i in client.get("/api/activity/queue").json()["items"]}
+    dune, sev, heat, alien = by["Dune : Deuxième partie"], by["Severance S02E05"], by["Heat (1995)"], by["Alien Romulus (2024)"]
+    assert {dune["proto"], sev["proto"], alien["proto"]} == {"torrent"}
+    ids = [dune["id"], sev["id"], heat["id"], "radarr:999"]
+    n = len(s.state["rpc"])
+    r = client.post("/api/activity/queue/bulk", json={"action": "pause", "ids": ids}).json()
+    assert (r["done"], r["skipped"], r["errors"]) == (2, 2, [])  # Heat terminé, radarr:999 inconnu
+    assert [a for m, a in s.state["rpc"][n:] if m == "torrent-stop"] == [{"ids": ["aaaa1111"]}, {"ids": ["bbbb2222"]}]
+    acts = [(e["action"], e["detail"].get("title")) for e in journal.feed(1) if e["kind"] == "activity"][:2]
+    assert sorted(acts) == [("pause", "Dune : Deuxième partie"), ("pause", "Severance S02E05")]
+    # Tags : « vf » retiré de tous, « 4k » ajouté à tous, les autres tags de chacun gardés
+    r = client.post("/api/activity/queue/bulk", json={"action": "tags", "ids": [dune["id"], sev["id"]], "add": ["4k"], "drop": ["vf"]}).json()
+    assert r["done"] == 2
+    sets = [a for m, a in s.state["rpc"] if m == "torrent-set" and "labels" in a][-2:]
+    assert sorted((a["ids"][0], a["labels"]) for a in sets) == [("aaaa1111", ["radarr", "4k"]), ("bbbb2222", ["sonarr", "4k"])]
+    # Chemin : un dossier pour tous
+    moves = len([e for e in journal.feed(1) if e["action"] == "move"])
+    r = client.post("/api/activity/queue/bulk", json={"action": "move", "ids": [dune["id"], sev["id"]], "path": "/disque2"}).json()
+    assert r["done"] == 2 and len([e for e in journal.feed(1) if e["action"] == "move"]) == moves + 2
+    # Retrait : Radarr ou Sonarr pour ceux qu'ils suivent, le client pour les autres
+    r = client.post("/api/activity/queue/bulk", json={"action": "remove", "ids": [dune["id"], alien["id"]], "blocklist": True}).json()
+    assert r["done"] == 2 and s.state["rpc"][-1] == ("torrent-remove", {"ids": ["dddd4444"], "delete-local-data": True})
+    assert client.post("/api/activity/queue/bulk", json={"action": "x", "ids": [dune["id"]]}).status_code == 422
+    assert client.post("/api/activity/queue/bulk", json={"action": "pause", "ids": ["Bad Id"]}).status_code == 422

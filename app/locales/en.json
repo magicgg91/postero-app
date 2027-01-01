@@ -2525,7 +2525,28 @@
   "{0} : déplacement demandé à {1}": "{0}: move sent to {1}",
   "Chemin invalide : un dossier complet, depuis la racine": "Invalid path: a full folder, from the root",
   "Déplacement de **{0}** en échec": "Moving **{0}** failed",
-  "**{0}** : déplacement en cours": "**{0}**: move in progress"
+  "**{0}** : déplacement en cours": "**{0}**: move in progress",
+  "À venir": "Upcoming",
+  "sort le {0}": "out {0}",
+  "date inconnue": "date unknown",
+  "Annuler la sélection": "Cancel selection",
+  "Chemin": "Path",
+  "Retirer {n} téléchargement ?": "Remove {n} download?",
+  "Retirer {n} téléchargements ?": "Remove {n} downloads?",
+  "Sélectionner": "Select",
+  "Tout sélectionner": "Select all",
+  "{0} ; {1} en échec : {2}": "{0}; {1} failed: {2}",
+  "{n} NZB": "{n} NZB",
+  "{n} torrent": "{n} torrent",
+  "{n} torrents": "{n} torrents",
+  "{n} téléchargement mis en pause": "{n} download paused",
+  "{n} téléchargements mis en pause": "{n} downloads paused",
+  "{n} téléchargement repris": "{n} download resumed",
+  "{n} téléchargements repris": "{n} downloads resumed",
+  "{n} déplacement demandé": "{n} move requested",
+  "{n} déplacements demandés": "{n} moves requested",
+  "Tags enregistrés sur {n} téléchargement": "Tags saved on {n} download",
+  "Tags enregistrés sur {n} téléchargements": "Tags saved on {n} downloads"
  },
  "server": {
   "{title} importé il y a plus d'une heure, toujours absent de {server}": "{title} imported over an hour ago, still missing from {server}",
@@ -2872,6 +2893,7 @@
   "néerlandais": "Dutch",
   "Ce téléchargement n'est plus chez le client": "This download is no longer in the client",
   "Tag invalide : 64 caractères au plus, sans virgule": "Invalid tag: 64 characters at most, no comma",
-  "{name} n'accepte qu'un tag par téléchargement": "{name} only accepts one tag per download"
+  "{name} n'accepte qu'un tag par téléchargement": "{name} only accepts one tag per download",
+  "Tags : un seul client de téléchargement à la fois": "Tags: one download client at a time"
  }
 }
