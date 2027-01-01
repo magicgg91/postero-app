@@ -27,6 +27,20 @@ def _signed_in(request, monkeypatch):
     monkeypatch.setattr(_auth, "read_session", lambda token: _REAL_READ(token) or dict(TEST_SESSION))
 
 
+@pytest.fixture(autouse=True)
+def _no_move_watch(request, monkeypatch):
+    """Le guet de la fin d'un déplacement tourne en arrière-plan (20 s entre deux relectures, 6 h au plus) : lancé par un
+    test, il survivait et écrivait au Journal pendant un autre (« database is locked »). Il ne part que dans les tests
+    qui le demandent (marque move_watch) et s'y termine."""
+    if request.node.get_closest_marker("move_watch"):
+        return
+    try:
+        from app import activity
+    except ImportError:
+        return
+    monkeypatch.setattr(activity, "_watch_move", lambda *a, **k: None)
+
+
 @pytest.fixture()
 def anonymous(monkeypatch):
     monkeypatch.setattr(_auth, "read_session", _REAL_READ)

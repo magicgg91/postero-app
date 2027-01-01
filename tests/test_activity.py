@@ -455,6 +455,7 @@ def test_libelles_transmission(stack):
     assert (e["detail"]["from"], e["detail"]["to"]) == (["radarr"], ["radarr", "vf"])
 
 
+@pytest.mark.move_watch
 def test_fin_du_deplacement_au_journal(stack, monkeypatch):
     """Retour du 1er janvier 2027 : « en cours » ne disait pas quand c'était fini ; le client est relu et chaque torrent
     arrivé dans le nouveau dossier est noté « déplacé »."""
