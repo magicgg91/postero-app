@@ -5479,6 +5479,9 @@ function mfSeasonScores(d) {
 // plus suivi).
 const mfAired = (e) => !!e.date && Date.parse(e.date) <= Date.now();
 const mfMissing = (P) => P ? P.episodes.filter((e) => e.monitored && !e.file && mfAired(e)) : [];
+// Tous les épisodes pas encore sortis, suivis ou non, datés ou non ; les spéciaux seulement s'ils sont suivis
+// (retour du 1er janvier 2027 : l'épisode 10 à venir n'apparaissait pas)
+const mfSoon = (P) => P ? P.episodes.filter((e) => !e.file && !mfAired(e) && (e.season > 0 || e.monitored)) : [];
 const mfCount = (P, /** @type {number | null | undefined} */ n) => {
   if (!P) return null;
   const eps = P.episodes.filter((e) => (n == null ? e.season > 0 : e.season === n) && (e.file || (e.monitored && mfAired(e))));
@@ -5492,8 +5495,8 @@ function mfFiles(d) {
   const P = series && dl && MF.parts?.episodes ? MF.parts : null;
   // Épisodes manquants (choix A du 27 décembre 2026) : suivis, sortis, sans fichier d'après Sonarr, chacun sur sa
   // ligne, une saison entière aussi.
-  const missing = mfMissing(P);
-  const show = !!m && (series ? m.files.length > 0 || missing.length > 0 : m.files.length > 1);
+  const missing = mfMissing(P), soon = mfSoon(P);
+  const show = !!m && (series ? m.files.length > 0 || missing.length > 0 || soon.length > 0 : m.files.length > 1);
   sec.hidden = !show;
   if (!show) return $("#mf-files-body").replaceChildren();
   $("#mf-files-h").textContent = series ? L("Saisons et épisodes") : L("Fichiers");
@@ -5516,14 +5519,16 @@ function mfFiles(d) {
   const eye = (on, label, go) => icB(on ? L`Ne plus suivre ${label}` : L`Suivre ${label}`, on ? IC.eye : IC.eyeOff, guard(go), on ? "on" : "off");
   const epEye = (f) => { const e = pEp(f); return e ? eye(e.monitored, L`l'épisode ${f.episode}`, () => mfMonitor(d, { episode: e }, !e.monitored)) : el("span", {}); };
   // Épisode manquant : son numéro, son titre et sa date de sortie, la recherche et le suivi (pas de fichier à effacer)
+  // Épisode à venir (retour du 1er janvier 2027) : même ligne, « À venir » en gris et sa date, sans recherche.
   const missRow = (/** @type {any} */ e, nTech) => {
-    const num = "E" + String(e.episode).padStart(2, "0"), when = mfDay(e.date);
-    return el("li", { class: "mf-ep miss" }, el("span", { class: "mf-ep-n" }, num),
-      el("span", { class: "mf-ep-f" }, e.title || "", el("span", { class: "mf-ep-d" }, (e.title ? " · " : "") + L`sorti le ${when}`)),
+    const num = "E" + String(e.episode).padStart(2, "0"), up = !mfAired(e), when = e.date ? mfDay(e.date) : "";
+    const st = () => up ? el("span", { class: "muted" }, L("À venir")) : el("span", { class: "warn" }, L("Manquant"));
+    return el("li", { class: "mf-ep miss" + (up ? " soon" : "") }, el("span", { class: "mf-ep-n" }, num),
+      el("span", { class: "mf-ep-f" }, e.title || "", el("span", { class: "mf-ep-d" }, (e.title ? " · " : "") + (!when ? L("date inconnue") : up ? L`sort le ${when}` : L`sorti le ${when}`))),
       ...Array.from({ length: nTech }, () => el("span", { class: "mf-ep-t" })),
-      el("span", { class: "mf-ep-s" }), el("span", { class: "mf-ep-fit" }, el("span", { class: "warn" }, L("Manquant"))),
-      el("span", { class: "mf-ep-m" }, el("span", { class: "warn" }, L("Manquant")), " · " + new Date(e.date).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "2-digit" })),
-      el("span", { class: "mf-acts" }, ...epFind(e.season, e.episode, e.id),
+      el("span", { class: "mf-ep-s" }), el("span", { class: "mf-ep-fit" }, st()),
+      el("span", { class: "mf-ep-m" }, st(), " · " + (e.date ? new Date(e.date).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "2-digit" }) : L("date inconnue"))),
+      el("span", { class: "mf-acts" }, ...(up ? [el("span", {}), el("span", {})] : epFind(e.season, e.episode, e.id)),
         eye(e.monitored, L`l'épisode ${e.episode}`, () => mfMonitor(d, { episode: e }, !e.monitored)), el("span", {})));
   };
   const epBin = (f) => { const e = pEp(f); return e?.file && d.can_delete ? icB(L`Supprimer le fichier de l'épisode ${f.episode}`, IC.trash, (ev) => mfBin(d, ev.currentTarget, { eps: [e] }), "bin") : el("span", {}); };
@@ -5567,16 +5572,21 @@ function mfFiles(d) {
   // le titre la nomme, la recherche manuelle est en icône à côté.
   // Saisons : celles des fichiers, et celles dont tous les épisodes manquent
   const seasons = [...m.seasons];
-  for (const n of new Set(missing.map((e) => e.season))) {
-    if (!seasons.some((x) => x.season === n)) seasons.push({ season: n, files: 0, size: 0, res: "", vcodec: "", acodec: "", ch: "", version: "", judged: false, over: 0, none: true });
+  for (const n of new Set([...missing, ...soon].map((e) => e.season))) {
+    if (!seasons.some((x) => x.season === n)) seasons.push({ season: n, files: 0, size: 0, res: "", vcodec: "", acodec: "", ch: "", version: "", judged: false, over: 0, none: true, soon: !missing.some((e) => e.season === n) });
   }
   seasons.sort((a, b) => (a.season ?? 0) - (b.season ?? 0));
-  const missOf = (n) => missing.filter((e) => e.season === n);
+  const missOf = (n) => [...missing, ...soon].filter((e) => e.season === n);
   // Épisodes d'une saison dans l'ordre, les manquants à leur place (retour du 28 décembre 2026)
   const epRows = (files, miss, rowF, rowM) => [...files.map((f) => [f.episode ?? Infinity, rowF(f)]), ...miss.map((e) => [e.episode ?? Infinity, rowM(e)])]
     .sort((a, b) => a[0] - b[0]).map((r) => r[1]);
   // « 15 / 20 ép. » : présents sur sortis, d'après Sonarr ; sans Sonarr, les fichiers seuls
-  const epCount = (x) => { const c = mfCount(P, x.season); return c ? L`${c[0]} / ${c[1]} ép.` : nt(x.files, "{n} ép.", "{n} ép."); };
+  // « · 1 à venir » : épisodes suivis pas encore sortis (retour du 1er janvier 2027)
+  const epCount = (x) => {
+    const c = mfCount(P, x.season), k = soon.filter((e) => e.season === x.season).length;
+    const base = c ? L`${c[0]} / ${c[1]} ép.` : x.soon ? "" : nt(x.files, "{n} ép.", "{n} ép.");
+    return [base, k ? nt(k, "{n} à venir", "{n} à venir") : ""].filter(Boolean).join(" · ");
+  };
   const phoneOne = seasons.length === 1 && matchMedia("(max-width:759px)").matches;
   $("#mf-files .mf-files-head").querySelectorAll(".mf-find, .mf-ic").forEach((b) => b.remove());
   if (phoneOne) {
@@ -5587,7 +5597,7 @@ function mfFiles(d) {
     if (P && x.season != null) $("#mf-files-h").parentElement?.append(sEye(x), sBin(x));
     const fit = x.over ? el("span", { class: "warn" }, nt(x.over, "{n} trop gros", "{n} trop gros")) : "";
     return $("#mf-files-body").replaceChildren(
-      el("p", { class: "mf-s1 muted" }, [epCount(x), size(x.size)].join(" · "), fit ? [" · ", fit] : ""),
+      el("p", { class: "mf-s1 muted" }, [epCount(x), x.size ? size(x.size) : ""].filter(Boolean).join(" · "), fit ? [" · ", fit] : ""),
       el("ul", { class: "mf-eps mf-eps1" + (dl ? " dl" : "") }, ...epRows(m.files, missOf(x.season), (f) => fileRow(f), (e) => missRow(e, 4))));
   }
   const keys = seasons.map((x) => String(x.season));
@@ -5601,7 +5611,7 @@ function mfFiles(d) {
   $("#mf-files-body").replaceChildren(...seasons.map((x) => {
     const k = String(x.season), open = MF.open.has(k), id = "mf-s-" + (x.season ?? "x");
     // « Dans la cible » n'est plus dit, seul ce qui ne va pas (27 décembre 2026)
-    const fit = x.none ? el("span", { class: "warn" }, L("Manquante")) : x.over ? el("span", { class: "warn" }, nt(x.over, "{n} trop gros", "{n} trop gros")) : "";
+    const fit = x.soon ? el("span", { class: "muted" }, L("À venir")) : x.none ? el("span", { class: "warn" }, L("Manquante")) : x.over ? el("span", { class: "warn" }, nt(x.over, "{n} trop gros", "{n} trop gros")) : "";
     const cells = [x.res, x.vcodec, aud(x), x.version ? stLabel(x.version) : ""];
     // Score de la saison et ses parties (celles qui perdent beaucoup de points en orange)
     // Une ligne par saison (choix A du 27 décembre 2026) : la note seule, son détail est dans « Par saison » du score
