@@ -2509,6 +2509,9 @@ button.ac-name:hover { text-decoration:underline; }
 }
 /* Suivi (œil) et corbeille par saison et par épisode (choix B du 26 décembre 2026) */
 .mf-acts { display:flex; align-items:center; justify-content:flex-end; gap:2px; }
+/* Bouton absent (corbeille d'un épisode manquant…) : un blanc de sa taille, les boutons restent à la même place d'une
+   ligne à l'autre (retour du 1er janvier 2027) */
+.mf-acts > span:empty { flex:none; width:30px; height:30px; }
 .mf-ic { flex:none; width:30px; height:30px; min-height:0; padding:0; display:grid; place-items:center; border:0; background:none; color:var(--muted); border-radius:8px; }
 .mf-ic svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
 .mf-ic.on { color:var(--accent); }
