@@ -549,6 +549,7 @@ const ADD_GROUPS = /** @type {[string, string[]][]} */ ([[L("Fichier"), ["res", 
 // Accueil personnalisable (plus bas) : déclaré ici, setTab le lit dès le chargement.
 // Activité (reprise d'arr-mcp) : déclarée tôt, loadConn et setTab la lisent (voir la fin du fichier).
 const AC = { sub: "file", svc: /** @type {any} */ (null), cal: { view: "week", at: new Date(), day: "", hide: false }, timer: 0, q: /** @type {any} */ (null),
+  qsel: /** @type {Set<string> | null} */ (null),
   kind: "all", qst: /** @type {Set<string>} */ (new Set(["active", "paused", "blocked"])), rby: /** @type {Set<string>} */ (new Set()), rst: /** @type {Set<string>} */ (new Set()), fxOpen: "", req: /** @type {any[]} */ ([]),
   rview: (() => { try { return localStorage.getItem("postero.acrview") === "cards" ? "cards" : "table"; } catch (_) { return "table"; } })(),
   // choix gardé ; sans choix : la grille (acMView, 26 décembre 2026)
@@ -7786,6 +7787,7 @@ function acConfirm(title, sub, label, extra = null) {
 
 function setAcSub(sub) {
   AC.sub = sub;
+  AC.qsel = null;
   AC.fxOpen = "";
   document.querySelectorAll("#ac-tabs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === sub)));
   $("#hd-nav").replaceChildren(); $("#hd-sub").textContent = "";
@@ -8058,7 +8060,9 @@ async function loadQueue() {
     rl.classList.add("spin"); rl.disabled = true;
     try { await loadQueue(); } finally { rl.classList.remove("spin"); rl.disabled = false; }
   }), " ac-reload");
+  const sel = q.items.length ? only(L("Sélectionner"), IC_SEL, () => { AC.qsel = AC.qsel ? null : new Set(); acDrawQueue(); }, " ac-selb") : "";
   $("#ac-act").replaceChildren(
+    sel,
     rl,
     only(L("Nettoyer"), IC.clean, guard(acClean)),
     s.clients.length ? only(paused ? L("Reprendre") : L("Pause"), paused ? IC.play : IC.pause, guard(async () => {
@@ -8128,13 +8132,108 @@ function acDrawQueue() {
       el("button", { type: "button", class: "rel-sh" + (on ? " on" : ""), onclick: () => on && AC.qsort.desc !== d ? acSetSort("", false) : acSetSort(k, on ? !AC.qsort.desc : d) },
         t, on ? el("span", { "aria-hidden": "true" }, AC.qsort.desc ? " ↓" : " ↑") : ""));
   };
+  if (AC.qsel) { const have = new Set(q.items.map((i) => i.id)); for (const id of AC.qsel) if (!have.has(id)) AC.qsel.delete(id); }
+  if (!q.items.length) AC.qsel = null;
+  $("#ac-act .ac-selb")?.setAttribute("aria-pressed", String(!!AC.qsel));
   const body = !q.items.length ? el("p", { class: "ac-empty muted" }, L("Aucun téléchargement."))
     : !items.length ? el("p", { class: "ac-empty muted" }, L("Aucun téléchargement pour ce filtre."))
       : el("div", { class: "ac-q" + (cards ? " cards" : ""), role: "table", "aria-label": L("File de téléchargement") },
         el("div", { class: "ac-qh", role: "row" }, ...[L("Type"), "", L("Titre"), L("Taille"), L("Ajouté"), L("Avancement"), L("Vitesse"), L("Reste"), L("État"), ""].map(th)), ...items.map(acQueueRow));
   // En-têtes sans texte visible (affiche, actions) : nommés pour les lecteurs d'écran (audit A11Y-13)
   body.querySelectorAll(".ac-qh > span:nth-child(2), .ac-qh > span:nth-child(10)").forEach((h, i) => h.append(el("span", { class: "sr-only" }, i ? L("Actions") : L("Affiche"))));
-  $("#ac-body").replaceChildren(body);
+  // Sélection (maquette du 1er janvier 2027) : case « tout » dans l'en-tête, pour les lignes affichées
+  const h1 = body.querySelector(".ac-qh > span:first-child");
+  if (AC.qsel && h1) {
+    const n = items.filter((i) => AC.qsel.has(i.id)).length;
+    const all = acCheck(L("Tout sélectionner"), n > 0 && n === items.length, (on) => { items.forEach((i) => on ? AC.qsel.add(i.id) : AC.qsel.delete(i.id)); acDrawQueue(); });
+    /** @type {HTMLInputElement} */ (all.querySelector("input")).indeterminate = n > 0 && n < items.length;
+    h1.classList.add("ac-h1"); h1.prepend(all);
+  }
+  $("#ac-body").replaceChildren(body, ...(AC.qsel ? [acSelBar()] : []));
+}
+// Sélection de plusieurs téléchargements (idée et maquette du 1er janvier 2027) : une case par ligne, une barre en bas
+// avec les actions communes ; chaque téléchargement va au Journal comme s'il était seul.
+const IC_SEL = "M4 4h7v7H4zM13 6h7M13 9h5M4 13h7v7H4zM13 15h7M13 18h5";
+// Torrent ou NZB (maquette du 1er janvier 2027) : une icône, le nom du client au survol
+const IC_PROTO = { torrent: "M6 4v7a6 6 0 0 0 12 0V4h-4v7a2 2 0 0 1-4 0V4zM6 8h4M14 8h4", nzb: "M7 3h7l4 4v14H7zM12 10v7M9 14l3 3 3-3" };
+const acProto = (it, cls) => it.proto ? el("span", { class: `ac-pr ${it.proto} ${cls}`, title: it.proto === "nzb" ? `NZB · ${it.by}` : `Torrent · ${it.by}`, role: "img",
+  "aria-label": it.proto === "nzb" ? "NZB" : "Torrent" }, svgIcon(IC_PROTO[it.proto])) : "";
+function acCheck(label, on, fn) {
+  return el("label", { class: "ac-cb", title: label }, el("input", { type: "checkbox", checked: on, "aria-label": label, onchange: (e) => fn(e.target.checked) }),
+    el("span", { class: "box", "aria-hidden": "true" }, svgIcon("M5 12.5l4.5 4.5L19 7.5"), svgIcon("M6 12h12")));
+}
+const acSelItems = () => (AC.q?.items || []).filter((i) => AC.qsel?.has(i.id));
+function acSelBar() {
+  const its = acSelItems();
+  const tor = its.filter((i) => i.proto === "torrent").length, nzb = its.filter((i) => i.proto === "nzb").length;
+  const mix = [tor ? nt(tor, "{n} torrent", "{n} torrents") : "", nzb ? nt(nzb, "{n} NZB", "{n} NZB") : ""].filter(Boolean).join(", ");
+  const clients = new Set(its.filter((i) => i.client).map((i) => i.client));
+  const act = (label, d, fn, on, cls = "") => el("button", { type: "button", class: "sel-act " + cls, disabled: !on, onclick: guard(fn) }, svgIcon(d), label);
+  return el("div", { class: "selbar ac-selbar", role: "region", "aria-label": L("Sélection") },
+    el("span", { class: "sel-sum" }, el("b", {}, nt(its.length, "{n} sélectionné", "{n} sélectionnés")), mix ? el("span", { class: "muted" }, " · " + mix) : ""),
+    act(L("Pause"), "M8 5v14M16 5v14", () => acBulk("pause"), its.some((i) => i.client && !["paused", "done"].includes(i.state))),
+    act(L("Reprendre"), "M7 4l13 8-13 8z", () => acBulk("resume"), its.some((i) => i.client && i.state === "paused")),
+    act(L("Tags"), IC_TAG, acBulkTags, clients.size === 1),
+    act(L("Chemin"), IC_MOVE, acBulkMove, its.some((i) => i.movable)),
+    act(L("Retirer"), "M6 6l12 12M18 6L6 18", acBulkRemove, its.length > 0, "sel-del"),
+    el("button", { type: "button", class: "icon-btn", "aria-label": L("Annuler la sélection"), title: L("Annuler la sélection"),
+      onclick: () => { AC.qsel = null; acDrawQueue(); } }, svgIcon("M6 6l12 12M18 6L6 18")));
+}
+const AC_BULK_OK = { pause: ["{n} téléchargement mis en pause", "{n} téléchargements mis en pause"], resume: ["{n} téléchargement repris", "{n} téléchargements repris"],
+  remove: ["{n} téléchargement retiré", "{n} téléchargements retirés"], move: ["{n} déplacement demandé", "{n} déplacements demandés"],
+  tags: ["Tags enregistrés sur {n} téléchargement", "Tags enregistrés sur {n} téléchargements"] };
+async function acBulk(action, extra = {}, its = acSelItems()) {
+  const r = await api("/api/activity/queue/bulk", { json: { action, ids: its.map((i) => i.id), ...extra } });
+  const [one, many] = AC_BULK_OK[action];
+  if (r.errors.length) toast(L`${nt(r.done, one, many)} ; ${r.errors.length} en échec : ${r.errors.map((e) => `${e.title} (${e.error})`).join(", ")}`);
+  else toast(nt(r.done, one, many), true);
+  if (action === "remove") AC.qsel = null;
+  await loadQueue();
+}
+async function acBulkRemove() {
+  const its = acSelItems();
+  const bl = el("input", { type: "checkbox", id: "ac-bl", checked: its.every((i) => i.state === "failed" || i.state === "blocked") });
+  const extra = its.some((i) => i.tracked) ? el("label", { class: "check", for: "ac-bl" }, bl, " ", L("Liste noire : chercher une autre version")) : null;
+  if (!await acConfirm(nt(its.length, "Retirer {n} téléchargement ?", "Retirer {n} téléchargements ?"), L("Les fichiers téléchargés sont effacés ; la médiathèque n'est pas touchée."),
+    L("Retirer"), extra)) return;
+  await acBulk("remove", { blocklist: /** @type {HTMLInputElement} */ (bl).checked }, its);
+}
+async function acBulkMove() {
+  const its = acSelItems().filter((i) => i.movable), cl = new Set(its.map((i) => i.client));
+  const here = [...new Set(its.map((i) => i.dir).filter(Boolean))];
+  const dirs = [...new Set([...(AC.q?.items || []).filter((x) => cl.has(x.client)).map((x) => x.dir),
+    ...(AC.q?.clients || []).filter((c) => cl.has(c.id)).map((c) => c.dir)].filter(Boolean))].sort();
+  const inp = el("input", { type: "text", value: here.length === 1 ? here[0] : "", autocomplete: "off", autocorrect: "off", autocapitalize: "off",
+    spellcheck: "false", "aria-label": L("Nouveau dossier") });
+  const go = el("button", { type: "button", class: "primary" }, L("Déplacer"));
+  go.addEventListener("click", guard(async () => {
+    const path = inp.value.trim();
+    if (!/^(\/|[A-Za-z]:[\\/])/.test(path) || path.split(/[\\/]/).includes("..")) {
+      toast(L("Chemin invalide : un dossier complet, depuis la racine")); inp.focus(); return;
+    }
+    acClose();
+    await acBulk("move", { path }, its);
+  }));
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") go.click(); });
+  acOpen(L`Changer le chemin : ${nt(its.length, "{n} torrent", "{n} torrents")}`, here.length === 1 ? L`Actuel : ${here[0]}` : "",
+    [el("label", { class: "ac-mv" }, el("span", {}, L("Nouveau dossier")), inp),
+      dirs.length ? el("div", { class: "ac-mv-dirs", role: "group", "aria-label": L("Dossiers connus") },
+        ...dirs.map((d) => el("button", { type: "button", class: "chip", onclick: () => { inp.value = d; inp.focus(); } }, d))) : ""],
+    [el("button", { type: "button", onclick: acClose }, L("Annuler")), go]);
+  inp.focus(); inp.select();
+}
+async function acBulkTags() {
+  const its = acSelItems().filter((i) => i.client);
+  const d = await api(`/api/activity/queue/tags?id=${encodeURIComponent(its[0].id)}`);
+  const sets = its.map((i) => new Set(i.tags || []));
+  const common = [...sets[0]].filter((t) => sets.every((x) => x.has(t)));
+  const names = new Set(d.options.map((o) => o.name));
+  for (const i of its) for (const t of i.tags || []) if (!names.has(t)) { names.add(t); d.options.push({ name: t, dir: "" }); }
+  d.current = common;
+  acTagsDlg(d, L`Tags : ${nt(its.length, "{n} téléchargement", "{n} téléchargements")}`, async (on) => {
+    const add = [...on], drop = common.filter((t) => !on.has(t));
+    await acBulk("tags", { add, drop }, its);
+  });
 }
 const IC_FORCE = "M4 5l8 7-8 7zM12 5l8 7-8 7z";
 // Tags (retour du 30 décembre 2026, maquette validée) : catégorie NZBGet ou SABnzbd, libellé ruTorrent, tags qBittorrent,
@@ -8149,6 +8248,13 @@ function acTagBtn(it) {
 }
 async function acTags(it) {
   const d = await api(`/api/activity/queue/tags?id=${encodeURIComponent(it.id)}`);
+  acTagsDlg(d, L`Tags : ${it.title}`, async (on) => {
+    await api("/api/activity/queue/tags", { json: { id: it.id, tags: [...on] } });
+    toast(L`${it.title} : tags enregistrés`, true);
+    await loadQueue();
+  });
+}
+function acTagsDlg(d, title, save) {
   const on = new Set(d.current);
   const list = el("div", { class: "ac-tg-opts", role: d.multi ? "group" : "radiogroup", "aria-label": L("Tags") });
   const opt = (name, dir, label = name) => {
@@ -8169,11 +8275,9 @@ async function acTags(it) {
   const go = el("button", { type: "button", class: "primary" }, L("Enregistrer"));
   go.addEventListener("click", guard(async () => {
     go.disabled = true;
-    try { await api("/api/activity/queue/tags", { json: { id: it.id, tags: [...on] } }); } finally { go.disabled = false; }
-    acClose(); toast(L`${it.title} : tags enregistrés`, true);
-    await loadQueue();
+    try { await save(on); acClose(); } finally { go.disabled = false; }
   }));
-  acOpen(L`Tags : ${it.title}`, d.client, [list, ...extra], [el("button", { type: "button", onclick: acClose }, L("Annuler")), go]);
+  acOpen(title, d.client, [list, ...extra], [el("button", { type: "button", onclick: acClose }, L("Annuler")), go]);
 }
 async function acForce(it) {
   await api("/api/activity/queue/force", { json: { id: it.id } });
@@ -8196,12 +8300,14 @@ function acQueueRow(it) {
   const parts = [dl && it.eta != null ? acEta(it.eta) : "", short, it.size ? size(it.size) : ""].filter(Boolean);
   // Maquette du 26 décembre 2026 : le type en premier, ni Par ni Qualité (la qualité se lit dans le nom de la sortie) ;
   // le nom de la sortie en entier sous le titre (une ligne dans le tableau, à la ligne dans les cartes et sur téléphone)
-  return el("div", { class: "ac-qr", role: "row", "data-state": it.state },
-    el("span", { role: "cell", class: "ac-c-b" }, acBadge(it.media)),
+  const selOn = !!AC.qsel?.has(it.id);
+  return el("div", { class: "ac-qr" + (selOn ? " sel" : ""), role: "row", "data-state": it.state, "data-id": it.id,
+    onclick: AC.qsel ? (e) => { if (!/** @type {HTMLElement} */ (e.target).closest("button, a, input, label, select")) acSelToggle(it.id); } : null },
+    el("span", { role: "cell", class: "ac-c-b" }, AC.qsel ? acCheck(L`Sélectionner ${it.title}`, selOn, () => acSelToggle(it.id)) : "", acBadge(it.media), acProto(it, "")),
     el("span", { role: "cell", class: "ac-c-po" }, acPoster(it), el("span", { class: "ac-c-b3" }, acBadge(it.media))),
     el("span", { role: "cell", class: "ac-c-t" }, el("span", { class: "ac-tl" }, el("span", { class: "ac-c-b2" }, acBadge(it.media)), name,
       el("span", { class: "ac-pct2 muted" }, it.progress ? pct + " %" : "")),
-    el("small", { class: "ac-m muted" }, el("span", { class: "ac-mi " + tone, title: acStateText(it), "aria-hidden": "true" }, svgIcon(AC_STATE_IC[it.state] || AC_STATE_IC.queued)),
+    el("small", { class: "ac-m muted" }, acProto(it, "ac-pr2"), el("span", { class: "ac-mi " + tone, title: acStateText(it), "aria-hidden": "true" }, svgIcon(AC_STATE_IC[it.state] || AC_STATE_IC.queued)),
       el("span", { class: "ac-st " + tone }, acStateText(it)), el("span", { class: "ac-mt" }, parts.map((x) => " · " + x).join("")),
       // cartes (maquette B du 26 décembre 2026) : l'icône d'état au lieu du texte, le ratio gardé
       el("span", { class: "ac-mc" }, [it.state === "seeding" && it.ratio != null ? `${L("ratio")} ${it.ratio.toLocaleString(LOCALE, { maximumFractionDigits: 1 })}` : "", ...parts].filter(Boolean).join(" · "))),
@@ -8230,6 +8336,19 @@ function acQueueRow(it) {
       svgIcon("M5 12h.01M12 12h.01M19 12h.01"))),
     it.release ? el("span", { role: "cell", class: "ac-c-rel muted" }, el("span", { class: "ac-rel-t", title: it.release }, it.release), acTagBtn(it)) : "");
 }
+function acSelToggle(id) {
+  if (!AC.qsel) return;
+  const kb = !!document.activeElement?.closest(".ac-cb");
+  if (AC.qsel.has(id)) AC.qsel.delete(id); else AC.qsel.add(id);
+  acDrawQueue();
+  if (kb) /** @type {HTMLElement | null} */ (document.querySelector(`.ac-qr[data-id="${CSS.escape(id)}"] .ac-cb input`))?.focus();
+}
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && AC.qsel && AC.sub === "file" && document.body.dataset.tab === "activity" && !document.querySelector("dialog[open]") && !popM
+    && !/** @type {HTMLElement} */ (e.target).closest?.("dialog, .fx-pop")) {
+    AC.qsel = null; acDrawQueue();
+  }
+});
 // Téléphone et vue en cartes : « ⋯ » ouvre les actions d'un téléchargement sous le bouton (retour du 25 décembre
 // 2026 : plus de fenêtre qui monte du bas). Le nom du titre ouvre déjà sa fiche. Pause, reprise et « Forcer » sont
 // sur la carte (retour du 29 décembre 2026) : la pause n'est au menu que quand la carte montre « Forcer ».

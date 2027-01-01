@@ -1,5 +1,6 @@
 """Routes : Activité (file, historique, partage, calendrier, manquants, demandes, santé, liste noire, indexeurs) et
 actions sur un titre (ajout, recherche, sorties, suivi, diagnostic, import manuel). Voir activity.py."""
+import re
 from typing import Literal
 
 import httpx
@@ -64,6 +65,23 @@ class QueueTags(BaseModel):
 @router.post("/api/activity/queue/tags")
 def queue_set_tags(body: QueueTags):
     return activity.set_tags(body.id, body.tags)
+
+
+class QueueBulk(BaseModel):
+    action: Literal["pause", "resume", "remove", "move", "tags"]
+    ids: list[str] = Field(min_length=1, max_length=200)
+    blocklist: bool = False
+    path: str = Field(default="", max_length=1000)
+    add: list[str] = Field(default=[], max_length=20)
+    drop: list[str] = Field(default=[], max_length=50)
+
+
+@router.post("/api/activity/queue/bulk")
+def queue_bulk(body: QueueBulk):
+    """Une action sur plusieurs téléchargements à la fois."""
+    if any(not re.fullmatch(ID, i) for i in body.ids):
+        raise HTTPException(422, "id")
+    return activity.bulk(body.action, body.ids, body.blocklist, body.path, body.add, body.drop)
 
 
 @router.post("/api/activity/queue/force")

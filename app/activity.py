@@ -269,7 +269,8 @@ def queue(cfg: dict | None = None) -> dict:
               "messages": q["messages"] or ([q["error"]] if q["error"] else []) or ([t["error"]] if t and t["error"] else []),
               "arr_id": q["arr_id"], "tmdb": q["tmdb"], "tvdb": q["tvdb"], "download_id": q["download_id"],
               "episode_ids": q["episode_ids"], "tracked": True,
-              "added": (t.get("added") if t else 0) or q.get("added") or None, "tags": t.get("tags", []) if t else []}
+              "added": (t.get("added") if t else 0) or q.get("added") or None, "tags": t.get("tags", []) if t else [],
+              "proto": _proto(t["client"] if t else "", q.get("protocol") or "")}
         out.append(_link(it, idx))
     for h, t in torrents.items():
         if h in seen:
@@ -285,7 +286,7 @@ def queue(cfg: dict | None = None) -> dict:
                     "state": _state(None, t), "messages": [t["error"]] if t["error"] else [], "arr_id": None,
                     "dir": t["dir"], "movable": t["client"] in MOVABLE,
                     "tmdb": None, "tvdb": None, "item": item, "download_id": "", "episode_ids": [], "tracked": False,
-                    "added": t.get("added") or None, "tags": t.get("tags", [])})
+                    "added": t.get("added") or None, "tags": t.get("tags", []), "proto": _proto(t["client"])})
         if not item and ref:
             out[-1] = _link({**out[-1], **ref}, idx)
     order = {"blocked": 0, "failed": 1, "importing": 2, "downloading": 3, "queued": 4, "paused": 5, "seeding": 6, "done": 7}
@@ -294,13 +295,20 @@ def queue(cfg: dict | None = None) -> dict:
             "services": services(cfg)}
 
 
+def _proto(client: str, protocol: str = "") -> str:
+    """Torrent ou NZB (maquette du 1er janvier 2027 : une icône par téléchargement, les deux se comportent autrement)."""
+    if client:
+        return "nzb" if client in NZB else "torrent"
+    return {"usenet": "nzb", "torrent": "torrent"}.get(protocol, "")
+
+
 def _norm_rel(name: str) -> str:
     """Nom de sortie comparable : sans extension .nzb, en minuscules, lettres et chiffres seulement."""
     return re.sub(r"[^a-z0-9]", "", re.sub(r"\.nzb$", "", name.strip().lower()))
 
 
-def _find(qid: str, cfg: dict) -> dict:
-    for it in queue(cfg)["items"]:
+def _find(qid: str, cfg: dict, items: list | None = None) -> dict:
+    for it in queue(cfg)["items"] if items is None else items:
         if it["id"] == qid:
             return it
     raise UserError(tr("Téléchargement introuvable (déjà terminé ?)"))
@@ -311,14 +319,14 @@ def _ref(it: dict) -> dict:
     return {k: it[k] for k in ("item", "instance", "arr_id") if it.get(k)}
 
 
-def pause(qid: str | None = None, resume: bool = False, cfg: dict | None = None) -> dict:
+def pause(qid: str | None = None, resume: bool = False, cfg: dict | None = None, items: list | None = None) -> dict:
     """Met en pause (ou reprend) un téléchargement ; sans identifiant, tous."""
     cfg = _cfg(cfg)
     if not _clients(cfg):
         raise UserError(tr("Aucun client de téléchargement connecté"))
     title, ref = "", {}
     if qid:
-        it = _find(qid, cfg)
+        it = _find(qid, cfg, items)
         ref = _ref(it)
         if not it["client"]:
             raise UserError(tr("Ce téléchargement n'est dans aucun client de téléchargement connecté"))
@@ -333,11 +341,11 @@ def pause(qid: str | None = None, resume: bool = False, cfg: dict | None = None)
     return {"ok": True}
 
 
-def remove(qid: str, blocklist: bool = False, cfg: dict | None = None) -> dict:
+def remove(qid: str, blocklist: bool = False, cfg: dict | None = None, items: list | None = None) -> dict:
     """Retire un téléchargement, fichiers téléchargés compris ; blocklist : la sortie passe en liste noire et le
     service en cherche une autre."""
     cfg = _cfg(cfg)
-    it = _find(qid, cfg)
+    it = _find(qid, cfg, items)
     if it["tracked"]:
         deps.make_arr(it["instance"], cfg).queue_remove(int(qid.rsplit(":", 1)[1]), blocklist=blocklist)
     else:
@@ -351,14 +359,14 @@ def remove(qid: str, blocklist: bool = False, cfg: dict | None = None) -> dict:
 MOVABLE = ("transmission", "qbittorrent")
 
 
-def move(qid: str, path: str, cfg: dict | None = None) -> dict:
+def move(qid: str, path: str, cfg: dict | None = None, items: list | None = None) -> dict:
     """Déplace les fichiers d'un torrent dans un autre dossier, par son client ; Radarr et Sonarr relisent le chemin
     au client et importent depuis le nouveau dossier."""
     cfg = _cfg(cfg)
     path = (path or "").strip()
     if not re.fullmatch(r"(/|[A-Za-z]:[\\/])[^\x00]*", path) or ".." in re.split(r"[\\/]", path) or len(path) > 1000:
         raise UserError(tr("Chemin invalide : un dossier complet, depuis la racine"))
-    it = _find(qid, cfg)
+    it = _find(qid, cfg, items)
     if not it.get("movable"):
         raise UserError(tr("{name} ne sait pas déplacer ce téléchargement", name=it["by"]))
     if path.rstrip("/\\") == (it.get("dir") or "").rstrip("/\\"):
@@ -396,12 +404,12 @@ def tags_info(qid: str, cfg: dict | None = None) -> dict:
             "current": it.get("tags") or [], "title": it["title"]}
 
 
-def set_tags(qid: str, tags: list[str], cfg: dict | None = None) -> dict:
+def set_tags(qid: str, tags: list[str], cfg: dict | None = None, items: list | None = None) -> dict:
     cfg = _cfg(cfg)
     clean = list(dict.fromkeys(t.strip() for t in tags if t and t.strip()))
     if any(not TAG_RE.fullmatch(t) for t in clean):
         raise UserError(tr("Tag invalide : 64 caractères au plus, sans virgule"))
-    it = _find(qid, cfg)
+    it = _find(qid, cfg, items)
     if not it.get("client"):
         raise UserError(tr("Ce téléchargement n'est plus chez le client"))
     c = _client(it["client"], cfg)
@@ -410,6 +418,54 @@ def set_tags(qid: str, tags: list[str], cfg: dict | None = None) -> dict:
     c.set_tags(it["hash"], clean)
     journal.log("activity", "tags", {"title": it["title"], "by": CLIENTS[it["client"]], "from": it.get("tags") or [], "to": clean, **_ref(it)})
     return {"ok": True, "title": it["title"], "tags": clean}
+
+
+# Plusieurs téléchargements à la fois (maquette du 1er janvier 2027) : la file lue une fois, puis chaque téléchargement
+# comme s'il était seul (une entrée au Journal par téléchargement). Ceux que l'action ne concerne pas sont passés :
+# déjà en pause, un NZB pour « Changer le chemin », sans client.
+BULK = ("pause", "resume", "remove", "move", "tags")
+
+
+def bulk(action: str, ids: list[str], blocklist: bool = False, path: str = "", add: list[str] | None = None,
+         drop: list[str] | None = None, cfg: dict | None = None) -> dict:
+    """action : pause, resume, remove (blocklist pour ceux que Radarr ou Sonarr suivent), move (path) ou tags (add
+    et drop ; un client à un seul tag prend le premier de add, ou aucun)."""
+    if action not in BULK:
+        raise UserError(tr("Action inconnue"))
+    cfg = _cfg(cfg)
+    items = queue(cfg)["items"]
+    by_id = {i["id"]: i for i in items}
+    chosen = [by_id[q] for q in dict.fromkeys(ids) if q in by_id]
+    multi = True
+    if action == "tags":
+        cids = {i["client"] for i in chosen if i.get("client")}
+        if len(cids) > 1:
+            raise UserError(tr("Tags : un seul client de téléchargement à la fois"))
+        multi = bool(cids) and _client(next(iter(cids)), cfg).tag_info()["multi"]
+    done, errors, skipped = 0, [], len(ids) - len(chosen)
+    for it in chosen:
+        st = it["state"]
+        if (action in ("pause", "resume") and (not it["client"] or st == "done" or (st == "paused") == (action == "pause"))
+                or action == "move" and not it.get("movable") or action == "tags" and not it.get("client")):
+            skipped += 1
+            continue
+        try:
+            if action in ("pause", "resume"):
+                pause(it["id"], action == "resume", cfg, items)
+            elif action == "remove":
+                remove(it["id"], blocklist and it["tracked"], cfg, items)
+            elif action == "move":
+                move(it["id"], path, cfg, items)
+            else:
+                cur = it.get("tags") or []
+                new = [t for t in cur if t not in (drop or [])] + [t for t in add or [] if t not in cur] if multi else (add or [])[:1]
+                set_tags(it["id"], new, cfg, items)
+            done += 1
+        except (UserError, httpx.HTTPError) as e:
+            if isinstance(e, httpx.HTTPStatusError):
+                journal.safe("activity", action, {"title": it["title"], "by": it["by"], "error": str(e), **_ref(it)})
+            errors.append({"title": it["title"], "error": str(e) or type(e).__name__})
+    return {"ok": not errors, "done": done, "skipped": skipped, "errors": errors}
 
 
 def force(qid: str, cfg: dict | None = None) -> dict:
