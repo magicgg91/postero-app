@@ -517,7 +517,8 @@
   "Calculer le score de qualité": "Compute the quality score",
   "Chercher une autre version ensuite": "Search for another release afterwards",
   "Filtrer les résultats par mot-clé": "Filter results by keyword",
-  "Proposer des recommandations": "Suggest recommendations"
+  "Proposer des recommandations": "Suggest recommendations",
+  "Réduire le menu": "Collapse the menu"
  },
  "same": [
   "4K",
@@ -2546,7 +2547,9 @@
   "{n} déplacement demandé": "{n} move requested",
   "{n} déplacements demandés": "{n} moves requested",
   "Tags enregistrés sur {n} téléchargement": "Tags saved on {n} download",
-  "Tags enregistrés sur {n} téléchargements": "Tags saved on {n} downloads"
+  "Tags enregistrés sur {n} téléchargements": "Tags saved on {n} downloads",
+  "Réduire le menu": "Collapse the menu",
+  "Déplier le menu": "Expand the menu"
  },
  "server": {
   "{title} importé il y a plus d'une heure, toujours absent de {server}": "{title} imported over an hour ago, still missing from {server}",
