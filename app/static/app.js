@@ -5880,7 +5880,8 @@ async function openMedia(id, push = true, nav = false) {
   mfFiles(d);
   $("#mf-seasons").hidden = true;
   renderMediaTags(d);
-  $("#mf-hist").replaceChildren(el("li", { class: "muted" }, L("Chargement…")));
+  $("#mf-hist").replaceChildren();
+  mfHistSync();
   if (!dlg.open) dlg.showModal();
   if (keepY == null) $("#mf-title").focus();
   else { if (!dlg.contains(document.activeElement)) $("#mf-title").focus({ preventScroll: true }); dlg.scrollTop = keepY; }
@@ -5905,6 +5906,7 @@ async function openMedia(id, push = true, nav = false) {
         el("ul", { class: "mf-seasons" }, ...ss.map((x) => el("li", {}, el("button", { type: "button", class: "link", onclick: () => mediaEdit(x.id) },
           el("span", { class: "dot st-" + x.status, "aria-hidden": "true" }), x.name, el("span", { class: "sr-only" }, `, ${STATUS[x.status]}`))))));
       $("#mf-seasons").hidden = false;
+      mfHistSync();
     }).catch(() => {});
   }
   api("/api/history?item=" + encodeURIComponent(id)).then((rows) => {
@@ -5912,8 +5914,13 @@ async function openMedia(id, push = true, nav = false) {
     $("#mf-hist").replaceChildren(...(rows.length ? rows.slice(0, 20).map((h) => el("li", { class: h.restored ? "restored" : "" },
       el("span", { class: "muted", title: whenFull(h.ts) }, whenShort(h.ts)), " ",
       SRC_LABEL[h.source.split(":")[0]] || h.source.split(":")[0], h.restored ? el("span", { class: "chip" }, L("Restaurée")) : ""))
-      : [el("li", { class: "muted" }, L("Aucune affiche posée pour l'instant."))]));
+      : []));
+    mfHistSync();
   }).catch(() => {});
+}
+// Historique vide : pas d'encart (retour du 2 janvier 2027), sauf pour les saisons d'une série, qui y sont aussi
+function mfHistSync() {
+  /** @type {HTMLElement} */ ($("#mf-hist").closest("section")).hidden = !$("#mf-hist").children.length && $("#mf-seasons").hidden;
 }
 // Ligne « Affiche » de l'encart des fichiers (maquette A du 27 décembre 2026, à la place du bloc Affiche) : son nom
 // quand elle est dans le dossier du titre, sinon son chemin entier. Son état (à reposer, badges à refaire) : sous le titre.
@@ -9706,7 +9713,7 @@ async function openTitle(ref, push = true) {
   const hist = (f.history || []).map((h) => el("li", {}, el("span", { class: "muted", title: h.date ? new Date(h.date).toLocaleString(LOCALE) : "" }, acReqDate(h.date)), " ",
     AC_EVENT[h.event] ? L(AC_EVENT[h.event][0]) : h.event, h.release ? el("span", { class: "muted mf-rel" }, " · " + h.release) : ""));
   $("#mf-mini").replaceChildren(card(L("Résumé"), el("p", { class: "mf-ov" }, f.overview || "—")), seasons,
-    f.source === "arr" ? card(L("Historique"), el("ul", { class: "mf-hist" }, ...(hist.length ? hist : [el("li", { class: "muted" }, L("Rien pour l'instant."))]))) : "");
+    f.source === "arr" && hist.length ? card(L("Historique"), el("ul", { class: "mf-hist" }, ...hist)) : "");
   $("#mf-mini").hidden = false;
   if (!dlg.open) dlg.showModal();
   dlg.scrollTop = 0;
