@@ -187,6 +187,10 @@ class Emby:
         """Fiche complète d'un titre, telle que l'éditeur de métadonnées d'Emby ou de Jellyfin la renvoie."""
         return self._get(f"/Users/{self._admin_user()}/Items/{item_id}").json()
 
+    def overview(self, item_id: str) -> str:
+        """Résumé d'un titre (fiche d'un titre de la Médiathèque, retour du 2 janvier 2027)."""
+        return (self.item_full(item_id).get("Overview") or "").strip()
+
     def update_item(self, item_id: str, dto: dict) -> None:
         """Enregistre une fiche modifiée (POST /Items/{id}, comme l'éditeur de métadonnées)."""
         r = self.c.post(f"{self.prefix}/Items/{item_id}", json=dto)

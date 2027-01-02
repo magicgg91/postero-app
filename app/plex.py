@@ -214,6 +214,11 @@ class Plex:
     def item_full(self, item_id: str) -> dict:
         raise UserError(tr("Plex : modifiez les genres dans Plex"))
 
+    def overview(self, item_id: str) -> str:
+        """Résumé d'un titre (fiche d'un titre de la Médiathèque, retour du 2 janvier 2027)."""
+        md = (self._mc(f"/library/metadata/{item_id}").get("Metadata") or [{}])[0]
+        return (md.get("summary") or "").strip()
+
     def update_item(self, item_id: str, dto: dict) -> None:
         raise UserError(tr("Plex : modifiez les genres dans Plex"))
 

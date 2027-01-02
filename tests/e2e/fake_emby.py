@@ -16,6 +16,7 @@ MOVIES = [{"Id": str(100 + i), "Type": "Movie", "Name": n, "ProductionYear": 199
           for i, n in enumerate(NAMES)]
 for i, m in enumerate(MOVIES):  # genres en double, anglais et français (Réglages › Genres)
     m["Genres"] = [["Drama", "Thriller"], ["Drame"], ["Science Fiction", "Action"], ["Science-Fiction"], ["Comédie"]][i % 5]
+MOVIES[1]["Overview"] = "Une jeune serveuse de Montmartre décide de faire le bonheur des gens qui l'entourent."
 MOVIES[0]["MediaStreams"] = [{"Type": "Video", "Width": 3840, "Height": 2160, "VideoRange": "HDR", "DisplayTitle": "4K HDR"}]
 SHOWS = []
 for i, n in enumerate(["Andor", "Dark", "Severance"]):

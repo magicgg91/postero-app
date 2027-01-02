@@ -5909,6 +5909,15 @@ async function openMedia(id, push = true, nav = false) {
       mfHistSync();
     }).catch(() => {});
   }
+  // Résumé : demandé au serveur une fois par titre (retour du 2 janvier 2027) ; pas d'encart s'il n'y en a pas
+  const ov = MF_OV.get(id);
+  $("#mf-ov").textContent = ov || ""; $("#mf-ovc").hidden = !ov;
+  if (ov == null) {
+    api(`/api/items/${encodeURIComponent(id)}/overview`).then((r) => {
+      MF_OV.set(id, r.overview);
+      if (MF.id === id) { $("#mf-ov").textContent = r.overview; $("#mf-ovc").hidden = !r.overview; }
+    }).catch(() => {});
+  }
   api("/api/history?item=" + encodeURIComponent(id)).then((rows) => {
     if (MF.id !== id) return;
     $("#mf-hist").replaceChildren(...(rows.length ? rows.slice(0, 20).map((h) => el("li", { class: h.restored ? "restored" : "" },
@@ -5918,6 +5927,8 @@ async function openMedia(id, push = true, nav = false) {
     mfHistSync();
   }).catch(() => {});
 }
+/** Résumés déjà demandés, par titre. @type {Map<string, string>} */
+const MF_OV = new Map();
 // Historique vide : pas d'encart (retour du 2 janvier 2027), sauf pour les saisons d'une série, qui y sont aussi
 function mfHistSync() {
   /** @type {HTMLElement} */ ($("#mf-hist").closest("section")).hidden = !$("#mf-hist").children.length && $("#mf-seasons").hidden;

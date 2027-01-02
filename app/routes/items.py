@@ -301,6 +301,20 @@ def emby_libraries():
              "enabled": n not in skip} for n in names]
 
 
+@router.get("/api/items/{item_id}/overview")
+def item_overview(item_id: str):
+    """Résumé du titre, demandé au serveur qui le donne à l'ouverture de sa fiche (retour du 2 janvier 2027) ; vide si
+    le serveur n'en a pas ou ne répond pas."""
+    if item_id not in _by_id():
+        raise HTTPException(404, tr("Titre inconnu : lancer un scan"))
+    try:
+        srv, rid = deps.server_for(item_id, config.load())
+        text = srv.overview(rid)
+    except (httpx.HTTPError, UserError, ValueError, KeyError, IndexError):
+        text = ""
+    return {"overview": text[:4000]}
+
+
 @router.get("/api/items/{item_id}")
 def item_detail(item_id: str):
     by_id = _by_id()
