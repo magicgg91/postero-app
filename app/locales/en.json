@@ -519,7 +519,8 @@
   "Filtrer les résultats par mot-clé": "Filter results by keyword",
   "Proposer des recommandations": "Suggest recommendations",
   "Réduire le menu": "Collapse the menu",
-  "Résumé": "Overview"
+  "Résumé": "Overview",
+  "Lire la suite": "Read more"
  },
  "same": [
   "4K",
@@ -2544,7 +2545,12 @@
   "Tags enregistrés sur {n} téléchargement": "Tags saved on {n} download",
   "Tags enregistrés sur {n} téléchargements": "Tags saved on {n} downloads",
   "Réduire le menu": "Collapse the menu",
-  "Déplier le menu": "Expand the menu"
+  "Déplier le menu": "Expand the menu",
+  "cible non réglée": "no target set",
+  "dans la cible": "within target",
+  "dans la cible ({0})": "within target ({0})",
+  "trop gros (+{0})": "too big (+{0})",
+  "{0} / {1} épisodes": "{0} / {1} episodes"
  },
  "server": {
   "{title} importé il y a plus d'une heure, toujours absent de {server}": "{title} imported over an hour ago, still missing from {server}",

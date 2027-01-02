@@ -935,7 +935,11 @@
       <p id="mf-meta" class="mf-meta"></p>
       <div id="mf-tags" class="mf-tags"></div>
     </div>
-    <div class="mf-actions"><button type="button" id="mf-edit" class="primary"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"></rect><path d="M5 16l4-4 3 3 3-3 4 4"></path><circle cx="10" cy="7.5" r="1.5"></circle></svg><span id="mf-edit-l">Changer l'affiche</span></button><a id="mf-srv" class="btn" target="_blank" rel="noopener noreferrer" hidden></a><a id="mf-arr" target="_blank" rel="noopener noreferrer" hidden></a><a id="mf-seerr" class="btn" target="_blank" rel="noopener noreferrer" hidden>Seerr</a><a id="mf-tmdb" class="btn" target="_blank" rel="noopener noreferrer" hidden>TMDB</a><span id="mf-dl" class="mf-dl-acts" role="group" aria-label="Téléchargement" hidden></span><button type="button" id="mf-del" class="mf-del" hidden>Supprimer</button></div>
+    <!-- Résumé à côté de l'affiche, sur 4 lignes (maquette C2 du 2 janvier 2027) -->
+    <section id="mf-ovb" class="mf-ovb" aria-labelledby="mf-ov-h" hidden><h3 id="mf-ov-h">Résumé</h3><p id="mf-ov" class="mf-ov"></p><button type="button" id="mf-ovmore" class="link" hidden>Lire la suite</button></section>
+    <div class="mf-actions"><span class="mf-links"><button type="button" id="mf-edit" class="primary"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"></rect><path d="M5 16l4-4 3 3 3-3 4 4"></path><circle cx="10" cy="7.5" r="1.5"></circle></svg><span id="mf-edit-l">Changer l'affiche</span></button><a id="mf-srv" class="btn" target="_blank" rel="noopener noreferrer" hidden></a><a id="mf-arr" target="_blank" rel="noopener noreferrer" hidden></a><a id="mf-seerr" class="btn" target="_blank" rel="noopener noreferrer" hidden>Seerr</a><a id="mf-tmdb" class="btn" target="_blank" rel="noopener noreferrer" hidden>TMDB</a></span>
+      <!-- Actions en icônes, leur nom au survol (maquette C2 du 2 janvier 2027) -->
+      <span class="mf-icacts"><span id="mf-dl" class="mf-dl-acts" role="group" aria-label="Téléchargement" hidden></span><button type="button" id="mf-del" class="mf-del ic-m" title="Supprimer" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"></path></svg><span class="ic-l">Supprimer</span></button></span></div>
     <div id="mf-chips" class="mf-chips"></div>
     <!-- Tags du titre dans le coin du bandeau (demande de Guillaume du 23 décembre 2026) ; « + » ouvre le champ d'ajout -->
     <div id="mf-tagbox" class="mf-tagbox" role="group" aria-label="Tags" hidden>
@@ -950,8 +954,6 @@
     <button type="button" id="mf-reread" class="mf-copy" hidden>Relire</button><button type="button" id="mf-detail" class="mf-copy" hidden>Détail</button><span id="mf-ids" class="mf-ids"></span></div>
   <div id="mf-tiles" class="mf-tiles" hidden></div>
   <div class="mf-blocks">
-    <!-- Résumé du titre, comme dans la fiche minimale (retour du 2 janvier 2027) -->
-    <section class="mf-card" aria-labelledby="mf-ov-h" id="mf-ovc" hidden><h3 id="mf-ov-h">Résumé</h3><p id="mf-ov" class="mf-ov"></p></section>
     <section class="mf-card" aria-labelledby="mf-score-h" id="mf-score" hidden><h3 id="mf-score-h">Score de qualité</h3><div id="mf-score-b"></div></section>
     <section class="mf-card" aria-labelledby="mf-hist-h"><h3 id="mf-hist-h">Historique</h3><div id="mf-seasons" hidden></div><ul id="mf-hist" class="mf-hist"></ul></section>
   </div>
