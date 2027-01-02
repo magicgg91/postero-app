@@ -5359,37 +5359,28 @@ function mfOther(d, key) {
     return d.type === "Series" && ss.length === 1 && ss[0].count === n && ss[0].season != null ? L`${lab} : saison ${ss[0].season}` : `${lab} · ${nt(n, "{n} ép.", "{n} ép.")}`;
   });
 }
+// Pastilles de qualité sous les boutons : seulement pour un titre pas encore analysé, qui n'a pas de tuiles (les tuiles
+// disent la même chose ; maquette C2 du 2 janvier 2027)
 function mfChips(d) {
-  const sm = d.media?.summary;
-  if (!sm) return quality(d).map((k) => el("span", { class: "chip" }, ({ DV: "Dolby Vision", ATMOS: "Atmos" })[k] || k));
-  const ch = (t, c = "") => el("span", { class: "chip " + c }, t);
-  const ep = (k) => (sm[k + "_other"] || []).map(([v, n]) => ch(`${v} · ${nt(n, "{n} ép.", "{n} ép.")}`));
-  return [sm.res ? ch(sm.res, "acc") : "", ...ep("res"), sm.hdr && sm.hdr !== "SDR" ? ch(sm.hdr) : "",
-    ...(sm.hdr_other || []).filter(([v]) => v !== "SDR").map(([v, n]) => ch(`${v} · ${nt(n, "{n} ép.", "{n} ép.")}`)),
-    sm.vcodec ? ch(sm.vcodec) : "", sm.acodec ? ch(sm.acodec) : "", sm.version ? ch(sm.version) : "",
-    sm.over ? ch(d.type === "Series" ? nt(sm.over, "{n} trop gros", "{n} trop gros") : L("Trop gros"), "warn")
-      : sm.judged ? ch(L("Dans la cible"), "ok") : ""];
+  if (d.media?.summary) return [];
+  return quality(d).map((k) => el("span", { class: "chip" }, ({ DV: "Dolby Vision", ATMOS: "Atmos" })[k] || k));
 }
 function mfTiles(d) {
   const sm = d.media?.summary, box = $("#mf-tiles"), series = d.type === "Series";
   box.hidden = !sm;
   if (!sm) return box.replaceChildren();
-  const tile = (k, v, sub, cls = "") => el("div", { class: "mf-tile" }, el("small", {}, k), el("b", { class: cls }, v || "—"), sub ? el("span", {}, sub) : "");
+  const tile = (k, v, sub, cls = "", scls = "") => el("div", { class: "mf-tile" }, el("small", {}, k), el("b", { class: cls }, v || "—"), sub ? el("span", { class: scls }, sub) : "");
   const rate = sm.bitrate?.length ? (sm.bitrate[0] === sm.bitrate[1] || !series ? mfRate(sm.bitrate[1]) : L`${mfRate(sm.bitrate[0])} à ${mfRate(sm.bitrate[1])}`) : "";
-  const fitSub = sm.over ? L`+${size(sm.excess)}` : !series && d.media.files[0]?.target ? L`cible ${size(d.media.files[0].target)}` : "";
+  const tgt = !series ? d.media.files[0]?.target : 0;
   box.replaceChildren(
     tile(L("Résolution"), sm.res, [series && sm.hdr === "SDR" ? "" : sm.hdr, ...mfOther(d, "res")].filter(Boolean).join(" · ")),
     tile(L("Vidéo"), sm.vcodec, [rate, ...mfOther(d, "vcodec")].filter(Boolean).join(" · ")),
     tile(L("Audio"), sm.acodec, mfOther(d, "acodec").join(" · ")),
     tile(L("Langues"), sm.version ? stLabel(sm.version) : "", mfLangs(sm.langs)),
     tile(L("Sous-titres"), sm.subs.length ? sm.subs.map((c) => c.toUpperCase()).join(", ") : sm.from_server ? "" : L("Aucun"), mfLangs(sm.subs)),
-    // « 15 / 28 » : fichiers présents sur épisodes connus de Sonarr, sans les spéciaux (retour du 1er janvier 2027)
-    series ? tile(L("Épisodes"), (() => { const c = mfCount(MF.parts?.episodes && MF.id === d.id ? MF.parts : null, null); return c ? `${fmt(c[0])} / ${fmt(c[1])}` : fmt(d.media.files.length); })(),
-      sm.duration ? mfDur(sm.duration) : "")
-      : tile(L("Durée"), sm.duration ? mfDur(sm.duration) : ""),
-    tile(L("Taille"), sm.size ? size(sm.size) : "", d.media.files.length > 1 ? nt(d.media.files.length, "{n} fichier", "{n} fichiers") : ""),
-    tile(L("Taille attendue"), sm.over ? (series ? nt(sm.over, "{n} trop gros", "{n} trop gros") : L("Trop gros")) : sm.judged ? L("Dans la cible") : L("Non réglée"),
-      fitSub, sm.over ? "warn" : sm.judged ? "ok" : "muted"));
+    // Taille attendue sous la taille ; durée et épisodes sous le titre (maquette C2 du 2 janvier 2027)
+    tile(L("Taille"), sm.size ? size(sm.size) : "", sm.over ? (series ? nt(sm.over, "{n} trop gros", "{n} trop gros") : L`trop gros (+${size(sm.excess)})`)
+      : sm.judged ? (tgt ? L`dans la cible (${size(tgt)})` : L("dans la cible")) : L("cible non réglée"), "", sm.over ? "warn" : sm.judged ? "ok" : "muted"));
 }
 // Score de qualité (règles de MyMediaLibrary) : le total, une barre par partie (vidéo, audio, langues, taille),
 // les saisons d'une série et les recommandations du titre.
@@ -5695,9 +5686,8 @@ async function delFiles(d, /** @type {{seasons?: number[], episodes?: number[][]
 // qu'une rangée entière pour chacun.
 const mfNarrow = matchMedia("(max-width:759px)");
 const mfEditPlace = () => {
-  const b = $("#mf-edit"), n = mfNarrow.matches;
-  if (n) { $("#mf-pcol").append(b); $(".mf-id").append($("#mf-tagbox")); } else { $(".mf-actions").prepend(b); $(".mf-head").append($("#mf-tagbox")); }
-  $("#mf-edit-l").textContent = n ? L("Changer") : L("Changer l'affiche");
+  // « Changer l'affiche » reste avec les liens, en icône sur téléphone (maquette C2 du 2 janvier 2027)
+  if (mfNarrow.matches) $(".mf-id").append($("#mf-tagbox")); else $(".mf-head").append($("#mf-tagbox"));
 };
 mfNarrow.addEventListener("change", mfEditPlace);
 mfEditPlace();
@@ -5822,24 +5812,19 @@ async function openMedia(id, push = true, nav = false) {
   if (MF.id !== id) MF.open.clear();
   MF.id = id; MF.parts = null;
   dlg.classList.remove("mf-min"); $("#mf-mini").hidden = true; $("#mf-mini").replaceChildren();
+  document.querySelectorAll(".mf-ask").forEach((x) => x.remove());
   if (!dlg.open) { MF.opener = document.activeElement; MF.nav = nav; }
   MFN.ready = guard(mfNeighbors)(id);
   const img = `/api/emby-image/${d.id}?w=400`;
   $("#mf-bg").src = ext(img); $("#mf-poster").src = ext(img); $("#mf-poster").alt = L`Affiche actuelle : ${d.display}`;
   $("#mf-title").textContent = d.display;
   document.title = `${d.display} · Postero`;
-  const m = d.media, sum = m?.summary, series = d.type === "Series";
+  const m = d.media, series = d.type === "Series";
   const added = d.added ? new Date(d.added).toLocaleDateString(LOCALE, { dateStyle: "long" }) : "";
-  const nSeasons = (m?.seasons || []).filter((x) => x.season != null).length;
-  $("#mf-meta").textContent = [d.year, KIND[d.type] && KIND[d.type][0].toUpperCase() + KIND[d.type].slice(1), d.library,
-    series && nSeasons ? nt(nSeasons, "{n} saison", "{n} saisons") : "", series && m?.files.length ? nt(m.files.length, "{n} épisode", "{n} épisodes") : "",
-    !series && sum?.duration ? mfDur(sum.duration) : "", added ? L`ajouté le ${added}` : ""].filter(Boolean).join(" · ");
-  $("#mf-tags").replaceChildren(
-    el("span", { class: "chip st st-" + d.status }, el("span", { class: "dot", "aria-hidden": "true" }), STATUS[d.status][0].toUpperCase() + STATUS[d.status].slice(1)),
-    d.new ? el("span", { class: "chip" }, L("Nouveau")) : "",
-    !d.has_primary ? el("span", { class: "chip" }, L("Sans affiche")) : "",
-    d.repose ? el("span", { class: "chip warn" }, L("Affiche à reposer")) : "",  // bloc Affiche retiré (maquette A, 27 décembre 2026)
-    d.badges_redo ? el("span", { class: "chip warn" }, L("Badges à refaire")) : "");
+  MF.meta = { d, added };
+  mfMeta();
+  // Un seul état : présent ou manquant (maquette C2 du 2 janvier 2027)
+  $("#mf-tags").replaceChildren(el("span", { class: "chip ok" }, L("Dans la médiathèque")));
   $("#mf-chips").replaceChildren(...mfChips(d));
   const tm = { Movie: "movie", Series: "tv", BoxSet: "collection" }[d.type];
   $("#mf-tmdb").hidden = !(d.tmdb && tm);
@@ -5893,7 +5878,7 @@ async function openMedia(id, push = true, nav = false) {
     api(`/api/activity/parts?instance=${encodeURIComponent(pa[0])}&arr_id=${pa[1]}`).then((p) => {
       if (MF.id !== id) return;
       MF.parts = { ...p, instance: pa[0], arr_id: pa[1] };
-      if (d.type === "Series") { mfFiles(d); mfTiles(d); }
+      if (d.type === "Series") { mfFiles(d); mfMeta(); }
       const fb = $("#mf-follow"), t = acTarget(d);
       if (fb && t) fb.replaceWith(mfFollowBtn(d, t[0], t[1]));
       if (keepY != null) dlg.scrollTop = keepY;
@@ -5911,11 +5896,11 @@ async function openMedia(id, push = true, nav = false) {
   }
   // Résumé : demandé au serveur une fois par titre (retour du 2 janvier 2027) ; pas d'encart s'il n'y en a pas
   const ov = MF_OV.get(id);
-  $("#mf-ov").textContent = ov || ""; $("#mf-ovc").hidden = !ov;
+  mfOverview(ov);
   if (ov == null) {
     api(`/api/items/${encodeURIComponent(id)}/overview`).then((r) => {
       MF_OV.set(id, r.overview);
-      if (MF.id === id) { $("#mf-ov").textContent = r.overview; $("#mf-ovc").hidden = !r.overview; }
+      if (MF.id === id) mfOverview(r.overview);
     }).catch(() => {});
   }
   api("/api/history?item=" + encodeURIComponent(id)).then((rows) => {
@@ -5927,6 +5912,26 @@ async function openMedia(id, push = true, nav = false) {
     mfHistSync();
   }).catch(() => {});
 }
+// Ligne sous le titre, même ordre partout (maquette C2 du 2 janvier 2027) : année, type, durée ou saisons et épisodes
+// (« 15 / 28 épisodes » quand Sonarr a répondu), genres, médiathèque, date d'ajout.
+function mfMeta() {
+  const { d, added } = MF.meta || {};
+  if (!d || MF.id !== d.id) return;
+  const m = d.media, series = d.type === "Series", nSeasons = (m?.seasons || []).filter((x) => x.season != null).length;
+  const c = series ? mfCount(MF.parts?.episodes && MF.id === d.id ? MF.parts : null, null) : null;
+  $("#mf-meta").textContent = [d.year, KIND[d.type] && KIND[d.type][0].toUpperCase() + KIND[d.type].slice(1),
+    !series && m?.summary?.duration ? mfDur(m.summary.duration) : "", series && nSeasons ? nt(nSeasons, "{n} saison", "{n} saisons") : "",
+    series && c ? L`${fmt(c[0])} / ${fmt(c[1])} épisodes` : series && m?.files.length ? nt(m.files.length, "{n} épisode", "{n} épisodes") : "",
+    ...String(d.genres || "").split("|").filter(Boolean).slice(0, 2), d.library, added ? L`ajouté le ${added}` : ""].filter(Boolean).join(" · ");
+}
+// Résumé sur 4 lignes ; « Lire la suite » seulement s'il est coupé
+function mfOverview(text) {
+  const p = $("#mf-ov"), more = $("#mf-ovmore");
+  p.textContent = text || ""; p.classList.add("clamp");
+  $("#mf-ovb").hidden = !text; more.hidden = true;
+  if (text) requestAnimationFrame(() => { more.hidden = p.scrollHeight <= p.clientHeight + 1; });
+}
+$("#mf-ovmore").addEventListener("click", () => { $("#mf-ov").classList.remove("clamp"); $("#mf-ovmore").hidden = true; });
 /** Résumés déjà demandés, par titre. @type {Map<string, string>} */
 const MF_OV = new Map();
 // Historique vide : pas d'encart (retour du 2 janvier 2027), sauf pour les saisons d'une série, qui y sont aussi
@@ -9656,21 +9661,23 @@ async function openTitle(ref, push = true) {
   const dlg = /** @type {HTMLDialogElement} */ ($("#media")), series = f.media === "series";
   if (!dlg.open) { MF.opener = document.activeElement; MF.nav = false; }
   MF.id = null; MF.d = null; MFN.req++;
+  document.querySelectorAll(".mf-ask").forEach((x) => x.remove());
   $("#mf-nav").hidden = true;
   dlg.classList.add("mf-min");
   const none = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";  // pas d'affiche : le cadre vide, sans texte de remplacement
   $("#mf-bg").src = ext(f.poster) || none; $("#mf-poster").src = ext(f.poster) || none; $("#mf-poster").alt = f.poster ? L`Affiche : ${f.title}` : "";
   $("#mf-title").textContent = f.title;
-  $("#mf-meta").textContent = [series ? L("Série") : L("Film"), f.year, !series && f.runtime ? L`${f.runtime} min` : "",
-    series && f.seasons?.length ? nt(f.seasons.length, "{n} saison", "{n} saisons") : "", f.network, ...(f.genres || []).slice(0, 2),
-    f.rating ? L`TMDB ${f.rating.toLocaleString(LOCALE)}` : ""].filter(Boolean).join(" · ");
+  // Même ligne que la fiche d'un titre de la médiathèque (maquette C2 du 2 janvier 2027)
+  $("#mf-meta").textContent = [f.year, series ? L("Série") : L("Film"), !series && f.runtime ? mfDur(f.runtime * 60) : "",
+    series && f.seasons?.length ? nt(f.seasons.length, "{n} saison", "{n} saisons") : "", ...(f.genres || []).slice(0, 2)].filter(Boolean).join(" · ");
   const dl = (f.queue || [])[0], pct = dl ? Math.round(dl.progress * 100) : 0;
+  // Un seul état, à la place de « Dans la médiathèque » (maquette C2 du 2 janvier 2027) : ce qui manque et où il en est.
+  // Fichier là, titre pas encore sur le serveur (carte du 27 décembre 2026) : « Téléchargé ».
   const state = dl ? [dl.status === "paused" ? L("Dans la File · en pause") : L("Dans la File"), `${pct} %`].join(" · ")
-    : f.source === "seerr" ? (f.state === "requested" ? L("Demandé") : f.state === "partial" ? L("En partie là") : "")
-      : !f.available ? L("Pas encore sorti") : f.missing ? (series ? nt(f.missing, "{n} épisode manquant", "{n} épisodes manquants") : L("Manquant")) : "";
-  // Fichier là, titre pas encore sur le serveur (carte du 27 décembre 2026) : « Téléchargé », pas « Pas encore dans la médiathèque »
-  $("#mf-tags").replaceChildren(el("span", { class: "chip" }, f.source === "arr" && f.files ? L("Téléchargé") : L("Pas encore dans la médiathèque")),
-    state ? el("span", { class: "chip mf-st-w" }, state) : "", f.source === "arr" && !f.monitored ? el("span", { class: "chip" }, L("Non suivi")) : "");
+    : f.source === "seerr" && f.state === "requested" ? L("Demandé") : f.source === "seerr" && f.state === "partial" ? L("En partie là")
+      : f.source === "arr" && f.files && !f.missing ? L("Téléchargé") : !f.available ? L("Pas encore sorti")
+        : series && f.missing ? nt(f.missing, "{n} épisode manquant", "{n} épisodes manquants") : L("Manquant");
+  $("#mf-tags").replaceChildren(el("span", { class: state === L("Téléchargé") ? "chip ok" : "chip mf-st-w" }, state));
   const d = { type: series ? "Series" : "Movie", display: f.title, arr: f.source === "arr" ? { all: [[f.instance, f.arr_id]] } : null };
   if (f.source === "arr") {
     const iid = f.instance, aid = f.arr_id;
@@ -9682,30 +9689,32 @@ async function openTitle(ref, push = true) {
     const check = () => acDiagnose(iid, aid, f.title);
     $("#mf-dl").hidden = false;
     // Les mêmes boutons que la fiche d'un titre de la médiathèque (retour du 2 janvier 2027 : la fiche est la même partout)
-    const on = !!f.monitored, fb = icAct(on ? L("Suivi") : L("Non suivi"), on ? IC.eye : IC.eyeOff, guard(follow), { cls: "", short: on ? L("Suivi") : L("Non suivi") });
+    const on = !!f.monitored, fb = icAct(on ? L("Suivi") : L("Non suivi"), on ? IC.eye : IC.eyeOff, guard(follow), mfIc(on ? L("Suivi") : L("Non suivi")));
     fb.id = "mf-follow";
     $("#mf-dl").replaceChildren(
       icAct(L("Chercher"), IC.search, guard(async () => {
         await api("/api/activity/search", { json: { instance: iid, arr_id: aid } });
         toast(series ? L("Recherche lancée pour les épisodes manquants") : L("Recherche lancée"), true);
-      }), { cls: "", short: L("Chercher") }),
-      icAct(L("Recherche manuelle"), IC.list, guard(() => acReleases(iid, aid, d)), { cls: "", short: L("Manuelle") }),
-      icAct(L("Vérifier"), IC.pulse, guard(check), { cls: "", short: L("Vérifier") }), fb);
+      }), mfIc(L("Chercher"))),
+      icAct(L("Recherche manuelle"), IC.list, guard(() => acReleases(iid, aid, d)), mfIc(L("Recherche manuelle"))),
+      icAct(L("Vérifier"), IC.pulse, guard(check), mfIc(L("Vérifier"))), fb);
   } else {
     $("#mf-dl").hidden = false;
     // Demander : comme partout, un film en un clic s'il n'y a rien à choisir ; sinon, et pour une série, la fenêtre
     // (médiathèque, profil, saisons ; retour du 28 décembre 2026)
-    const ask = el("button", { type: "button", class: "primary" }, L("Demander"));
+    // À la place de « Changer l'affiche », en tête des liens (maquette C2 du 2 janvier 2027)
+    const ask = el("button", { type: "button", class: "primary mf-ask" }, L("Demander"));
     const r = { kind: series ? "tv" : "movie", tmdb: f.tmdb, title: f.title, state: f.state };
-    const asked = () => { ask.replaceWith(el("span", { class: "chip mf-st-w" }, L("Demandé"))); rqAsked(r); };
+    const asked = () => { ask.remove(); $("#mf-tags").replaceChildren(el("span", { class: "chip mf-st-w" }, L("Demandé"))); rqAsked(r); };
     ask.addEventListener("click", !f.tmdb ? () => { closeMedia(); guard(rqDetail)(r); } : guard(async () => {
       ask.disabled = true;
       const dests = await destList(r.kind).finally(() => (ask.disabled = false));
       if (series || destAsk(dests)) { closeMedia(); await rqDetail(r, () => rqAsked(r)); return; }
       await askTitle(r, asked);
     }));
-    $("#mf-dl").replaceChildren(...(!series && f.state ? [] : [ask]));
-    $("#mf-dl").hidden = !series && !!f.state;
+    $("#mf-dl").replaceChildren();
+    $("#mf-dl").hidden = true;
+    if (series || !f.state) $(".mf-links").prepend(ask);
   }
   document.querySelectorAll(".mf-arr-x").forEach((x) => x.remove());
   $("#mf-arr").hidden = !f.page;
@@ -9723,14 +9732,17 @@ async function openTitle(ref, push = true) {
       }) }, L("Recherche auto")))))) : "";
   const hist = (f.history || []).map((h) => el("li", {}, el("span", { class: "muted", title: h.date ? new Date(h.date).toLocaleString(LOCALE) : "" }, acReqDate(h.date)), " ",
     AC_EVENT[h.event] ? L(AC_EVENT[h.event][0]) : h.event, h.release ? el("span", { class: "muted mf-rel" }, " · " + h.release) : ""));
-  $("#mf-mini").replaceChildren(card(L("Résumé"), el("p", { class: "mf-ov" }, f.overview || "—")), seasons,
+  $("#mf-mini").replaceChildren(seasons,
     f.source === "arr" && hist.length ? card(L("Historique"), el("ul", { class: "mf-hist" }, ...hist)) : "");
-  $("#mf-mini").hidden = false;
+  $("#mf-mini").hidden = !$("#mf-mini").children.length;
   if (!dlg.open) dlg.showModal();
+  mfOverview(f.overview || "");
   dlg.scrollTop = 0;
   $("#mf-title").focus();
   if (push) history.pushState({ mtitle: ref }, "", location.href);
 }
+// Actions de la fiche en icônes, leur nom au survol (maquette C2 du 2 janvier 2027)
+const mfIc = (label) => ({ cls: "", attrs: { title: label } });
 function acFiche(d) {
   const box = $("#mf-dl");
   const a = acTarget(d);
@@ -9741,9 +9753,9 @@ function acFiche(d) {
     icAct(L("Chercher"), IC.search, guard(async () => {
       await api("/api/activity/search", { json: { instance: iid, arr_id: aid } });
       toast(series ? L("Recherche lancée pour les épisodes manquants") : L("Recherche lancée"), true);
-    }), { cls: "", short: L("Chercher") }),
-    icAct(L("Recherche manuelle"), IC.list, guard(() => acReleases(iid, aid, d)), { cls: "", short: L("Manuelle") }),
-    icAct(L("Vérifier"), IC.pulse, guard(() => acDiagnose(iid, aid, d.display)), { cls: "", short: L("Vérifier") }),  // « Diagnostic » renommé (retour du 24 décembre 2026)
+    }), mfIc(L("Chercher"))),
+    icAct(L("Recherche manuelle"), IC.list, guard(() => acReleases(iid, aid, d)), mfIc(L("Recherche manuelle"))),
+    icAct(L("Vérifier"), IC.pulse, guard(() => acDiagnose(iid, aid, d.display)), mfIc(L("Vérifier"))),  // « Diagnostic » renommé (retour du 24 décembre 2026)
     mfFollowBtn(d, iid, aid));
 }
 // Suivi : œil ouvert « Suivi », œil barré « Non suivi », d'après Radarr / Sonarr (retour du 26 décembre 2026) ;
@@ -9755,7 +9767,7 @@ function mfFollowBtn(d, iid, aid) {
     await api("/api/activity/monitor", { json: { instance: iid, arr_id: aid, on: !was } });
     toast(was ? L`${d.display} n'est plus suivi` : L`${d.display} est suivi`, true);
     if (MF.parts && MF.id === d.id) { MF.parts.monitored = !was; b.replaceWith(mfFollowBtn(d, iid, aid)); }
-  }), { cls: "", short: on === false ? L("Non suivi") : L("Suivi") });
+  }), mfIc(on === false ? L("Non suivi") : L("Suivi")));
   b.id = "mf-follow";
   if (on === null) b.classList.add("mf-wait");
   return b;
