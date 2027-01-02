@@ -1465,7 +1465,7 @@ select[name="tmdb_sort"] + .segset button { flex:1 1 auto; }
 /* Score en bandeau sur toute la largeur (maquette B, 23 décembre 2026) : total sur toute la hauteur, parties, puis
    recommandations, les plus larges ; Affiche et Historique dessous, côte à côte. */
 .mf-blocks { grid-template-columns:repeat(2, minmax(0, 1fr)); }
-.mf-blocks > #mf-score { grid-column:1 / -1; }
+.mf-blocks > #mf-score, .mf-blocks > #mf-ovc { grid-column:1 / -1; }
 #mf-mini[hidden] { display:none; }  /* la fiche minimale ne reste pas sous la fiche d'un titre de la Médiathèque (27 décembre 2026) */
 /* Score de qualité (maquettes du 27 décembre 2026) : anneau du total puis les tuiles des parties ; recommandations dessous */
 #mf-score { position:relative; }

@@ -143,6 +143,16 @@ def test_full_flow(env):
     assert client.get("/api/history").json()[0]["restored"] == 1
 
 
+def test_resume_du_titre(env):
+    """Retour du 2 janvier 2027 : la fiche d'un titre de la Médiathèque montre son résumé, demandé au serveur."""
+    client, _tmp, _imp, calls = env
+    client.post("/api/scan")
+    calls["items"]["L1"][0]["Overview"] = "  Paul Atréides rejoint les Fremen.  "
+    assert client.get("/api/items/10/overview").json() == {"overview": "Paul Atréides rejoint les Fremen."}
+    assert client.get("/api/items/20/overview").json() == {"overview": ""}
+    assert client.get("/api/items/999/overview").status_code == 404
+
+
 def test_season_target_and_render_apply(env):
     client, tmp, imp, calls = env
     client.post("/api/scan")
@@ -1713,7 +1723,7 @@ def _plex(root, calls):
     (film / "Dune (2021).mkv").write_bytes(b"v")
     meta = {
         "10": {"ratingKey": "10", "type": "movie", "title": "Dune", "year": 2021, "librarySectionID": 1, "thumb": "/library/metadata/10/thumb/1",
-               "Guid": [{"id": "imdb://tt1160419"}, {"id": "tmdb://438631"}], "addedAt": 1700000000,
+               "summary": " Paul rejoint les Fremen. ", "Guid": [{"id": "imdb://tt1160419"}, {"id": "tmdb://438631"}], "addedAt": 1700000000,
                "Media": [{"videoResolution": "4k", "Part": [{"id": 501, "size": 1000, "file": str(film / "Dune (2021).mkv"), "Stream": [
                    {"streamType": 1, "width": 3840, "height": 1600, "displayTitle": "4K (HEVC Main 10)", "DOVIPresent": True, "colorTrc": "smpte2084"},
                    {"streamType": 2, "displayTitle": "English (TrueHD 7.1)", "extendedDisplayTitle": "English (TrueHD 7.1 Atmos)"}]}]}]},
@@ -1797,6 +1807,7 @@ def test_plex_client_reads_like_emby(tmp_path):
     assert catalog._quality(movie) == ["4K"] and movie["_qkey"] == "501:1000"  # la liste seule : 4K
     assert ("GET", "/library/metadata/10") not in calls["seen"]  # aucune requête par film au scan
     assert catalog._quality({"Type": "Movie", "MediaStreams": px.streams_of("10")}) == ["4K", "HDR", "DV", "ATMOS"]  # fiche du film
+    assert px.overview("10") == "Paul rejoint les Fremen." and px.overview("20") == ""  # résumé de la fiche (retour du 2 janvier 2027)
     assert [f["Type"] for f in films] == ["Movie", "BoxSet"]  # la collection reste dans sa médiathèque
     shows = list(px.items("Movie,Series,Season,BoxSet", "2"))
     series, season = shows
