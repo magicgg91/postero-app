@@ -9413,7 +9413,9 @@ function rqPoster(r, say = false) {
 function rqTitles(d) {
   $("#rq-msg").textContent = d.items.length ? `${nt(d.items.length, "{n} titre trouvé", "{n} titres trouvés")} · ${d.source}` : L("Aucun résultat.");
   $("#rq-body").replaceChildren(el("div", { class: "rq-grid" }, ...d.items.map((r) => {
-    const open = guard(() => rqDetail(r));
+    // La fiche commune, comme partout (retour du 2 janvier 2027) : dans Radarr ou Sonarr, Recherche manuelle et Recherche
+    // auto ; dans la médiathèque, sa fiche ; sinon, celle de Seerr avec « Demander »
+    const open = guard(() => openTitle({ kind: r.kind === "tv" ? "series" : "movie", tmdb: r.tmdb }));
     const act = r.state === "in" && r.item ? el("button", { type: "button", class: "small", onclick: () => openMedia(r.item) }, L("Voir la fiche"))
       : r.state === "in" || r.state === "requested" ? el("button", { type: "button", class: "small", disabled: true }, L(RQ_STATE[r.state][0]))
         : el("button", { type: "button", class: "small primary", onclick: guard(() => askTitle(r, () => { r.state = "requested"; rqDraw(); })), "aria-label": L`Demander ${r.title}` }, L("Demander"));
@@ -9474,6 +9476,11 @@ async function askTitle(r, done) {
   await api("/api/discover/request", { json: { kind: "movie", tmdb: r.tmdb, seasons: null, title: r.title } });
   toast(L`${r.title} demandé : Seerr le transmet à Radarr`, true);
   done?.();
+}
+/** Titre demandé depuis sa fiche : « Demandé » aussi dans les résultats de Rechercher. @param {{kind: string, tmdb: number}} r */
+function rqAsked(r) {
+  const hit = (RQ.res.titles?.items || []).find((x) => x.kind === r.kind && x.tmdb === r.tmdb && !x.state);
+  if (hit) { hit.state = "requested"; if (RQ.tab === "titles") rqDraw(); }
 }
 async function rqDetail(r, done = () => { r.state = "requested"; rqDraw(); }) {
   const [f, dests] = await Promise.all([api(`/api/discover/title/${r.kind}/${r.tmdb}`), destList(r.kind)]), tv = f.kind === "tv";
@@ -9648,40 +9655,35 @@ async function openTitle(ref, push = true) {
     state ? el("span", { class: "chip mf-st-w" }, state) : "", f.source === "arr" && !f.monitored ? el("span", { class: "chip" }, L("Non suivi")) : "");
   const d = { type: series ? "Series" : "Movie", display: f.title, arr: f.source === "arr" ? { all: [[f.instance, f.arr_id]] } : null };
   if (f.source === "arr") {
-    const iid = f.instance, aid = f.arr_id, extra = { class: "mf-x", type: "button" };
+    const iid = f.instance, aid = f.arr_id;
     const follow = async () => {
       await api("/api/activity/monitor", { json: { instance: iid, arr_id: aid, on: !f.monitored } });
       toast(f.monitored ? L`${f.title} n'est plus suivi` : L`${f.title} est suivi`, true);
       await openTitle(ref, false);
     };
     const check = () => acDiagnose(iid, aid, f.title);
-    const more = el("button", { type: "button", class: "mf-more", "aria-label": L("Plus d'actions"), title: L("Plus d'actions"), "aria-haspopup": "menu" },
-      svgIcon("M5 12h.01M12 12h.01M19 12h.01"));
-    more.addEventListener("click", () => popMenu(more, [{ label: L("Suivi oui / non"), icon: IC.eye, fn: follow },
-      { label: L("Vérifier"), icon: IC.pulse, fn: check },
-      f.page && { label: f.by, icon: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6", fn: () => { open(f.page, "_blank", "noopener"); } },
-      f.tmdb_url && { label: "TMDB", icon: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6", fn: () => { open(f.tmdb_url, "_blank", "noopener"); } }]));
     $("#mf-dl").hidden = false;
+    // Les mêmes boutons que la fiche d'un titre de la médiathèque (retour du 2 janvier 2027 : la fiche est la même partout)
+    const on = !!f.monitored, fb = icAct(on ? L("Suivi") : L("Non suivi"), on ? IC.eye : IC.eyeOff, guard(follow), { cls: "", short: on ? L("Suivi") : L("Non suivi") });
+    fb.id = "mf-follow";
     $("#mf-dl").replaceChildren(
-      el("button", { type: "button", class: "primary", onclick: guard(() => acReleases(iid, aid, d)) }, svgIcon(IC.list), L("Recherche manuelle")),
-      el("button", { type: "button", onclick: guard(async () => {
+      icAct(L("Chercher"), IC.search, guard(async () => {
         await api("/api/activity/search", { json: { instance: iid, arr_id: aid } });
         toast(series ? L("Recherche lancée pour les épisodes manquants") : L("Recherche lancée"), true);
-      }) }, svgIcon(IC.search), L("Recherche auto")),
-      el("button", { ...extra, class: "mf-x mf-ic", onclick: guard(follow), "aria-pressed": String(!!f.monitored), "aria-label": L("Suivi"),
-        title: f.monitored ? L("Suivi : oui") : L("Suivi : non") }, svgIcon(f.monitored ? IC.eye : IC.eyeOff)),
-      el("button", { ...extra, onclick: guard(check) }, svgIcon(IC.pulse), L("Vérifier")), more);
+      }), { cls: "", short: L("Chercher") }),
+      icAct(L("Recherche manuelle"), IC.list, guard(() => acReleases(iid, aid, d)), { cls: "", short: L("Manuelle") }),
+      icAct(L("Vérifier"), IC.pulse, guard(check), { cls: "", short: L("Vérifier") }), fb);
   } else {
     $("#mf-dl").hidden = false;
     // Demander : comme partout, un film en un clic s'il n'y a rien à choisir ; sinon, et pour une série, la fenêtre
     // (médiathèque, profil, saisons ; retour du 28 décembre 2026)
     const ask = el("button", { type: "button", class: "primary" }, L("Demander"));
     const r = { kind: series ? "tv" : "movie", tmdb: f.tmdb, title: f.title, state: f.state };
-    const asked = () => ask.replaceWith(el("span", { class: "chip mf-st-w" }, L("Demandé")));
+    const asked = () => { ask.replaceWith(el("span", { class: "chip mf-st-w" }, L("Demandé"))); rqAsked(r); };
     ask.addEventListener("click", !f.tmdb ? () => { closeMedia(); guard(rqDetail)(r); } : guard(async () => {
       ask.disabled = true;
       const dests = await destList(r.kind).finally(() => (ask.disabled = false));
-      if (series || destAsk(dests)) { closeMedia(); await rqDetail(r, () => {}); return; }
+      if (series || destAsk(dests)) { closeMedia(); await rqDetail(r, () => rqAsked(r)); return; }
       await askTitle(r, asked);
     }));
     $("#mf-dl").replaceChildren(...(!series && f.state ? [] : [ask]));
