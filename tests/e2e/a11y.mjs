@@ -401,9 +401,17 @@ for (const [theme, locale] of [["light", "fr-FR"], ["dark", "fr-FR"], ["light", 
     await page.press("#rq-in", "Enter");
     await page.waitForSelector("#rq-body .rq-c");
     await audit(page, `${tag}, Rechercher, Titres`);
+    // Un titre ouvre la fiche commune, comme partout (retour du 2 janvier 2027) ; « Demander » une série, la fenêtre des saisons
     await page.locator("#rq-body .rq-open").first().click();
+    await page.waitForSelector("#media[open]");
+    await page.waitForTimeout(300);
+    if (await page.locator("#ac-dlg[open] .rq-dlg").count()) problems.push(`${tag} : Rechercher ouvre encore une fenêtre à part`);
+    await audit(page, `${tag}, Rechercher, fiche`);
+    await page.click("#mf-close");
+    await page.waitForSelector("#media[open]", { state: "detached" });
+    await page.locator("#rq-body .rq-c button.primary").first().click();
     await page.waitForSelector("#ac-dlg[open] .rq-dlg");
-    await audit(page, `${tag}, Rechercher, détail`);
+    await audit(page, `${tag}, Rechercher, Demander`);
     await page.click("#ac-dlg-close");
     await page.click('#rq-tabs [data-v="trackers"]');
     await page.fill("#rq-in", "squid game");
