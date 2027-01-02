@@ -3599,7 +3599,6 @@ async function loadAccount() {
   $("#sum-account").textContent = m.user ? `${m.user} · ${VIA[m.via] || ""}` : "";
   $("#me .avatar").textContent = (m.user || "?").trim()[0] || "?";
   $("#me-name").textContent = m.user || "";
-  $("#me-via").textContent = { local: L("Compte local"), oidc: "OIDC", basic: L("En-tête Basic") }[m.via] || "";
   $("#me").dataset.tip = m.user || "";
   // Compte local : absent avec LOCAL_AUTH=off.
   const local = a.local && !!a.user;

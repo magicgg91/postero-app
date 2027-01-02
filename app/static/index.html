@@ -84,16 +84,19 @@
   <div class="sheet-foot"><button type="button" id="sheet-done" class="primary">Voir les titres</button></div>
 </div>
 </div>
+<!-- Menu replié en bandeau d'icônes (retour du 1er janvier 2027) : le bouton au-dessus du trait du bas, pas dans la barre
+     du compte -->
+<div class="side-fold-row">
+  <button type="button" id="side-fold" class="icon tip-always side-fold" aria-label="Réduire le menu" aria-expanded="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 6l-6 6 6 6M19 6l-6 6 6 6"></path></svg></button>
+</div>
 <!-- Bas du menu (ordinateur) : compte connecté et thème. -->
 <div class="side-foot">
   <div class="foot-row">
-    <!-- Menu replié en bandeau d'icônes (retour du 1er janvier 2027, maquettes A et B mêlées) : le bouton en bas, à côté du thème -->
-    <button type="button" id="side-fold" class="icon tip-always side-fold" aria-label="Réduire le menu" aria-expanded="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 6l-6 6 6 6M19 6l-6 6 6 6"></path></svg></button>
     <button type="button" class="icon theme-toggle tip-always theme-d"><svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"></path></svg><svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></button>
   </div>
   <div id="me" class="me tip-always" hidden>
     <span class="avatar" aria-hidden="true"></span>
-    <span class="txt"><b id="me-name"></b><small id="me-via"></small></span>
+    <span class="txt"><b id="me-name"></b></span>
     <form method="post" action="/auth/logout"><button type="submit" class="icon tip-always" aria-label="Se déconnecter" data-tip="Se déconnecter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4"></path></svg></button></form>
   </div>
 </div>
